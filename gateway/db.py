@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS ai_usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, app TEXT NOT NULL, provider TEXT NOT NULL,
     model TEXT, permit_id TEXT, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, status TEXT
 );
+CREATE TABLE IF NOT EXISTS model_cards (
+    model TEXT PRIMARY KEY,
+    card TEXT NOT NULL,            -- JSON com a ficha técnica (gateway/model_cards.py)
+    aptidao TEXT NOT NULL,         -- liberado | barrado
+    motivo TEXT,
+    versao_bateria INTEGER NOT NULL,
+    digest TEXT,                   -- digest do modelo no Ollama: mudou, refaz a ficha
+    medido_em REAL NOT NULL
+);
 """
 
 

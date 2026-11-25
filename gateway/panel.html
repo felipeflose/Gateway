@@ -50,7 +50,7 @@ input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-ra
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["audit","Auditoria"]];
+const TABS=[["overview","Visão geral"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["modelos","Modelos"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["audit","Auditoria"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1);let timer=null;
 const $=s=>document.querySelector(s);
@@ -107,6 +107,22 @@ async ai(v){const [s,m,md]=await Promise.all([api("/v1/ai/status"),api("/v1/ai/m
  ${md.external.length?`<h3 style="margin-top:10px">Provedores externos</h3><table><tr><th>App</th><th>Modelo</th><th>Chamadas</th><th>Tokens</th><th>US$</th></tr>${md.external.map(r=>`<tr><td>${esc(r.app)}</td><td>${esc(r.provider)}:${esc(r.model)}</td><td>${r.n}</td><td>${(r.in_tok||0)+(r.out_tok||0)}</td><td>${r.cost??0}</td></tr>`).join("")}</table>`:""}</div>
  <div class="card"><h3>Modelos instalados</h3><table><tr><th>Modelo</th><th>GB</th><th></th></tr>${m.installed.map(x=>{const pin=m.pins.find(p=>p.model===x.name||p.model===x.name.split(":")[0]);const ld=m.loaded.find(l=>l.name===x.name);
   return `<tr><td>${esc(x.name)} ${ld?'<span class="chip">na memória</span>':""} ${pin?`<span class="chip" title="${esc(pin.reason||"")}">📌 ${esc(pin.app)}</span>`:""}</td><td>${x.size_gb}</td><td>${pin?"":`<button class="danger small" onclick="act('Apagar ${esc(x.name)}',()=>post('/v1/ai/admin/delete-model',{model:'${esc(x.name)}'}),'Apagar ${esc(x.name)} do disco?')">apagar</button>`}</td></tr>`}).join("")}</table></div></div>`},
+async modelos(v){const d=await api("/v1/ai/fichas");const pct=x=>x==null?"-":Math.round(x*100)+"%";const n=x=>x==null?"-":x;
+ const med=d.medindo||[];
+ v.innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Liberados</div><div class="v">${d.fichas.filter(f=>f.aptidao==="liberado").length}</div></div>
+ <div class="card kpi"><div class="muted small">Barrados</div><div class="v">${d.fichas.filter(f=>f.aptidao==="barrado").length}</div></div>
+ <div class="card kpi"><div class="muted small">Sem ficha atual</div><div class="v">${d.pendentes.length}</div></div></div>
+ <p class="muted small">Ficha técnica (bateria v${d.versao_bateria}): só fatos medidos pela fila, sem nota de cargo. Liberado = cabe em 12 GB, JSON válido em 90% ou mais e latência p95 de até 20 s. A prova de cargo (juiz, roteirista) é de cada app.</p>
+ ${med.map(m=>`<div class="alert">⏱ Medindo ${esc(m.model)}: ${m.feitas}/${m.total} chamadas (prioridade 5, apps passam na frente)</div>`).join("")}
+ <div class="row" style="margin-bottom:10px"><button class="primary" ${d.pendentes.length?"":"disabled"} onclick="act('Medir pendentes',()=>post('/v1/ai/fichas/medir',{pendentes:true}),'Medir ${d.pendentes.length} modelo(s) pela fila? Cada um faz 12 chamadas curtas em prioridade 5.')">Medir pendentes (${d.pendentes.length})</button>
+ ${d.pendentes.length?`<span class="muted small">${d.pendentes.map(esc).join(", ")}</span>`:""}</div>
+ <div class="tbl"><table><tr><th>Modelo</th><th>Aptidão</th><th>Tipo</th><th>Família</th><th>Quant</th><th>Disco</th><th>RAM</th><th>JSON ok</th><th>Acerto</th><th>Determ.</th><th>p50</th><th>p95</th><th>tok/s</th><th>Medido</th><th></th></tr>
+ ${d.fichas.map(f=>`<tr><td><b>${esc(f.model)}</b>${f.desatualizada?' <span class="chip">bateria antiga</span>':""}</td>
+ <td style="color:${f.aptidao==="liberado"?"var(--ok)":"var(--bad)"}">${esc(f.aptidao)}${f.motivo?`<div class="small muted">${esc(f.motivo)}</div>`:""}</td>
+ <td>${esc(f.tipo)}</td><td>${esc(f.family||"")} <span class="muted small">${esc(f.params||"")}</span></td><td>${esc(f.quant||"")}</td><td>${n(f.size_gb_installed)} GB</td><td>${f.ram_gb_loaded==null?"-":f.ram_gb_loaded+" GB"}</td>
+ <td>${pct(f.json_ok_rate)}</td><td>${pct(f.acerto_rate)}</td><td>${f.determinismo==null?"-":f.determinismo?"✓":"✕"}</td><td>${f.latency_p50_s==null?"-":f.latency_p50_s+"s"}</td><td>${f.latency_p95_s==null?"-":f.latency_p95_s+"s"}</td><td>${n(f.tokens_por_s)}</td>
+ <td title="${new Date(f.medido_em*1000).toLocaleString("pt-BR")}">${ago(f.medido_em)}</td>
+ <td><button class="small" onclick="act('Medir ${esc(f.model)}',()=>post('/v1/ai/fichas/medir',{model:'${esc(f.model)}'}))">medir</button></td></tr>`).join("")||'<tr><td colspan="15" class="muted">Nenhuma ficha ainda. Use “Medir pendentes”.</td></tr>'}</table></div>`},
 async whatsapp(v){const [s,w]=await Promise.all([api("/v1/whatsapp/status"),api("/v1/whatsapp/webhooks")]);let groups=[];
  if(s.connected){try{groups=(await api("/v1/whatsapp/groups")).groups||[]}catch(e){}}
  const open=w.open||[];

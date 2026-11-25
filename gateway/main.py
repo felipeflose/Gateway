@@ -10,7 +10,7 @@ from typing import Any, Optional
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import ai_queue, audit, auth, catalog, config, db, procs, registry, whatsapp
+from . import ai_queue, audit, auth, catalog, config, db, model_cards, procs, registry, whatsapp
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("gateway")
@@ -268,6 +268,37 @@ def ai_status(a: dict = Depends(auth.require_app)):
 def ai_models(_: dict = Depends(auth.require_app)):
     q = _q()
     return {"installed": q.installed_models(), "loaded": q.loaded_models(), "pins": q.pins()}
+
+
+# ---------- ficha técnica dos modelos (docs/PROPOSTA_FICHA_TECNICA_MODELOS.md) ----------
+@app.get("/v1/ai/fichas")
+def ai_fichas(aptidao: Optional[str] = None, tipo: Optional[str] = None, max_ram_gb: Optional[float] = None,
+              family_not: Optional[str] = None, _: dict = Depends(auth.require_app)):
+    return {"fichas": model_cards.list_cards(aptidao, tipo, max_ram_gb, family_not),
+            "medindo": model_cards.running(), "pendentes": model_cards.pending(_q()),
+            "versao_bateria": model_cards.BATTERY_VERSION}
+
+
+@app.post("/v1/ai/fichas/medir")
+def ai_fichas_medir(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
+    """{"model": "x"} mede um; {"pendentes": true} mede os instalados sem ficha atual. Roda em segundo plano."""
+    if body.get("pendentes"):
+        models = model_cards.pending(_q())
+    elif body.get("model"):
+        if not model_cards._resolve(body["model"], model_cards._installed(_q())):
+            raise HTTPException(404, f"modelo '{body['model']}' não está instalado")
+        models = [body["model"]]
+    else:
+        raise HTTPException(400, "mande 'model' ou 'pendentes': true")
+    return {"ok": True, "medindo": model_cards.measure_in_background(models, _q())}
+
+
+@app.get("/v1/ai/fichas/{model:path}")
+def ai_ficha(model: str, _: dict = Depends(auth.require_app)):
+    card = model_cards.get(model)
+    if not card:
+        raise HTTPException(404, "modelo sem ficha técnica")
+    return card
 
 
 @app.get("/v1/ai/metrics")
