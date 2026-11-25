@@ -139,3 +139,22 @@ def test_api(q, monkeypatch):
     assert [f["model"] for f in r["fichas"]] == ["bom:3b"] and r["versao_bateria"] == model_cards.BATTERY_VERSION
     assert c.get("/v1/ai/fichas/bom:3b", headers=ADMIN).json()["aptidao"] == "liberado"
     assert c.get("/v1/ai/fichas/outro:1b", headers=ADMIN).status_code == 404
+
+
+def test_memory_denial_interrupts_without_card(q, monkeypatch):
+    def deny(*a, **k):
+        raise RuntimeError("memória do Mac insuficiente para bom:3b (livre 3 GB, precisa ~6 GB)")
+    monkeypatch.setattr(q, "_execute", deny)
+    with pytest.raises(model_cards.BatteryInterrupted):
+        model_cards.measure("bom:3b", q)
+    assert model_cards.get("bom:3b") is None and "bom:3b" in model_cards.pending(q)
+    assert model_cards.running() == []
+
+
+def test_time_waiting_in_queue_does_not_count(q, monkeypatch):
+    q.pause()
+    monkeypatch.setattr(model_cards, "QUEUE_MAX_WAIT_S", 1.5)
+    with pytest.raises(model_cards.BatteryInterrupted, match="fila ocupada"):
+        model_cards.measure("bom:3b", q)
+    assert q.status()["waiting"] == 0          # a tarefa parada foi cancelada, não fica empilhada
+    assert model_cards.get("bom:3b") is None

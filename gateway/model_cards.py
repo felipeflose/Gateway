@@ -23,7 +23,8 @@ log = logging.getLogger("gateway.cards")
 BATTERY_VERSION = 1
 CATEGORY = "ficha_tecnica"
 PRIORITY = 5
-CALL_TIMEOUT_S = 180.0
+CALL_TIMEOUT_S = 180.0      # executando (o tempo na fila não conta)
+QUEUE_MAX_WAIT_S = 30 * 60  # esperando na fila: passou disso, a bateria para e o modelo fica pendente
 
 # Limites da aptidão (perguntas em aberto da proposta; valores sugeridos)
 JSON_OK_MIN = 0.9
@@ -147,6 +148,32 @@ class _RamWatch:
         self._t.join(timeout=3)
 
 
+class BatteryInterrupted(RuntimeError):
+    """A fila ou o Mac não deixaram medir (espera longa, cancelada, sem memória). Não é culpa do modelo:
+    a bateria para sem gravar ficha e o modelo continua pendente."""
+
+
+# erros da fila/hardware, nunca do modelo
+INFRA_ERRORS = ("memória do Mac insuficiente", "tarefa cancelada", "excede o teto", "Ollama fora")
+
+
+def _wait(q: ai_queue.AIQueue, t: ai_queue.Task) -> Any:
+    """Espera a tarefa. Tempo parado na fila (apps na frente, fila pausada) não conta contra o modelo:
+    só CALL_TIMEOUT_S de execução. Se ficar mais de QUEUE_MAX_WAIT_S esperando, cancela e interrompe a bateria."""
+    queued_since, ran = time.time(), 0.0
+    while True:
+        try:
+            return t.future.result(timeout=1.0)
+        except ai_queue.FutTimeout:
+            if t.status == "running":
+                ran += 1.0
+                if ran > CALL_TIMEOUT_S:
+                    raise TimeoutError(f"passou de {CALL_TIMEOUT_S:g} s executando")
+            elif t.status == "queued" and time.time() - queued_since > QUEUE_MAX_WAIT_S:
+                q.cancel(t.task_id)
+                raise BatteryInterrupted(f"{t.model}: fila ocupada há mais de {QUEUE_MAX_WAIT_S / 60:g} min")
+
+
 def _call(q: ai_queue.AIQueue, model: str, prompt: str, think: Optional[bool]) -> dict:
     """Uma chamada pela fila. Devolve {acao, latency_s, load_s, tokens_por_s, raw_ok, erro}."""
     payload: dict[str, Any] = {
@@ -156,14 +183,19 @@ def _call(q: ai_queue.AIQueue, model: str, prompt: str, think: Optional[bool]) -
     if think is not None:
         payload["think"] = think
     t0 = time.time()
+    # o título leva "prova": a fila deduz a ação fazer_prova (sem depender do parâmetro `acao`)
+    t = q.submit(GATEWAY_APP, kind="chat", model=model, payload=payload, category=CATEGORY,
+                 title=f"ficha técnica (prova de aptidão): {model}", priority=PRIORITY, caller="model_cards")
     try:
-        # o título leva "prova": a fila deduz a ação fazer_prova (sem depender do parâmetro `acao`)
-        t = q.submit(GATEWAY_APP, kind="chat", model=model, payload=payload, category=CATEGORY,
-                     title=f"ficha técnica (prova de aptidão): {model}", priority=PRIORITY, caller="model_cards")
-        res = q.wait(t, CALL_TIMEOUT_S) or {}
+        res = _wait(q, t) or {}
+    except BatteryInterrupted:
+        raise
     except Exception as e:  # noqa: BLE001
+        msg = str(e)[:200]
+        if any(k in msg for k in INFRA_ERRORS):
+            raise BatteryInterrupted(f"{model}: {msg}") from e
         return {"acao": None, "texto": None, "latency_s": round(time.time() - t0, 3), "load_s": None,
-                "tokens_por_s": None, "erro": str(e)[:200]}
+                "tokens_por_s": None, "erro": msg}
     texto = ((res.get("message") or {}).get("content") or "")
     total, load = res.get("total_duration"), res.get("load_duration")
     if total:
@@ -221,16 +253,21 @@ def measure(model: str, q: Optional[ai_queue.AIQueue] = None) -> dict:
 
     think = False if card["suporta_think"] else None
     calls: list[dict] = []
-    with _RamWatch(q, name) as ram:
-        for i, case in enumerate([*CASES, *[CASES[0]] * REPEATS]):
-            c = _call(q, name, _prompt(case), think)
-            c["certa"] = case[3]
-            calls.append(c)
-            with _lock:
-                if name in _running:
-                    _running[name]["feitas"] = i + 1
-            if c["erro"] and "excede o teto" in c["erro"]:
-                break
+    try:
+        with _RamWatch(q, name) as ram:
+            for i, case in enumerate([*CASES, *[CASES[0]] * REPEATS]):
+                c = _call(q, name, _prompt(case), think)
+                c["certa"] = case[3]
+                calls.append(c)
+                with _lock:
+                    if name in _running:
+                        _running[name]["feitas"] = i + 1
+    except BatteryInterrupted as e:
+        with _lock:
+            _running.pop(name, None)
+        audit.record("ai", "model_card_interrupted", app="gateway", target=name, kind=CATEGORY, status="skipped",
+                     error=str(e)[:200])
+        raise
     principais = calls[:len(CASES)]
     lats = [c["latency_s"] for c in calls if c["erro"] is None]
     tps = [c["tokens_por_s"] for c in calls if c["tokens_por_s"]]
@@ -313,6 +350,9 @@ def measure_in_background(models: list[str], q: Optional[ai_queue.AIQueue] = Non
         for m in todo:
             try:
                 measure(m, q)
+            except BatteryInterrupted as e:   # fila/Mac sem folga: para tudo, os modelos seguem pendentes
+                log.warning("ficha interrompida: %s", e)
+                break
             except Exception as e:  # noqa: BLE001
                 log.warning("ficha de %s falhou: %s", m, e)
                 with _lock:
