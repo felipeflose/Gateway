@@ -1,0 +1,44 @@
+<html>
+<head>
+    <title>Esteira SDLC</title>
+</head>
+<body>
+    <table id="esteira">
+        <thead>
+            <tr>
+                <th>Key</th>
+                <th>Status</th>
+                <th>Voltas</th>
+                <th>Motivo</th>
+                <th>Ação</th>
+            </tr>
+        </thead>
+        <tbody id="tbody">
+        </tbody>
+    </table>
+    <script>
+        async function fetchStatus() {
+            const token = localStorage.getItem("gw_admin");
+            const r = await fetch("/v1/admin/sdlc", { headers: { Authorization: "Bearer " + token } });
+            const data = await r.json();
+            const tbody = document.getElementById("tbody");
+            tbody.innerHTML = "";
+            for (const execucao of data) {
+                let row = document.createElement("tr");
+                row.innerHTML = `<td>${execucao.key}</td><td>${execucao.status}</td><td>${execucao.voltas}</td><td>${execucao.motivo}</td>`;
+                tbody.appendChild(row);
+                if (execucao.status === "aprovado") {
+                    row.innerHTML += `<td><button onclick="aplicar('${execucao.key}')">aplicar</button></td>`;
+                }
+            }
+        }
+        async function aplicar(key) {
+            const token = localStorage.getItem("gw_admin");
+            const r = await fetch(`/v1/admin/sdlc/${key}/aplicar`, { method: "POST", headers: { Authorization: "Bearer " + token } });
+            if (!r.ok) { alert("não aplicou: " + await r.text()); }
+            fetchStatus();
+        }
+        setInterval(fetchStatus, 5000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+import os, json, re, subprocess
+from pathlib import Path
+from .jira import _claude_bin, SITE
+
+ROTEIRO = """Você é um robô do Jira (site {site}). Use só as ferramentas do Atlassian. Faça EXATAMENTE isto e
+responda SÓ com um JSON, sem texto: {tarefa}"""
+
+
+class JiraMcp:
+    intervalo = 1800
+
+    def __init__(self, rodar=subprocess.run):
+        self.rodar = rodar
+
+    def _pedir(self, tarefa):
+        exe = _claude_bin()
+        if not exe:
+            raise RuntimeError("Claude Code não encontrado neste Mac")
+        cwd = Path(os.environ.get("GATEWAY_DATA_DIR", "data")) / "claude_jira"
+        cwd.mkdir(parents=True, exist_ok=True)
+        r = self.rodar([exe, "-p", ROTEIRO.format(site=SITE, tarefa=tarefa),
+                        "--allowedTools", "mcp__claude_ai_Atlassian_MCP", "--output-format", "json",
+                        "--max-turns", "8", "--model", os.environ.get("GATEWAY_JIRA_MODEL_SDLC", "haiku")],
+                       capture_output=True, text=True, timeout=600, cwd=cwd)
+        d = json.loads(r.stdout or "{}")
+        if d.get("is_error"):
+            raise RuntimeError(str(d.get("result"))[:300])
+        m = re.search(r"[\[{].*[\]}]", str(d.get("result") or ""), re.S)
+        return json.loads(m.group(0)) if m else None
+
+    def buscar(self, jql):
+        r = self._pedir(f'busque as issues com o JQL `{jql}` e devolva a lista '
+                        '[{"key": ..., "fields": {"labels": [...], "description": <descrição em ADF>}}]')
+        return r if isinstance(r, list) else []
+
+    def mover(self, key, status):
+        self._pedir(f'mude o status de {key} para "{status}" (use a transição que leva a ele). Devolva {{"ok": true}}')
+
+    def comentar(self, key, texto):
+        self._pedir(f"comente em {key} exatamente: {json.dumps(texto[:1500], ensure_ascii=False)}. Devolva {{\"ok\": true}}")
+
+    def tirar_label(self, key, label):
+        self._pedir(f'tire a label "{label}" de {key}. Devolva {{"ok": true}}')
