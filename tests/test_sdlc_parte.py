@@ -20,8 +20,8 @@ def test_rodar_sobe_a_escada_e_escreve_so_no_worktree(tmp_path):
         return f"{M} m.py {M}\nX = {valor}\n{M} fim {M}"
 
     r = sdlc_parte.rodar(SPEC, 97, tmp_path, ["pequeno", "grande"], 2, ["tests/test_m.py"], ["m.py"], pedir=pedir)
-    assert r == {"ok": True, "modelo": "grande", "volta": 1}
-    assert pedidos == ["pequeno", "pequeno", "grande"]
+    assert (r["ok"], r["modelo"], r["volta"]) == (True, "grande", 1) and "auditoria" in r
+    assert pedidos[:3] == ["pequeno", "pequeno", "grande"]
     assert (tmp_path / "m.py").read_text() == "X = 3\n"
 
 

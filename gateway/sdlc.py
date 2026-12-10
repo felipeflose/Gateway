@@ -66,7 +66,7 @@ def testar(worktree, comando):
 
 def diff(worktree):
     subprocess.run(["git", "add", "-A"], cwd=worktree, check=True)
-    result = subprocess.run(["git", "diff", "main"], cwd=worktree, capture_output=True, text=True)
+    result = subprocess.run(["git", "diff", "--cached", "HEAD"], cwd=worktree, capture_output=True, text=True)
     return result.stdout
 
 def limpar(pasta_app, key):

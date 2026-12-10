@@ -1270,3 +1270,490 @@ def test_prompt_do_revisor_diz_que_o_aceite_passou_e_exige_citar_a_spec():
     p = sdlc_laco._prompt_revisor("faça X", "+X")
     assert "JÁ PASSOU" in p and "cite a frase exata da spec" in p and "APROVE" in p
 ```
+
+---
+
+## Parte 13 — reprovação só vale com justificativa (`gateway/sdlc_laco.py`)
+
+Felipe (09/12): "só reprova com justificativa". Justificativa = o revisor cita um trecho que existe na spec
+(Parte 12 manda o formato `REPROVADO: <frase da spec> — <o que o diff fez de errado>`). Reprovação sem trecho da spec
+(ou com trecho que não está na spec) não vale: o card sai `aprovado`, com o motivo guardado para quem quiser ler.
+A resposta tem EXATAMENTE estes dois blocos (`re` já está importado no arquivo):
+```
+=== EDITAR gateway/sdlc_laco.py ===
+<<<<
+def executar(card, pasta_app, perguntar):
+====
+def _reprovacao_valida(spec, resposta):
+    texto = resposta.strip()
+    if not texto.upper().startswith("REPROVADO"):
+        return False
+    frase = re.split(r"\s+[—–-]\s+", texto[len("REPROVADO"):].lstrip(" :"), maxsplit=1)[0]
+    frase = frase.strip().strip("\"'`“”").strip()
+    normal = lambda s: " ".join(s.split()).lower()
+    return len(frase) >= 10 and normal(frase) in normal(spec)
+
+
+def executar(card, pasta_app, perguntar):
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_laco.py ===
+<<<<
+            return {"status": "aprovado", "voltas": volta, "diff": d, "motivo": ""}
+====
+            return {"status": "aprovado", "voltas": volta, "diff": d, "motivo": ""}
+        if not _reprovacao_valida(spec, r):
+            return {"status": "aprovado", "voltas": volta, "diff": d,
+                    "motivo": "revisor reprovou sem citar a spec: " + r.strip()[:300]}
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_justificativa.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_laco as l
+
+SPEC = "Em `calc.py`, acrescente no fim, sem mexer em `soma`:\ndef dobro(x)"
+
+
+def test_reprovacao_sem_trecho_da_spec_nao_vale():
+    assert not l._reprovacao_valida(SPEC, "REPROVADO: a função dobro não foi definida antes de ser chamada")
+    assert not l._reprovacao_valida(SPEC, "REPROVADO: ok")
+    assert not l._reprovacao_valida(SPEC, "APROVADO")
+
+
+def test_reprovacao_citando_a_spec_vale():
+    assert l._reprovacao_valida(SPEC, 'REPROVADO: "acrescente no fim, sem mexer em `soma`" — o diff mudou soma')
+    assert l._reprovacao_valida(SPEC, "REPROVADO: acrescente no fim,   sem mexer - mudou soma")
+```
+
+---
+
+## Parte 14 — estado da esteira sem login (`gateway/sdlc_painel.py`)
+
+Felipe (09/12): a tela "não precisa de login". Ler o estado fica aberto (o Gateway só escuta em 127.0.0.1);
+o botão aplicar (que faz merge) continua pedindo admin. A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/sdlc_painel.py ===
+<<<<
+@router.get("/v1/admin/sdlc")
+def sdlc_status(_: str = Depends(auth.require_admin)):
+====
+@router.get("/v1/sdlc")
+def sdlc_publico():
+    return _estado()
+
+
+@router.get("/v1/admin/sdlc")
+def sdlc_status(_: str = Depends(auth.require_admin)):
+    return _estado()
+
+
+def _estado():
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_publico.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from fastapi.testclient import TestClient
+from gateway import main, db
+
+
+def test_estado_da_esteira_sem_login():
+    db.kv_set("sdlc_execucoes", [{"key": "KAN-7", "status": "aplicado", "voltas": 1, "motivo": ""}])
+    r = TestClient(main.app).get("/v1/sdlc")
+    assert r.status_code == 200 and r.json()["execucoes"][0]["key"] == "KAN-7" and r.json()["tarefas"] == []
+
+
+def test_aplicar_continua_pedindo_admin():
+    assert TestClient(main.app).post("/v1/admin/sdlc/KAN-7/aplicar").status_code == 401
+```
+
+---
+
+## Parte 15 — a tela da esteira de volta (`gateway/static/esteira.html`)
+
+A Parte 8 regravou a página e perdeu as colunas; além disso percorria a resposta como lista, mas a rota devolve
+`{"tarefas", "execucoes", "ultima_rodada"}`, então a tabela ficava vazia. A resposta é o arquivo INTEIRO, exatamente:
+```
+=== gateway/static/esteira.html ===
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Esteira SDLC</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:20px;background:#111;color:#eee}
+.colunas{display:flex;gap:12px;margin-bottom:20px}
+.coluna{flex:1;background:#1c1c1c;border-radius:8px;padding:10px}
+.coluna h2{font-size:14px;margin:0 0 8px}
+.cartao{background:#2a2a2a;border-radius:6px;padding:6px;margin-bottom:6px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{border-bottom:1px solid #333;padding:6px;text-align:left;vertical-align:top}
+#rodada{font-size:12px;color:#aaa;margin-bottom:12px}
+</style>
+</head>
+<body>
+<h1>Esteira SDLC</h1>
+<div id="rodada"></div>
+<div class="colunas">
+<div class="coluna"><h2>Fila</h2><div id="queued"></div></div>
+<div class="coluna"><h2>Rodando</h2><div id="running"></div></div>
+<div class="coluna"><h2>Feito</h2><div id="completed"></div></div>
+<div class="coluna"><h2>Falhou</h2><div id="failed"></div></div>
+</div>
+<table id="esteira">
+<thead><tr><th>Key</th><th>Status</th><th>Voltas</th><th>Motivo</th><th>Ação</th></tr></thead>
+<tbody id="tbody"></tbody>
+</table>
+<script>
+function esc(s) {
+    return String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+}
+async function fetchStatus() {
+    const r = await fetch("/v1/sdlc");
+    const data = await r.json();
+    for (const col of ["queued", "running", "completed", "failed"]) {
+        document.getElementById(col).innerHTML = data.tarefas
+            .filter(t => t.status === col)
+            .map(t => `<div class="cartao">${esc(t.model)} · ${esc(t.segundos)}s</div>`).join("");
+    }
+    const u = data.ultima_rodada;
+    document.getElementById("rodada").textContent = u ? `Última rodada: ${new Date(u.quando * 1000).toLocaleString("pt-BR")} · cards: ${u.cards.join(", ") || "nenhum"} · escolhido: ${u.escolhido || "nenhum"}` : "";
+    const tbody = document.getElementById("tbody");
+    tbody.innerHTML = "";
+    for (const execucao of data.execucoes.slice().reverse()) {
+        const row = document.createElement("tr");
+        let acao = "";
+        if (execucao.status === "aprovado") {
+            acao = `<button onclick="aplicar('${esc(execucao.key)}')">aplicar</button>`;
+        }
+        row.innerHTML = `<td>${esc(execucao.key)}</td><td>${esc(execucao.status)}</td><td>${esc(execucao.voltas)}</td><td>${esc(execucao.motivo)}</td><td>${acao}</td>`;
+        tbody.appendChild(row);
+    }
+}
+async function aplicar(key) {
+    const token = localStorage.getItem("gw_admin");
+    const r = await fetch(`/v1/admin/sdlc/${key}/aplicar`, { method: "POST", headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) { alert("não aplicou (entre no painel do Gateway como admin): " + await r.text()); }
+    fetchStatus();
+}
+fetchStatus();
+setInterval(fetchStatus, 5000);
+</script>
+</body>
+</html>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_tela.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from pathlib import Path
+
+T = (Path(__file__).resolve().parent.parent / "gateway/static/esteira.html").read_text()
+
+
+def test_tela_le_o_estado_sem_login_e_tem_as_colunas():
+    assert 'fetch("/v1/sdlc")' in T and "data.execucoes" in T and "data.tarefas" in T
+    for col in ("queued", "running", "completed", "failed", "Fila", "Rodando", "Feito", "Falhou"):
+        assert col in T
+    assert "function esc(" in T and T.count("setInterval(fetchStatus, 5000);") == 1
+```
+
+---
+
+## Parte 16 — diff contra a base do worktree (`gateway/sdlc.py`)
+
+Furo achado pela sessão Falador (09/12): `diff()` faz `git diff main`, mas a app pode rodar de outro ramo (o ~/Falador
+está em `feat/spa-shorts-ao-vivo`, muito à frente do `main`), e o revisor recebia um diff gigante. O worktree nasce do
+HEAD da app; o diff certo é o que está preparado contra esse HEAD. A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/sdlc.py ===
+<<<<
+    result = subprocess.run(["git", "diff", "main"], cwd=worktree, capture_output=True, text=True)
+====
+    result = subprocess.run(["git", "diff", "--cached", "HEAD"], cwd=worktree, capture_output=True, text=True)
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_diff_base.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+import subprocess
+from gateway import sdlc
+
+
+def _git(r, *a):
+    subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
+
+
+def test_diff_so_mostra_a_mudanca_do_card_mesmo_em_ramo_a_frente_do_main(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    r = tmp_path / "app"; r.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(r)], check=True, capture_output=True)
+    (r / "a.py").write_text("X = 1\n"); _git(r, "add", "."); _git(r, "commit", "-m", "i")
+    _git(r, "checkout", "-b", "feat")
+    (r / "b.py").write_text("Y = 1\n"); _git(r, "add", "."); _git(r, "commit", "-m", "feat")
+    w = sdlc.preparar(r, "KAN-8")
+    sdlc.escrever(w, ["a.py"], {"a.py": "X = 2\n"})
+    d = sdlc.diff(w)
+    assert "+X = 2" in d and "b.py" not in d
+    sdlc.limpar(r, "KAN-8")
+```
+
+---
+
+## Parte 17 — arquivo grande não vai inteiro para o coder (`gateway/sdlc_laco.py`)
+
+Furo achado pela sessão Falador (09/12): `_prompt_coder` cola cada arquivo inteiro; com `num_ctx` 8192, um arquivo
+de 27 mil caracteres empurra a spec para fora do contexto. Arquivo com mais de 300 linhas vai só com o aviso; a spec
+do card traz o trecho antigo exato de cada EDITAR. O `base` continua com o arquivo inteiro (o EDITAR é aplicado nele).
+A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/sdlc_laco.py ===
+<<<<
+    for caminho, conteudo in base.items():
+        prompt += f"=== {caminho} ===\n{conteudo}=== fim ===\n\n"
+====
+    for caminho, conteudo in base.items():
+        if conteudo.count("\n") > 300:
+            prompt += f"=== {caminho} === (arquivo grande: não vem inteiro; responda só com EDITAR usando o trecho antigo exato que a spec traz)\n\n"
+            continue
+        prompt += f"=== {caminho} ===\n{conteudo}=== fim ===\n\n"
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_grandes.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_laco
+
+
+def test_arquivo_grande_nao_vai_inteiro_e_o_pequeno_vai():
+    grande = "".join(f"linha_{i} = {i}\n" for i in range(400))
+    p = sdlc_laco._prompt_coder("SPEC-AQUI", {"g.py": grande, "p.py": "Z = 1\n"}, "")
+    assert "SPEC-AQUI" in p and "linha_399" not in p and "arquivo grande" in p and "g.py" in p
+    assert "Z = 1" in p
+```
+
+---
+
+## Parte 18 — os modelos da esteira ficam no SSD (`gateway/ai_queue.py`)
+
+Felipe (09/12): o qwen estava sendo baixado de novo; os modelos da esteira têm que estar no SSD. A faxina do disco
+apagou o `qwen2.5-coder:3b` e a esteira baixou duas vezes em minutos. Ficam fixos o primeiro degrau da escada (`qwen2.5-coder:3b`), o coder
+do laço (`qwen2.5-coder:7b`) e o revisor (`llama3.1:8b`, que tem 8B e não é dos de 14B) (≈ 11,5 GB juntos); os de 14B (≈ 9 GB cada) continuam sob demanda, porque o disco tem ~13 GB livres.
+O arquivo é grande e você NÃO o vê: copie o bloco abaixo letra por letra, sem inventar outro trecho.
+A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/ai_queue.py ===
+<<<<
+PROTECTED_CORE_MODELS = {"qwen2.5:0.5b", "nomic-embed-text:latest", "nomic-embed-text",
+                         "qwen2.5-coder:7b"}  # 09/12/2026: o coder da esteira SDLC fica no SSD (nunca sai na faxina)
+====
+PROTECTED_CORE_MODELS = {"qwen2.5:0.5b", "nomic-embed-text:latest", "nomic-embed-text",
+                         "qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.1:8b"}  # 09/12/2026: modelos da esteira SDLC ficam no SSD (nunca saem na faxina)
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_core.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import ai_queue
+
+
+def test_modelos_da_esteira_nunca_saem_na_faxina():
+    assert {"qwen2.5-coder:3b", "qwen2.5-coder:7b", "llama3.1:8b"} <= ai_queue.PROTECTED_CORE_MODELS
+    assert "qwen2.5:0.5b" in ai_queue.PROTECTED_CORE_MODELS
+
+
+def test_o_resto_da_fila_continua_inteiro():
+    # 09/12: o 3b reescreveu o ai_queue.py inteiro com 12 linhas e o teste acima passou; o auditor pegou.
+    from pathlib import Path
+    assert len(Path(ai_queue.__file__).read_text().splitlines()) > 1000
+    assert hasattr(ai_queue, "MAX_ALLOWED_MODEL_SIZE_GB")
+```
+
+---
+
+## Parte 19 — cada entrega passa por um auditor local (`gateway/sdlc_parte.py`)
+
+Felipe (09/12): "valide cada parte com essa llm, e ajuste a spec para ele melhorar". Quando os testes da parte passam,
+um modelo local de outra família (`phi4:14b`) lê a parte da spec e o diff entregue e diz onde o código saiu da spec e
+o que a spec deixou ambíguo. A resposta vai no resultado (`"auditoria"`); quem escreve a spec lê e corrige a spec.
+Erro do auditor não derruba a entrega. A resposta tem EXATAMENTE estes três blocos:
+```
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+import sys
+import argparse
+====
+import sys
+import argparse
+import difflib
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+                return {"ok": True, "modelo": modelo, "volta": volta}
+====
+                return {"ok": True, "modelo": modelo, "volta": volta,
+                        "auditoria": auditar(spec_txt, n, worktree, originais, pedir)}
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+def principal(argv, rodar=rodar):
+====
+AUDITOR = "phi4:14b"
+
+
+def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
+    parte = re.search(rf"^## Parte {n} .*?(?=\n---\n|\Z)", spec_txt, flags=re.S | re.M).group(0)
+    d = ""
+    for a, antes in originais.items():
+        depois = (Path(worktree) / a).read_text()
+        d += "".join(difflib.unified_diff((antes or "").splitlines(True), depois.splitlines(True), a, a))
+    prompt = (f"Você audita a entrega de um modelo local. Parte da spec:\n{parte}\n\nDiff entregue:\n{d[-9000:]}\n\n"
+              "Os testes da parte já passaram. Responda em pt-BR, até 8 linhas:\n"
+              "1. O que o código fez diferente da spec, ou a mais do que ela pede.\n"
+              "2. O que a spec deixou ambíguo ou faltando, e que fez ou poderia fazer o modelo errar.\n"
+              "Se estiver tudo certo, responda só: OK")
+    try:
+        return pedir(AUDITOR, prompt, 0.2).strip()
+    except Exception as e:
+        return f"auditoria falhou: {e}"
+
+
+def principal(argv, rodar=rodar):
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_auditor.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_parte
+
+M = "=" * 3
+SPEC = "Decisões\n---\n## Parte 97 — b\nX deve ser 3\n---\n## Parte 98 — c\n"
+
+
+def test_entrega_aprovada_volta_com_a_auditoria_do_modelo_auditor(tmp_path):
+    (tmp_path / "t.py").write_text("import m\ndef test_m():\n    assert m.X == 3\n")
+    vistos = []
+
+    def pedir(modelo, prompt, temperatura):
+        vistos.append((modelo, prompt))
+        if modelo == sdlc_parte.AUDITOR:
+            return "OK"
+        return f"{M} m.py {M}\nX = 3\n{M} fim {M}"
+
+    r = sdlc_parte.rodar(SPEC, 97, tmp_path, ["c"], 1, ["t.py"], ["m.py"], pedir=pedir)
+    assert r["ok"] is True and r["auditoria"] == "OK"
+    assert sdlc_parte.AUDITOR == "phi4:14b"
+    prompt_auditor = vistos[-1][1]
+    assert "X deve ser 3" in prompt_auditor and "+X = 3" in prompt_auditor and "Parte 98" not in prompt_auditor
+
+
+def test_auditor_que_falha_nao_derruba_a_entrega(tmp_path):
+    (tmp_path / "t.py").write_text("import m\ndef test_m():\n    assert m.X == 3\n")
+
+    def pedir(modelo, prompt, temperatura):
+        if modelo == sdlc_parte.AUDITOR:
+            raise RuntimeError("fila cheia")
+        return f"{M} m.py {M}\nX = 3\n{M} fim {M}"
+
+    r = sdlc_parte.rodar(SPEC, 97, tmp_path, ["c"], 1, ["t.py"], ["m.py"], pedir=pedir)
+    assert r["ok"] is True and r["auditoria"].startswith("auditoria falhou")
+```
+
+---
+
+## Parte 20 — arquivo grande não pode encolher (`gateway/sdlc_parte.py`)
+
+O auditor achou (09/12): na Parte 18 o `qwen2.5-coder:3b` mandou o `ai_queue.py` INTEIRO com 12 linhas (eram 1221),
+apesar do aviso "arquivo grande, use só EDITAR". Regra da ferramenta: depois de escrever, arquivo de `grandes` que
+ficou com menos de 80% do tamanho original é erro da volta (volta ao original e tenta de novo).
+A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+                erro = str(e); continue
+            try:
+====
+                erro = str(e); continue
+            encolheu = [a for a in grandes if originais.get(a) and len((worktree / a).read_text()) < 0.8 * len(originais[a])]
+            if encolheu:
+                erro = "arquivo grande reescrito pela metade: " + ", ".join(encolheu) + ". Use só EDITAR com o trecho exato."
+                continue
+            try:
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_encolheu.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_parte
+
+M = "=" * 3
+SPEC = "Decisões\n---\n## Parte 97 — b\nmude A\n---\n"
+
+
+def test_grande_reescrito_pela_metade_e_recusado_e_volta_ao_original(tmp_path):
+    grande = "".join(f"L{i} = {i}\n" for i in range(200))
+    (tmp_path / "g.py").write_text(grande)
+    (tmp_path / "t.py").write_text("def test_ok():\n    assert True\n")
+    r = sdlc_parte.rodar(SPEC, 97, tmp_path, ["c"], 1, ["t.py"], ["g.py"], grandes=["g.py"],
+                         pedir=lambda m, p, t: f"{M} g.py {M}\nA = 1\n{M} fim {M}")
+    assert r["ok"] is False and "reescrito pela metade" in r["erro"]
+    assert (tmp_path / "g.py").read_text() == grande
+```
+
+---
+
+## Parte 21 — auditor sem falso alarme (`gateway/sdlc_parte.py`)
+
+O auditor (09/12) reclamou do que a própria parte mandava fazer (Partes 14 e 15), leu o teste da parte como se fosse o
+pedido (Parte 19) e passou de 8 linhas. O teste não vai para o auditor (ele só confere o pedido), e o prompt diz que o
+pedido da parte não é erro. A resposta tem EXATAMENTE estes dois blocos:
+```
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+    parte = re.search(rf"^## Parte {n} .*?(?=\n---\n|\Z)", spec_txt, flags=re.S | re.M).group(0)
+====
+    parte = re.search(rf"^## Parte {n} .*?(?=\n---\n|\Z)", spec_txt, flags=re.S | re.M).group(0).split("### Teste")[0]
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_parte.py ===
+<<<<
+              "Os testes da parte já passaram. Responda em pt-BR, até 8 linhas:\n"
+====
+              "A parte da spec acima É o pedido: o que ela manda mudar não é erro. "
+              "Os testes da parte já passaram. Responda em pt-BR, até 8 linhas, sem repetir o diff:\n"
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_auditor_prompt.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_parte
+
+SPEC = "Decisões\n---\n## Parte 97 — b\nX deve ser 3\n### Teste\nTESTE-SECRETO\n---\n"
+
+
+def test_auditor_nao_ve_o_teste_e_sabe_que_a_parte_e_o_pedido(tmp_path):
+    (tmp_path / "m.py").write_text("X = 3\n")
+    vistos = []
+    sdlc_parte.auditar(SPEC, 97, tmp_path, {"m.py": "X = 1\n"}, pedir=lambda m, p, t: vistos.append(p) or "OK")
+    assert "X deve ser 3" in vistos[0] and "TESTE-SECRETO" not in vistos[0] and "É o pedido" in vistos[0]
+```

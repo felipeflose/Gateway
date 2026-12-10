@@ -14,6 +14,9 @@ def _prompt_coder(spec, base, erro):
     prompt = f"Spec:\n{spec}\n\n"
     prompt += "Arquivos atuais:\n"
     for caminho, conteudo in base.items():
+        if conteudo.count("\n") > 300:
+            prompt += f"=== {caminho} === (arquivo grande: não vem inteiro; responda só com EDITAR usando o trecho antigo exato que a spec traz)\n\n"
+            continue
         prompt += f"=== {caminho} ===\n{conteudo}=== fim ===\n\n"
     if erro:
         prompt += f"A sua última tentativa FALHOU. Erro: {erro}\n"
@@ -65,6 +68,16 @@ def _blocos(resposta, atuais):
             buf.append(linha)
     return achados
 
+def _reprovacao_valida(spec, resposta):
+    texto = resposta.strip()
+    if not texto.upper().startswith("REPROVADO"):
+        return False
+    frase = re.split(r"\s+[—–-]\s+", texto[len("REPROVADO"):].lstrip(" :"), maxsplit=1)[0]
+    frase = frase.strip().strip("\"'`“”").strip()
+    normal = lambda s: " ".join(s.split()).lower()
+    return len(frase) >= 10 and normal(frase) in normal(spec)
+
+
 def executar(card, pasta_app, perguntar):
     w = preparar(pasta_app, card["key"])
     spec = (Path(w) / card["spec"]).read_text()
@@ -86,5 +99,8 @@ def executar(card, pasta_app, perguntar):
         r = perguntar(revisor, _prompt_revisor(spec, d), temperatura=0.2)
         if r.strip().upper().startswith("APROVADO"):
             return {"status": "aprovado", "voltas": volta, "diff": d, "motivo": ""}
+        if not _reprovacao_valida(spec, r):
+            return {"status": "aprovado", "voltas": volta, "diff": d,
+                    "motivo": "revisor reprovou sem citar a spec: " + r.strip()[:300]}
         return {"status": "reprovado", "voltas": volta, "diff": d, "motivo": r.strip()[:500]}
     return {"status": "falhou", "voltas": 3, "diff": "", "motivo": erro[:500]}

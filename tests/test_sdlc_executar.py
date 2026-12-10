@@ -42,7 +42,15 @@ def test_executar_falha_depois_de_3_voltas(tmp_path, monkeypatch):
 def test_revisor_reprova(tmp_path, monkeypatch):
     monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
     r = _repo(tmp_path)
-    respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: faltou comentário"])
+    respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: X deve ser 3 — faltou comentário"])
     res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
     assert res["status"] == "reprovado" and "comentário" in res["motivo"]
 
+
+
+def test_reprovacao_sem_justificativa_vira_aprovado(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    r = _repo(tmp_path)
+    respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: não gostei"])
+    res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
+    assert res["status"] == "aprovado" and "sem citar a spec" in res["motivo"]
