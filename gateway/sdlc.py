@@ -30,7 +30,7 @@ def cards_prontos(buscar=None):
         if not spec or not aceite or not arquivos:
             cards.append({"key": issue["key"], "erro": f"falta {', '.join(filter(None, ['Spec', 'Aceite', 'Arquivos'] if not spec else ['Aceite', 'Arquivos'] if not aceite else ['Arquivos']))}"})
             continue
-        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido})
+        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido, "descricao": desc})
     return cards
 
 def _campo(descricao, nome):

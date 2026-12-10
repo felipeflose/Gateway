@@ -36,9 +36,10 @@ def _blocos(resposta, atuais):
     achados = {}
     EDIT = r"^=== EDITAR (\S+) ===\n<<<<\n(.*?)\n====\n(.*?)\n>>>>\n=== fim ==="
     for caminho, antigo, novo in re.findall(EDIT, resposta, flags=re.M | re.S):
-        if caminho not in atuais or antigo + "\n" not in atuais[caminho]:
+        base = achados.get(caminho, atuais.get(caminho))
+        if base is None or antigo + "\n" not in base:
             raise SdlcErro(f"trecho não encontrado em {caminho}")
-        achados[caminho] = atuais[caminho].replace(antigo + "\n", novo + "\n", 1)
+        achados[caminho] = base.replace(antigo + "\n", novo + "\n", 1)
     resto = re.sub(EDIT, "", resposta, flags=re.M | re.S)
     for caminho, conteudo in re.findall(r"^=== (?!EDITAR )(?!fim ===)(\S+) ===\n(.*?)^=== fim ===", resto, flags=re.M | re.S):
         linhas_c = conteudo.splitlines()
@@ -80,7 +81,10 @@ def _reprovacao_valida(spec, resposta):
 
 def executar(card, pasta_app, perguntar):
     w = preparar(pasta_app, card["key"])
-    spec = (Path(w) / card["spec"]).read_text()
+    if card["spec"].strip().lower() == "card":
+        spec = card.get("descricao", "")
+    else:
+        spec = (Path(w) / card["spec"]).read_text()
     coder, revisor = _modelos()
     base = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
     erro = ""

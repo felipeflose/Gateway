@@ -1757,3 +1757,134 @@ def test_auditor_nao_ve_o_teste_e_sabe_que_a_parte_e_o_pedido(tmp_path):
     sdlc_parte.auditar(SPEC, 97, tmp_path, {"m.py": "X = 1\n"}, pedir=lambda m, p, t: vistos.append(p) or "OK")
     assert "X deve ser 3" in vistos[0] and "TESTE-SECRETO" not in vistos[0] and "É o pedido" in vistos[0]
 ```
+
+---
+
+## Parte 22 — spec dentro do card (`gateway/sdlc.py`, `gateway/sdlc_laco.py`, `gateway/sdlc_agente.py`)
+
+KAN-1431 / sessão Falador (09/12): o card pode trazer a spec no próprio texto, com `**Spec:** card`. Aí a spec é a
+descrição inteira do card (não um arquivo do repositório). A app continua precisando do bloco `sdlc` no manifesto.
+Os três arquivos são grandes e você NÃO os vê: copie os blocos abaixo letra por letra, sem inventar outro trecho.
+A resposta tem EXATAMENTE estes três blocos:
+```
+=== EDITAR gateway/sdlc.py ===
+<<<<
+        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido})
+====
+        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido, "descricao": desc})
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_laco.py ===
+<<<<
+    spec = (Path(w) / card["spec"]).read_text()
+====
+    if card["spec"].strip().lower() == "card":
+        spec = card.get("descricao", "")
+    else:
+        spec = (Path(w) / card["spec"]).read_text()
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+            ok = (_pasta(c["app"]) / c["spec"]).is_file()
+====
+            pasta = _pasta(c["app"])
+            ok = c["spec"].strip().lower() == "card" or (pasta / c["spec"]).is_file()
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_spec_card.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+import subprocess
+from gateway import sdlc, sdlc_laco, sdlc_agente
+
+M = "=" * 3
+DESC = "Mude X.\n**Spec:** card\n**Aceite:** `python3 -c 'import a; assert a.X == 3'`\n**Arquivos:** a.py\nX deve ser 3"
+
+
+def test_card_guarda_a_descricao():
+    issues = [{"key": "KAN-5", "fields": {"labels": ["sdlc", "demo", "pronto-para-ia"], "description": DESC}}]
+    c = sdlc.cards_prontos(buscar=lambda jql: issues)[0]
+    assert c["spec"] == "card" and "X deve ser 3" in c["descricao"]
+
+
+def test_executar_usa_a_descricao_como_spec(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    r = tmp_path / "app"; r.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(r)], check=True, capture_output=True)
+    (r / "a.py").write_text("X = 1\n")
+    subprocess.run(["git", "-C", str(r), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "i"], check=True, capture_output=True)
+    prompts = []
+
+    def perguntar(m, p, **k):
+        prompts.append(p)
+        return f"{M} a.py {M}\nX = 3\n{M} fim {M}" if len(prompts) == 1 else "APROVADO"
+
+    card = {"key": "KAN-5", "spec": "card", "descricao": DESC, "aceite": "python3 -c 'import a; assert a.X == 3'", "arquivos": ["a.py"]}
+    res = sdlc_laco.executar(card, r, perguntar)
+    assert res["status"] == "aprovado" and "X deve ser 3" in prompts[0]
+
+
+def test_rodada_nao_pula_card_com_spec_no_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc_agente, "_pasta", lambda app: tmp_path)
+    vistos = []
+    monkeypatch.setattr(sdlc_agente.sdlc_laco, "executar",
+                        lambda card, pasta, perguntar: vistos.append(card["key"]) or {"status": "falhou", "voltas": 1, "diff": "", "motivo": "x"})
+
+    class J:
+        def mover(self, k, s): pass
+        def comentar(self, k, t): pass
+        def tirar_label(self, k, l): pass
+
+    sdlc_agente._rodada(J(), cards=lambda: [{"key": "KAN-5", "app": "demo", "spec": "card", "descricao": DESC}])
+    assert vistos == ["KAN-5"]
+```
+
+---
+
+## Parte 23 — vários EDITAR no mesmo arquivo se somam (`gateway/sdlc_laco.py`)
+
+Furo achado pela sessão Falador (09/12): no `_blocos` do laço, cada EDITAR parte do arquivo ORIGINAL, então só o
+último vale. Por isso o KAN-1469 (3 EDITAR no mesmo arquivo) falhou em todos os modelos, e a ferramenta
+`sdlc_parte` (que usa este `_blocos`) reprovou partes com 2 EDITAR que estavam certas. Cada EDITAR parte do que os
+anteriores já editaram. A resposta tem EXATAMENTE este bloco:
+```
+=== EDITAR gateway/sdlc_laco.py ===
+<<<<
+        if caminho not in atuais or antigo + "\n" not in atuais[caminho]:
+            raise SdlcErro(f"trecho não encontrado em {caminho}")
+        achados[caminho] = atuais[caminho].replace(antigo + "\n", novo + "\n", 1)
+====
+        base = achados.get(caminho, atuais.get(caminho))
+        if base is None or antigo + "\n" not in base:
+            raise SdlcErro(f"trecho não encontrado em {caminho}")
+        achados[caminho] = base.replace(antigo + "\n", novo + "\n", 1)
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_editar_soma.py` (vem pronto da spec; o coder NÃO escreve este arquivo):
+```python
+from gateway import sdlc_laco
+
+M = "=" * 3
+
+
+def _ed(antigo, novo):
+    return f"{M} EDITAR a.py {M}\n<<<<\n{antigo}\n====\n{novo}\n>>>>\n{M} fim {M}\n"
+
+
+def test_tres_editar_no_mesmo_arquivo_valem_todos():
+    atuais = {"a.py": "A = 1\nB = 1\nC = 1\n"}
+    r = sdlc_laco._blocos(_ed("A = 1", "A = 2") + _ed("B = 1", "B = 2") + _ed("C = 1", "C = 2"), atuais)
+    assert r["a.py"] == "A = 2\nB = 2\nC = 2\n"
+
+
+def test_editar_pode_usar_o_que_o_anterior_escreveu():
+    r = sdlc_laco._blocos(_ed("A = 1", "A = 2") + _ed("A = 2", "A = 3"), {"a.py": "A = 1\n"})
+    assert r["a.py"] == "A = 3\n"
+```

@@ -66,7 +66,8 @@ def _rodada(jira, cards=None):
     pulados, card = [], None
     for c in prontos:
         try:
-            ok = (_pasta(c["app"]) / c["spec"]).is_file()
+            pasta = _pasta(c["app"])
+            ok = c["spec"].strip().lower() == "card" or (pasta / c["spec"]).is_file()
         except SdlcErro:
             ok = False
         if ok:
