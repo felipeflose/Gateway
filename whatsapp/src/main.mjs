@@ -14,10 +14,24 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import makeWASocket, {
-  useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers, downloadMediaMessage
+  useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers,
+  downloadMediaMessage
 } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import pino from 'pino';
+
+// a libsignal imprime a sessão inteira (chaves privadas) no console quando dá erro: nunca deixar isso ir para o log
+const _SEGREDO = /privKey|rootKey|chainKey|baseKey|remoteIdentityKey|registrationId/;
+for (const nivel of ['log', 'info', 'warn', 'error', 'debug']) {
+  const orig = console[nivel].bind(console);
+  console[nivel] = (...a) => orig(...a.map((x) => {
+    if (x instanceof Error) return x.message;
+    if (x && typeof x === 'object') {
+      try { if (_SEGREDO.test(JSON.stringify(x))) return '[sessão Signal omitida do log]'; } catch { return '[objeto omitido]'; }
+    }
+    return x;
+  }));
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -59,6 +73,8 @@ let selfLid = null;
 let selfName = null;
 let lastError = null;
 let qrAnnounced = false;
+let falhasSeguidas = 0;       // reconexões que falharam desde a última conexão boa
+let esperaMs = 4000;
 let groupsCache = [];
 let groupsAt = 0;
 const recent = new Map(); // id -> mensagem recebida (para citar)
@@ -85,6 +101,10 @@ async function forwardInbound(type, messages) {
   try {
     const r = await core('POST', '/internal/whatsapp/inbound', payload, 20000);
     if (r.status !== 200) throw new Error(`core ${r.status}`);
+    // por que o núcleo não repassou (só os motivos e quantas; 08/12/2026: 5 mensagens sumiram sem rastro)
+    const motivos = {};
+    for (const x of r.data?.results || []) if (x?.skipped) motivos[x.skipped] = (motivos[x.skipped] || 0) + 1;
+    if (Object.keys(motivos).length) log(`núcleo ignorou (${type}):`, JSON.stringify(motivos));
   } catch (e) {
     fs.appendFileSync(SPOOL, JSON.stringify(payload) + '\n');
     log('núcleo indisponível; mensagem guardada no spool:', e.message);
@@ -107,16 +127,40 @@ async function flushSpool() {
 }
 setInterval(flushSpool, 15000);
 
+// Vigia da conexão (08/12/2026, Felipe: "pq o whatsapp não está funcionando?"): de 07/12 a 08/12 o socket ficou
+// "conectado" e surdo, sem cair e sem reconectar. Sem nada do servidor por VIGIA_MS, derruba o socket; o
+// connection.update 'close' reconecta, e reconectar puxa o que ficou pendente no celular.
+const VIGIA_MS = Number(process.env.WA_VIGIA_MS || 10 * 60 * 1000);
+let ultimoDoServidor = Date.now();
+setInterval(() => {
+  if (status !== 'connected' || !sock || Date.now() - ultimoDoServidor < VIGIA_MS) return;
+  log(`vigia: ${Math.round((Date.now() - ultimoDoServidor) / 60000)} min sem nada do servidor; reconectando`);
+  ultimoDoServidor = Date.now();
+  try { sock.end(new Error('vigia: conexão muda')); } catch (e) { log('vigia: erro ao derrubar o socket:', e); }
+}, 60000);
+
 // ---------- socket ----------
 async function start() {
   try {
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    let version = [2, 3000, 1015901307];
-    try { const v = await fetchLatestBaileysVersion(); if (v?.version) version = v.version; } catch {}
+    // Versão do WhatsApp Web: primeiro a do próprio site (fetchLatestWaWebVersion); a lista do projeto Baileys
+    // atrasa e, em 30/11/2026, o WhatsApp passou a recusar a versão dela com 405 (10 h fora do ar).
+    let version = [2, 3000, 1056670190];
+    try {
+      const v = await fetchLatestWaWebVersion({});
+      if (v?.version) version = v.version;
+      else throw new Error('sem versão');
+    } catch {
+      try { const v = await fetchLatestBaileysVersion(); if (v?.version) version = v.version; } catch {}
+    }
     sock = makeWASocket({
       version, logger, auth: state, printQRInTerminal: false, browser: Browsers.macOS('Desktop'),
       syncFullHistory: false, markOnlineOnConnect: false
     });
+    // vigia (08/12/2026): o socket ficava "conectado" sem receber nada; qualquer dado do servidor (inclusive a resposta
+    // do ping de 30 s) prova que está vivo
+    ultimoDoServidor = Date.now();
+    sock.ws.on('message', () => { ultimoDoServidor = Date.now(); });
     sock.ev.on('creds.update', saveCreds);
     sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
       if (qr) {
@@ -129,7 +173,7 @@ async function start() {
         }
       }
       if (connection === 'open') {
-        status = 'connected'; qrDataUrl = null; lastError = null; qrAnnounced = false;
+        status = 'connected'; qrDataUrl = null; lastError = null; qrAnnounced = false; falhasSeguidas = 0;
         const raw = sock.user?.id || '';
         const phone = raw.split(':')[0].split('@')[0];
         selfJid = phone ? `${phone}@s.whatsapp.net` : raw;
@@ -141,8 +185,12 @@ async function start() {
       }
       if (connection === 'close') {
         const code = lastDisconnect?.error?.output?.statusCode;
-        lastError = lastDisconnect?.error?.message || `código ${code}`;
-        log(`conexão fechada (${lastError})`);
+        lastError = `${lastDisconnect?.error?.message || 'fechada'} (código ${code ?? '?'})`;
+        falhasSeguidas += 1;
+        // espera crescente: 4 s, 8 s, 16 s ... até 5 min. Antes tentava a cada 4 s para sempre: em 01/12/2026
+        // foram 5.282 tentativas em 10 h, o que pode fazer o WhatsApp restringir o número.
+        esperaMs = Math.min(4000 * 2 ** Math.min(falhasSeguidas - 1, 7), 300000);
+        log(`conexão fechada (${lastError}); próxima tentativa em ${Math.round(esperaMs / 1000)} s`);
         if (code === DisconnectReason.loggedOut) {
           status = 'disconnected'; selfJid = null; selfLid = null; selfName = null;
           coreEvent('session_lost', 'loggedOut: sessão removida do celular; novo QR necessário');
@@ -151,12 +199,23 @@ async function start() {
           setTimeout(start, 2000);
         } else {
           if (status === 'connected') coreEvent('session_lost', lastError);
+          if (falhasSeguidas === 30) coreEvent('session_lost', `sem conectar após 30 tentativas: ${lastError}`);
           status = 'starting';
-          setTimeout(start, 4000);
+          setTimeout(start, esperaMs);
         }
       }
     });
     sock.ev.on('messages.upsert', ({ messages, type }) => {
+      // só metadados (tipo e quantidade; quantas não deu para decifrar) — nunca o conteúdo
+      const ilegiveis = (messages || []).filter((m) => m?.messageStubType === 2 || (!m?.message && !m?.messageStubType)).length;
+      log(`recebidas: ${(messages || []).length} (${type})` + (ilegiveis ? ` · ${ilegiveis} sem decifrar` : ''));
+      // metadados de cada uma (tipo e chat; nunca o conteúdo) — diagnóstico de 08/12/2026
+      for (const m of messages || []) {
+        const c = m?.key?.remoteJid || '?';
+        const tipos = Object.keys(m?.message || {}).join(',') || `stub${m?.messageStubType ?? ''}`;
+        const pt = m?.message?.protocolMessage?.type;
+        log(`  · chat ${c.endsWith('@g.us') ? 'grupo ' + c.slice(-12) : c.split('@')[1]} fromMe=${Boolean(m?.key?.fromMe)} ${tipos}${pt != null ? ' proto=' + pt : ''}`);
+      }
       for (const m of messages || []) {
         if (m?.key?.id) {
           recent.set(m.key.id, m);
@@ -164,6 +223,18 @@ async function start() {
         }
       }
       forwardInbound(type, messages || []);
+    });
+    // Histórico (inclusive o pedido por /internal/history/fetch). O que o dono do número manda do celular enquanto o
+    // aparelho vinculado está fora chega por aqui, não por messages.upsert (08/12/2026: vídeos do Felipe no grupo do
+    // Investigador perdidos depois de 24 h fora). Só o recente (3 dias) vai ao núcleo, como 'append': lá valem o
+    // mesmo filtro e a deduplicação por id.
+    sock.ev.on('messaging-history.set', ({ messages, syncType }) => {
+      const seg = (t) => (t && typeof t === 'object' ? (t.toNumber ? t.toNumber() : Number(t.low)) : Number(t || 0));
+      const limite = Date.now() / 1000 - 3 * 86400;
+      const recentes = (messages || []).filter((m) => m?.key?.id && seg(m.messageTimestamp) >= limite);
+      log(`histórico: ${(messages || []).length} mensagens (sync ${syncType}), ${recentes.length} recentes`);
+      for (const m of recentes) recent.set(m.key.id, m);
+      if (recentes.length) forwardInbound('append', recentes);
     });
   } catch (e) {
     lastError = e.message;
@@ -333,6 +404,17 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, { ok: true, message_id: r.message_id, to: b.to, bytes: r.bytes,
             size_mb: r.bytes ? Number((r.bytes / 1048576).toFixed(2)) : undefined });
         } catch (e) { return json(res, e.http || 500, { ok: false, error: e.message }); }
+      }
+      if (req.method === 'POST' && p === '/internal/history/fetch') {
+        // pede ao celular as mensagens ANTERIORES a uma mensagem conhecida do chat (jid, id, from_me, ts_ms);
+        // a resposta chega depois, pelo evento messaging-history.set
+        const b = await readBody(req);
+        if (!b.jid || !b.id) return json(res, 400, { ok: false, error: 'jid e id são obrigatórios' });
+        const count = Math.min(Number(b.count) || 50, 50);
+        const reqId = await sock.fetchMessageHistory(count, { remoteJid: b.jid, id: b.id, fromMe: Boolean(b.from_me) },
+          Number(b.ts_ms) || Date.now());
+        log(`histórico pedido ao celular: até ${count} mensagens de um chat`);
+        return json(res, 200, { ok: true, request_id: reqId });
       }
       if (req.method === 'POST' && p === '/internal/media/download') {
         const b = await readBody(req);

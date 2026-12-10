@@ -9,25 +9,35 @@ description: Use ao escrever QUALQUER spec ou card para a esteira SDLC do Gatewa
 **Quando o modelo local erra, a spec está errada ou faltando coisa.** Corrija a spec, nunca o código. Cada erro novo
 vira um item novo no checklist abaixo e em `~/Gateway/docs/ESTEIRA_SDLC.md`.
 
-## O card no Jira
-- Filho do épico da app (Gateway: KAN-1). Labels: `sdlc`, o nome da app e `pronto-para-ia` (esta só quando a spec
-  passa no checklist).
-- A descrição tem os campos `spec:` (caminho `docs/specs/KAN-xxx.md` no repo da app), `aceite:` (comando que prova
-  que ficou pronto), `arquivos:` (só estes podem mudar) e, se quiser, `modelos:` (a escada própria do card).
+## O card no Jira (molde único, 10/12/2026)
+O modelo local recebe SEMPRE a skill `~/Gateway/docs/sdlc/SKILL_CODER.md` na frente do card. Ela ensina a ler as
+seções abaixo, nesta ordem. **Todo card usa este molde, sem prosa solta e sem código pronto:**
+```
+**Arquivos:** calc.py            (só os que ele escreve; "(novo)" se não existe; arquivo PEQUENO, ele manda inteiro)
+**Aceite:** `python3 -c "..."`   (o comando que prova)
+**Nível:** junior | pleno | senior
+**O QUE:** uma frase
+**ASSINATURA:** `media(lista)` → número ou `None`
+**EXEMPLOS:**
+- `media([2, 4, 9])` → `5`
+**CASOS-LIMITE:** lista vazia → `return None`   (ou "nenhum")
+**PASSOS:**
+1. ...
+**NÃO FAÇA:** não mexa em `soma`
+```
+- Labels: `sdlc`, o nome da app e `pronto-para-ia`. Filho do épico da app (Gateway: KAN-1).
+- Várias tarefas: um `.md` com `## Tarefas` e um `### T1 — título` por tarefa, cada uma no molde acima; o
+  `python -m gateway.sdlc_quebrar <app> <épico> <spec.md>` cria os cards.
+- **Ensaio antes de marcar `pronto-para-ia`:** mande skill + card para o 3b pela fila e rode o aceite. Se não passa,
+  o defeito é do card: reescreva no molde (passo a passo mais curto, caso-limite que faltou, exemplo que faltou).
+- Arquivo grande: NÃO peça para o modelo editar. Ponha a lógica num arquivo novo e pequeno; ligar no arquivo grande
+  é outra tarefa de uma linha ou é da ferramenta.
 - A app precisa de git e do bloco `"sdlc": {"pasta", "testes"}` no manifesto.
 
-## O modelo da spec (`docs/specs/KAN-xxx.md`)
-```
-# KAN-xxx — título
-## Objetivo            (1-3 linhas: o porquê)
-## Arquivos            (novos de preferência; arquivo grande só com EDITAR)
-## Cabeçalho           (imports prontos para copiar)
-## Funções             (assinatura exata, tipos, retorno; passo a passo dos laços)
-## Bordas              (\n no fim, None, vazio, erro: o que fazer em cada um)
-## Não pode            (os.system, git checkout, escrever fora do worktree, engolir exceção, ollama direto)
-## Teste               (arquivo de teste COMPLETO; o coder não escreve teste)
-## Aceite              (o comando exato)
-```
+**NÃO FAÇA que dá para testar vai no Aceite** (10/12/2026, KAN-1514): "a função nova vai no fim do arquivo" passou
+errado porque só o tech lead (um modelo) olhava. Posição, arquivo intocado, sem import, nome que não muda: escreva no
+Aceite (ex.: `python3 -c "s=open('calc.py').read(); assert s.rstrip().splitlines()[-1].startswith('    return') and s.index('def media') > s.index('def dobro')"`).
+O tech lead ainda confere o NÃO FAÇA item por item (Partes 81/82), mas o teste é o portão.
 
 ## Checklist anti-erro (cada item nasceu de um erro real, 09/12/2026)
 1. **Teste pronto e completo**, um teste por comportamento, inclusive a linha de comando. (O modelo escreveu um teste

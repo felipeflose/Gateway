@@ -1,0 +1,20 @@
+{
+  "name": "openclaw",
+  "description": "OpenClaw: gateway de agentes (npm openclaw) instalado como LaunchAgent; hoje parado.",
+  "owner": "felipe",
+  "repo_path": "/Users/felipeflose/.openclaw",
+  "jira_epic": "KAN-108",
+  "processes": [
+    {
+      "label": "ai.openclaw.gateway"
+    }
+  ],
+  "catalog": {
+    "pipelines": [
+      {
+        "name": "agentes",
+        "description": "agentes do OpenClaw"
+      }
+    ]
+  }
+}

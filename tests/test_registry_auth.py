@@ -44,3 +44,16 @@ def test_invalid_manifests(bad):
 def test_rate_limit_window():
     assert all(registry.rate_ok("k", 3) for _ in range(3))
     assert not registry.rate_ok("k", 3)
+
+
+def test_logs_da_app_com_segredos_mascarados(tmp_path):
+    from gateway import procs
+    log = tmp_path / "app.log"
+    log.write_text("linha 1\nAuthorization: Bearer abcdefghijklmnop\nGATEWAY_TOKEN=gw_demo_XYZsecret123456\nok fim\n")
+    registry.register(manifest("logapp", repo_path=str(tmp_path), logs=["app.log"]))
+    r = procs.app_logs("logapp", 50)
+    assert r["ok"]
+    texto = "\n".join(r["logs"][0]["linhas"])
+    assert "linha 1" in texto and "ok fim" in texto
+    assert "abcdefghijklmnop" not in texto and "XYZsecret123456" not in texto
+    assert procs.app_logs("nao-existe")["ok"] is False

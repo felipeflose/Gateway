@@ -86,3 +86,53 @@ def test_admin_required(monkeypatch):
     assert cl.get("/v1/procs", headers={"Authorization": "Bearer errado"}).status_code == 401
     assert cl.post("/internal/whatsapp/authorize", json={}).status_code == 401
     assert cl.get("/").status_code == 200   # painel abre e pede o token
+
+
+def test_short_whatsapp_drops_do_not_notify(monkeypatch):
+    import time as _t
+    from gateway import db, main
+    cl = _client(monkeypatch, lambda r: httpx.Response(200, json={}))
+    sent = []
+    monkeypatch.setattr(main.whatsapp, "notify_admin", lambda text, **k: sent.append(text) or True)
+    h = {"X-Internal-Token": "internal-test"}
+    cl.post("/internal/whatsapp/event", json={"event": "session_lost", "error": "Stream Errored (ack)"}, headers=h)
+    cl.post("/internal/whatsapp/event", json={"event": "session_connected"}, headers=h)
+    assert sent == []                                           # queda curta: silêncio
+    cl.post("/internal/whatsapp/event", json={"event": "session_lost", "error": "x"}, headers=h)
+    db.kv_set("wa_lost_at", {"ts": _t.time() - 600, "error": "x"})
+    cl.post("/internal/whatsapp/event", json={"event": "session_connected"}, headers=h)
+    assert len(sent) == 1 and "10 min" in sent[0]               # queda longa: um aviso na volta
+
+
+def test_openmetadata_fora_do_ar_da_503_e_lento_da_504(monkeypatch):
+    """Antes: erro 500 com traceback no gateway.log (50 até 28/11/2026). Agora resposta limpa."""
+    modo = {"erro": httpx.ConnectError("Connection refused")}
+
+    def om(req):
+        raise modo["erro"]
+
+    cl = _client(monkeypatch, om)
+    registry.register(manifest("falador", catalog={"om_prefixes": ["falador"]}))
+    r = cl.get("/v1/catalog/om/system/version", headers=ADMIN)
+    assert r.status_code == 503 and "indisponível" in r.json()["error"]
+    modo["erro"] = httpx.ReadTimeout("timed out")
+    r = cl.put("/v1/catalog/om/tables", headers=ADMIN, json={"name": "t", "databaseSchema": "falador_postgres.db.public"})
+    assert r.status_code == 504
+
+
+def test_log_grande_e_rotacionado_e_zerado_no_lugar(tmp_path):
+    import gzip
+    from gateway import disco
+    log = tmp_path / "gateway.log"
+    log.write_bytes(b"x" * 2048)
+    (tmp_path / "pequeno.log").write_bytes(b"y" * 10)
+    with open(log, "ab") as aberto:              # como o launchd: arquivo aberto em append
+        assert disco.rotacionar_logs(tmp_path, max_mb=1 / 1024) == ["gateway.log"]
+        aberto.write(b"novo\n"); aberto.flush()
+    assert log.read_bytes() == b"novo\n"
+    assert gzip.open(tmp_path / "gateway.log.1.gz").read() == b"x" * 2048
+    assert (tmp_path / "pequeno.log").read_bytes() == b"y" * 10
+    log.write_bytes(b"z" * 2048)
+    disco.rotacionar_logs(tmp_path, max_mb=1 / 1024)
+    assert gzip.open(tmp_path / "gateway.log.2.gz").read() == b"x" * 2048
+    assert gzip.open(tmp_path / "gateway.log.1.gz").read() == b"z" * 2048

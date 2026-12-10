@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import heapq
 import json
+import re
 import logging
 import shutil
 import subprocess
@@ -26,14 +27,19 @@ from typing import Any, Optional
 import httpx
 
 from . import audit, config, db, registry
+from . import macmem
 
 log = logging.getLogger("gateway.ai")
 
 MAX_ALLOWED_MODEL_SIZE_GB = 12.0
 MIN_FREE_DISK_GB = 15.0
 NUM_CTX_STEPS = (2048, 4096, 8192, 16384)
-CHARS_PER_TOKEN = 3.0
-CHARS_PER_TOKEN_FAMILY = {"gemma": 4.0}
+# Caracteres por token em português, medidos no histórico da fila (01/12/2026, percentil 10: lado seguro).
+# O valor antigo do gemma (4,0) fazia o Gateway achar que cabia o que não cabia, e o Ollama cortava o começo do
+# pedido em silêncio (roteiros do Falador fora do assunto, 30/11).
+CHARS_PER_TOKEN = 2.7
+CHARS_PER_TOKEN_FAMILY = {"gemma": 3.2, "phi": 3.0, "deepseek": 2.0}
+TETO_GRANDE_MAX = 8192      # modelo grande (>= 8 GB) não passa disso na GPU de 16 GB
 DEFAULT_NUM_PREDICT = 1800
 EXPECTED_OUTPUT = 512
 HEAVY_HINTS = ("70b", "72b", "65b", "34b", "32b", "30b", "27b", "22b", "20b", "13b", "8x7b", "8x22b")
@@ -44,7 +50,9 @@ DISALLOWED_HEAVY_MODELS = {
     "deepseek-r1:32b", "deepseek-r1:70b", "deepseek-v3", "deepseek-v3:latest", "command-r-plus",
     "command-r-plus:latest", "mixtral:8x22b", "mixtral:8x7b", "athene-v2", "dbrx",
 }
-PROTECTED_CORE_MODELS = {"qwen2.5:0.5b", "nomic-embed-text:latest", "nomic-embed-text"}
+PROTECTED_CORE_MODELS = {"qwen2.5:0.5b", "nomic-embed-text:latest", "nomic-embed-text",
+                         "qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.1:8b",
+                         "qwen2.5-coder:14b"}  # 09-10/12/2026: modelos da esteira SDLC ficam no SSD (nunca saem na faxina)
 RESULT_TTL_S = 3600
 
 _ctx_max_cache: dict[str, int] = {}
@@ -55,11 +63,16 @@ def _chars_per_token(model: str) -> float:
     return next((r for fam, r in CHARS_PER_TOKEN_FAMILY.items() if m.startswith(fam)), CHARS_PER_TOKEN)
 
 
+def tokens_precisos(chars: int, num_predict: Optional[int], model: str = "") -> int:
+    """Tokens que o pedido precisa: texto (estimado) + resposta + folga."""
+    out = int(num_predict) if num_predict else EXPECTED_OUTPUT
+    return int((chars or 0) / _chars_per_token(model)) + out + 256
+
+
 def fit_num_ctx(prompt: str, num_ctx: int, num_predict: Optional[int], model: str = "",
                 ctx_max: Optional[int] = None) -> int:
     """Menor degrau >= pedido onde cabem prompt + resposta + folga. Nunca diminui o pedido."""
-    out = int(num_predict) if num_predict else EXPECTED_OUTPUT
-    need = int(len(prompt or "") / _chars_per_token(model)) + out + 256
+    need = tokens_precisos(len(prompt or ""), num_predict, model)
     if need <= num_ctx:
         return num_ctx
     chosen = next((s for s in NUM_CTX_STEPS if s >= need and s >= num_ctx), max(num_ctx, NUM_CTX_STEPS[-1]))
@@ -73,8 +86,57 @@ def is_heavy(model: str) -> bool:
     return m in DISALLOWED_HEAVY_MODELS or any(h in m for h in HEAVY_HINTS)
 
 
+# Ações com "personalidade": o que a LLM foi chamada para fazer. A app pode mandar `acao`; se não mandar,
+# vale o mapa do manifesto (ai.acoes: {categoria ou trecho do título: acao}); por fim, as regras abaixo.
+ACOES = ("julgar", "escrever", "vetorizar", "diagnosticar", "narrar", "resumir", "fazer_prova", "jogar", "dirigir",
+         "conversar", "traduzir", "classificar", "analisar", "pensar", "programar")
+_REGRAS_ACAO = (
+    ("programar", ("sdlc", "código", "codigo", "code", "programa", "refator", "implement", "bug", "teste unit", "patch")),
+    ("jogar", ("jogar", "game", "jogo")),
+    ("diagnosticar", ("diagnóstico", "diagnostico", "auditor", "sentinela", "gap")),
+    ("fazer_prova", ("vestibular", "prova", "exame", "exam")),
+    ("julgar", ("júri", "juri", "juiz", "jurado", "julg", "parecer", "veredito", "avalia", "copa_juizes", "plenário")),
+    ("narrar", ("fala", "voz", "narra", "locução", "tts")),
+    ("dirigir", ("diretor", "direção", "animação", "animacao", "cena", "storyboard")),
+    ("escrever", ("roteiro", "roteirista", "redator", "redig", "escrev", "script", "texto", "post")),
+    ("resumir", ("resum", "explicar", "explica", "síntese", "sintese", "tl;dr")),
+    ("traduzir", ("tradu", "translat")),
+    ("classificar", ("classific", "categoriz", "triagem", "rotul")),
+    ("analisar", ("analis", "investig", "vídeo", "video", "inspec")),
+    ("conversar", ("chat", "conversa", "palco", "pergunta", "resposta")),
+)
+
+
+def inferir_acao(kind: str, category: str, title: str, mapa: Optional[dict] = None, explicita: Optional[str] = None,
+                 model: str = "") -> str:
+    if explicita and explicita in ACOES:
+        return explicita
+    if kind == "embed":
+        return "vetorizar"
+    alvo = f"{category or ''} {title or ''}".lower()
+    for chave, acao in (mapa or {}).items():
+        if acao in ACOES and (chave.lower() == (category or "").lower() or chave.lower() in alvo):
+            return acao
+    if "vetor" in alvo or "embedding" in alvo:
+        return "vetorizar"
+    for acao, chaves in _REGRAS_ACAO:
+        if any(c in alvo for c in chaves):
+            return acao
+    if "coder" in (model or "").lower() or "code" in (model or "").lower().split(":")[0]:
+        return "programar"                       # modelo de código e nenhuma outra pista: está programando
+    return "conversar" if kind == "chat" else "pensar"
+
+
 class QueueDenied(PermissionError):
     pass
+
+
+class Interrompida(Exception):
+    """A tarefa de fundo cedeu a vez para um pedido urgente e volta para a fila (não é erro para quem chamou)."""
+
+
+class PedidoGrandeDemais(QueueDenied):
+    """O texto não cabe no contexto do modelo: o Ollama cortaria o começo em silêncio. Melhor recusar claro."""
 
 
 @dataclass(order=True)
@@ -86,7 +148,7 @@ class Task:
     category: str = field(compare=False)
     title: str = field(compare=False)
     model: str = field(compare=False)
-    kind: str = field(compare=False)                 # generate | chat | embed
+    kind: str = field(compare=False)                 # generate | chat | embed | transcribe
     payload: dict = field(compare=False, default_factory=dict)
     auto_lifecycle: bool = field(compare=False, default=False)
     created_at: float = field(compare=False, default_factory=time.time)
@@ -107,9 +169,64 @@ class Task:
             "duration_s": round((self.finished_at or time.time()) - self.started_at, 2) if self.started_at else 0,
             "error": self.error, "queued_while_held": self.queued_while_held,
             "has_result": self.result is not None, **{k: v for k, v in self.meta.items() if k in (
-                "eval_count", "prompt_eval_count", "lifecycle_action", "num_ctx", "caller")},
+                "eval_count", "prompt_eval_count", "lifecycle_action", "num_ctx", "caller", "acao")},
         }
 
+
+
+# Modelos que não rodam neste Mac (pedido do Felipe, 28/11/2026: "só pode pedir os que pode rodar").
+# Um download que falha por motivo que não muda sozinho marca o modelo:
+#  - "requires a newer version of Ollama" → vale enquanto o Ollama for a mesma versão (atualizou, tenta de novo);
+#  - não existe no registro → vale 7 dias.
+# Fica no banco (sobrevive a reinício) e a fila recusa o pedido desses modelos na entrada, antes de enfileirar e
+# antes da faxina do SSD. As apps consultam em GET /v1/ai/nao-rodam para nem escolher esses modelos.
+# Origem: bonsai-2:2b, 46 downloads falhos numa semana (412), cada um chamando a faxina do SSD antes.
+# Falha de rede não marca: essa pode passar.
+KV_NAO_RODAM = "modelos_nao_rodam"
+NAO_EXISTE_S = 7 * 86400
+_RECUSA_VERSAO = ("requires a newer version",)
+# Só palavras e códigos soltos: em 01/12/2026 um "404" dentro da assinatura de um link (erro de rede) marcou o
+# qwen2.5vl:7b, que roda. Erro de rede (timeout, max retries, conexão) nunca marca.
+_RECUSA_FIXA_RE = re.compile(r"requires a newer version|file does not exist|not found|\b(?:412|404)\b")
+_REDE = ("max retries exceeded", "timeout", "timed out", "connection", "tls handshake", "no such host", "eof")
+_versao_cache: dict = {}
+
+
+def _ollama_versao(http, url: str) -> str:
+    if time.time() - _versao_cache.get("ts", 0) < 300:
+        return _versao_cache.get("v", "")
+    try:
+        v = http.get(f"{url}/api/version", timeout=3).json().get("version", "")
+    except Exception:  # noqa: BLE001
+        v = _versao_cache.get("v", "")
+    _versao_cache.update(ts=time.time(), v=v)
+    return v
+
+
+def _lembrar_recusa(model: str, erro: str, versao: str = "") -> None:
+    e = str(erro or "")
+    if any(p in e.lower() for p in _REDE) or not _RECUSA_FIXA_RE.search(e.lower()):
+        return
+    d = db.kv_get(KV_NAO_RODAM, {}) or {}
+    d[model] = {"motivo": " ".join(e.split())[:200], "ts": time.time(), "ollama": versao,
+                "precisa_ollama_novo": any(p in e.lower() for p in _RECUSA_VERSAO)}
+    db.kv_set(KV_NAO_RODAM, d)
+    audit.record("ai", "model_cannot_run", target=model, status="denied", error=d[model]["motivo"])
+
+
+def nao_rodam(versao_atual: str = "") -> dict[str, dict]:
+    """Modelos que não rodam aqui agora, com o motivo. Remove os vencidos."""
+    d = db.kv_get(KV_NAO_RODAM, {}) or {}
+    vivos = {}
+    for m, x in d.items():
+        if x.get("precisa_ollama_novo"):
+            if not versao_atual or x.get("ollama") in ("", versao_atual):
+                vivos[m] = x
+        elif time.time() - float(x.get("ts", 0)) < NAO_EXISTE_S:
+            vivos[m] = x
+    if len(vivos) != len(d):
+        db.kv_set(KV_NAO_RODAM, vivos)
+    return vivos
 
 class AIQueue:
     def __init__(self, ollama_url: str = config.OLLAMA_URL, start_worker: bool = True):
@@ -122,6 +239,9 @@ class AIQueue:
         self._active: Optional[Task] = None
         self._paused = False
         self._frozen = False
+        self._reservas: dict[str, dict] = {}   # trabalho pesado fora da fila (render, lip-sync): id -> {app, gb, label, ate}
+        self._reservas_pendentes = 0
+        self._respiro_ate = 0.0   # depois de uma reserva acabar, a memória do trabalho pesado ainda está voltando
         self._ollama_closed = False
         self._last_model: Optional[str] = None
         self._last_progress = time.time()
@@ -132,11 +252,60 @@ class AIQueue:
         # Depois da virada (gateway dono exclusivo), troca de modelo libera tudo, como a fila do Falador fazia.
         self.exclusive_ollama: bool = bool(db.kv_get("ai_exclusive_ollama", False))
         self._mine: set[str] = set()
+        self._aovivo: Optional[dict] = None   # fim do texto da tarefa ativa (só memória, para o painel)
         self._worker = None
+        self._retomar_do_banco()
         if start_worker:
             self._start_worker()
 
     # ---------- infraestrutura ----------
+    def _retomar_do_banco(self) -> int:
+        """A fila mora no banco (02/12/2026, Felipe: "a fila não para"; "qualquer coisa tem que ser registrada no
+        banco"). Ao ligar, o que estava na fila ou rodando quando o Gateway caiu volta para a fila, na mesma ordem
+        (prioridade, chegada); o que rodava roda de novo. Quem pediu reconsulta por GET /v1/ai/tasks/{id}.
+        Tarefa antiga sem o pedido gravado (de antes desta mudança) não tem como voltar: fecha como falha."""
+        rows = db.query("SELECT t.task_id, t.app, t.category, t.title, t.model, t.kind, t.priority, t.created_at, "
+                        "io.payload, io.meta, io.auto_lifecycle FROM ai_tasks t "
+                        "LEFT JOIN ai_task_io io ON io.task_id = t.task_id "
+                        "WHERE t.status IN ('queued', 'running') ORDER BY t.created_at")
+        voltaram, perdidas = 0, []
+        for r in rows:
+            if not r.get("payload"):
+                perdidas.append(r["task_id"])
+                continue
+            self._seq += 1
+            meta = json.loads(r.get("meta") or "{}")
+            meta["retomada"] = True
+            t = Task(priority=int(r["priority"] or 4), seq=self._seq, task_id=r["task_id"], app=r["app"],
+                     category=r["category"] or "", title=r["title"] or "", model=r["model"], kind=r["kind"],
+                     payload=json.loads(r["payload"]), auto_lifecycle=bool(r.get("auto_lifecycle")),
+                     created_at=float(r["created_at"] or time.time()), meta=meta)
+            heapq.heappush(self._heap, t)
+            self._tasks[t.task_id] = t
+            voltaram += 1
+        if voltaram:
+            db.execute("UPDATE ai_tasks SET status='queued', started_at=NULL WHERE status='running'")
+            log.warning("fila: %d tarefa(s) voltaram do banco depois do reinício", voltaram)
+            audit.record("ai", "fila_retomada", direction="admin", kind=f"{voltaram} tarefas")
+        for tid in perdidas:
+            db.execute("UPDATE ai_tasks SET status='failed', error='Gateway reiniciado: tarefa sem pedido gravado', "
+                       "finished_at=? WHERE task_id=?", (time.time(), tid))
+        return voltaram
+
+    def carregar(self, task_id: str) -> Optional[Task]:
+        """A tarefa como está no banco (para quem reconsulta depois que ela saiu da memória ou o Gateway reiniciou)."""
+        r = db.one("SELECT t.*, io.payload, io.meta, io.result FROM ai_tasks t "
+                   "LEFT JOIN ai_task_io io ON io.task_id = t.task_id WHERE t.task_id=?", (task_id,))
+        if not r:
+            return None
+        meta = json.loads(r.get("meta") or "{}")
+        meta.update({k: r[k] for k in ("eval_count", "prompt_eval_count") if r.get(k) is not None})
+        return Task(priority=int(r["priority"] or 4), seq=0, task_id=r["task_id"], app=r["app"],
+                    category=r["category"] or "", title=r["title"] or "", model=r["model"], kind=r["kind"],
+                    payload=json.loads(r["payload"]) if r.get("payload") else {},
+                    created_at=float(r["created_at"] or 0), status=r["status"], started_at=r.get("started_at"),
+                    finished_at=r.get("finished_at"), error=r.get("error"),
+                    result=json.loads(r["result"]) if r.get("result") else None, meta=meta)
     def _start_worker(self):
         self._worker = threading.Thread(target=self._loop, daemon=True, name="gateway-ai-worker")
         self._worker.start()
@@ -147,7 +316,60 @@ class AIQueue:
             self._start_worker()
 
     def _held(self) -> bool:
-        return self._paused or self._frozen
+        return self._paused or self._frozen or self._reservas_pendentes > 0
+
+    # ---------- reservas de memória (trabalho pesado fora da fila) ----------
+    RESERVA_ESPERA_S = 900
+    RESPIRO_S = 45
+
+    def _reservas_ativas(self) -> list[dict]:
+        agora = time.time()
+        with self._lock:
+            for k in [k for k, r in self._reservas.items() if r["ate"] < agora]:
+                audit.record("ai", "mem_lease_expired", app=self._reservas[k]["app"], ref=k)
+                del self._reservas[k]
+            return [dict(r, id=k) for k, r in self._reservas.items()]
+
+    def reservar_memoria(self, app: str, gb: float, label: str = "", ttl_s: float = 1800) -> dict:
+        """A app vai rodar algo pesado fora da fila (ex.: lip-sync em torch/MPS de 11 GB). A fila termina a tarefa
+        atual, não começa outra, tira os modelos da RAM e só volta a carregar modelo que cabe de verdade até a
+        reserva acabar. Foi a falta disto que travou o Mac em 26/11/2026 (Wav2Lip 11 GB + phi4 9 GB)."""
+        import uuid
+        with self._cond:
+            self._reservas_pendentes += 1
+        try:
+            fim = time.time() + self.RESERVA_ESPERA_S
+            while time.time() < fim:
+                with self._lock:
+                    if self._active is None:
+                        break
+                time.sleep(1)
+            with self._lock:
+                ocupado = self._active is not None
+            if ocupado:
+                audit.record("ai", "mem_lease_timeout", app=app, kind=label[:80], status="error")
+                return {"ok": False, "erro": "a fila não terminou a tarefa atual a tempo", "livre_gb": macmem.estado()["livre_gb"]}
+            n = self.evict_all(only_mine=False)
+            rid = uuid.uuid4().hex[:12]
+            with self._lock:
+                self._reservas[rid] = {"app": app, "gb": float(gb), "label": label[:120],
+                                       "ate": time.time() + max(60.0, min(float(ttl_s), 7200.0)), "desde": time.time()}
+            audit.record("ai", "mem_lease", app=app, ref=rid, kind=label[:80], error=f"{gb} GB; ejetados {n}")
+            return {"ok": True, "id": rid, "livre_gb": macmem.estado(max_age_s=0)["livre_gb"], "ejetados": n}
+        finally:
+            with self._cond:
+                self._reservas_pendentes -= 1
+                self._cond.notify_all()
+
+    def liberar_memoria(self, rid: str) -> bool:
+        with self._cond:
+            r = self._reservas.pop(rid, None)
+            self._cond.notify_all()
+        if r:
+            self._respiro_ate = time.time() + self.RESPIRO_S
+            audit.record("ai", "mem_lease_end", app=r["app"], ref=rid, kind=r["label"][:80],
+                         latency_ms=int((time.time() - r["desde"]) * 1000))
+        return r is not None
 
     def ollama_up(self) -> bool:
         try:
@@ -221,43 +443,66 @@ class AIQueue:
     # ---------- enfileirar ----------
     def submit(self, app: dict, *, kind: str, model: str, payload: dict, category: Optional[str] = None,
                title: str = "", priority: Optional[int] = None, auto_lifecycle: bool = False,
-               caller: Optional[str] = None) -> Task:
+               caller: Optional[str] = None, acao: Optional[str] = None) -> Task:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
-        self._check(app, model)
-        if is_heavy(model):
+        self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
+        if kind != "transcribe" and is_heavy(model):
             audit.record("ai", "denied_heavy_model", app=app["name"], target=model, status="denied")
             raise QueueDenied(f"modelo '{model}' excede o teto de {MAX_ALLOWED_MODEL_SIZE_GB} GB do Mac")
+        if kind != "transcribe":
+            recusa = nao_rodam(_ollama_versao(self._http, self.ollama_url)).get(model)
+            if recusa and model not in {m["name"] for m in self.installed_models()}:
+                audit.record("ai", "denied_cannot_run", app=app["name"], target=model, status="denied",
+                             error=recusa["motivo"])
+                raise QueueDenied(f"modelo '{model}' não roda neste Mac: {recusa['motivo']} "
+                                  "(veja GET /v1/ai/nao-rodam antes de escolher modelo)")
         category = (category or app["manifest"].get("ai", {}).get("category") or app["name"]).lower()
         prio = self._priority_for(app, category, priority)
         meta: dict = {"caller": caller} if caller else {}
+        mapa = (app.get("manifest") or {}).get("ai", {}).get("acoes") or {}
+        meta["acao"] = inferir_acao(kind, category, title, mapa, acao, model=model)
         if kind in ("generate", "chat"):
             opts = dict(payload.get("options") or {})
             asked = int(opts.get("num_ctx") or payload.get("num_ctx") or 4096)
             text = payload.get("prompt") or "".join(
                 str(m.get("content", "")) for m in payload.get("messages") or [])
-            ctx_max = self.model_context_max(model) if len(text) > 3 * asked else None
-            opts["num_ctx"] = fit_num_ctx(text, asked, opts.get("num_predict"), model=model, ctx_max=ctx_max)
             opts.setdefault("num_predict", DEFAULT_NUM_PREDICT)
+            need = tokens_precisos(len(text), opts.get("num_predict"), model)
+            ctx_max = self.model_context_max(model) if need > asked else None
+            opts["num_ctx"] = fit_num_ctx(text, asked, opts.get("num_predict"), model=model, ctx_max=ctx_max)
+            if ctx_max and need > int(ctx_max):
+                audit.record("ai", "denied_too_long", app=app["name"], target=model, status="denied",
+                             error=f"~{need} tokens > {ctx_max}")
+                raise PedidoGrandeDemais(
+                    f"pedido de ~{need} tokens (texto + resposta) não cabe no contexto máximo de {ctx_max} do "
+                    f"modelo '{model}': o Ollama cortaria o começo do texto. Encurte o texto ou use outro modelo.")
             payload = {**payload, "options": opts}
             payload.pop("num_ctx", None)
             meta["num_ctx"] = opts["num_ctx"]
             meta["prompt_chars"] = len(text)
-        with self._lock:
-            self._seq += 1
-            t = Task(priority=prio, seq=self._seq, task_id=f"ai_{uuid.uuid4().hex[:12]}", app=app["name"],
-                     category=category, title=(title or "")[:160], model=model, kind=kind, payload=payload,
-                     auto_lifecycle=auto_lifecycle, meta=meta, queued_while_held=self._held())
-            heapq.heappush(self._heap, t)
-            self._tasks[t.task_id] = t
-            self._cond.notify_all()
-        self._ensure_worker()
+        t = Task(priority=prio, seq=0, task_id=f"ai_{uuid.uuid4().hex[:12]}", app=app["name"],
+                 category=category, title=(title or "")[:160], model=model, kind=kind, payload=payload,
+                 auto_lifecycle=auto_lifecycle, meta=meta, queued_while_held=self._held())
+        # O banco é a fonte da verdade (Felipe, 02/12/2026: "qualquer coisa tem que ser registrada no banco"):
+        # grava o pedido inteiro ANTES de entrar na fila da memória; se o Gateway reiniciar, a fila volta do banco.
+        db.garantir_modelo(model)
         db.execute("INSERT INTO ai_tasks(task_id,app,category,title,model,kind,priority,status,created_at,prompt_chars)"
                    " VALUES(?,?,?,?,?,?,?,?,?,?)",
                    (t.task_id, t.app, category, t.title, model, kind, prio, "queued", t.created_at,
                     meta.get("prompt_chars")))
-        audit.record("ai", "queued", app=app["name"], target=model, ref=t.task_id, kind=category)
+        db.execute("INSERT INTO ai_task_io(task_id,payload,meta,auto_lifecycle,gravado_em) VALUES(?,?,?,?,?)",
+                   (t.task_id, json.dumps(payload, ensure_ascii=False, default=str),
+                    json.dumps(meta, ensure_ascii=False, default=str), int(bool(auto_lifecycle)), time.time()))
+        with self._lock:
+            self._seq += 1
+            t.seq = self._seq
+            heapq.heappush(self._heap, t)
+            self._tasks[t.task_id] = t
+            self._cond.notify_all()
+        self._ensure_worker()
+        audit.record("ai", "queued", app=app["name"], target=model, ref=t.task_id, kind=f"{category}:{meta['acao']}")
         return t
 
     def wait(self, task: Task, timeout: float) -> Any:
@@ -397,6 +642,7 @@ class AIQueue:
         return db.query("SELECT app, model, reason, ts FROM ai_pins ORDER BY model")
 
     def pin(self, app: str, model: str, reason: str = "") -> None:
+        db.garantir_modelo(model)
         db.execute("INSERT OR REPLACE INTO ai_pins(app,model,reason,ts) VALUES(?,?,?,?)", (app, model, reason, time.time()))
         audit.record("ai", "model_pinned", app=app, target=model)
 
@@ -418,9 +664,40 @@ class AIQueue:
                     return True, f"em uso na fila ({t.task_id})"
         return False, ""
 
-    def delete_model(self, model: str, exclude_task: Optional[str] = None) -> tuple[bool, str]:
-        prot, why = self.is_protected(model, exclude_task)
+    USO_OUTRA_APP_DIAS = 7
+
+    def usado_por_outra_app(self, model: str, app: str) -> Optional[str]:
+        """Outra app declara o modelo no manifesto ou o usou na fila nos últimos 7 dias? (27/11/2026: a Copa do
+        Falador apagava sobras de prova direto no Ollama e podia levar o phi4 do Investigador.)"""
+        from . import registry
+        nome = model.split(":latest")[0]
+        for a in registry.all_apps():
+            if a.get("name") == app:
+                continue
+            for m in ((a.get("manifest") or {}).get("ai") or {}).get("models") or []:
+                if m != "*" and m.split(":latest")[0] == nome:
+                    return f"declarado por '{a['name']}'"
+        r = db.one("SELECT app FROM ai_tasks WHERE model IN (?, ?) AND app != ? AND created_at > ? LIMIT 1",
+                   (model, nome, app, time.time() - self.USO_OUTRA_APP_DIAS * 86400))
+        return f"usado por '{r['app']}' nos últimos {self.USO_OUTRA_APP_DIAS} dias" if r else None
+
+    def delete_model(self, model: str, exclude_task: Optional[str] = None,
+                     app: Optional[str] = None, forcar: bool = False) -> tuple[bool, str]:
+        """forcar=True (só a faxina de disco, 02/12/2026 — "precisamos ter espaço em disco SEMPRE"): passa por cima de pin
+        e de "usado por outra app", porque o Gateway baixa de novo sob demanda. Nunca apaga core nem o que está na fila."""
+        if forcar:
+            prot, why = self.is_protected(model, exclude_task)
+            if prot and not why.startswith("pin de"):
+                audit.record("ai", "model_delete_denied", app=app, target=model, status="denied", error=why)
+                return False, why
+            prot, why = False, ""
+        else:
+            prot, why = self.is_protected(model, exclude_task)
+        if not prot and app:
+            outra = self.usado_por_outra_app(model, app)
+            prot, why = bool(outra), outra or ""
         if prot:
+            audit.record("ai", "model_delete_denied", app=app, target=model, status="denied", error=why)
             return False, why
         self.evict(model)
         try:
@@ -434,9 +711,24 @@ class AIQueue:
     def pull(self, model: str) -> tuple[bool, str]:
         if is_heavy(model):
             return False, f"'{model}' excede o teto de {MAX_ALLOWED_MODEL_SIZE_GB} GB"
+        recusa = nao_rodam(_ollama_versao(self._http, self.ollama_url)).get(model)
+        if recusa:
+            # antes de chamar a faxina do SSD: a falha é certa e a faxina tiraria modelos à toa
+            return False, f"'{model}' não roda neste Mac: {recusa['motivo']}"
+        # o processo não para por disco: antes de baixar, o faxineiro abre espaço (caches, Drive, modelos parados)
+        from . import disco
+        disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
         free_gb = shutil.disk_usage("/").free / 1024 ** 3
         if free_gb < MIN_FREE_DISK_GB:
-            return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB})"
+            return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
+        self._pulling = True
+        # cada download tem o seu progresso (03/12/2026: dois pulls ao mesmo tempo — um terminava, zerava o campo
+        # e o outro quebrava com "'NoneType' object has no attribute 'update'")
+        prog = {"model": model, "inicio": time.time(), "pct": 0.0, "gb": None, "status": "começando"}
+        self._baixando = prog
+        # todos os downloads em andamento: o painel mostra cada um caindo de paraquedas (não só o último)
+        self.__dict__.setdefault("_baixando_todos", {})[model] = prog
+        audit.record("ai", "model_pull_started", target=model, status="ok")
         try:
             with self._http.stream("POST", f"{self.ollama_url}/api/pull", json={"name": model, "stream": True},
                                    timeout=httpx.Timeout(3600, connect=5)) as r:
@@ -444,13 +736,27 @@ class AIQueue:
                 for line in r.iter_lines():
                     if line:
                         last = json.loads(line)
+                        if last.get("total"):   # para o painel: o modelo "caindo de paraquedas" até a fila
+                            prog.update(pct=round(100 * (last.get("completed") or 0) / last["total"], 1),
+                                                  gb=round(last["total"] / 2**30, 2), status=last.get("status", ""))
                         if last.get("error"):
+                            _lembrar_recusa(model, last["error"], _ollama_versao(self._http, self.ollama_url))
                             return False, last["error"]
                 ok = last.get("status") == "success"
         except Exception as e:
+            _lembrar_recusa(model, str(e), _ollama_versao(self._http, self.ollama_url))
             return False, str(e)
+        finally:
+            if self.__dict__.get("_baixando_todos", {}).get(model) is prog:
+                del self._baixando_todos[model]
+            if self._baixando is prog:        # outro download que começou depois continua aparecendo
+                self._pulling = False
+                self._baixando = None
         audit.record("ai", "model_pulled", target=model, status="ok" if ok else "error")
         return ok, ""
+
+    PULL_TENTATIVAS = 4
+    PULL_ESPERA_S = 15.0
 
     def _ensure_model(self, t: Task) -> str:
         names = {m["name"] for m in self.installed_models()}
@@ -461,7 +767,16 @@ class AIQueue:
         same_base = sorted(n for n in names if n.split(":")[0] == t.model.split(":")[0])
         if ":" not in t.model and same_base:
             return same_base[0]
-        ok, why = self.pull(t.model)
+        # 04/12/2026: o registro do Ollama (R2 da Cloudflare) cai de vez em quando ("connection reset by peer",
+        # "max retries exceeded") e o vídeo do Falador perdia o roteirista/juiz. Erro de rede tenta de novo (o Ollama
+        # continua o download de onde parou); erro de verdade (não existe, versão) falha na hora.
+        for tentativa in range(1, self.PULL_TENTATIVAS + 1):
+            ok, why = self.pull(t.model)
+            if ok or tentativa == self.PULL_TENTATIVAS or not any(p in str(why).lower() for p in _REDE + ("reset",)):
+                break
+            audit.record("ai", "model_pull_retry", target=t.model, status="warn",
+                         error=f"tentativa {tentativa}: {str(why)[:150]}")
+            time.sleep(self.PULL_ESPERA_S * tentativa)
         if not ok:
             raise RuntimeError(f"modelo '{t.model}' não instalado e o download falhou: {why}")
         t.meta["pulled"] = True
@@ -469,6 +784,11 @@ class AIQueue:
 
     # ---------- execução ----------
     def _execute(self, t: Task, model: str) -> Any:
+        if t.kind == "transcribe":
+            from . import whisper
+            out = whisper.transcrever(model, t.payload)
+            t.meta["audio_chars"] = len(out.get("text", ""))
+            return out
         if t.kind == "embed":
             texts = t.payload.get("input") or []
             r = self._http.post(f"{self.ollama_url}/api/embed", json={"model": model, "input": texts}, timeout=300)
@@ -482,23 +802,118 @@ class AIQueue:
                 out.append(fb.json().get("embedding", []))
             return out
         endpoint = "/api/chat" if t.kind == "chat" else "/api/generate"
-        body = {**t.payload, "model": model, "stream": False}
-        r = self._http.post(f"{self.ollama_url}{endpoint}", json=body)
-        if r.status_code == 400 and body.get("format"):
-            err = r.text.lower()
-            if any(k in err for k in ("format", "json", "grammar", "schema", "template")):
-                body.pop("format")
-                r = self._http.post(f"{self.ollama_url}{endpoint}", json=body)
-        if r.status_code >= 400:
-            try:
-                msg = r.json().get("error", r.text)
-            except Exception:
-                msg = r.text
-            raise RuntimeError(f"Ollama {r.status_code} [{model}]: {str(msg)[:300]}")
-        data = r.json()
+        body = {**t.payload, "model": model, "stream": True}
+        data = self._stream(t, endpoint, body, model)
         t.meta["eval_count"] = data.get("eval_count")
         t.meta["prompt_eval_count"] = data.get("prompt_eval_count")
+        ctx = int(((body.get("options") or {}).get("num_ctx")) or 0)
+        lidos = int(data.get("prompt_eval_count") or 0)
+        if ctx and lidos >= ctx * 0.95:
+            # O pedido encheu o contexto: o Ollama cortou o texto e/ou a resposta saiu pela metade. Devolver isso
+            # como sucesso fez o Falador gravar roteiros fora do assunto e JSON vazio (30/11 e 01/12/2026).
+            # (Com cache de prefixo o Ollama conta menos, nunca mais: não há falso positivo.)
+            raise PedidoGrandeDemais(
+                f"o pedido encheu o contexto de {ctx} tokens de '{model}' ({lidos} lidos): o texto foi cortado e a "
+                f"resposta não cabe. Encurte o texto (ex.: tire links) ou use um modelo com contexto maior.")
         return data
+
+    # Falador, 03/12/2026: o Diretor de Animação (P1) esperou 11 min atrás de um julgar de 15 min do Investigador
+    # (P4) e o vídeo caiu no plano B em 6 de 12. Tarefa de fundo (P4/P5) cede a vez a pedido urgente (P0/P1) que
+    # está esperando: o Gateway corta a geração e põe a de fundo de volta na fila. Cada tarefa cede no máximo
+    # CEDER_MAX vezes (não fica sem andar) e só depois de rodar CEDER_APOS_S (não corta o que mal começou).
+    CEDER_FUNDO = 4
+    CEDER_URGENTE = 1
+    CEDER_APOS_S = 30.0
+    CEDER_MAX = 2
+
+    def _deve_ceder(self, t: Task) -> bool:
+        if t.priority < self.CEDER_FUNDO or int(t.meta.get("cedeu", 0)) >= self.CEDER_MAX:
+            return False
+        if not t.started_at or time.time() - t.started_at < self.CEDER_APOS_S:
+            return False
+        with self._lock:
+            return any(q.status == "queued" and q.priority <= self.CEDER_URGENTE for q in self._heap)
+
+    def _stream(self, t: Task, endpoint: str, body: dict, model: str) -> dict:
+        """Chama o Ollama em streaming e monta a MESMA resposta do modo sem streaming. Enquanto gera, guarda só em
+        memória o fim do texto (para o painel admin mostrar o que o modelo está fazendo). Nada disso é persistido."""
+        url = f"{self.ollama_url}{endpoint}"
+        for tentativa in (1, 2):
+            with self._http.stream("POST", url, json=body) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    err = r.text
+                    if r.status_code == 400 and body.get("format") and tentativa == 1 and any(
+                            k in err.lower() for k in ("format", "json", "grammar", "schema", "template")):
+                        body = {k: v for k, v in body.items() if k != "format"}
+                        continue
+                    try:
+                        msg = json.loads(err).get("error", err)
+                    except Exception:
+                        msg = err
+                    raise RuntimeError(f"Ollama {r.status_code} [{model}]: {str(msg)[:300]}")
+                partes: list[str] = []
+                pensou: list[str] = []
+                tools: list = []
+                final: dict = {}
+                n = 0
+                for linha in r.iter_lines():
+                    if self._deve_ceder(t):
+                        raise Interrompida(t.task_id)   # fechar o stream faz o Ollama parar de gerar
+                    if not linha:
+                        continue
+                    ch = json.loads(linha)
+                    if ch.get("error"):
+                        raise RuntimeError(f"Ollama [{model}]: {str(ch['error'])[:300]}")
+                    if t.kind == "chat":
+                        msg = ch.get("message") or {}
+                        partes.append(msg.get("content") or "")
+                        if msg.get("thinking"):
+                            pensou.append(msg["thinking"])
+                        if msg.get("tool_calls"):
+                            tools.extend(msg["tool_calls"])
+                    else:
+                        partes.append(ch.get("response") or "")
+                        if ch.get("thinking"):
+                            pensou.append(ch["thinking"])
+                    n += 1
+                    final = ch
+                    if n % 3 == 0 or ch.get("done"):
+                        texto = "".join(partes)
+                        self._aovivo = {"task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
+                                        "tail": texto[-1500:], "chars": len(texto), "pedacos": n,
+                                        "pensando": ("".join(pensou))[-300:] if pensou and not texto else "",
+                                        "inicio": t.started_at, "ts": time.time()}
+                texto = "".join(partes)
+                out = {k: v for k, v in final.items() if k not in ("response", "message", "thinking")}
+                if t.kind == "chat":
+                    m = {"role": "assistant", "content": texto}
+                    if pensou:
+                        m["thinking"] = "".join(pensou)
+                    if tools:
+                        m["tool_calls"] = tools
+                    out["message"] = m
+                else:
+                    out["response"] = texto
+                    if pensou:
+                        out["thinking"] = "".join(pensou)
+                out.setdefault("done", True)
+                return out
+        raise RuntimeError(f"Ollama [{model}]: sem resposta")
+
+    def ao_vivo(self) -> Optional[dict]:
+        """O que a tarefa ativa está gerando agora (só memória, só para o painel admin)."""
+        with self._lock:
+            ativo = self._active
+        av = getattr(self, "_aovivo", None)
+        if not ativo or not av or av.get("task_id") != ativo.task_id:
+            if ativo and ativo.kind == "embed":
+                textos = ativo.payload.get("input") or []
+                return {"task_id": ativo.task_id, "app": ativo.app, "model": ativo.model, "acao": ativo.meta.get("acao"),
+                        "entradas": [str(x)[:90] for x in textos[:8]], "total": len(textos)}
+            return {"task_id": ativo.task_id, "app": ativo.app, "model": ativo.model, "acao": ativo.meta.get("acao"),
+                    "tail": "", "chars": 0, "pedacos": 0} if ativo else None
+        return av
 
     def _loop(self):
         while True:
@@ -515,50 +930,198 @@ class AIQueue:
                 db.execute("UPDATE ai_tasks SET status='running', started_at=? WHERE task_id=?", (t.started_at, t.task_id))
                 model = t.model
                 exc: Optional[BaseException] = None
+                devolver = False
                 try:
                     if self._last_model and self._last_model != t.model:
                         self.evict_all(only_mine=not self.exclusive_ollama)
-                    model = self._ensure_model(t)
+                    # transcrição roda no Whisper (MLX), não no Ollama: não há modelo do Ollama para garantir
+                    model = t.model if t.kind == "transcribe" else self._ensure_model(t)
+                    if macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
+                        self._guardar_memoria(t, model)
                     self._last_model = model
                     self._mine.add(model)
                     t.result = self._execute(t, model)
                     t.status = "completed"
+                except Interrompida:
+                    devolver = True
                 except Exception as e:  # noqa: BLE001
                     t.status = "failed"
                     t.error = str(e)[:500]
                     exc = e
                 finally:
-                    t.finished_at = time.time()
-                    try:
-                        self._persist(t)
-                        audit.record("ai", "executed" if t.status == "completed" else "failed", app=t.app,
-                                     target=model, ref=t.task_id, kind=t.category, status=t.status,
-                                     error=t.error, latency_ms=int((t.finished_at - t.started_at) * 1000))
-                    finally:
-                        # quem espera é liberado já com a tarefa gravada; ejetar/apagar modelo vem depois
-                        if not t.future.done():
-                            if exc is None:
-                                t.future.set_result(t.result)
-                            else:
-                                t.future.set_exception(exc)
-                    self._after(t, model)
-                    with self._lock:
-                        self._active = None
-                        self._last_progress = time.time()
-                    self._gc()
+                    if devolver:
+                        self._devolver(t, model)
+                    else:
+                        t.finished_at = time.time()
+                        try:
+                            self._persist(t)
+                            audit.record("ai", "executed" if t.status == "completed" else "failed", app=t.app,
+                                         target=model, ref=t.task_id, kind=f"{t.category}:{t.meta.get('acao', 'pensar')}", status=t.status,
+                                         error=t.error, latency_ms=int((t.finished_at - t.started_at) * 1000))
+                        finally:
+                            # quem espera é liberado já com a tarefa gravada; ejetar/apagar modelo vem depois
+                            if not t.future.done():
+                                if exc is None:
+                                    t.future.set_result(t.result)
+                                else:
+                                    t.future.set_exception(exc)
+                        self._aovivo = None
+                        self._after(t, model)
+                        with self._lock:
+                            self._active = None
+                            self._last_progress = time.time()
+                        self._gc()
             except Exception:  # noqa: BLE001
                 log.exception("erro no loop da fila")
                 time.sleep(1)
 
+    def _devolver(self, t: Task, model: str) -> None:
+        """Tarefa que cedeu a vez volta para a fila com a mesma prioridade e ordem; quem chamou continua esperando."""
+        t.meta["cedeu"] = int(t.meta.get("cedeu", 0)) + 1
+        rodou = int(time.time() - (t.started_at or time.time()))
+        t.status, t.started_at = "queued", None
+        db.execute("UPDATE ai_tasks SET status='queued', started_at=NULL WHERE task_id=?", (t.task_id,))
+        audit.record("ai", "cedeu_a_vez", app=t.app, target=model, ref=t.task_id, kind=t.category,
+                     error=f"rodou {rodou}s; volta para a fila ({t.meta['cedeu']}/{self.CEDER_MAX})")
+        self._aovivo = None
+        with self._cond:
+            heapq.heappush(self._heap, t)         # antes do _after: na fila, o modelo dela não sai do disco
+            self._active = None
+            self._last_progress = time.time()
+            self._cond.notify_all()
+        self._after(t, model)
+
+    # ---------- guardião de memória do Mac ----------
+    GUARDA_ESPERA_S = 90
+
+    @staticmethod
+    def teto_ctx(disco_gb: float) -> Optional[int]:
+        """Contexto máximo para o modelo caber inteiro na GPU deste Mac (16 GB). Em 27/11/2026 o phi4 (9 GB) com
+        num_ctx 16384 ocupou 14.4 GB, 2.6 GB foram para a CPU e cada tarefa levou 75-90 min, parando a fila toda."""
+        if disco_gb >= 8:
+            return 4096
+        if disco_gb >= 6:
+            return 8192
+        return None
+
+    def _guardar_memoria(self, t: Task, model: str) -> None:
+        """Antes de carregar um modelo: se não cabe na RAM, ejeta os outros, espera e, no limite, recusa."""
+        if t.kind != "transcribe":
+            opts0 = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else None
+            disco0 = next((m["size_gb"] for m in self.installed_models() if m["name"] == model), 0.0)
+            teto = self.teto_ctx(disco0)
+            if opts0 is not None and teto and int(opts0.get("num_ctx") or 0) > teto:
+                # Só reduz até onde o pedido ainda cabe. Antes cortava para o teto sempre, e o Ollama descartava o
+                # começo do texto (roteiros do Falador fora do assunto, 30/11/2026).
+                need = tokens_precisos(int(t.meta.get("prompt_chars") or 0), opts0.get("num_predict"), model)
+                alvo = teto if need <= teto else next((s_ for s_ in NUM_CTX_STEPS if s_ >= need), need)
+                if alvo > TETO_GRANDE_MAX:
+                    raise PedidoGrandeDemais(
+                        f"pedido de ~{need} tokens não cabe em '{model}' na GPU (máximo {TETO_GRANDE_MAX} para modelo "
+                        f"grande); encurte o texto ou use um modelo menor")
+                opts0["num_ctx"] = min(int(opts0["num_ctx"]), alvo)
+                t.meta["num_ctx"] = opts0["num_ctx"]
+                t.meta["memoria"] = f"num_ctx {opts0['num_ctx']} (modelo grande, para caber na GPU)"
+        carregados = self.loaded_models()
+        if any(m["name"] == model for m in carregados) and not self._reservas_ativas():
+            return
+        if t.kind == "transcribe":
+            precisa = 2.5   # Whisper large (MLX)
+        else:
+            disco = next((m["size_gb"] for m in self.installed_models() if m["name"] == model), 0.0)
+            precisa = disco * 1.2 + 0.5  # pesos + KV cache + folga
+        if self._reservas_ativas():
+            self._esperar_reserva(t, model, precisa)
+            return
+        # respiro: logo depois de um render/lip-sync a memória ainda está voltando para o macOS. Carregar já deixava
+        # a pressão crítica por alguns segundos (26/11: 17:04, 19:30, 21:45). Espera até caber de verdade.
+        while time.time() < self._respiro_ate:
+            ok, e = macmem.cabe(precisa)
+            if ok and e["nivel"] < macmem.AVISO:
+                break
+            t.meta["memoria"] = "respiro depois da reserva"
+            time.sleep(2)
+        opts = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else None
+        e = macmem.estado(max_age_s=0)
+        if opts and e["nivel"] >= macmem.AVISO and int(opts.get("num_ctx") or 0) > 8192:
+            opts["num_ctx"] = 8192
+            t.meta["num_ctx"] = 8192
+            t.meta["memoria"] = "num_ctx reduzido (pressão de memória)"
+        ok, e = macmem.cabe(precisa, sum(m["size_vram_gb"] for m in carregados))
+        if ok and e["nivel"] < macmem.AVISO:
+            return
+        if carregados:
+            self.evict_all(only_mine=not self.exclusive_ollama)
+        fim = time.time() + self.GUARDA_ESPERA_S
+        while True:
+            ok, e = macmem.cabe(precisa)
+            # pressão normal: o macOS ainda recupera memória comprimida/inativa — pode carregar, mas só com
+            # pelo menos metade do modelo livre de verdade (em 26/11 a pressão "normal" piscou e o phi4 entrou
+            # com 0.9 GB livres em cima de um Wav2Lip de 11 GB: o Mac travou)
+            if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+                return
+            if time.time() > fim:
+                break
+            time.sleep(5)
+        # aviso (não crítico) e cabe pelo menos boa parte: carrega com contexto mínimo em vez de parar o trabalho
+        if e["nivel"] < macmem.CRITICO and e["livre_gb"] >= precisa * 0.6:
+            if opts is not None:
+                opts["num_ctx"] = min(int(opts.get("num_ctx") or 4096), 4096)
+                t.meta["num_ctx"] = opts["num_ctx"]
+            t.meta["memoria"] = "carregado sob aviso com num_ctx 4096"
+            return
+        audit.record("ai", "denied_memory", app=t.app, target=model, ref=t.task_id, status="denied",
+                     error=f"livre {e['livre_gb']} GB, precisa ~{precisa:.1f} GB, pressão {e['nome']}")
+        raise RuntimeError(f"memória do Mac insuficiente para {model} (livre {e['livre_gb']} GB, "
+                           f"precisa ~{precisa:.1f} GB, pressão {e['nome']}); tente de novo mais tarde")
+
+    def _esperar_reserva(self, t: Task, model: str, precisa: float) -> None:
+        """Alguém reservou a memória (render pesado): só carrega o que cabe de verdade; senão espera a reserva acabar."""
+        t.meta["memoria"] = "esperando reserva de memória"
+        while self._reservas_ativas():
+            ok, e = macmem.cabe(precisa)
+            if ok and e["nivel"] < macmem.AVISO:
+                t.meta["memoria"] = "carregado durante reserva (cabia)"
+                return
+            if t.status == "cancelled":
+                raise RuntimeError("cancelada")
+            time.sleep(3)
+        t.meta["memoria"] = "carregado após a reserva"
+
+    def aliviar_memoria(self) -> int:
+        """Pressão alta e fila ociosa: tira modelos da RAM."""
+        with self._lock:
+            ocupado = self._active is not None
+        return 0 if ocupado else self.evict_all(only_mine=not self.exclusive_ollama)
+
     def _after(self, t: Task, model: str):
         action = "mantido"
         try:
-            if self.evict_after_task and t.kind != "embed":
+            if t.kind == "transcribe":
+                t.meta["lifecycle_action"] = "whisper (fora do Ollama)"
+                return
+            alta = macmem.ativo() and macmem.estado()["nivel"] >= macmem.AVISO and not any(q.status == "queued" for q in self._heap)
+            # nenhum modelo fica na memória depois de usado, nem o de embedding (Felipe, 03/12/2026); só fica se a
+            # PRÓXIMA tarefa da fila já é dele (não descarrega e recarrega o mesmo modelo à toa)
+            proximo_igual = any(q.status == "queued" and q.model == t.model for q in self._heap)
+            if (self.evict_after_task and not proximo_igual) or alta:
+                if alta:
+                    action = "ejetado (pressão de memória)"
+                elif action == "mantido":
+                    action = "ejetado"
                 if self.evict(model):
                     self._mine.discard(model)
+            elif proximo_igual:
+                action = "mantido (a próxima tarefa usa o mesmo modelo)"
             if t.auto_lifecycle:
                 ok, why = self.delete_model(model, exclude_task=t.task_id)
                 action = "baixado, usado e apagado" if ok else f"protegido ({why})"
+            elif not proximo_igual and t.kind != "transcribe":
+                from . import disco
+                # menos de 150 GB livres: o de garimpo/teste usou, sai do disco; produção e reservado ficam (03/12/2026)
+                if disco.pode_apagar_depois_de_usar(model, self):
+                    ok, why = self.delete_model(model, exclude_task=t.task_id, forcar=True)
+                    action = (f"{action}; apagado do disco" if ok else f"{action}; fica no disco ({why})")
         except Exception as e:  # noqa: BLE001
             action = f"aviso ({e})"
         t.meta["lifecycle_action"] = action
@@ -569,6 +1132,13 @@ class AIQueue:
                    " prompt_eval_count=? WHERE task_id=?",
                    (t.status, t.error, t.started_at, t.finished_at, dur, t.meta.get("eval_count"),
                     t.meta.get("prompt_eval_count"), t.task_id))
+        if t.status == "completed" and t.result is not None:
+            res = t.result
+            if isinstance(res, dict):
+                res = {k: v for k, v in res.items() if k != "context"}   # 'context' são só tokens internos do Ollama
+            db.execute("UPDATE ai_task_io SET result=?, meta=? WHERE task_id=?",
+                       (json.dumps(res, ensure_ascii=False, default=str),
+                        json.dumps(t.meta, ensure_ascii=False, default=str), t.task_id))
 
     def _gc(self):
         cutoff = time.time() - RESULT_TTL_S
@@ -591,10 +1161,15 @@ class AIQueue:
             by_app[q["app"]] = by_app.get(q["app"], 0) + 1
         return {
             "paused": self._paused, "vram_frozen": self._frozen, "held": self._held(),
+            "reservas_memoria": [{k: v for k, v in r.items() if k != "ate"} | {"restam_s": int(r["ate"] - time.time())}
+                                 for r in self._reservas_ativas()],
             "ollama_closed_by_pause": self._ollama_closed, "ollama_online": self.ollama_up(),
             "active": active, "waiting": len(queue), "waiting_by_app": by_app, "queue": queue,
             "stuck": stuck, "category_priorities": dict(self.category_priorities),
             "last_model": self._last_model, "evict_after_task": self.evict_after_task,
+            "memoria": macmem.estado(),
+            "baixando": dict(getattr(self, "_baixando", None) or {}) or None,
+            "baixando_todos": [dict(p) for p in list(self.__dict__.get("_baixando_todos", {}).values())],
         }
 
     def history(self, limit: int = 50, app: Optional[str] = None) -> list[dict]:
@@ -604,16 +1179,19 @@ class AIQueue:
 
     def metrics(self, since_s: float = 86400) -> dict:
         since = time.time() - since_s
+        ok_ = "SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END)"
+        falha = "SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END)"
         by_model = db.query(
-            "SELECT model, COUNT(*) n, SUM(status='completed') ok, SUM(status='failed') failed, "
-            "ROUND(AVG(duration_s),2) avg_s, SUM(eval_count) out_tokens FROM ai_tasks WHERE created_at>=? "
-            "GROUP BY model ORDER BY n DESC", (since,))
+            f"SELECT model, COUNT(*) n, {ok_} ok, {falha} failed, "
+            "ROUND(CAST(AVG(duration_s) AS NUMERIC),2) avg_s, SUM(eval_count) out_tokens FROM ai_tasks "
+            "WHERE created_at>=? GROUP BY model ORDER BY n DESC", (since,))
         by_app = db.query(
-            "SELECT app, COUNT(*) n, SUM(status='completed') ok, ROUND(SUM(duration_s),1) busy_s "
+            f"SELECT app, COUNT(*) n, {ok_} ok, ROUND(CAST(SUM(duration_s) AS NUMERIC),1) busy_s "
             "FROM ai_tasks WHERE created_at>=? GROUP BY app ORDER BY n DESC", (since,))
         ext = db.query(
             "SELECT app, provider, model, COUNT(*) n, SUM(input_tokens) in_tok, SUM(output_tokens) out_tok, "
-            "ROUND(SUM(cost_usd),4) cost FROM ai_usage WHERE ts>=? GROUP BY app, provider, model", (since,))
+            "ROUND(CAST(SUM(cost_usd) AS NUMERIC),4) cost FROM ai_usage WHERE ts>=? GROUP BY app, provider, model",
+            (since,))
         return {"by_model": by_model, "by_app": by_app, "external": ext}
 
     # ---------- provedores externos ----------

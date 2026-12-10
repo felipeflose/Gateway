@@ -168,6 +168,148 @@ def sent(*, app: str, action: str, to: str, message_id: Optional[str], ok: bool,
         idem_put(app, f"wa:{client_ref}", {"message_id": message_id, "to": to})
 
 
+# ---------- envio (com fila de saída) ----------
+# Fila de saída (02/12/2026, Felipe: "você precisa dar as ferramentas para o gateway"). Com {"fila": true} no pedido,
+# o envio que não sai porque o WhatsApp está fora (ou porque a ponte falhou de forma certa) fica guardado em wa_outbox
+# e o Gateway manda sozinho quando o WhatsApp volta. Nunca repete o que pode ter saído (timeout = "incerto").
+OUTBOX_PRAZO_S = 48 * 3600
+_outbox_wake = threading.Event()
+
+
+def _trazer_arquivo(path: str) -> None:
+    """Lê o arquivo inteiro antes de mandar: arquivo do Google Drive que está só na nuvem faz a ponte (Node) falhar
+    com 'Unknown system error -11' (01/12/2026). Ler daqui faz o Drive baixá-lo."""
+    try:
+        with open(path, "rb") as f:
+            while f.read(1 << 20):
+                pass
+    except OSError as e:
+        log.warning("não consegui ler %s antes de enviar: %s", os.path.basename(path), e)
+
+
+def _enfileirar(app: str, kind: str, body: dict, erro: str) -> dict:
+    ref = body.get("client_ref")
+    if ref:
+        prev = db.one("SELECT envio_id FROM wa_outbox WHERE app=? AND client_ref=? AND status='pendente'", (app, ref))
+        if prev:
+            return {"ok": True, "enfileirado": True, "envio_id": prev["envio_id"], "motivo": erro}
+    envio_id = "out_" + uuid.uuid4().hex[:12]
+    t = time.time()
+    corpo = {k: v for k, v in body.items() if k != "fila"}
+    db.execute("INSERT INTO wa_outbox(envio_id, app, kind, body, client_ref, status, attempts, next_at, last_error,"
+               " created_at, updated_at) VALUES(?,?,?,?,?,'pendente',0,?,?,?,?)",
+               (envio_id, app, kind, json.dumps(corpo, ensure_ascii=False), ref, t, erro[:300], t, t))
+    audit.record("whatsapp", "outbox_queued", app=app, direction="out", kind=kind, ref=envio_id, error=erro[:200])
+    return {"ok": True, "enfileirado": True, "envio_id": envio_id, "motivo": erro}
+
+
+def enviar(a: dict, kind: str, body: dict) -> tuple[int, dict]:
+    """Envio de uma app (texto, vídeo ou documento). Devolve (http_status, corpo)."""
+    fila = bool(body.get("fila"))
+    st = sidecar_status()
+    if not st.get("connected"):
+        erro = f"WhatsApp não conectado ({st.get('status')})"
+        if fila:
+            prev = audit_prev(a["name"], body.get("client_ref"))
+            if prev:
+                return 200, {"ok": True, "duplicate": True, "app": a["name"], "previous": prev}
+            return 202, _enfileirar(a["name"], kind, body, erro)
+        return 503, {"ok": False, "error": erro}
+    file_path = body.get("video_path") or body.get("file_path")
+    code, res = authorize_app(a, action=kind, to=body.get("to"), file_path=file_path,
+                              self_jid=st.get("self_jid"), self_lid=st.get("self_lid"),
+                              client_ref=body.get("client_ref"))
+    if code != 200 or res.get("duplicate"):
+        return code, res
+    if file_path:
+        _trazer_arquivo(file_path)
+    t0 = time.time()
+    corpo = {k: v for k, v in body.items() if k != "fila"}
+    r = sidecar("POST", "/internal/send", json={**corpo, "app": a["name"], "to": res["to"], "kind": kind},
+                timeout=900)
+    data = r.json()
+    ok = r.status_code == 200 and bool(data.get("ok"))
+    sent(app=a["name"], action=kind, to=res["to"], message_id=data.get("message_id"), ok=ok, error=data.get("error"),
+         bytes_=data.get("bytes"), latency_ms=int((time.time() - t0) * 1000), client_ref=body.get("client_ref"))
+    if not ok and fila:
+        return 202, _enfileirar(a["name"], kind, body, str(data.get("error") or f"HTTP {r.status_code}"))
+    return r.status_code, data
+
+
+def audit_prev(app: str, client_ref: Optional[str]) -> Optional[dict]:
+    if not client_ref:
+        return None
+    from .audit import idem_get
+    return idem_get(app, f"wa:{client_ref}")
+
+
+def enviar_pendentes(limit: int = 10) -> int:
+    """Manda o que está na fila de saída, se o WhatsApp estiver conectado. Devolve quantos saíram."""
+    if not sidecar_status().get("connected"):
+        return 0
+    feitos = 0
+    rows = db.query("SELECT * FROM wa_outbox WHERE status='pendente' AND next_at<=? ORDER BY created_at LIMIT ?",
+                    (time.time(), limit))
+    for row in rows:
+        t = time.time()
+        app = registry.get(row["app"])
+        if not app or app.get("status") != "active":
+            db.execute("UPDATE wa_outbox SET status='morto', last_error=?, updated_at=? WHERE envio_id=?",
+                       ("app removida ou bloqueada", t, row["envio_id"]))
+            continue
+        body = json.loads(row["body"])
+        try:
+            code, res = enviar(app, row["kind"], body)          # sem "fila": falha aqui não enfileira de novo
+        except Exception as e:  # noqa: BLE001  timeout: pode ter saído, não repete
+            db.execute("UPDATE wa_outbox SET status='incerto', attempts=attempts+1, last_error=?, updated_at=? "
+                       "WHERE envio_id=?", (str(e)[:300], t, row["envio_id"]))
+            audit.record("whatsapp", "outbox_uncertain", app=row["app"], ref=row["envio_id"], status="error",
+                         error=str(e)[:200])
+            notify_admin(f"⚠️ Envio da app *{row['app']}* ficou incerto ({e}); não será repetido. "
+                         f"Confira no grupo se chegou.", key=f"outbox-incerto:{row['app']}")
+            continue
+        if code == 200 and res.get("ok"):
+            db.execute("UPDATE wa_outbox SET status='enviado', attempts=attempts+1, message_id=?, last_error=NULL, "
+                       "updated_at=? WHERE envio_id=?",
+                       (res.get("message_id") or (res.get("previous") or {}).get("message_id"), t, row["envio_id"]))
+            audit.record("whatsapp", "outbox_sent", app=row["app"], ref=row["envio_id"], kind=row["kind"])
+            feitos += 1
+            continue
+        erro = str(res.get("error") or f"HTTP {code}")
+        if t - row["created_at"] > OUTBOX_PRAZO_S or code in (401, 403):
+            db.execute("UPDATE wa_outbox SET status='morto', attempts=attempts+1, last_error=?, updated_at=? "
+                       "WHERE envio_id=?", (erro[:300], t, row["envio_id"]))
+            audit.record("whatsapp", "outbox_dead", app=row["app"], ref=row["envio_id"], status="error", error=erro)
+            notify_admin(f"⚠️ Envio da app *{row['app']}* não saiu em {int(OUTBOX_PRAZO_S / 3600)} h ({erro}). "
+                         f"Desisti; reenvie pelo painel.", key=f"outbox-morto:{row['app']}")
+        else:
+            espera = min(60 * 2 ** row["attempts"], 1800)
+            db.execute("UPDATE wa_outbox SET attempts=attempts+1, next_at=?, last_error=?, updated_at=? "
+                       "WHERE envio_id=?", (t + espera, erro[:300], t, row["envio_id"]))
+    return feitos
+
+
+def outbox_resumo() -> dict:
+    return {"contagem": db.query("SELECT app, status, COUNT(*) n FROM wa_outbox GROUP BY app, status"),
+            "abertos": db.query("SELECT envio_id, app, kind, status, attempts, last_error, created_at, updated_at "
+                                "FROM wa_outbox WHERE status IN ('pendente','incerto','morto') "
+                                "ORDER BY updated_at DESC LIMIT 50")}
+
+
+def _outbox_loop():
+    while True:
+        try:
+            enviar_pendentes()
+        except Exception:  # noqa: BLE001
+            log.exception("erro na fila de saída do WhatsApp")
+        _outbox_wake.wait(30)
+        _outbox_wake.clear()
+
+
+def start_outbox_worker() -> None:
+    threading.Thread(target=_outbox_loop, daemon=True, name="gateway-wa-outbox").start()
+
+
 # ---------- recebimento ----------
 
 def unwrap(message: dict) -> dict:
@@ -204,13 +346,25 @@ def receivers(chat_jid: str, self_ids: set[str]) -> list[dict]:
     return out
 
 
+def _recente(ts, dias: float = 3) -> bool:
+    """messageTimestamp vem como número, texto ou Long do protobuf ({"low": …, "high": …})."""
+    try:
+        if isinstance(ts, dict):
+            ts = (int(ts.get("high") or 0) << 32) + (int(ts.get("low") or 0) & 0xFFFFFFFF)
+        return float(ts) >= time.time() - dias * 86400
+    except (TypeError, ValueError):
+        return False
+
+
 def inbound(raw: dict, *, upsert_type: str, self_jid: Optional[str] = None, self_lid: Optional[str] = None) -> dict:
-    """Uma mensagem vinda do sidecar. Só 'notify' é repassada; o resto (histórico, append) é ignorado."""
+    """Uma mensagem vinda do sidecar. 'notify' é repassada. 'append' também, se for recente (até 3 dias): é como o
+    WhatsApp entrega o que chegou enquanto o socket estava fora ou "surdo" (29/11/2026: 73 mensagens, entre elas os
+    vídeos do Felipe, vieram assim e eram descartadas). Histórico antigo continua ignorado; a deduplicação por id vale."""
     key = raw.get("key") or {}
     mid, chat = key.get("id"), key.get("remoteJid")
     if not mid or not chat or chat == "status@broadcast":
         return {"routed": 0, "skipped": "sem id/chat ou status"}
-    if upsert_type != "notify":
+    if upsert_type != "notify" and not (upsert_type == "append" and _recente(raw.get("messageTimestamp"))):
         return {"routed": 0, "skipped": f"upsert {upsert_type}"}
     if db.one("SELECT 1 FROM wa_sent_ids WHERE message_id=?", (mid,)):
         return {"routed": 0, "skipped": "eco de mensagem enviada pelo gateway"}
@@ -223,7 +377,7 @@ def inbound(raw: dict, *, upsert_type: str, self_jid: Optional[str] = None, self
     if not apps:
         day = time.strftime("%Y-%m-%d")
         db.execute("INSERT INTO wa_unrouted_daily(day,chat_jid,n) VALUES(?,?,1) "
-                   "ON CONFLICT(day,chat_jid) DO UPDATE SET n=n+1", (day, chat))
+                   "ON CONFLICT(day,chat_jid) DO UPDATE SET n=wa_unrouted_daily.n+1", (day, chat))
         return {"routed": 0}
     if any(k in message for k in MEDIA_KEYS):
         db.execute("INSERT OR REPLACE INTO wa_media_cache(message_id, chat_jid, raw, ts) VALUES(?,?,?,?)",

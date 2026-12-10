@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gateway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Caveat:wght@700&family=Baloo+2:wght@600;800&family=Bebas+Neue&family=Fredoka:wght@600&family=Inter:wght@400;800;900&family=JetBrains+Mono&family=M+PLUS+Rounded+1c:wght@800&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--muted:#667085;--line:#e4e7ec;--accent:#2563eb;--ok:#12805c;--warn:#b54708;--bad:#c01048;--chip:#eef2f6}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1115;--card:#171a21;--fg:#e8eaee;--muted:#98a2b3;--line:#2a2f3a;--accent:#60a5fa;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185;--chip:#222733}}
@@ -29,6 +31,7 @@ td.cmd{max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)}
 #login{max-width:380px;margin:12vh auto}#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;display:none;z-index:9;max-width:90vw}
 .kpis{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}.kpi{flex:1 1 150px}.kpi .v{font-size:20px;font-weight:600}
+
 @media (max-width:640px){td.cmd{max-width:180px}header{gap:6px}}
 </style>
 </head>
@@ -50,7 +53,7 @@ input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-ra
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["modelos","Modelos"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["audit","Auditoria"]];
+const TABS=[["overview","Visão geral"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["esteira","Esteira SDLC"],["modelos","Modelos"],["disco","Disco"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["jira","Jira"],["audit","Auditoria"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1);let timer=null;
 const $=s=>document.querySelector(s);
@@ -71,12 +74,57 @@ async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p clas
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
+ const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
+ const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
+ if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-anim" class="card" style="margin-bottom:12px"></div><div id="esteira-rest"></div>';montarEsteira(v.querySelector("#esteira-anim"))}
+ v.querySelector("#esteira-rest").innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
+ <div class="card kpi"><div class="muted small">Cards aprovados</div><div class="v">${pc(m.cards_aprovados_pct)} <span class="muted small">de ${m.cards??0}</span></div></div>
+ <div class="card kpi"><div class="muted small">Na primeira volta</div><div class="v">${pc(m.cards_primeira_volta_pct)}</div></div>
+ <div class="card kpi"><div class="muted small">Tempo médio por card</div><div class="v">${m.cards_minutos_medio??"-"} min</div></div>
+ <div class="card kpi"><div class="muted small">Partes ok</div><div class="v">${pc(m.partes_ok_pct)} <span class="muted small">de ${m.partes??0}</span></div></div>
+ <div class="card kpi"><div class="muted small">Falhas: modelo · Claude</div><div class="v">${m.falhas_modelo??0} · ${m.falhas_claude??0} <span class="muted small">${m.falhas_abertas??0} em aberto</span></div></div>
+ <div class="card kpi"><div class="muted small">ROI da esteira</div><div class="v">${(m.roi||{}).pct_tempo_em_falha??0}% do tempo em falha, ${(m.roi||{}).minutos_modelo??0} minutos de modelo, ${(m.roi||{}).partes_do_modelo??0} do modelo · ${(m.roi||{}).partes_copiadas??0} copiadas</div></div></div>
+ <div class="card"><h3>Demandas <span class="muted small">escolhido: ${esc(u.escolhido||"nenhum")}</span></h3><table><tr><th>Card</th><th>App</th><th>Situação</th></tr>${(u.demandas||[]).map(x=>`<tr><td><a href="https://feelipflose.atlassian.net/browse/${esc(x.key)}" target="_blank">${esc(x.key)}</a></td><td>${esc(x.app)}</td><td>${esc(x.situacao)}</td></tr>`).join("")||'<tr><td colspan="3" class="muted">Nenhuma demanda na última rodada.</td></tr>'}</table></div>
+ <div class="card" style="margin-top:10px"><h3>Modelos trabalhando (${rod.length} rodando · ${esp.length} esperando)</h3>${[...rod,...esp].map(t=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><div><b>${esc(t.model)}</b> <span class="muted small">${t.status==="running"?"rodando há "+ago(t.started_at):"entrou "+ago(t.created_at)}</span></div></div>`).join("")||'<span class="muted">nada</span>'}</div>
+ <div class="grid" style="margin-top:10px"><div class="card"><h3>Execuções</h3><table><tr><th>Card</th><th>App</th><th>Status</th><th>Voltas</th><th>Motivo</th><th></th></tr>${d.execucoes.slice().reverse().map(e=>`<tr><td>${esc(e.key)}</td><td>${esc(e.app)}</td><td><span class="chip" style="color:${cor[e.status]||"var(--muted)"}">${esc(e.status)}</span></td><td>${esc(e.voltas)}</td><td class="small">${esc(e.motivo)}</td><td>${e.status==="aprovado"?`<button class="primary small" onclick="act('Aplicar ${esc(e.key)}',()=>post('/v1/admin/sdlc/${esc(e.key)}/aplicar'))">aplicar</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">Nenhuma execução ainda.</td></tr>'}</table></div>
+<div class="card"><h3>Modelo × estilo da spec</h3><table><tr><th>Modelo</th><th>Estilo</th><th>Rodadas</th><th>Passou (%)</th><th>Na primeira volta (%)</th><th>Minutos</th></tr>${Object.entries((m.modelo_estilo||{})).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${esc(n.estilo)}</td><td>${n.rodadas}</td><td>${n.ok_pct.toFixed(2)}%</td><td>${n.primeira_volta_pct.toFixed(2)}%</td><td>${n.minutos}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">nada ainda</td></tr>'}</table></div>
+<div class="card"><h3>Perfil de cada modelo</h3><table><tr><th>Modelo</th><th>Avisos</th></tr>${Object.entries((d.perfis||{})).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n.avisos.map(a=>`<div>${esc(a.texto)}</div><div class="muted small">${esc(a.prova)}</div>`).join("")}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
+<div class="card">
+    <h2>Nota da esteira</h2>
+    <p>Valor: ${(m.nota||{}).valor || '-'}</p>
+    <p>Pior: ${(m.nota||{}).pior || '-'}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Nome</th>
+                <th>Valor</th>
+                <th>Meta</th>
+                <th>Nota</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            ${((m.nota||{}).itens||[]).map(item => `
+                <tr>
+                    <td>${item.nome}</td>
+                    <td>${item.valor}</td>
+                    <td>${item.meta}</td>
+                    <td>${item.nota}</td>
+                    <td>${dot(item.ok)}</td>
+                </tr>
+            `).join('')}
+        </tbody>
+    </table>
+</div>
+ <div class="card"><h3>Partes entregues por modelo</h3><table><tr><th>Modelo</th><th>Entregas</th></tr>${Object.entries(m.partes_por_modelo||{}).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div></div>`},
 async overview(v){const o=await api("/v1/overview");
  v.innerHTML=`<div class="kpis">
   <div class="card kpi"><div class="muted small">Apps</div><div class="v">${o.apps.filter(a=>a.running).length}/${o.apps.length} rodando</div></div>
   <div class="card kpi"><div class="muted small">Fila de IA</div><div class="v">${dot(o.ai.ollama_online)}${o.ai.paused?"pausada":o.ai.active?"executando":"livre"} · ${o.ai.waiting} esperando</div></div>
   <div class="card kpi"><div class="muted small">WhatsApp</div><div class="v">${dot(o.whatsapp.connected)}${esc(o.whatsapp.connected?(o.whatsapp.user_name||"conectado"):o.whatsapp.status)}</div></div>
-  <div class="card kpi"><div class="muted small">Catálogo</div><div class="v">${dot(o.catalog.online)}OpenMetadata ${esc(o.catalog.version)}</div></div></div>
+  <div class="card kpi"><div class="muted small">Catálogo</div><div class="v">${dot(o.catalog.online)}OpenMetadata ${esc(o.catalog.version)}</div></div>
+  <div class="card kpi"><div class="muted small">Memória do Mac</div><div class="v">${dot(o.memoria.nivel<2)}${esc(o.memoria.nome)} · ${o.memoria.livre_gb} GB livres · swap ${o.memoria.swap_gb} GB</div></div></div>
  ${o.alerts.map(a=>`<div class="alert">⚠️ ${esc(a)}</div>`).join("")}
  <div class="row" style="margin:12px 0"><button class="danger" onclick="act('Parar tudo',()=>post('/v1/procs/stop-all'),'Desligar TODAS as apps registradas? (Gateway, Postgres e OpenMetadata ficam)')">⏻ Parar tudo</button>
  <button onclick="act('Pausar IA',()=>post('/v1/ai/admin/pause'))">⏸ Pausar IA</button><button onclick="act('Retomar IA',()=>post('/v1/ai/admin/resume'))">▶ Retomar IA</button></div>
@@ -95,7 +143,8 @@ async procs(v){const s=await api("/v1/procs");const f=(window._pf||"");
  ${procs.slice(0,250).map(p=>`<tr><td>${p.pid}</td><td>${esc(p.app||p.label||"")}</td><td>${p.cpu}%</td><td>${p.rss_mb} MB</td><td>${esc(p.etime)}</td><td>${p.ports.map(x=>`<span class="chip" style="${x.public?"color:var(--bad)":""}">${x.port}</span>`).join("")}</td>
   <td class="cmd" title="${esc(p.command)}">${esc(p.command)}</td><td><button class="danger" onclick="act('Encerrar ${p.pid}',()=>post('/v1/procs/kill/${p.pid}'),'Encerrar o processo ${p.pid}?\\n${esc(p.command.slice(0,120))}')">✕</button></td></tr>`).join("")}</table></div>`},
 async ai(v){const [s,m,md]=await Promise.all([api("/v1/ai/status"),api("/v1/ai/models"),api("/v1/ai/metrics")]);
- v.innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Ollama</div><div class="v">${dot(s.ollama_online)}${s.ollama_online?"online":"fora do ar"}</div></div>
+ if(!v.querySelector("#ai-rest")){v.innerHTML='<div id="fila-anim" style="margin-bottom:12px"></div><div id="ai-rest"></div>';montarFila(v.querySelector("#fila-anim"))}
+ v.querySelector("#ai-rest").innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Ollama</div><div class="v">${dot(s.ollama_online)}${s.ollama_online?"online":"fora do ar"}</div></div>
  <div class="card kpi"><div class="muted small">Estado</div><div class="v">${s.paused?"⏸ pausada":s.vram_frozen?"🧊 VRAM congelada":"▶ rodando"}${s.stuck?" · 🐢 travada":""}</div></div>
  <div class="card kpi"><div class="muted small">Na fila</div><div class="v">${s.waiting}</div></div></div>
  <div class="row" style="margin-bottom:10px">${s.paused?`<button class="primary" onclick="act('Retomar',()=>post('/v1/ai/admin/resume'))">▶ Retomar</button>`:`<button onclick="act('Pausar',()=>post('/v1/ai/admin/pause'))">⏸ Pausar</button><button onclick="act('Pausar e fechar Ollama',()=>post('/v1/ai/admin/pause',{close_ollama:true}),'Pausar a fila e fechar o Ollama quando a tarefa atual terminar?')">⏸ Pausar e liberar RAM</button>`}
@@ -123,13 +172,65 @@ async modelos(v){const d=await api("/v1/ai/fichas");const pct=x=>x==null?"-":Mat
  <td>${pct(f.json_ok_rate)}</td><td>${pct(f.acerto_rate)}</td><td>${f.determinismo==null?"-":f.determinismo?"✓":"✕"}</td><td>${f.latency_p50_s==null?"-":f.latency_p50_s+"s"}</td><td>${f.latency_p95_s==null?"-":f.latency_p95_s+"s"}</td><td>${n(f.tokens_por_s)}</td>
  <td title="${new Date(f.medido_em*1000).toLocaleString("pt-BR")}">${ago(f.medido_em)}</td>
  <td><button class="small" onclick="act('Medir ${esc(f.model)}',()=>post('/v1/ai/fichas/medir',{model:'${esc(f.model)}'}))">medir</button></td></tr>`).join("")||'<tr><td colspan="15" class="muted">Nenhuma ficha ainda. Use “Medir pendentes”.</td></tr>'}</table></div>`},
+async disco(v){const d=await api("/v1/admin/disco");const gb=x=>x==null?"-":(+x).toFixed(1)+" GB";
+ const cor=d.situacao==="ok"?"var(--ok)":d.situacao==="abaixo do alvo"?"var(--warn)":"var(--bad)";
+ const pas=(d.pastas.home||[]);const usado=d.total_gb-d.livre_gb;const sob=d.ollama_sobras.gb;
+ const outros=Math.max(0,usado-d.modelos_gb-sob);const pc=x=>Math.max(0,x/d.total_gb*100).toFixed(2)+"%";
+ const marca=x=>`<div style="position:absolute;top:-4px;bottom:-4px;left:${pc(d.total_gb-x)};border-left:2px dashed var(--fg)"></div>`;
+ v.innerHTML=`<div class="kpis">
+  <div class="card kpi"><div class="muted small">Livre</div><div class="v" style="color:${cor}">${gb(d.livre_gb)}</div><div class="small muted">de ${gb(d.total_gb)} · ${esc(d.situacao)}</div></div>
+  <div class="card kpi"><div class="muted small">Alvo do vigia / reserva</div><div class="v">${gb(d.alvo_gb)} / ${gb(d.reserva_gb)}</div><div class="small muted">abaixo do alvo a faxina roda; abaixo da reserva me avisa</div></div>
+  <div class="card kpi"><div class="muted small">Maior download sem apagar nada</div><div class="v">${gb(d.baixar_ate_gb)}</div><div class="small muted">download precisa deixar a reserva livre</div></div>
+  <div class="card kpi"><div class="muted small">Modelos / sobras do Ollama</div><div class="v">${gb(d.modelos_gb)} · ${gb(sob)}</div><div class="small muted">${d.modelos.length} modelos · ${d.ollama_sobras.total} arquivos sem dono</div></div></div>
+ <div class="card"><h3>Onde está o disco</h3>
+  <div style="position:relative;height:22px;border-radius:6px;background:var(--chip);display:flex;overflow:visible;margin:8px 0 6px">
+   <div title="outros" style="width:${pc(outros)};background:var(--muted)"></div>
+   <div title="modelos" style="width:${pc(d.modelos_gb)};background:var(--accent)"></div>
+   <div title="sobras do Ollama" style="width:${pc(sob)};background:var(--bad)"></div>${marca(d.alvo_gb)}${marca(d.reserva_gb)}</div>
+  <div class="small muted"><span class="dot" style="background:var(--muted)"></span>resto do Mac ${gb(outros)} · <span class="dot" style="background:var(--accent)"></span>modelos ${gb(d.modelos_gb)} · <span class="dot" style="background:var(--bad)"></span>sobras do Ollama ${gb(sob)} · <span class="dot" style="background:var(--chip);border:1px solid var(--line)"></span>livre ${gb(d.livre_gb)} · tracejado: alvo e reserva</div></div>
+ <div class="card" style="margin-top:10px"><h3>Modelos: quem sai primeiro quando falta espaço</h3>
+  <p class="muted small" style="margin:0 0 6px">Ordem: sem app (garimpo) → de manifesto → com pin; em cada grupo, o menos usado por app. O Gateway baixa de novo quando uma app pede.</p>
+  <div class="tbl"><table><tr><th>Ordem</th><th>Modelo</th><th>GB</th><th>Grupo</th><th>Apps / pin</th><th>Último uso por app</th><th>Baixado</th></tr>
+  ${d.modelos.map(m=>`<tr><td>${m.ordem?`<b>${m.ordem}º</b>${m.fica?`<div class="small muted">${esc(m.fica)}</div>`:""}`:`<span style="color:var(--ok)">fica</span><div class="small muted">${esc(m.protegido)}</div>`}</td>
+   <td><b>${esc(m.model)}</b></td><td>${m.size_gb}</td><td><span class="chip">${esc(m.grupo)}</span></td>
+   <td class="small">${m.apps.map(a=>`<span class="chip">${esc(a)}</span>`).join("")}${m.pin.map(a=>`<span class="chip">📌 ${esc(a)}</span>`).join("")}</td>
+   <td>${m.ultimo_uso_app?ago(m.ultimo_uso_app)+" atrás":'<span class="muted">nunca</span>'}</td><td>${m.baixado_em?ago(m.baixado_em)+" atrás":"-"}</td></tr>`).join("")||'<tr><td colspan="7" class="muted">Ollama fora do ar?</td></tr>'}</table></div></div>
+ <div class="card" style="margin-top:10px"><h3>Oportunidades de liberar espaço <span class="muted small">${(d.oportunidades.itens||[]).length} achadas · ${gb((d.oportunidades.itens||[]).reduce((t,x)=>t+x.gb,0))}${d.oportunidades.em?" · procurado "+ago(d.oportunidades.em)+" atrás":""}</span></h3>
+  <p class="muted small" style="margin:0 0 6px">O agente procura de hora em hora: apps parados, dados de app, caches, backups e arquivos grandes sem uso. Apagar não tem volta; guardar no Drive dá para trazer de volta.</p>
+  <div class="tbl" style="max-height:50vh"><table><tr><th>GB</th><th>O quê</th><th>Por quê</th><th></th></tr>
+  ${(d.oportunidades.itens||[]).map(x=>`<tr><td><b>${x.gb}</b></td><td><span class="chip">${esc(x.tipo)}</span> <code class="small">${esc(x.caminho)}</code></td><td class="small">${esc(x.motivo)}</td>
+   <td style="white-space:nowrap">${x.pode_guardar?`<button class="small" onclick="act('Guardar no Drive',()=>post('/v1/admin/disco/oportunidades/${x.id}/guardar'),'Guardar ${esc(x.caminho)} no Drive e apagar do Mac depois de conferir?')">guardar no Drive</button> `:""}<button class="small danger" onclick="act('Apagar',()=>post('/v1/admin/disco/oportunidades/${x.id}/apagar'),'Apagar ${esc(x.caminho)} (${x.gb} GB)? Não tem volta.')">apagar</button></td></tr>`).join("")||'<tr><td colspan="4" class="muted">nada ainda: clique em “varrer agora”</td></tr>'}</table></div></div>
+ <div class="grid" style="margin-top:10px">
+  <div class="card"><h3>Sobras do Ollama <span class="muted small">${gb(sob)}</span></h3><p class="muted small" style="margin:0 0 6px">Arquivos de modelo que nenhum modelo instalado usa (download cortado ou modelo apagado pela metade).</p>
+   ${d.ollama_sobras.arquivos.filter(a=>a.gb>=0.1).map(a=>`<div class="small"><code>${esc(a.arquivo.slice(0,22))}…</code> ${a.gb} GB · ${a.idade_h} h</div>`).join("")||'<span class="muted">nenhuma grande</span>'}
+   ${d.ollama_sobras.total>d.ollama_sobras.arquivos.filter(a=>a.gb>=0.1).length?`<div class="small muted">+ ${d.ollama_sobras.total-d.ollama_sobras.arquivos.filter(a=>a.gb>=0.1).length} arquivos pequenos</div>`:""}</div>
+  <div class="card"><h3>Pastas que mais ocupam <button class="small" onclick="act('Varrer',()=>post('/v1/admin/disco/varrer'))">varrer agora</button></h3>
+   <p class="muted small" style="margin:0 0 6px">${d.pastas.em?`varrido ${ago(d.pastas.em)} atrás em ${d.pastas.segundos}s · sem entrar no Drive/iCloud`:"ainda não varrido (roda de hora em hora)"}</p>
+   ${pas.slice(0,12).map(x=>`<div class="small" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(x.pasta)}</span><b>${gb(x.gb)}</b></div>`).join("")}
+   ${(d.pastas.library||[]).length?`<div class="small muted" style="margin-top:6px">Library:</div>${d.pastas.library.slice(0,6).map(x=>`<div class="small" style="display:flex;justify-content:space-between;gap:8px"><span>${esc(x.pasta)}</span><b>${gb(x.gb)}</b></div>`).join("")}`:""}</div>
+  ${(d.biblioteca||[]).map(b=>{const mx=Math.max(b.limite_gb,...b.serie,0.001);
+   return `<div class="card"><h3>${esc(b.pasta)} <span style="color:${b.gb>b.limite_gb?"var(--bad)":"var(--ok)"}">${b.gb==null?"-":gb(b.gb)}</span></h3>
+   <svg viewBox="0 0 200 36" width="100%" height="36" preserveAspectRatio="none" role="img" aria-label="tamanho nas últimas medições">
+    <line x1="0" x2="200" y1="${36-36*b.limite_gb/mx}" y2="${36-36*b.limite_gb/mx}" stroke="var(--bad)" stroke-dasharray="3 3"/>
+    ${b.serie.length>1?`<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${b.serie.map((g,i)=>`${i*200/(b.serie.length-1)},${36-36*g/mx}`).join(" ")}"/>`:""}</svg>
+   <div class="small muted">Limite ${b.limite_gb} GB (tracejado) · cresceu ${b.cresceu_24h_gb==null?"-":gb(b.cresceu_24h_gb)} em 24 h (limite ${b.cresce_gb_24h} GB) · ao limpar, sai o que está parado há mais de ${b.idade_dias} dia(s)</div>
+   <div class="small" style="margin-top:4px">${b.ultima_limpeza?`Última limpeza ${ago(b.ultima_limpeza.em)} atrás: ${esc(b.ultima_limpeza.motivo)}, liberou ${gb(b.ultima_limpeza.liberado_gb)}`:'<span class="muted">nunca precisou limpar</span>'}</div></div>`}).join("")}
+  <div class="card"><h3>Guardar no Drive</h3><p class="muted small" style="margin:0 0 6px">Compacta a pasta no Drive (Gateway-guardados), confere o arquivo e só então apaga do Mac. Feche o programa que usa a pasta antes.</p>
+   <div class="row"><input id="gpasta" placeholder="~/.gemini" style="flex:1"><button class="primary" onclick="const p=$('#gpasta').value.trim()||'~/.gemini';act('Guardar '+p,()=>post('/v1/admin/disco/guardar',{pasta:p}),'Guardar '+p+' no Drive e apagar do Mac depois de conferir?')">Guardar</button></div>
+   ${(d.guardados||[]).map(g=>`<div class="small" style="margin-top:6px;border-top:1px solid var(--line);padding-top:4px"><b>${esc(g.pasta)}</b> · ${g.gb==null?"":gb(g.gb)} · <span style="color:${g.status==="guardado"||g.status==="restaurado"?"var(--ok)":g.status==="guardando"?"var(--warn)":"var(--bad)"}">${esc(g.status)}</span> ${ago(g.guardado_em)} atrás
+    ${g.erro?`<div class="muted">${esc(g.erro)}</div>`:""}${g.status==="guardado"?` <button class="small" onclick="act('Trazer de volta',()=>post('/v1/admin/disco/trazer/${encodeURIComponent(g.id)}'),'Trazer ${esc(g.pasta)} de volta para o Mac?')">trazer de volta</button>`:""}</div>`).join("")}</div>
+  <div class="card"><h3>Arquivar no Drive</h3>${d.regras_arquivo.map(r=>`<div class="small">${esc(r.app)}: <code>${esc(r.pasta)}</code> → ${esc(r.destino)}</div>`).join("")||'<span class="muted">nenhuma regra</span>'}
+   <div class="small muted" style="margin-top:6px">Drive ${d.drive?"montado ✓":"não encontrado"}</div></div></div>
+ <div class="card" style="margin-top:10px"><h3>O que o agente fez</h3><div class="tbl" style="max-height:40vh"><table><tr><th>Quando</th><th>Ação</th><th>Alvo</th><th>Status</th><th>Detalhe</th></tr>
+  ${d.eventos.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.action)}</td><td>${esc(e.target||"")}</td>
+   <td style="color:${e.status==="ok"?"var(--ok)":e.status==="denied"?"var(--warn)":"var(--bad)"}">${esc(e.status)}</td><td class="small">${esc(e.error||"")}</td></tr>`).join("")}</table></div></div>`},
 async whatsapp(v){const [s,w]=await Promise.all([api("/v1/whatsapp/status"),api("/v1/whatsapp/webhooks")]);let groups=[];
  if(s.connected){try{groups=(await api("/v1/whatsapp/groups")).groups||[]}catch(e){}}
  const open=w.open||[];
  v.innerHTML=`<div class="grid"><div class="card"><h3>${dot(s.connected)}Sessão</h3>
  ${s.connected?`<div>${esc(s.user_name)} <span class="muted small">${esc(s.self_jid)}</span></div>`:`<div class="muted">${esc(s.status)} ${esc(s.last_error||"")}</div>`}
  ${s.qr_data_url?`<p>Abra o WhatsApp no celular → <b>Aparelhos conectados</b> → <b>Conectar aparelho</b>:</p><img src="${s.qr_data_url}" width="240" height="240" style="background:#fff;padding:8px;border-radius:8px">`:""}</div>
- <div class="card"><h3>Grupo admin</h3>${s.admin_group?`<div>✅ <code>${esc(s.admin_group)}</code></div><div class="muted small">Recebe: apps registradas/bloqueadas/desligadas, queda do WhatsApp, webhooks mortos, fila travada, apps que caíram.</div>`:
+ <div class="card"><h3>Grupo admin</h3>${s.admin_group?`<div>✅ <code>${esc(s.admin_group)}</code></div><div class="muted small">Só problemas: app que caiu sozinha, WhatsApp fora por mais de 10 min, webhook que desistiu, fila de IA travada e alertas das apps.</div>`:
  `<p class="muted">Ainda não existe. Crie um grupo só com você, ou escolha um da lista abaixo.</p><button class="primary" ${s.connected?"":"disabled"} onclick="act('Criar grupo admin',()=>post('/v1/whatsapp/admin-group',{subject:'Gateway · Admin'}),'Criar no seu WhatsApp o grupo “Gateway · Admin” (só você como membro)?')">Criar grupo admin</button>`}</div>
  <div class="card"><h3>Webhooks</h3>${(w.counts||[]).map(c=>`<span class="chip">${esc(c.app)}: ${esc(c.status)} ${c.n}</span>`).join("")||'<span class="muted">nenhum ainda</span>'}
  ${open.filter(x=>x.status==="dead").length?`<div class="row"><button onclick="act('Reenviar mortos',()=>post('/v1/whatsapp/webhooks/retry'))">Reenviar mortos</button></div>`:""}
@@ -143,9 +244,22 @@ async catalog(v){const o=await api("/v1/catalog/overview");const q=window._cq||"
  <table><tr><th>App</th><th>No catálogo</th><th></th></tr>${o.apps.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.synced?"✅ gw_"+esc(a.name):"⚠️ "+esc(a.error||"pendente")}</td><td><button onclick="act('Sincronizar',()=>post('/v1/apps/${a.name}/sync-catalog'))">sincronizar</button></td></tr>`).join("")}</table></div>
  <div class="card" style="margin-top:10px"><h3>Buscar</h3><div class="row"><input id="cq" value="${esc(q)}" placeholder="tabela, pipeline…" style="flex:1" onkeydown="if(event.key==='Enter'){window._cq=this.value;render()}"><button onclick="window._cq=$('#cq').value;render()">Buscar</button></div>
  ${res.length?`<table style="margin-top:8px"><tr><th>Nome</th><th>Tipo</th><th>Dono</th><th>Descrição</th></tr>${res.map(r=>`<tr><td>${esc(r.fqn)}</td><td>${esc(r.type)}</td><td>${esc(r.owner||"")}</td><td class="small">${esc(r.description)}</td></tr>`).join("")}</table>`:(q?'<p class="muted">nada encontrado</p>':"")}</div>`},
+async jira(v){const f=window._jf||"";const d=await api("/v1/audit?"+new URLSearchParams({limit:300,module:"jira",...(f?{app_name:f}:{})}));
+ const ev=d.events||[],ok=ev.filter(e=>e.action==="created"),ruim=ev.filter(e=>e.action!=="created");
+ const n=ok.reduce((t,e)=>t+((e.ref||"").split(",").filter(Boolean).length),0);
+ const site="https://feelipflose.atlassian.net/browse/";
+ const links=r=>(r||"").split(",").filter(Boolean).map(k=>`<a href="${site}${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(" ");
+ v.innerHTML=`<div class="grid"><div class="card"><h3>Cards criados</h3><div style="font-size:26px">${n}</div><div class="muted small">${ok.length} pedido(s) nos últimos ${ev.length?ago(ev[ev.length-1].ts):"-"}</div></div>
+ <div class="card"><h3>Falhas</h3><div style="font-size:26px;color:${ruim.length?"var(--bad)":"var(--ok)"}">${ruim.length}</div><div class="muted small">recusas e erros do Jira/Claude</div></div>
+ <div class="card"><h3>Último</h3><div>${ev[0]?ago(ev[0].ts)+" atrás · "+esc(ev[0].app||"")+" · "+esc(ev[0].action):"nenhum ainda"}</div><div class="muted small">via ${esc((ev[0]||{}).kind||"-")} (GATEWAY_JIRA_VIA)</div></div></div>
+ <div class="row" style="margin:10px 0"><input placeholder="filtrar por app" value="${esc(f)}" onchange="window._jf=this.value;render()"><span class="muted small">Cada pedido de app para criar cards (POST /v1/jira/issues). Só metadados.</span></div>
+ <div class="tbl"><table><tr><th>Quando</th><th>App</th><th>Resultado</th><th>Via</th><th>Tempo</th><th>Cards</th></tr>
+ ${ev.length?ev.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.app||"")}</td>
+ <td style="color:${e.action==="created"?"var(--ok)":"var(--bad)"}">${e.action==="created"?"criado":"falhou"}${e.error?`<div class="small">${esc(e.error)}</div>`:""}</td>
+ <td>${esc(e.kind||"")}</td><td>${e.latency_ms!=null?(e.latency_ms/1000).toFixed(0)+" s":""}</td><td class="small">${links(e.ref)}</td></tr>`).join(""):'<tr><td colspan="6" class="muted">nenhum pedido ainda</td></tr>'}</table></div>`},
 async audit(v){const f=window._af||{};const qs=new URLSearchParams({limit:200,...(f.app?{app_name:f.app}:{}),...(f.module?{module:f.module}:{})});const d=await api("/v1/audit?"+qs);
  v.innerHTML=`<div class="row" style="margin-bottom:10px"><input placeholder="app" value="${esc(f.app||"")}" onchange="window._af={...(window._af||{}),app:this.value};render()">
- <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+ <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
  <span class="muted small">Só metadados — nenhum texto, prompt ou mídia é gravado.</span></div>
  <div class="tbl"><table><tr><th>Quando</th><th>Módulo</th><th>App</th><th>Ação</th><th>Alvo</th><th>Tipo</th><th>Status</th><th>ms</th></tr>
  ${d.events.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.module)}</td><td>${esc(e.app||"")}</td><td>${esc(e.action)}</td><td class="cmd" title="${esc(e.target||"")}">${esc(e.target||"")}</td><td>${esc(e.kind||"")}</td>
@@ -155,11 +269,34 @@ function appCard(a,full){const wa=a.whatsapp||{},ai=a.ai||{};const blocked=a.sta
  return `<div class="card"><h3><span>${dot(blocked?null:a.running)}${esc(a.name)} ${blocked?'<span class="chip" style="color:var(--bad)">bloqueada</span>':""}</span><span class="muted small">${a.running===null?"sem processo declarado":a.running?"rodando":"parada"}</span></h3>
  <div class="muted small">${esc(a.description||"")}</div>
  <div style="margin-top:6px">${(ai.providers||[]).map(p=>`<span class="chip">IA: ${esc(p)}</span>`).join("")}${wa.group||(wa.send_to||[]).length?`<span class="chip">WhatsApp ✓</span>`:'<span class="chip" style="color:var(--warn)">sem WhatsApp</span>'}${a.catalog_synced?'<span class="chip">catálogo ✓</span>':'<span class="chip" style="color:var(--warn)">catálogo pendente</span>'}</div>
- ${full?`<div class="small muted" style="margin-top:6px">Modelos: ${esc((ai.models||[]).join(", ")||"-")} · prioridade P${ai.priority??"-"}<br>Grupo: ${esc(wa.group||(wa.send_to||[]).join(", ")||"-")} · webhook: ${esc((wa.webhook||{}).url||"-")}<br>Processos: ${(a.processes||[]).map(p=>esc(p.label||p.match)+(p.running?" ✓":" ✕")).join(", ")||"-"}</div>`:""}
+ ${full?`<div class="small muted" style="margin-top:6px">Modelos: ${esc((ai.models||[]).join(", ")||"-")} · prioridade P${ai.priority??"-"}<br>Grupo: ${esc(wa.group||(wa.send_to||[]).join(", ")||"-")} · webhook: ${esc((wa.webhook||{}).url||"-")}<br>Jira: ${a.jira_epic?`<a href="https://feelipflose.atlassian.net/browse/${esc(a.jira_epic)}" target="_blank" rel="noopener">${esc(a.jira_epic)}</a>`:"-"}<br>Processos: ${(a.processes||[]).map(p=>esc(p.label||p.match)+(p.running?" ✓":" ✕")).join(", ")||"-"}</div>`:""}
  <div class="row">${a.running?`<button class="danger" onclick="act('Desligar ${esc(a.name)}',()=>post('/v1/apps/${a.name}/stop'),'Desligar a app ${esc(a.name)}?')">⏻ Desligar</button><button onclick="act('Reiniciar',()=>post('/v1/apps/${a.name}/restart'))">↻</button>`:`<button class="primary" onclick="act('Ligar ${esc(a.name)}',()=>post('/v1/apps/${a.name}/start'))">▶ Ligar</button>`}
+ <button onclick="verLogs('${a.name}')">📄 Logs</button>
  ${blocked?`<button onclick="act('Desbloquear',()=>post('/v1/apps/${a.name}/unblock'))">Desbloquear</button>`:`<button onclick="act('Bloquear',()=>post('/v1/apps/${a.name}/block'),'Bloquear ${esc(a.name)}? Ela continua rodando, mas sem IA nem WhatsApp.')">Bloquear</button>`}</div></div>`}
+async function verLogs(nome,linhas=200){
+ let d=document.getElementById("logsDlg");
+ if(!d){d=document.createElement("dialog");d.id="logsDlg";d.style.cssText="width:min(1100px,96vw);max-height:90vh;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:0";document.body.appendChild(d);}
+ d.innerHTML=`<div style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)"><b>Logs · ${esc(nome)}</b><span><button onclick="verLogs('${nome}',${linhas})">↻ Atualizar</button> <button onclick="verLogs('${nome}',${Math.min(linhas*4,2000)})">mais linhas</button> <button onclick="this.closest('dialog').close()">Fechar</button></span></div><div style="padding:14px" class="muted">carregando…</div>`;
+ if(!d.open)d.showModal();
+ try{const r=await api(`/v1/apps/${encodeURIComponent(nome)}/logs?lines=${linhas}`);
+  d.lastElementChild.outerHTML=`<div style="padding:10px 14px;overflow:auto;max-height:78vh">${(r.logs||[]).length?r.logs.map(l=>`<div style="margin-bottom:12px"><div class="small"><b>${esc(l.titulo)}</b> <span class="muted">${esc(l.arquivo)}${l.atualizado?" · atualizado "+ago(l.atualizado):""}</span></div>${l.existe?`<pre style="margin:6px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35;white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto">${esc(l.linhas.join("\n"))||"(vazio)"}</pre>`:'<div class="muted small">arquivo não existe</div>'}</div>`).join(""):'<div class="muted">A app não declara processo com log (launchd StandardOutPath/StandardErrorPath ou "logs" no manifesto).</div>'}</div>`;
+  d.querySelectorAll("pre").forEach(p=>p.scrollTop=p.scrollHeight);
+ }catch(e){d.lastElementChild.innerHTML=`<span style="color:var(--bad)">${esc(String(e))}</span>`}}
 function taskRow(t,canCancel){return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><div><span class="chip">P${t.priority}</span> <b>${esc(t.app)}</b> · ${esc(t.model)} · ${esc(t.title||t.category)}
  <span class="muted small">${t.status==="running"?"há "+Math.round(t.duration_s)+"s":"entrou "+ago(t.created_at)}</span></div>${canCancel?`<button class="small" onclick="act('Cancelar',()=>post('/v1/ai/admin/cancel',{task_id:'${t.task_id}'}))">cancelar</button>`:""}</div>`}
+
+
+
+// Agente da Fila ao vivo: Remotion Player + estilos da skill video-design-estilos (bundle em /static/fila.js, fonte em painel-anim/)
+let _filaJs=null;
+function montarFila(el){if(!el)return;
+ _filaJs=_filaJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/fila.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
+ _filaJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.FilaAoVivo.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/fila.js). Rode painel-anim/build.sh.</div>'})}
+// Esteira SDLC ao vivo (Parte 32): JS puro em /static/esteira.js, montado uma vez no topo da aba
+let _esteiraJs=null;
+function montarEsteira(el){if(!el)return;
+ _esteiraJs=_esteiraJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/esteira_anim.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
+ _esteiraJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.EsteiraAnim.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/esteira_anim.js). Rode painel-anim/build_esteira.sh.</div>'})}
 start();
 </script>
 </body>

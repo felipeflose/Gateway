@@ -32,11 +32,11 @@ def test_executar_corrige_na_segunda_volta_e_revisor_aprova(tmp_path, monkeypatc
     assert (r / "a.py").read_text() == "X = 1\n"                  # só o worktree mudou
 
 
-def test_executar_falha_depois_de_3_voltas(tmp_path, monkeypatch):
+def test_executar_falha_depois_de_4_voltas(tmp_path, monkeypatch):
     monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
     r = _repo(tmp_path)
     res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: _bloco("a.py", "X = 2\n"))
-    assert res["status"] == "falhou" and res["voltas"] == 3
+    assert res["status"] == "falhou" and res["voltas"] == 4      # pleno 2 + sênior 2 (Parte 35)
 
 
 def test_revisor_reprova(tmp_path, monkeypatch):
@@ -44,7 +44,7 @@ def test_revisor_reprova(tmp_path, monkeypatch):
     r = _repo(tmp_path)
     respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: X deve ser 3 — faltou comentário"])
     res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
-    assert res["status"] == "reprovado" and "comentário" in res["motivo"]
+    assert res["status"] == "aprovado" and "comentário" in res["motivo"]   # Parte 35: o tech lead não reprova
 
 
 
@@ -53,4 +53,4 @@ def test_reprovacao_sem_justificativa_vira_aprovado(tmp_path, monkeypatch):
     r = _repo(tmp_path)
     respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: não gostei"])
     res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
-    assert res["status"] == "aprovado" and "sem citar a spec" in res["motivo"]
+    assert res["status"] == "aprovado" and res["motivo"].startswith("tech lead comentou sem ajustar")

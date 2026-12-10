@@ -3,30 +3,64 @@
   "description": "O que a app faz, em uma frase (aparece no catálogo e no painel).",
   "owner": "felipe",
   "repo_path": "/Users/felipeflose/MinhaApp",
+  "jira_epic": "KAN-00",
+  "database": {
+    "name": "minha_app_db"
+  },
   "processes": [
-    {"label": "com.flose.minha-app", "port": 8010}
+    {
+      "label": "com.flose.minha-app",
+      "port": 8010
+    }
   ],
   "ai": {
-    "providers": ["ollama"],
-    "models": ["qwen2.5:7b"],
+    "providers": [
+      "ollama"
+    ],
+    "models": [
+      "qwen2.5:7b"
+    ],
     "priority": 4,
     "max_calls_per_min": 30
   },
   "whatsapp": {
     "group": "120363000000000000@g.us",
     "webhook": null,
-    "file_roots": ["/Users/felipeflose/MinhaApp/data"],
+    "file_roots": [
+      "/Users/felipeflose/MinhaApp/data"
+    ],
     "rate_limit_per_min": 20
   },
   "catalog": {
     "pipelines": [
-      {"name": "fluxo_principal", "description": "entrada → processamento → saída",
-       "tasks": [
-         {"name": "entrada", "description": "de onde vêm os dados", "downstream": ["processamento"]},
-         {"name": "processamento", "description": "o que a IA faz", "downstream": ["saida"]},
-         {"name": "saida", "description": "o que vai para o grupo"}
-       ]}
+      {
+        "name": "fluxo_principal",
+        "description": "entrada → processamento → saída",
+        "tasks": [
+          {
+            "name": "entrada",
+            "description": "de onde vêm os dados",
+            "downstream": [
+              "processamento"
+            ]
+          },
+          {
+            "name": "processamento",
+            "description": "o que a IA faz",
+            "downstream": [
+              "saida"
+            ]
+          },
+          {
+            "name": "saida",
+            "description": "o que vai para o grupo"
+          }
+        ]
+      }
     ],
     "tables": []
+  },
+  "disk": {
+    "archive": []
   }
 }

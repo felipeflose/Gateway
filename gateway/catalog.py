@@ -197,7 +197,18 @@ def proxy(app: dict, method: str, path: str, params: Any, body_bytes: bytes) -> 
             return 403, json.dumps({"error": f"escrita negada: {why}"}).encode(), "application/json"
         if not path.strip("/").startswith("lineage"):
             claim(app["name"], roots)
-    r = om().request(method, path, params=params, content=body_bytes or None)
+    try:
+        r = om().request(method, path, params=params, content=body_bytes or None)
+    except httpx.HTTPError as e:
+        # OpenMetadata fora do ar ou lento: resposta limpa (503/504) em vez de erro 500 com traceback no log
+        # (50 tracebacks no gateway.log até 28/11/2026). A app trata como "tente depois".
+        code = 504 if isinstance(e, httpx.TimeoutException) else 503
+        if method != "GET":
+            audit.record("catalog", "om_write", app=app["name"], target=path[:200], kind=method, status="error",
+                         error=f"OpenMetadata indisponível ({type(e).__name__})",
+                         latency_ms=int((time.time() - t0) * 1000))
+        return code, json.dumps({"error": f"OpenMetadata indisponível: {type(e).__name__}"}).encode(), \
+            "application/json"
     if method != "GET":
         audit.record("catalog", "om_write", app=app["name"], target=path[:200], kind=method,
                      status="ok" if r.status_code < 400 else "error",
@@ -223,7 +234,10 @@ def sync_app(app: dict) -> tuple[bool, str]:
             f"**Dono:** {m.get('owner')} · **Repo:** `{m.get('repo_path', '-')}`\n\n"
             f"**IA:** {', '.join(ai.get('providers') or []) or 'não usa'} — modelos: "
             f"{', '.join(ai.get('models') or []) or '-'}\n\n"
-            f"**WhatsApp:** grupo `{wa.get('group') or '-'}`\n\n_Registrado pelo Gateway._")
+            f"**WhatsApp:** grupo `{wa.get('group') or '-'}`\n\n"
+            + (f"**Jira:** [{m['jira_epic']}](https://feelipflose.atlassian.net/browse/{m['jira_epic']})\n\n"
+               if m.get("jira_epic") else "")
+            + "_Registrado pelo Gateway._")
     try:
         r = om().request("PUT", "/services/pipelineServices", json_body={
             "name": svc, "serviceType": "CustomPipeline", "description": desc,

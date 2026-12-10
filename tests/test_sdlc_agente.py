@@ -39,6 +39,7 @@ def test_rodada_aprovado_commita_e_vai_para_revisao(tmp_path, monkeypatch):
     r = _repo(tmp_path)
     (r / "docs/specs").mkdir(parents=True); (r / "docs/specs/KAN-9.md").write_text("x")
     monkeypatch.setattr(sdlc_agente, "_pasta", lambda app: r)
+    monkeypatch.setattr(sdlc_agente, "_sdlc_cfg", lambda app: {"auto_aplicar": False}, raising=False)   # Parte 36: aqui testa o botão
 
     def executar(card, pasta, perguntar):
         w = sdlc.preparar(pasta, card["key"])
@@ -51,7 +52,7 @@ def test_rodada_aprovado_commita_e_vai_para_revisao(tmp_path, monkeypatch):
     assert ex["status"] == "aprovado"
     assert j.mov == [("KAN-9", "Em andamento"), ("KAN-9", "Em revisão")]
     assert db.kv_get("sdlc_execucoes")[0]["key"] == "KAN-9"
-    log = subprocess.run(["git", "-C", str(r), "log", "--oneline", "sdlc/KAN-9"], capture_output=True, text=True).stdout
+    log = subprocess.run(["git", "-C", str(r), "log", "--oneline", "esteira/KAN-9"], capture_output=True, text=True).stdout
     assert "KAN-9" in log                                             # o worktree foi commitado
 
     sdlc_agente.aplicar("KAN-9", j)                                   # o botão

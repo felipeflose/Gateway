@@ -135,3 +135,17 @@ def test_media_download_acl(monkeypatch):
     monkeypatch.setattr(whatsapp, "sidecar", lambda *a, **k: httpx.Response(200, json={"ok": True, "path": "/x.mp4"}))
     assert whatsapp.media_download(registry.get("a1"), "V1")[0] == 200
     assert whatsapp.media_download(registry.get("a2"), "V1")[0] == 403
+
+
+def test_append_recente_e_entregue_e_historico_antigo_nao():
+    """29/11/2026: depois de uma reconexão o WhatsApp entregou 73 mensagens atrasadas como 'append'; eram descartadas."""
+    import time as _t
+    registry.register(manifest("a1"))
+    agora = int(_t.time())
+    recente = {**_msg("AP1"), "messageTimestamp": agora - 3600}
+    assert whatsapp.inbound(recente, upsert_type="append")["routed"] == 1
+    long_pb = {**_msg("AP2"), "messageTimestamp": {"low": agora - 60, "high": 0, "unsigned": True}}
+    assert whatsapp.inbound(long_pb, upsert_type="append")["routed"] == 1
+    antiga = {**_msg("AP3"), "messageTimestamp": agora - 5 * 86400}
+    assert whatsapp.inbound(antiga, upsert_type="append")["routed"] == 0
+    assert whatsapp.inbound(recente, upsert_type="append")["skipped"] == "duplicada"

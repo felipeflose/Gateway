@@ -1,4 +1,5 @@
 import os
+os.environ["GATEWAY_SDLC"] = "0"
 import sys
 from pathlib import Path
 
@@ -7,6 +8,13 @@ import pytest
 os.environ["ADMIN_TOKEN"] = "admin-test"
 os.environ["INTERNAL_TOKEN"] = "internal-test"
 os.environ["LEGACY_CLIENT"] = ""
+os.environ["GATEWAY_MEM_GUARD"] = "0"
+os.environ["GATEWAY_DISK_JANITOR"] = "0"
+os.environ["GATEWAY_BACKUP"] = "0"
+os.environ["GATEWAY_CONVERSAS"] = "0"
+os.environ["GATEWAY_DBA"] = "0"
+os.environ["GATEWAY_DISCO_VARRER"] = "0"
+os.environ["GATEWAY_DISK_MANTER_MODELOS_GB"] = "0"   # testes não apagam modelo depois de usar (os que testam isso mudam)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from gateway import config, db, registry  # noqa: E402
@@ -38,3 +46,13 @@ def manifest(name="demo", **over):
     }
     m.update(over)
     return m
+
+
+def pais(apps=(), modelos=()):
+    """Cria os 'pais' que as FOREIGN KEY exigem, para teste que grava direto no banco (o código de produção cria
+    sozinho: app pelo registro, modelo por db.garantir_modelo)."""
+    for a in apps:
+        db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) "
+                   "VALUES(?, '{}', 'active', 0, 0)", (a,))
+    for m in modelos:
+        db.garantir_modelo(m)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import signal
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -150,9 +151,19 @@ def kill_tree(pid: int, *, force: bool = False, grace: float = 5.0) -> dict:
     return {"ok": True, "pid": pid, "signal": "KILL"}
 
 
+def _mark_intent(label: Optional[str] = None, app: Optional[str] = None, stopped: bool = True) -> None:
+    """Lembra que a parada foi de propósito, para o vigia não avisar 'caiu sozinha'."""
+    from . import db
+    names = [app] if app else [a["name"] for a in registry.all_apps()
+                               if any(p.get("label") == label for p in a["manifest"].get("processes", []))]
+    for n in names:
+        db.kv_set(f"intent_stop:{n}", stopped or None)
+
+
 def job_stop(label: str, *, force: bool = False) -> dict:
     if label in config.PROTECTED_LABELS and not force:
         return {"ok": False, "error": "job protegido (é o próprio gateway); use force"}
+    _mark_intent(label=label)
     code, out = _run(["launchctl", "bootout", f"gui/{UID}/{label}"])
     ok = code == 0 or "No such process" in out or "Could not find" in out
     audit.record("procs", "job_stopped", target=label, direction="admin", status="ok" if ok else "error",
@@ -164,6 +175,7 @@ def job_start(label: str) -> dict:
     plist = AGENTS_DIR / f"{label}.plist"
     if not plist.exists():
         return {"ok": False, "error": f"plist não encontrado: {plist}"}
+    _mark_intent(label=label, stopped=False)
     code, out = _run(["launchctl", "bootstrap", f"gui/{UID}", str(plist)])
     ok = code == 0 or "already" in out.lower() or "service already loaded" in out.lower()
     if ok:
@@ -184,6 +196,7 @@ def app_stop(name: str) -> dict:
     app = registry.get(name)
     if not app:
         return {"ok": False, "error": "app não registrada"}
+    _mark_intent(app=name)
     results = []
     for p in app["manifest"].get("processes", []):
         if p.get("label"):
@@ -201,6 +214,7 @@ def app_start(name: str) -> dict:
     app = registry.get(name)
     if not app:
         return {"ok": False, "error": "app não registrada"}
+    _mark_intent(app=name, stopped=False)
     results = []
     for p in app["manifest"].get("processes", []):
         if p.get("label"):
@@ -212,6 +226,74 @@ def app_start(name: str) -> dict:
             results.append({"ok": True, "started": p["start_cmd"]})
     audit.record("procs", "app_started", app=name, direction="admin")
     return {"ok": all(r.get("ok") for r in results) if results else True, "results": results}
+
+
+_SEGREDO = re.compile(r"(gw_[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/=-]{8,}|"
+                     r"(?i:(?:token|api[_-]?key|secret|password|senha)\s*[=:]\s*)[^\s'\"&,]{6,})")
+
+
+def _mascarar(linha: str) -> str:
+    return _SEGREDO.sub(lambda m: m.group(0)[:6] + "…[oculto]", linha)
+
+
+def _tail(path: Path, linhas: int, max_bytes: int = 400_000) -> list[str]:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            tam = f.tell()
+            f.seek(max(0, tam - max_bytes))
+            txt = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    return [_mascarar(l) for l in txt.splitlines()[-linhas:]]
+
+
+def _log_paths(label: str) -> dict[str, str]:
+    """StandardOutPath/StandardErrorPath do plist do launchd."""
+    import plistlib
+    out: dict[str, str] = {}
+    for base in (Path.home() / "Library/LaunchAgents", Path("/Library/LaunchAgents")):
+        pl = base / f"{label}.plist"
+        if pl.exists():
+            try:
+                d = plistlib.loads(pl.read_bytes())
+                for k, nome in (("StandardOutPath", "stdout"), ("StandardErrorPath", "stderr")):
+                    if d.get(k):
+                        out[nome] = str(Path(d[k]).expanduser())
+            except Exception:  # noqa: BLE001
+                pass
+            break
+    return out
+
+
+def app_logs(name: str, linhas: int = 200) -> dict:
+    """Últimas linhas dos logs da app (só admin; segredos mascarados). Substitui o painel do macmini-status."""
+    app = registry.get(name)
+    if not app:
+        return {"ok": False, "error": "app não registrada"}
+    linhas = max(10, min(int(linhas), 2000))
+    m = app["manifest"]
+    fontes: list[tuple[str, Path]] = []
+    for pr in m.get("processes", []):
+        if pr.get("label"):
+            for nome, caminho in _log_paths(pr["label"]).items():
+                fontes.append((f"{pr['label']} · {nome}", Path(caminho)))
+        elif pr.get("start_cmd"):
+            fontes.append((f"{name} · saída", Path(config.ROOT, "logs", f"{name}.log")))
+    for extra in m.get("logs") or []:          # manifesto pode apontar logs próprios: "logs": ["logs/app.log"]
+        cam = Path(extra) if Path(extra).is_absolute() else Path(m.get("repo_path") or "/", extra)
+        fontes.append((str(extra), cam))
+    vistos, out = set(), []
+    for titulo, cam in fontes:
+        if str(cam) in vistos:
+            continue
+        vistos.add(str(cam))
+        existe = cam.exists()
+        out.append({"titulo": titulo, "arquivo": str(cam), "existe": existe,
+                    "atualizado": cam.stat().st_mtime if existe else None,
+                    "linhas": _tail(cam, linhas) if existe else []})
+    audit.record("procs", "logs_viewed", app=name, direction="admin")
+    return {"ok": True, "app": name, "logs": out}
 
 
 def stop_all() -> dict:

@@ -16,7 +16,7 @@ def test_entrega_aprovada_volta_com_a_auditoria_do_modelo_auditor(tmp_path):
 
     r = sdlc_parte.rodar(SPEC, 97, tmp_path, ["c"], 1, ["t.py"], ["m.py"], pedir=pedir)
     assert r["ok"] is True and r["auditoria"] == "OK"
-    assert sdlc_parte.AUDITOR == "phi4:14b"
+    assert sdlc_parte.AUDITOR == "qwen2.5-coder:14b"
     prompt_auditor = vistos[-1][1]
     assert "X deve ser 3" in prompt_auditor and "+X = 3" in prompt_auditor and "Parte 98" not in prompt_auditor
 

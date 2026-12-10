@@ -21,10 +21,16 @@ def record(module: str, action: str, *, app: Optional[str] = None, direction: Op
         error = str(error)[:300]
     row = dict(module=module, direction=direction, app=app, action=action, target=target, ref=ref, kind=kind,
                bytes=bytes, status=status, error=error, latency_ms=latency_ms)
-    db.execute(
-        f"INSERT INTO audit_events(ts,{','.join(_FIELDS)}) VALUES(?,{','.join('?' * len(_FIELDS))})",
-        (time.time(), *[row[f] for f in _FIELDS]),
-    )
+    sql = f"INSERT INTO audit_events(ts,{','.join(_FIELDS)}) VALUES(?,{','.join('?' * len(_FIELDS))})"
+    try:
+        db.execute(sql, (time.time(), *[row[f] for f in _FIELDS]))
+    except Exception as e:  # noqa: BLE001
+        # audit_events.app aponta para apps (FK): nome que não é app (pedido com nome errado, app de outro Mac)
+        # não pode fazer a auditoria se perder; grava sem a ligação e guarda o nome no erro.
+        if not app or "foreign key" not in str(e).lower():
+            raise
+        row = {**row, "app": None, "error": (f"app desconhecida: {app}; " + (error or ""))[:300]}
+        db.execute(sql, (time.time(), *[row[f] for f in _FIELDS]))
     log.info(json.dumps({"audit": row}, ensure_ascii=False))
 
 

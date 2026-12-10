@@ -1,0 +1,32 @@
+{
+  "name": "infra-dados",
+  "description": "Infraestrutura de dados do catálogo: PostgreSQL 16, OpenSearch e OpenMetadata (o catálogo usado pelo Gateway).",
+  "owner": "felipe",
+  "repo_path": "/Users/felipeflose/openmetadata",
+  "jira_epic": "KAN-108",
+  "processes": [
+    {
+      "label": "sh.brew.postgresql@16",
+      "port": 5432
+    },
+    {
+      "label": "sh.brew.opensearch",
+      "port": 9200
+    },
+    {
+      "label": "com.flose.openmetadata",
+      "port": 8585
+    }
+  ],
+  "catalog": {
+    "pipelines": [
+      {
+        "name": "catalogo",
+        "description": "PostgreSQL + OpenSearch → OpenMetadata (8585)"
+      }
+    ]
+  },
+  "database": {
+    "name": "openmetadata_db"
+  }
+}

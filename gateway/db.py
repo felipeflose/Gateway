@@ -1,7 +1,20 @@
-"""SQLite do Gateway (WAL). Uma conexão por thread."""
+"""Banco do Gateway: PostgreSQL (banco `gateway_db`) em produção; SQLite só nos testes.
+
+Migração pedida pelo Felipe em 29/11/2026 ("migra"): antes era só SQLite (`data/gateway.db`), separado do resto.
+Agora o estado do Gateway (apps, auditoria, fila, WhatsApp, fichas) fica no PostgreSQL 16 do Mac, junto dos outros
+bancos (falador_db, openmetadata_db), e dá para consultar e catalogar.
+
+- Produção: `GATEWAY_DB_URL` no .env (ex.: postgresql://felipeflose@localhost:5432/gateway_db).
+- Sem `GATEWAY_DB_URL` (ou nos testes, via `set_db_path`): SQLite, como antes.
+- O SQL do resto do Gateway continua escrito num dialeto só (`?`, `INSERT OR IGNORE/REPLACE`); aqui ele é traduzido
+  para o PostgreSQL. Uma conexão por thread, autocommit, reconecta sozinho se o PostgreSQL reiniciar.
+- O arquivo SQLite antigo fica guardado como cópia (não é mais escrito).
+"""
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
 import threading
 import time
@@ -12,17 +25,42 @@ from . import config
 
 _local = threading.local()
 _db_path: Path = config.DB_PATH
+_pg_url: str = os.environ.get("GATEWAY_DB_URL") or config.env("GATEWAY_DB_URL", "") or ""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS apps (
     name TEXT PRIMARY KEY,
     manifest TEXT NOT NULL,
     token_hash TEXT,
-    status TEXT NOT NULL DEFAULT 'active',      -- active | blocked
+    status TEXT NOT NULL DEFAULT 'active',      -- active | blocked | removida | sistema
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     catalog_synced INTEGER NOT NULL DEFAULT 0,
     catalog_error TEXT
+);
+-- quem é "app" mas não é app registrada: o próprio Gateway (filas internas) e o admin. App apagada vira 'removida'
+-- (a linha fica, para o histórico dela continuar ligado).
+INSERT INTO apps(name, manifest, status, created_at, updated_at)
+    SELECT 'gateway', '{}', 'sistema', 0, 0 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE name = 'gateway');
+INSERT INTO apps(name, manifest, status, created_at, updated_at)
+    SELECT 'admin', '{}', 'sistema', 0, 0 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE name = 'admin');
+CREATE TABLE IF NOT EXISTS modelos (
+    nome TEXT PRIMARY KEY,         -- nome:tag do modelo (Ollama ou Whisper), pai de todo lugar que cita modelo
+    visto_em REAL
+);
+CREATE TABLE IF NOT EXISTS claude_sessoes (
+    sessao TEXT PRIMARY KEY,       -- sessão do Claude Code (gateway/conversas.py)
+    projeto TEXT, arquivo TEXT, inicio TEXT, fim TEXT
+);
+CREATE TABLE IF NOT EXISTS modelo_reservas (
+    id TEXT PRIMARY KEY,           -- app segura um modelo no disco por um tempo (gateway/disco.py, 03/12/2026)
+    app TEXT NOT NULL, model TEXT NOT NULL, motivo TEXT,
+    criada_em REAL, ate REAL, fim REAL
+);
+CREATE TABLE IF NOT EXISTS disco_guardados (
+    id TEXT PRIMARY KEY,           -- pasta guardada no Drive pelo agente do disco (gateway/disco.py)
+    pasta TEXT NOT NULL, arquivo TEXT NOT NULL, status TEXT NOT NULL,
+    gb REAL, arquivos INTEGER, erro TEXT, guardado_em REAL, restaurado_em REAL
 );
 CREATE TABLE IF NOT EXISTS audit_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,6 +114,15 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
     prompt_chars INTEGER, eval_count INTEGER, prompt_eval_count INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ai_tasks_created ON ai_tasks(created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_tasks_status ON ai_tasks(status);
+CREATE TABLE IF NOT EXISTS claude_conversas (
+    chave TEXT PRIMARY KEY, sessao TEXT, projeto TEXT, arquivo TEXT, linha INTEGER, tipo TEXT, papel TEXT, ts TEXT,
+    texto TEXT, bruto TEXT, gravado_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_claude_conversas_sessao ON claude_conversas(sessao, ts);
+CREATE TABLE IF NOT EXISTS ai_task_io (
+    task_id TEXT PRIMARY KEY, payload TEXT, meta TEXT, auto_lifecycle INTEGER, result TEXT, gravado_em REAL
+);
 CREATE TABLE IF NOT EXISTS ai_pins (app TEXT NOT NULL, model TEXT NOT NULL, reason TEXT, ts REAL NOT NULL,
     PRIMARY KEY (app, model));
 CREATE TABLE IF NOT EXISTS ai_usage (
@@ -91,39 +138,283 @@ CREATE TABLE IF NOT EXISTS model_cards (
     digest TEXT,                   -- digest do modelo no Ollama: mudou, refaz a ficha
     medido_em REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS garimpo (
+    model TEXT PRIMARY KEY,        -- nome:tag da biblioteca do Ollama (gateway/garimpo.py)
+    nome TEXT, tamanho_gb REAL, prioridade INTEGER,
+    status TEXT NOT NULL,          -- novo | baixando | mantido | apagado | erro | grande_demais
+    motivo TEXT, aptidao TEXT, tipo TEXT, notas TEXT,
+    visto_em REAL, atualizado REAL
+);
+CREATE TABLE IF NOT EXISTS provas_esteira (
+    combo TEXT PRIMARY KEY,        -- "escritor + corretor"
+    resultado TEXT NOT NULL,       -- JSON: acertos nas tarefas difíceis, correções usadas (gateway/provas_codigo.py)
+    versao INTEGER NOT NULL,
+    medido_em REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS provas_codigo (
+    model TEXT PRIMARY KEY,
+    resultado TEXT NOT NULL,       -- JSON: notas por qualidade + cada tarefa (gateway/provas_codigo.py)
+    versao INTEGER NOT NULL,
+    medido_em REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wa_outbox (
+    envio_id TEXT PRIMARY KEY,     -- fila de saída do WhatsApp (gateway/whatsapp.py, 02/12/2026)
+    app TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- text | video | document
+    body TEXT NOT NULL,            -- JSON do pedido original
+    client_ref TEXT,
+    status TEXT NOT NULL,          -- pendente | enviado | incerto | morto
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at REAL NOT NULL,
+    last_error TEXT,
+    message_id TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wa_outbox_due ON wa_outbox(status, next_at);
 """
 
 
+
+# chave de cada tabela, para traduzir INSERT OR REPLACE em ON CONFLICT (...) DO UPDATE no PostgreSQL
+PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_sent_ids": ["message_id"],
+       "wa_seen_ids": ["message_id"], "wa_unrouted_daily": ["day", "chat_jid"], "wa_default_target": ["app"],
+       "webhook_queue": ["event_id"], "wa_media_cache": ["message_id"], "ai_tasks": ["task_id"],
+       "ai_pins": ["app", "model"], "model_cards": ["model"],
+       "provas_codigo": ["model"], "provas_esteira": ["combo"], "garimpo": ["model"],
+       "wa_outbox": ["envio_id"], "ai_task_io": ["task_id"], "claude_conversas": ["chave"],
+       "modelos": ["nome"], "claude_sessoes": ["sessao"], "disco_guardados": ["id"], "modelo_reservas": ["id"]}
+
+# Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
+# banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
+# faltam e liga). (tabela, coluna, tabela pai, coluna pai, ON DELETE)
+FKS = [
+    ("modelo_reservas", "app", "apps", "name", None),
+    ("modelo_reservas", "model", "modelos", "nome", None),
+    ("audit_events", "app", "apps", "name", None),
+    ("idempotency", "app", "apps", "name", None),
+    ("wa_default_target", "app", "apps", "name", None),
+    ("webhook_queue", "app", "apps", "name", None),
+    ("wa_outbox", "app", "apps", "name", None),
+    ("ai_usage", "app", "apps", "name", None),
+    ("ai_tasks", "app", "apps", "name", None),
+    ("ai_tasks", "model", "modelos", "nome", None),
+    ("ai_task_io", "task_id", "ai_tasks", "task_id", "CASCADE"),
+    ("ai_pins", "app", "apps", "name", None),
+    ("ai_pins", "model", "modelos", "nome", None),
+    ("garimpo", "model", "modelos", "nome", None),
+    ("model_cards", "model", "modelos", "nome", None),
+    ("provas_codigo", "model", "modelos", "nome", None),
+    ("claude_conversas", "sessao", "claude_sessoes", "sessao", None),
+]
+# como criar o pai que falta (migração): app que sumiu vira 'removida'
+_PAI_NOVO = {
+    "apps": "INSERT INTO apps(name, manifest, status, created_at, updated_at) SELECT DISTINCT c.{col}, '{{}}', "
+            "'removida', 0, 0 FROM {tab} c WHERE c.{col} IS NOT NULL AND NOT EXISTS "
+            "(SELECT 1 FROM apps p WHERE p.name = c.{col})",
+    "modelos": "INSERT INTO modelos(nome, visto_em) SELECT DISTINCT c.{col}, 0 FROM {tab} c WHERE c.{col} IS NOT NULL "
+               "AND NOT EXISTS (SELECT 1 FROM modelos p WHERE p.nome = c.{col})",
+    # registro de tarefa sem a tarefa não tem como ganhar pai: sai (ON DELETE CASCADE faria o mesmo)
+    "ai_tasks": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM ai_tasks p WHERE p.task_id = c.{col})",
+    "claude_sessoes": "INSERT INTO claude_sessoes(sessao) SELECT DISTINCT c.{col} FROM {tab} c WHERE c.{col} IS NOT NULL "
+                      "AND NOT EXISTS (SELECT 1 FROM claude_sessoes p WHERE p.sessao = c.{col})",
+}
+
+
+def _fk_nome(tab: str, col: str) -> str:
+    return f"fk_{tab}_{col}"
+
+
+def _fk_sql(tab: str, col: str, pai: str, pcol: str, on_delete) -> str:
+    return (f"CONSTRAINT {_fk_nome(tab, col)} FOREIGN KEY ({col}) REFERENCES {pai}({pcol})"
+            + (f" ON DELETE {on_delete}" if on_delete else ""))
+
+
+def _com_fks(schema: str) -> str:
+    """Põe as FOREIGN KEY de FKS dentro de cada CREATE TABLE (vale para banco novo, SQLite e PostgreSQL)."""
+    for tab, col, pai, pcol, od in FKS:
+        m = re.search(r"CREATE TABLE IF NOT EXISTS " + tab + r" \((.*?)\);", schema, re.S)
+        assert m, tab
+        corpo = m.group(1).rstrip()
+        schema = schema[:m.start(1)] + corpo + ",\n    " + _fk_sql(tab, col, pai, pcol, od) + "\n" + schema[m.end(1):]
+    return schema
+
+
+def _pg_migrar_fks(cur) -> None:
+    """PostgreSQL que já existia sem as ligações: completa os pais que faltam e cria cada FOREIGN KEY uma vez."""
+    for tab, col, pai, pcol, od in FKS:
+        cur.execute("SELECT 1 FROM pg_constraint WHERE conname = %s", (_fk_nome(tab, col),))
+        if cur.fetchone():
+            continue
+        cur.execute(_PAI_NOVO[pai].format(tab=tab, col=col))
+        cur.execute(f"ALTER TABLE {tab} ADD " + _fk_sql(tab, col, pai, pcol, od))
+        cur.execute(f"CREATE INDEX IF NOT EXISTS idx_{tab}_{col}_fk ON {tab}({col})")
+
+
+def garantir_modelo(nome) -> None:
+    """Todo lugar que grava um modelo chama isto antes (o modelo é o pai na tabela `modelos`)."""
+    if nome:
+        execute("INSERT OR IGNORE INTO modelos(nome, visto_em) VALUES(?, ?)", (str(nome), time.time()))
+
+
+def _pg_schema() -> list[str]:
+    s = _com_fks(SCHEMA).replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+    s = re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)
+    s = re.sub(r"\bINTEGER\b", "BIGINT", s)
+    return [x.strip() for x in s.split(";") if x.strip()]
+
+
+_traducoes: dict[str, str] = {}
+_INS = re.compile(r"^\s*INSERT\s+OR\s+(IGNORE|REPLACE)\s+INTO\s+(\w+)\s*\(([^)]*)\)", re.I | re.S)
+
+
+def _pg(sql: str) -> str:
+    """Traduz o SQL do Gateway para o PostgreSQL (com cache)."""
+    t = _traducoes.get(sql)
+    if t is not None:
+        return t
+    t = sql
+    m = _INS.match(t)
+    if m:
+        modo, tabela, cols = m.group(1).upper(), m.group(2), [c.strip() for c in m.group(3).split(",")]
+        t = "INSERT INTO" + t[m.start(2) - 1:]          # tira o "OR IGNORE/REPLACE"
+        if modo == "IGNORE":
+            t += " ON CONFLICT DO NOTHING"
+        else:
+            pk = PKS[tabela]
+            resto = [c for c in cols if c not in pk]
+            t += f" ON CONFLICT ({', '.join(pk)}) DO " + (
+                "UPDATE SET " + ", ".join(f"{c}=EXCLUDED.{c}" for c in resto) if resto else "NOTHING")
+    t = t.replace("%", "%%").replace("?", "%s")
+    _traducoes[sql] = t
+    return t
+
+
+def usando_postgres() -> bool:
+    return bool(_pg_url)
+
+
+POOL_MAX = int(os.environ.get("GATEWAY_DB_POOL", "5"))
+_pool = None
+_pool_url = ""
+_pool_sem = threading.BoundedSemaphore(POOL_MAX)
+_pool_lock = threading.Lock()
+
+
+class _Res:
+    """O que `execute` devolve no PostgreSQL: só o rowcount (é o que o Gateway usa)."""
+
+    def __init__(self, rowcount: int):
+        self.rowcount = rowcount
+
+
 def set_db_path(path: Path) -> None:
-    """Usado nos testes."""
-    global _db_path
+    """Usado nos testes: SQLite temporário. Com GATEWAY_TEST_PG_URL, usa esse PostgreSQL de teste (zerado)."""
+    global _db_path, _pg_url
     _db_path = path
+    _pg_url = os.environ.get("GATEWAY_TEST_PG_URL", "")
     _local.__dict__.clear()
+    if _pg_url:
+        execute("TRUNCATE " + ", ".join(list(PKS) + ["audit_events", "ai_usage"]) + " RESTART IDENTITY CASCADE")
+        for semente in [x for x in _pg_schema() if "INSERT INTO apps" in x]:   # gateway e admin
+            execute(semente)
 
 
-def conn() -> sqlite3.Connection:
+def _pg_pool():
+    """Pool com no máximo POOL_MAX conexões (padrão 5). Antes era uma conexão por thread, nunca fechada: em
+    29/11/2026 os testes somaram dezenas e, com o OpenMetadata em dobro, o PostgreSQL bateu 100 de 100 e derrubou
+    o Falador. Quem passa do teto espera a vez."""
+    global _pool, _pool_url
+    with _pool_lock:
+        if _pool is not None and _pool_url == _pg_url:
+            return _pool
+        import psycopg2
+        import psycopg2.extensions
+        import psycopg2.extras
+        import psycopg2.pool
+        psycopg2.extensions.register_adapter(bool, lambda b: psycopg2.extensions.AsIs(int(b)))
+        if _pool is not None:
+            _pool.closeall()
+        # 2 conexões ficam abertas (com mínimo 0 o pool fecha cada uma logo depois do uso)
+        _pool = psycopg2.pool.ThreadedConnectionPool(min(2, POOL_MAX), POOL_MAX, _pg_url, connect_timeout=5,
+                                                     application_name="gateway",
+                                                     cursor_factory=psycopg2.extras.RealDictCursor)
+        _pool_url = _pg_url
+        c = _pool.getconn()
+        try:
+            c.autocommit = True
+            with c.cursor() as cur:
+                cur.execute("SELECT pg_advisory_lock(424242)")
+                try:
+                    for ddl in _pg_schema():
+                        cur.execute(ddl)
+                    _pg_migrar_fks(cur)
+                finally:
+                    cur.execute("SELECT pg_advisory_unlock(424242)")
+        finally:
+            _pool.putconn(c)
+        return _pool
+
+
+def conn():
+    """Só no SQLite (uma conexão por thread). No PostgreSQL só garante o pool e o esquema."""
+    if _pg_url:
+        return _pg_pool()
     c = getattr(_local, "conn", None)
-    if c is None or getattr(_local, "path", None) != _db_path:
-        _db_path.parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(_db_path, timeout=30, isolation_level=None, check_same_thread=False)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.execute("PRAGMA synchronous=NORMAL")
-        c.executescript(SCHEMA)
-        _local.conn = c
-        _local.path = _db_path
+    if c is not None and getattr(_local, "chave", None) == str(_db_path):
+        return c
+    _db_path.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(_db_path, timeout=30, isolation_level=None, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA synchronous=NORMAL")
+    c.execute("PRAGMA foreign_keys=ON")
+    c.executescript(_com_fks(SCHEMA))
+    _local.conn = c
+    _local.chave = str(_db_path)
     return c
 
 
-def execute(sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+def _pg_run(sql: str, params: tuple, buscar: str):
+    import psycopg2
+    pool = _pg_pool()
+    for tentativa in (1, 2):
+        with _pool_sem:
+            c = pool.getconn()
+            quebrou = False
+            try:
+                c.autocommit = True
+                with c.cursor() as cur:
+                    cur.execute(_pg(sql), params)
+                    if buscar == "todas":
+                        return [dict(r) for r in cur.fetchall()] if cur.description else []
+                    if buscar == "uma":
+                        r = cur.fetchone() if cur.description else None
+                        return dict(r) if r else None
+                    return _Res(cur.rowcount)
+            except (psycopg2.OperationalError, psycopg2.InterfaceError):
+                quebrou = True               # PostgreSQL reiniciou: joga a conexão fora e tenta mais uma vez
+                if tentativa == 2:
+                    raise
+            finally:
+                pool.putconn(c, close=quebrou)
+
+
+def execute(sql: str, params: Iterable[Any] = ()):
+    if _pg_url:
+        return _pg_run(sql, tuple(params), "nada")
     return conn().execute(sql, tuple(params))
 
 
 def query(sql: str, params: Iterable[Any] = ()) -> list[dict]:
+    if _pg_url:
+        return _pg_run(sql, tuple(params), "todas")
     return [dict(r) for r in conn().execute(sql, tuple(params)).fetchall()]
 
 
 def one(sql: str, params: Iterable[Any] = ()) -> dict | None:
+    if _pg_url:
+        return _pg_run(sql, tuple(params), "uma")
     r = conn().execute(sql, tuple(params)).fetchone()
     return dict(r) if r else None
 

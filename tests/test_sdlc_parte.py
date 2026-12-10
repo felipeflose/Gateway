@@ -55,7 +55,7 @@ def test_principal_le_o_arquivo_da_spec(tmp_path):
     (tmp_path / "s.md").write_text(SPEC)
     visto = {}
 
-    def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=()):
+    def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=(), pedir=None):
         visto.update(spec=spec_txt, n=n, modelos=modelos, grandes=list(grandes))
         return {"ok": True}
 

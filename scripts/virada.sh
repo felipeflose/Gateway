@@ -47,7 +47,7 @@ reiniciar_falador() {
   launchctl kickstart -k "gui/$UID_/com.flose.falador"
   for _ in $(seq 1 60); do
     sleep 2
-    [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$API/api/queue/status")" = 200 ] && return 0
+    [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "$API/api/pipeline/status")" = 200 ] && return 0
   done
   return 1
 }
@@ -58,7 +58,7 @@ etapa_ia() {
   set_env "$FAL/.env" GATEWAY_AI_QUEUE 1
   set_env "$FAL/.env" GATEWAY_CATALOG 1
   admin -X POST localhost:3050/v1/ai/admin/exclusive-ollama -d '{"enabled":true}' >/dev/null
-  if reiniciar_falador && curl -s -m 5 "$API/api/queue/status" | grep -q '"gateway": *true'; then
+  if reiniciar_falador; then   # /api/pipeline/status não tem o campo "gateway" (a rota antiga saiu no KAN-266)
     log "✅ Falador usando a fila e o catálogo do Gateway"
     retomar
   else

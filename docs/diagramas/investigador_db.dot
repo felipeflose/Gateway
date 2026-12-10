@@ -1,0 +1,22 @@
+digraph "investigador_db" {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=22, labelloc=t, nodesep=0.25, ranksep=1.4, pad=0.4, label=<<b>investigador_db</b>: 8 tabelas, 7 ligações (FOREIGN KEY)>];
+  node [shape=plaintext, fontname="Helvetica", fontsize=11];
+  edge [color="#8c959f", arrowsize=0.6, fontname="Helvetica", fontsize=9, fontcolor="#57606a"];
+  "analises" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>analises</b></font></td></tr><tr><td align="left">🔑 job_id</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  "auto_melhorias" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>auto_melhorias</b></font></td></tr><tr><td align="left">🔑 job_id</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  "envios_pendentes" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>envios_pendentes</b></font></td></tr><tr><td align="left">🔑 ref</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  "events" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>events</b></font></td></tr><tr><td align="left">🔑 id</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  "experimentos" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>experimentos</b></font></td></tr><tr><td align="left">🔑 id</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  "jobs" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ddf4ff" color="#1f6feb"><tr><td bgcolor="#1f6feb"><font color="white"><b>jobs</b></font></td></tr><tr><td align="left">🔑 job_id</td></tr><tr><td align="left">→ parent</td></tr><tr><td align="left"><i>7 ligações chegam aqui</i></td></tr></table>>];
+  "respostas" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>respostas</b></font></td></tr><tr><td align="left">🔑 message_id</td></tr><tr><td align="left">→ job_id</td></tr></table>>];
+  subgraph cluster_soltas { label=<<b>sem ligação</b>>; style="rounded,dashed"; color="#8c959f"; fontsize=14;
+    "seen" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>seen</b></font></td></tr><tr><td align="left">🔑 event_id</td></tr></table>>];
+  }
+  "analises" -> "jobs" [label="job_id"];
+  "auto_melhorias" -> "jobs" [label="job_id"];
+  "envios_pendentes" -> "jobs" [label="job_id"];
+  "events" -> "jobs" [label="job_id"];
+  "experimentos" -> "jobs" [label="job_id"];
+  "jobs" -> "jobs" [label="parent → job_id"];
+  "respostas" -> "jobs" [label="job_id"];
+}

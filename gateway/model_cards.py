@@ -209,6 +209,7 @@ def _call(q: ai_queue.AIQueue, model: str, prompt: str, think: Optional[bool]) -
 
 
 def _save(model: str, card: dict) -> dict:
+    db.garantir_modelo(model)
     db.execute("INSERT INTO model_cards(model, card, aptidao, motivo, versao_bateria, digest, medido_em) "
                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET card=excluded.card, aptidao=excluded.aptidao, "
                "motivo=excluded.motivo, versao_bateria=excluded.versao_bateria, digest=excluded.digest, "

@@ -1,0 +1,9 @@
+digraph "obsidian_graph_db" {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=22, labelloc=t, nodesep=0.25, ranksep=1.4, label=<<b>obsidian_graph_db</b>: 2 tabelas, 0 ligações (FOREIGN KEY)>, pad=0.4];
+  node [shape=plaintext, fontname="Helvetica", fontsize=11];
+  edge [color="#8c959f", arrowsize=0.6, fontname="Helvetica", fontsize=9, fontcolor="#57606a"];
+  subgraph cluster_soltas { label=<<b>sem ligação</b> (de propósito: estado, log ou id de fora)>; style="rounded,dashed"; color="#8c959f"; fontsize=14;
+    "documentos" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>documentos</b></font></td></tr><tr><td align="left">🔑 nome</td></tr></table>>];
+    "fila_tarefas" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>fila_tarefas</b></font></td></tr><tr><td align="left">🔑 id</td></tr></table>>];
+  }
+}

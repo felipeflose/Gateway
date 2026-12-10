@@ -1,11 +1,12 @@
 import re, subprocess, json, urllib.request
 from pathlib import Path
-from . import config
+from . import config, sdlc_selo, sdlc_perfil
 from .sdlc_laco import _blocos
 from .sdlc import escrever
 import sys
 import argparse
 import difflib
+import time
 
 TEMPS = [0.2, 0.6, 0.9, 1.0]
 
@@ -21,13 +22,15 @@ def montar(spec_txt, n, worktree, arquivos, grandes, tentativa, erro) -> str:
         txt += f"--- {a} (versão atual) ---\n" + (p.read_text() if p.exists() else "(arquivo novo)\n") + "--- fim ---\n"
     if erro:
         txt += "SUA TENTATIVA ANTERIOR:\n" + tentativa + "\nERRO:\n" + erro[-1200:] + "\n"
+        txt += ("A TENTATIVA ANTERIOR FOI DESFEITA: os arquivos estão como na versão atual acima. "
+                "Arquivo novo vai INTEIRO de novo (=== caminho ===), nunca EDITAR.\n")
     FORMATO = """
-    RESPONDA SÓ COM OS ARQUIVOS, sem explicação. Para cada arquivo, escreva:
-    === caminho/do/arquivo.py ===
+    RESPONDA SÓ COM OS BLOCOS, sem explicação e sem repetir este modelo. Arquivo inteiro:
+    === {um} ===
     (o arquivo inteiro)
     === fim ===
-    Para arquivo grande, mude só um trecho:
-    === EDITAR caminho/do/arquivo.py ===
+    Só um trecho:
+    === EDITAR {um} ===
     <<<<
     (trecho exato que existe hoje)
     ====
@@ -36,21 +39,21 @@ def montar(spec_txt, n, worktree, arquivos, grandes, tentativa, erro) -> str:
     === fim ===
     Arquivos que você pode escrever: {arquivos}
     """
-    return txt + FORMATO.format(arquivos=", ".join(arquivos))
+    return txt + FORMATO.format(um=arquivos[0], arquivos=", ".join(arquivos))
 
 def pedir(modelo, prompt, temperatura) -> str:
     url = "http://127.0.0.1:3050/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
     data = {
         "model": modelo,
-        "prompt": prompt,
+        "prompt": prompt + sdlc_perfil.texto(modelo),
         "category": "sdlc",
         "priority": 5,
         "wait": True,
         "options": {
             "temperature": temperatura,
             "num_ctx": 8192,
-            "num_predict": 2500
+            "num_predict": max(1500, min(4096, 8192 - 400 - int(len(prompt) / 2.7)))
         }
     }
     try:
@@ -74,7 +77,11 @@ def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=(), 
             resposta = pedir(modelo, prompt, TEMPS[min(volta, len(TEMPS)) - 1])
             tentativa = resposta[-3000:]
             try:
-                escrever(worktree, list(arquivos), _blocos(resposta, atuais))
+                blocos = _blocos(resposta, atuais)
+                if not blocos:
+                    raise ValueError("nenhum bloco reconhecido na resposta: use === caminho === ... === fim === "
+                                     "ou === EDITAR caminho === com <<<<, ====, >>>> e === fim ===")
+                escrever(worktree, list(arquivos), blocos)
             except Exception as e:
                 erro = str(e); continue
             encolheu = [a for a in grandes if originais.get(a) and len((worktree / a).read_text()) < 0.8 * len(originais[a])]
@@ -95,7 +102,7 @@ def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=(), 
         else: (worktree / a).write_text(txt)
     return {"ok": False, "modelo": modelos[-1], "volta": voltas, "erro": erro[-1200:]}
 
-AUDITOR = "phi4:14b"
+AUDITOR = "qwen2.5-coder:14b"
 
 
 def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
@@ -116,6 +123,19 @@ def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
         return f"auditoria falhou: {e}"
 
 
+def registrar(n, r, segundos, texto=""):
+    import hashlib
+    from . import db
+    item = {"parte": n, "ok": bool(r.get("ok")), "modelo": r.get("modelo", ""), "volta": r.get("volta", 0),
+            "spec": hashlib.sha1(texto.encode()).hexdigest()[:12] if texto else "",
+            "copiado": sdlc_selo.copiado(texto),
+            "segundos": round(segundos), "quando": time.time(),
+            "estilo": sdlc_perfil.estilo(texto),
+            "auditoria": (r.get("auditoria") or "")[:300], "erro": (r.get("erro") or "")[-300:]}
+    db.kv_set("sdlc_partes", ((db.kv_get("sdlc_partes") or []) + [item])[-200:])
+    return item
+
+
 def principal(argv, rodar=rodar):
     ap = argparse.ArgumentParser()
     ap.add_argument("spec"); ap.add_argument("n", type=int); ap.add_argument("worktree")
@@ -124,7 +144,16 @@ def principal(argv, rodar=rodar):
     ap.add_argument("--grandes", nargs="+", default=[])
     ap.add_argument("--voltas", type=int, default=2)
     a = ap.parse_args(argv)
-    r = rodar(Path(a.spec).read_text(), a.n, Path(a.worktree), a.modelos, a.voltas, a.testes, a.arquivos, a.grandes)
+    from . import sdlc_agora
+    alvo, nome = f"Parte {a.n}", Path(a.spec).name
+    sdlc_agora.marcar("gateway", alvo, nome, "card")
+    inicio = time.time()
+    r = rodar(Path(a.spec).read_text(), a.n, Path(a.worktree), a.modelos, a.voltas, a.testes, a.arquivos, a.grandes,
+              pedir=sdlc_agora.vivo("gateway", alvo, nome, pedir, AUDITOR))
+    achou = re.search(rf"## Parte {a.n} .*?(?=\n---\n|\Z)", Path(a.spec).read_text(), flags=re.S)
+    registrar(a.n, r, time.time() - inicio, achou.group(0) if achou else "")
+    sdlc_agora.marcar("gateway", alvo, nome, "pronto" if r.get("ok") else "falhou", r.get("modelo", ""),
+                      r.get("volta", 0), (r.get("erro") or "")[-200:], porque=sdlc_selo.porque_fim(r.get("ok")))
     print(json.dumps(r))
     return r
 

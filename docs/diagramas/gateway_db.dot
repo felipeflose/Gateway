@@ -1,0 +1,46 @@
+digraph "gateway_db" {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=22, labelloc=t, nodesep=0.25, ranksep=1.4, label=<<b>gateway_db</b>: 22 tabelas, 15 ligações (FOREIGN KEY)>, pad=0.4];
+  node [shape=plaintext, fontname="Helvetica", fontsize=11];
+  edge [color="#8c959f", arrowsize=0.6, fontname="Helvetica", fontsize=9, fontcolor="#57606a"];
+  "ai_pins" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>ai_pins</b></font></td></tr><tr><td align="left">🔑 app, model</td></tr><tr><td align="left">→ app</td></tr><tr><td align="left">→ model</td></tr></table>>];
+  "ai_task_io" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>ai_task_io</b></font></td></tr><tr><td align="left">🔑 task_id</td></tr><tr><td align="left">→ task_id</td></tr></table>>];
+  "ai_tasks" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>ai_tasks</b></font></td></tr><tr><td align="left">🔑 task_id</td></tr><tr><td align="left">→ app</td></tr><tr><td align="left">→ model</td></tr></table>>];
+  "ai_usage" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>ai_usage</b></font></td></tr><tr><td align="left">🔑 id</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  "apps" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ddf4ff" color="#1f6feb"><tr><td bgcolor="#1f6feb"><font color="white"><b>apps</b></font></td></tr><tr><td align="left">🔑 name</td></tr><tr><td align="left"><i>8 ligações chegam aqui</i></td></tr></table>>];
+  "audit_events" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>audit_events</b></font></td></tr><tr><td align="left">🔑 id</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  "claude_conversas" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>claude_conversas</b></font></td></tr><tr><td align="left">🔑 chave</td></tr><tr><td align="left">→ sessao</td></tr></table>>];
+  "claude_sessoes" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>claude_sessoes</b></font></td></tr><tr><td align="left">🔑 sessao</td></tr></table>>];
+  "garimpo" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>garimpo</b></font></td></tr><tr><td align="left">🔑 model</td></tr><tr><td align="left">→ model</td></tr></table>>];
+  "idempotency" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>idempotency</b></font></td></tr><tr><td align="left">🔑 app, client_ref</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  "model_cards" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>model_cards</b></font></td></tr><tr><td align="left">🔑 model</td></tr><tr><td align="left">→ model</td></tr></table>>];
+  "modelos" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ddf4ff" color="#1f6feb"><tr><td bgcolor="#1f6feb"><font color="white"><b>modelos</b></font></td></tr><tr><td align="left">🔑 nome</td></tr><tr><td align="left"><i>5 ligações chegam aqui</i></td></tr></table>>];
+  "provas_codigo" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>provas_codigo</b></font></td></tr><tr><td align="left">🔑 model</td></tr><tr><td align="left">→ model</td></tr></table>>];
+  "wa_default_target" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>wa_default_target</b></font></td></tr><tr><td align="left">🔑 app</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  "wa_outbox" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>wa_outbox</b></font></td></tr><tr><td align="left">🔑 envio_id</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  "webhook_queue" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#57606a"><tr><td bgcolor="#57606a"><font color="white"><b>webhook_queue</b></font></td></tr><tr><td align="left">🔑 event_id</td></tr><tr><td align="left">→ app</td></tr></table>>];
+  subgraph cluster_soltas { label=<<b>sem ligação</b> (de propósito: estado, log ou id de fora)>; style="rounded,dashed"; color="#8c959f"; fontsize=14;
+    "kv" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>kv</b></font></td></tr><tr><td align="left">🔑 k</td></tr></table>>];
+    "provas_esteira" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>provas_esteira</b></font></td></tr><tr><td align="left">🔑 combo</td></tr></table>>];
+    "wa_media_cache" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>wa_media_cache</b></font></td></tr><tr><td align="left">🔑 message_id</td></tr></table>>];
+    "wa_seen_ids" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>wa_seen_ids</b></font></td></tr><tr><td align="left">🔑 message_id</td></tr></table>>];
+    "wa_sent_ids" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>wa_sent_ids</b></font></td></tr><tr><td align="left">🔑 message_id</td></tr></table>>];
+    "kv" -> "wa_sent_ids" [style=invis];
+    "wa_unrouted_daily" [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#ffffff" color="#8c959f"><tr><td bgcolor="#8c959f"><font color="white"><b>wa_unrouted_daily</b></font></td></tr><tr><td align="left">🔑 day, chat_jid</td></tr></table>>];
+    "provas_esteira" -> "wa_unrouted_daily" [style=invis];
+  }
+  "ai_pins" -> "apps" [label="app → name"];
+  "ai_pins" -> "modelos" [label="model → nome"];
+  "ai_task_io" -> "ai_tasks" [label="task_id"];
+  "ai_tasks" -> "apps" [label="app → name"];
+  "ai_tasks" -> "modelos" [label="model → nome"];
+  "ai_usage" -> "apps" [label="app → name"];
+  "audit_events" -> "apps" [label="app → name"];
+  "claude_conversas" -> "claude_sessoes" [label="sessao"];
+  "garimpo" -> "modelos" [label="model → nome"];
+  "idempotency" -> "apps" [label="app → name"];
+  "model_cards" -> "modelos" [label="model → nome"];
+  "provas_codigo" -> "modelos" [label="model → nome"];
+  "wa_default_target" -> "apps" [label="app → name"];
+  "wa_outbox" -> "apps" [label="app → name"];
+  "webhook_queue" -> "apps" [label="app → name"];
+}

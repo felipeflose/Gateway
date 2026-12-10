@@ -37,7 +37,17 @@ class JiraMcp:
         self._pedir(f'mude o status de {key} para "{status}" (use a transição que leva a ele). Devolva {{"ok": true}}')
 
     def comentar(self, key, texto):
-        self._pedir(f"comente em {key} exatamente: {json.dumps(texto[:1500], ensure_ascii=False)}. Devolva {{\"ok\": true}}")
+        pedacos = [texto[i:i + 4000] for i in range(0, len(texto), 4000)] or [""]
+        for n, p in enumerate(pedacos, 1):
+            if len(pedacos) > 1:
+                p = f"({n}/{len(pedacos)})\n" + p
+            self._pedir(f"comente em {key} exatamente: {json.dumps(p, ensure_ascii=False)}. Devolva {{\"ok\": true}}")
 
     def tirar_label(self, key, label):
         self._pedir(f'tire a label "{label}" de {key}. Devolva {{"ok": true}}')
+
+    def criar(self, epico, titulo, descricao, labels):
+        r = self._pedir(f"crie uma issue do tipo Tarefa no projeto KAN, filha do épico {epico}, com o título "
+                        f"{json.dumps(titulo, ensure_ascii=False)}, as labels {json.dumps(labels)} e a descrição "
+                        f"exatamente (markdown): {json.dumps(descricao, ensure_ascii=False)}. Devolva {{\"key\": \"KAN-...\"}}")
+        return (r or {}).get("key")

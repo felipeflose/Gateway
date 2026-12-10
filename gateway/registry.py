@@ -93,8 +93,27 @@ def validate_manifest(m: dict) -> dict:
     cat.setdefault("pipelines", [])
     cat["om_prefixes"] = _list_of_str(cat.get("om_prefixes"), "catalog.om_prefixes") or [name]
 
+    jr = m.get("jira")
+    if jr is not None:
+        if not isinstance(jr, dict) or not re.fullmatch(r"[A-Z][A-Z0-9]+", str(jr.get("project", ""))):
+            raise ManifestError("'jira.project' precisa ser a chave do projeto (ex.: KAN)")
+        jr = dict(jr)
+        jr["parents"] = _list_of_str(jr.get("parents"), "jira.parents")
+        jr["create_epics"] = bool(jr.get("create_epics", False))
+        jr["max_cards"] = int(jr.get("max_cards", 40))
+
+    dbm = m.get("database")
+    if dbm is not None and dbm is not False:
+        if not isinstance(dbm, dict) or not re.fullmatch(r"[a-z][a-z0-9_]{1,62}", str(dbm.get("name", ""))):
+            raise ManifestError("'database' precisa ser {\"name\": \"<app>_db\"} (minúsculas, números e _) ou false")
+
+    from .reinicio import validar as _validar_reinicio
+    _validar_reinicio(m)          # bloco opcional "reinicio": reinício ocioso pelo Gateway (gateway/reinicio.py)
+
     out = dict(m)
     out.update(name=name, processes=procs, ai=ai, whatsapp=wa, catalog=cat)
+    if jr is not None:
+        out["jira"] = jr
     return out
 
 
@@ -110,9 +129,16 @@ def register(manifest: dict, *, rotate_token: bool = False) -> tuple[dict, Optio
     """Cria ou atualiza. Token novo só na criação ou com rotate_token. Devolve (app, token_ou_None)."""
     m = validate_manifest(manifest)
     t = time.time()
-    existing = get(m["name"])
+    existing = get(m["name"], todos=True)
     token = None
-    if existing is None:
+    if existing and existing["status"] == "sistema":
+        raise ManifestError(f"'{m['name']}' é nome reservado do Gateway")
+    if existing and existing["status"] == "removida":     # app que volta: mesma linha (o histórico continua ligado)
+        token = new_token(m["name"])
+        db.execute("UPDATE apps SET manifest=?, token_hash=?, status='active', updated_at=?, catalog_synced=0 "
+                   "WHERE name=?", (json.dumps(m, ensure_ascii=False), _hash(token), t, m["name"]))
+        audit.record("core", "app_registered", app=m["name"], direction="admin")
+    elif existing is None:
         token = new_token(m["name"])
         db.execute("INSERT INTO apps(name,manifest,token_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?)",
                    (m["name"], json.dumps(m, ensure_ascii=False), _hash(token), "active", t, t))
@@ -143,7 +169,9 @@ def set_status(name: str, status: str) -> None:
 
 
 def delete(name: str) -> None:
-    db.execute("DELETE FROM apps WHERE name=?", (name,))
+    """Não apaga a linha: marca 'removida' e tira o token (o histórico da app continua ligado a ela no banco)."""
+    db.execute("UPDATE apps SET status='removida', token_hash=NULL, updated_at=? WHERE name=? AND status <> 'sistema'",
+               (time.time(), name))
     audit.record("core", "app_deleted", app=name, direction="admin")
     _invalidate()
 
@@ -155,13 +183,19 @@ def _row_to_app(r: dict) -> dict:
             "catalog_error": r["catalog_error"]}
 
 
-def get(name: str) -> Optional[dict]:
+_FORA = ("removida", "sistema")      # linhas que existem só para ligar o histórico; não são apps de verdade
+
+
+def get(name: str, todos: bool = False) -> Optional[dict]:
     r = db.one("SELECT * FROM apps WHERE name=?", (name,))
-    return _row_to_app(r) if r else None
+    if not r or (not todos and r["status"] in _FORA):
+        return None
+    return _row_to_app(r)
 
 
 def all_apps() -> list[dict]:
-    return [_row_to_app(r) for r in db.query("SELECT * FROM apps ORDER BY name")]
+    return [_row_to_app(r) for r in db.query("SELECT * FROM apps WHERE status NOT IN ('removida', 'sistema') "
+                                             "ORDER BY name")]
 
 
 # Cache token → app (invalidado a cada mudança)

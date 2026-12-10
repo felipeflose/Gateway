@@ -1,0 +1,10 @@
+;; Sandbox da prova de código do Gateway (macOS Seatbelt): o código gerado pelos modelos roda aqui.
+;; Sem rede; não lê a pasta do usuário além da pasta da prova; só escreve na pasta da prova e em /private/tmp.
+(version 1)
+(allow default)
+(deny network*)
+(deny file-read* (subpath (param "HOME")))
+(allow file-read* (subpath (param "PASTA")))
+(allow file-read* (literal (param "HOME")))
+(deny file-write*)
+(allow file-write* (subpath (param "PASTA")) (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null") (literal "/dev/tty"))

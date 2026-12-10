@@ -9,14 +9,24 @@ from typing import Any, Optional
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from . import ai_queue, audit, auth, catalog, config, db, model_cards, procs, registry, whatsapp
+from . import ai_queue, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
+from . import backup
+from . import conversas
+from . import dba
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("gateway")
+# cada chamada interna ao Ollama/OpenMetadata virava uma linha INFO (metade do gateway.log de 189 MB, 28/11/2026)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 app = FastAPI(title="Gateway", version="1.0", docs_url="/docs", redoc_url=None)
 PANEL = Path(__file__).with_name("panel.html")
+STATIC = Path(__file__).with_name("static")
+STATIC.mkdir(exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+from .sdlc_painel import router as _sdlc_router; app.include_router(_sdlc_router)
 STARTED = time.time()
 
 
@@ -60,7 +70,8 @@ def overview(_: str = Depends(auth.require_admin)):
                      "owner": a["manifest"].get("owner"), "running": h["running"], "processes": h["items"],
                      "catalog_synced": a["catalog_synced"], "catalog_error": a["catalog_error"],
                      "ai": a["manifest"].get("ai"), "whatsapp": a["manifest"].get("whatsapp"),
-                     "default_target": whatsapp.default_target(a["name"])})
+                     "default_target": whatsapp.default_target(a["name"]),
+                     "jira_epic": a["manifest"].get("jira_epic")})
     alerts = []
     q = _q().status()
     wa = whatsapp.sidecar_status()
@@ -73,6 +84,9 @@ def overview(_: str = Depends(auth.require_admin)):
         alerts.append("Fila de IA sem progresso há mais de 10 min")
     if not om_ok:
         alerts.append(f"OpenMetadata fora do ar ({om_ver})")
+    mem = q["memoria"]
+    if mem["nivel"] >= macmem.CRITICO:
+        alerts.append(f"Memória do Mac CRÍTICA: {mem['livre_gb']} GB livres, swap {mem['swap_gb']} GB")
     dead = db.one("SELECT COUNT(*) n FROM webhook_queue WHERE status='dead'")["n"]
     if dead:
         alerts.append(f"{dead} webhook(s) mortos")
@@ -87,7 +101,7 @@ def overview(_: str = Depends(auth.require_admin)):
                                                   "stuck")},
             "whatsapp": {k: wa.get(k) for k in ("connected", "status", "user_name", "self_jid", "last_error")},
             "admin_group": whatsapp.admin_group(), "catalog": {"online": om_ok, "version": om_ver},
-            "alerts": alerts, "uptime_s": int(time.time() - STARTED)}
+            "memoria": mem, "alerts": alerts, "uptime_s": int(time.time() - STARTED)}
 
 
 # ======================= registro de apps =======================
@@ -96,8 +110,6 @@ def overview(_: str = Depends(auth.require_admin)):
 def register_app(manifest: dict = Body(...), rotate_token: bool = False, _: str = Depends(auth.require_admin)):
     a, token = registry.register(manifest, rotate_token=rotate_token)
     ok, err = catalog.sync_app(a)
-    whatsapp.notify_admin(f"📦 App *{a['name']}* registrada/atualizada — {a['manifest'].get('description', '')}"
-                          + ("" if ok else f"\n⚠️ catálogo: {err}"), key=f"reg:{a['name']}", min_interval_s=5)
     return {"ok": True, "app": registry.get(a["name"]), "token": token, "catalog_synced": ok, "catalog_error": err or None,
             "note": "guarde o token: ele não é mostrado de novo" if token else "token mantido"}
 
@@ -115,6 +127,19 @@ def get_app(name: str, _: str = Depends(auth.require_admin)):
     return {**a, "health": procs.app_health(a), "default_target": whatsapp.default_target(name)}
 
 
+@app.get("/v1/apps/{name}/logs")
+def app_logs(name: str, lines: int = 200, _: str = Depends(auth.require_admin)):
+    r = procs.app_logs(name, lines)
+    if not r.get("ok"):
+        raise HTTPException(404, r.get("error"))
+    return r
+
+
+@app.get("/v1/apps/{name}/reinicio")
+def app_reinicio(name: str, _: str = Depends(auth.require_admin)):
+    return reinicio.estado(name)
+
+
 @app.post("/v1/apps/{name}/{action}")
 def app_action(name: str, action: str, _: str = Depends(auth.require_admin)):
     if not registry.get(name):
@@ -122,24 +147,21 @@ def app_action(name: str, action: str, _: str = Depends(auth.require_admin)):
     if action == "block":
         registry.set_status(name, "blocked")
         n = _q().cancel_app(name)
-        whatsapp.notify_admin(f"⛔ App *{name}* bloqueada (sem IA nem WhatsApp). {n} tarefa(s) de IA canceladas.",
-                              key=f"block:{name}", min_interval_s=5)
         return {"ok": True, "cancelled_ai_tasks": n}
     if action == "unblock":
         registry.set_status(name, "active")
-        whatsapp.notify_admin(f"✅ App *{name}* desbloqueada.", key=f"unblock:{name}", min_interval_s=5)
         return {"ok": True}
     if action == "stop":
         r = procs.app_stop(name)
-        whatsapp.notify_admin(f"🛑 App *{name}* desligada pelo painel.", key=f"stop:{name}", min_interval_s=5)
         return r
     if action == "start":
         r = procs.app_start(name)
-        whatsapp.notify_admin(f"▶️ App *{name}* ligada pelo painel.", key=f"start:{name}", min_interval_s=5)
         return r
     if action == "restart":
         procs.app_stop(name)
         return procs.app_start(name)
+    if action == "restart-idle":      # pausa, espera ociosa, reinicia, confere e retoma (gateway/reinicio.py)
+        return reinicio.reiniciar(name)
     if action == "rotate-token":
         return {"ok": True, "token": registry.rotate(name)}
     if action == "sync-catalog":
@@ -157,7 +179,6 @@ def delete_app(name: str, hard: bool = False, _: str = Depends(auth.require_admi
     r = catalog.om().request("DELETE", f"/services/pipelineServices/name/gw_{name}",
                              params={"recursive": "true", "hardDelete": "true" if hard else "false"})
     registry.delete(name)
-    whatsapp.notify_admin(f"🗑️ App *{name}* removida do Gateway.", key=f"del:{name}", min_interval_s=5)
     return {"ok": True, "catalog_removed": r.status_code in (200, 404)}
 
 
@@ -167,8 +188,26 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
     ref = body.get("client_ref")
     prev = audit.idem_get(a["name"], f"ai:{ref}") if ref else None
     if prev is not None:
-        return {**prev, "duplicate": True}
-    if kind == "embed":
+        if prev.get("pendente"):                      # pedido igual já está na fila: devolve o mesmo, não duplica
+            t = _q().get(prev["task_id"]) or _q().carregar(prev["task_id"])
+            if t and t.status == "completed" and t.result is not None:
+                return {**_result_payload(t, t.result), "duplicate": True}
+            if t and t.status in ("queued", "running"):
+                return {"ok": True, "task_id": t.task_id, "status": t.status, "priority": t.priority,
+                        "duplicate": True}
+        else:
+            return {**prev, "duplicate": True}
+    if kind == "transcribe":
+        fp = body.get("file_path")
+        if not isinstance(fp, str) or not fp:
+            raise HTTPException(400, "'file_path' obrigatório (áudio ou vídeo neste Mac)")
+        roots = ["/"] if a.get("admin") else (a["manifest"].get("whatsapp", {}).get("file_roots") or [])
+        if not whatsapp._realpath_ok(fp, roots):
+            raise HTTPException(403, "arquivo fora de whatsapp.file_roots da app")
+        if not Path(fp).is_file():
+            raise HTTPException(400, "arquivo não encontrado")
+        payload = {"file_path": str(Path(fp).resolve()), "language": body.get("language")}
+    elif kind == "embed":
         texts = body.get("input")
         if isinstance(texts, str):
             texts = [texts]
@@ -190,8 +229,11 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
             payload.setdefault("options", {})["num_ctx"] = body["num_ctx"]
     t = _q().submit(a, kind=kind, model=body.get("model", ""), payload=payload, category=body.get("category"),
                     title=body.get("title", ""), priority=body.get("priority"),
-                    auto_lifecycle=bool(body.get("auto_lifecycle")), caller=body.get("caller"))
+                    auto_lifecycle=bool(body.get("auto_lifecycle")), caller=body.get("caller"),
+                    acao=body.get("acao"))
     if body.get("wait") is False:
+        if ref:
+            audit.idem_put(a["name"], f"ai:{ref}", {"task_id": t.task_id, "pendente": True})
         return {"ok": True, "task_id": t.task_id, "status": t.status, "priority": t.priority}
     try:
         result = _q().wait(t, float(body.get("timeout", 600)))
@@ -211,7 +253,10 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
 def _result_payload(t: ai_queue.Task, result: Any) -> dict:
     out = {"ok": True, "task_id": t.task_id, "model": t.model, "priority": t.priority,
            "duration_s": t.public()["duration_s"], "num_ctx": t.meta.get("num_ctx")}
-    if t.kind == "embed":
+    if t.kind == "transcribe":
+        out.update({"text": (result or {}).get("text", ""), "language": (result or {}).get("language"),
+                    "segments": (result or {}).get("segments", [])})
+    elif t.kind == "embed":
         out["embeddings"] = result
     elif t.kind == "chat":
         out["message"] = (result or {}).get("message")
@@ -232,6 +277,13 @@ def ai_chat(body: dict = Body(...), a: dict = Depends(auth.require_app)):
     return _ai_submit(a, "chat", body)
 
 
+@app.post("/v1/ai/transcribe")
+def ai_transcribe(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    """Áudio/vídeo local → texto com Whisper (MLX) pela fila. Modelo: whisper-large-v3-turbo | whisper-small."""
+    body.setdefault("model", "whisper-large-v3-turbo")
+    return _ai_submit(a, "transcribe", body)
+
+
 @app.post("/v1/ai/embed")
 def ai_embed(body: dict = Body(...), a: dict = Depends(auth.require_app)):
     return _ai_submit(a, "embed", body)
@@ -239,16 +291,13 @@ def ai_embed(body: dict = Body(...), a: dict = Depends(auth.require_app)):
 
 @app.get("/v1/ai/tasks/{task_id}")
 def ai_task(task_id: str, a: dict = Depends(auth.require_app)):
-    t = _q().get(task_id)
-    if t and (a.get("admin") or t.app == a["name"]):
-        res = t.public()
-        if t.status == "completed":
-            res.update(_result_payload(t, t.result))
-        return res
-    row = db.one("SELECT * FROM ai_tasks WHERE task_id=?", (task_id,))
-    if not row or (not a.get("admin") and row["app"] != a["name"]):
+    t = _q().get(task_id) or _q().carregar(task_id)      # memória ou banco (o banco guarda pedido e resultado)
+    if not t or (not a.get("admin") and t.app != a["name"]):
         raise HTTPException(404, "tarefa não encontrada")
-    return {**row, "note": "resultado expirado (fica 1 h em memória)"}
+    res = t.public()
+    if t.status == "completed" and t.result is not None:
+        res.update(_result_payload(t, t.result))
+    return res
 
 
 @app.delete("/v1/ai/tasks/{task_id}")
@@ -264,6 +313,12 @@ def ai_status(a: dict = Depends(auth.require_app)):
     return st
 
 
+@app.get("/v1/ai/ao-vivo")
+def ai_ao_vivo(_: str = Depends(auth.require_admin)):
+    """O que o modelo está gerando agora (fim do texto, só em memória). Só admin; nada é gravado."""
+    return {"ao_vivo": _q().ao_vivo()}
+
+
 @app.get("/v1/ai/models")
 def ai_models(_: dict = Depends(auth.require_app)):
     q = _q()
@@ -271,6 +326,15 @@ def ai_models(_: dict = Depends(auth.require_app)):
 
 
 # ---------- ficha técnica dos modelos (docs/PROPOSTA_FICHA_TECNICA_MODELOS.md) ----------
+@app.get("/v1/ai/nao-rodam")
+def ai_nao_rodam(_: dict = Depends(auth.require_app)):
+    """Modelos que não rodam neste Mac (e por quê). As apps só devem pedir ou escolher modelos fora desta lista."""
+    q = _q()
+    return {"ollama": ai_queue._ollama_versao(q._http, q.ollama_url),
+            "modelos": {m: {"motivo": x["motivo"], "desde": x["ts"], "precisa_ollama_novo": x["precisa_ollama_novo"]}
+                        for m, x in ai_queue.nao_rodam(ai_queue._ollama_versao(q._http, q.ollama_url)).items()}}
+
+
 @app.get("/v1/ai/fichas")
 def ai_fichas(aptidao: Optional[str] = None, tipo: Optional[str] = None, max_ram_gb: Optional[float] = None,
               family_not: Optional[str] = None, _: dict = Depends(auth.require_app)):
@@ -291,6 +355,72 @@ def ai_fichas_medir(body: dict = Body(default={}), _: str = Depends(auth.require
     else:
         raise HTTPException(400, "mande 'model' ou 'pendentes': true")
     return {"ok": True, "medindo": model_cards.measure_in_background(models, _q())}
+
+
+# ---------- prova de código por qualidade (gateway/provas_codigo.py) ----------
+@app.post("/v1/ai/provas-codigo/rodar")
+def ai_provas_codigo_rodar(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
+    """{"todos": true} mede todos os modelos de código/texto com ficha liberada; {"models": [...]} só esses."""
+    models = provas_codigo.candidatos(_q()) if body.get("todos") or not body.get("models") else list(body["models"])
+    return {"ok": True, "medindo": provas_codigo.rodar_em_segundo_plano(models, _q()), "qualidades": provas_codigo.QUALIDADES}
+
+
+@app.get("/v1/ai/provas-codigo")
+def ai_provas_codigo(_: dict = Depends(auth.require_app)):
+    return {"placar": provas_codigo.placar(), "rodando": provas_codigo.rodando(),
+            "qualidades": provas_codigo.QUALIDADES, "versao": provas_codigo.VERSAO}
+
+
+@app.post("/v1/ai/garimpo/{acao}")
+def ai_garimpo(acao: str, _: str = Depends(auth.require_admin)):
+    """descobrir (lê a biblioteca do Ollama, em segundo plano) · ligar (avalia um por vez) · desligar."""
+    if acao == "descobrir":
+        threading.Thread(target=garimpo.descobrir, daemon=True, name="garimpo-descobrir").start()
+        return {"ok": True, "descobrindo": True}
+    if acao == "ligar":
+        return {"ok": True, "ligou": garimpo.ligar()}
+    if acao == "desligar":
+        garimpo.desligar()
+        return {"ok": True}
+    raise HTTPException(400, "use descobrir, ligar ou desligar")
+
+
+@app.get("/v1/ai/garimpo")
+def ai_garimpo_status(_: dict = Depends(auth.require_app)):
+    return garimpo.resumo()
+
+
+@app.post("/v1/ai/provas-codigo/esteiras/rodar")
+def ai_provas_esteiras_rodar(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
+    """{"combos": [["escritor", "corretor"], ...]} ou vazio: os 2 melhores escritores × os 2 melhores corretores."""
+    combos = [tuple(c) for c in body.get("combos") or []] or provas_codigo.combos_sugeridos(int(body.get("n", 2)))
+    return {"ok": True, "medindo": provas_codigo.rodar_esteiras_em_segundo_plano(combos, _q())}
+
+
+@app.get("/v1/ai/provas-codigo/esteiras")
+def ai_provas_esteiras(_: dict = Depends(auth.require_app)):
+    return {"placar": provas_codigo.placar_esteiras(), "rodando": provas_codigo.rodando()}
+
+
+@app.get("/v1/ai/provas-codigo/esteiras/melhor")
+def ai_provas_esteiras_melhor(entre: Optional[str] = None, _: dict = Depends(auth.require_app)):
+    m = provas_codigo.melhor_esteira([x for x in (entre or "").split(",") if x] or None)
+    if not m:
+        raise HTTPException(404, "nenhuma esteira medida com acertos")
+    return {k: m[k] for k in ("combo", "escritor", "corretor", "acertos", "total", "segundos")}
+
+
+@app.get("/v1/ai/provas-codigo/melhor")
+def ai_provas_codigo_melhor(qualidade: str, max_ram_gb: Optional[float] = None, entre: Optional[str] = None,
+                            _: dict = Depends(auth.require_app)):
+    """O melhor modelo numa qualidade — para a app montar a esteira (cada etapa com o seu modelo)."""
+    try:
+        m = provas_codigo.melhor(qualidade, max_ram_gb, [x for x in (entre or "").split(",") if x] or None)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not m:
+        raise HTTPException(404, f"nenhum modelo medido com nota em '{qualidade}'")
+    return m
 
 
 @app.get("/v1/ai/fichas/{model:path}")
@@ -350,6 +480,86 @@ def require_queue_control(a: dict = Depends(auth.require_app)) -> dict:
     raise HTTPException(403, "a app não tem ai.can_control_queue")
 
 
+@app.post("/v1/mem/lease")
+def mem_lease(body: dict = Body(default={}), a: dict = Depends(auth.require_app)):
+    """Antes de rodar algo pesado fora da fila (lip-sync, render): a fila termina a tarefa atual, ejeta os modelos e
+    não carrega modelo que não cabe até o DELETE (ou o ttl). Pode demorar até 15 min (espera a tarefa atual)."""
+    return _q().reservar_memoria(a.get("name") or "admin", float(body.get("gb") or 8), str(body.get("label") or ""),
+                                 float(body.get("ttl_s") or 1800))
+
+
+@app.post("/v1/ai/models/reserva")
+def modelo_reserva(body: dict = Body(default={}), a: dict = Depends(auth.require_app)):
+    """Segura um modelo no disco por até 15 min (renovável) para um laço com intervalos sem tarefa na fila."""
+    if not body.get("model"):
+        raise HTTPException(400, "falta o model")
+    return disco.reservar_modelo(a.get("name") or "admin", str(body["model"]), float(body.get("ttl_s") or 900),
+                                 str(body.get("motivo") or ""))
+
+
+@app.post("/v1/ai/models/reserva/{rid}/renovar")
+def modelo_reserva_renovar(rid: str, body: dict = Body(default={}), a: dict = Depends(auth.require_app)):
+    return disco.renovar_reserva(rid, a.get("name") or "admin", float(body.get("ttl_s") or 900))
+
+
+@app.delete("/v1/ai/models/reserva/{rid}")
+def modelo_reserva_fim(rid: str, a: dict = Depends(auth.require_app)):
+    return {"ok": disco.liberar_reserva(rid, a.get("name") or "admin")}
+
+
+@app.delete("/v1/mem/lease/{rid}")
+def mem_lease_end(rid: str, _: dict = Depends(auth.require_app)):
+    return {"ok": _q().liberar_memoria(rid)}
+
+
+@app.post("/v1/disk/ensure")
+def disk_ensure(body: dict = Body(default={}), a: dict = Depends(auth.require_app)):
+    """A app vai precisar de `gb` GB (ex.: baixar um modelo): o Gateway abre espaço antes de ela desistir."""
+    gb = max(0.0, min(float(body.get("gb") or 0), 40.0))
+    motivo = f"{a.get('name') or 'admin'}: {str(body.get('motivo') or '')[:120]}"
+    return disco.garantir_download(gb, _q(), motivo=motivo)
+
+
+@app.get("/v1/disk")
+def disk_status(_: dict = Depends(auth.require_app)):
+    return {"livre_gb": round(disco.livre_gb(), 1), "reserva_gb": disco.RESERVA_GB, "alvo_gb": disco.ALVO_GB,
+            "drive": bool(disco.drive_raiz())}
+
+
+@app.get("/v1/admin/disco")
+def disco_retrato(_: str = Depends(auth.require_admin)):
+    """Agente do disco: livre/reserva, quem ocupa, cada modelo com a ordem de saída ou o motivo de ficar."""
+    return disco.retrato(_q())
+
+
+@app.post("/v1/admin/disco/guardar")
+def disco_guardar(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
+    """Guarda a pasta no Drive (compacta, confere, apaga do Mac). Demora: roda em segundo plano; o painel acompanha."""
+    pasta = str(body.get("pasta") or "").strip()
+    if not pasta:
+        raise HTTPException(400, "falta a pasta")
+    threading.Thread(target=disco.guardar_no_drive, args=(pasta,), daemon=True, name="gateway-guardar").start()
+    return {"ok": True, "pasta": pasta}
+
+
+@app.post("/v1/admin/disco/trazer/{gid}")
+def disco_trazer(gid: str, _: str = Depends(auth.require_admin)):
+    return disco.trazer_do_drive(gid)
+
+
+@app.post("/v1/admin/disco/varrer")
+def disco_varrer(_: str = Depends(auth.require_admin)):
+    r = disco.varrer_pastas()
+    threading.Thread(target=disco.procurar_oportunidades, daemon=True, name="gateway-oportunidades").start()
+    return r
+
+
+@app.post("/v1/admin/disco/oportunidades/{oid}/{acao}")
+def disco_oportunidade(oid: str, acao: str, _: str = Depends(auth.require_admin)):
+    """Botão da aba Disco: apagar ou guardar no Drive um item que o agente achou."""
+    return disco.acao_oportunidade(oid, acao)
+
+
 @app.post("/v1/ai/admin/{action}")
 def ai_admin(action: str, body: dict = Body(default={}), who: dict = Depends(require_queue_control)):
     q = _q()
@@ -359,8 +569,6 @@ def ai_admin(action: str, body: dict = Body(default={}), who: dict = Depends(req
             raise HTTPException(403, "só o admin muda a configuração da fila")
     if action == "pause":
         q.pause(close_ollama=bool(body.get("close_ollama")))
-        whatsapp.notify_admin("⏸️ Fila de IA pausada" + (" (Ollama será fechado)" if body.get("close_ollama") else ""),
-                              key="ai_pause", min_interval_s=5)
         return {"ok": True}
     if action == "resume":
         q.resume()
@@ -384,7 +592,7 @@ def ai_admin(action: str, body: dict = Body(default={}), who: dict = Depends(req
         ok, why = q.pull(body["model"])
         return {"ok": ok, "error": why or None}
     if action == "delete-model":
-        ok, why = q.delete_model(body["model"])
+        ok, why = q.delete_model(body["model"], app=None if who.get("admin") else who["name"])
         return {"ok": ok, "error": why or None}
     if action == "exclusive-ollama":
         q.exclusive_ollama = bool(body.get("enabled", True))
@@ -448,23 +656,13 @@ async def catalog_proxy(path: str, request: Request, a: dict = Depends(auth.requ
 # ======================= WhatsApp (API v1 para apps) =======================
 
 def _wa_send(a: dict, kind: str, body: dict) -> Any:
-    st = whatsapp.sidecar_status()
-    if not st.get("connected"):
-        return JSONResponse({"ok": False, "error": f"WhatsApp não conectado ({st.get('status')})"}, status_code=503)
-    code, res = whatsapp.authorize_app(a, action=kind, to=body.get("to"),
-                                       file_path=body.get("video_path") or body.get("file_path"),
-                                       self_jid=st.get("self_jid"), self_lid=st.get("self_lid"),
-                                       client_ref=body.get("client_ref"))
-    if code != 200 or res.get("duplicate"):
-        return JSONResponse(res, status_code=code)
-    t0 = time.time()
-    r = whatsapp.sidecar("POST", "/internal/send", json={**body, "app": a["name"], "to": res["to"], "kind": kind},
-                         timeout=900)
-    data = r.json()
-    whatsapp.sent(app=a["name"], action=kind, to=res["to"], message_id=data.get("message_id"),
-                  ok=r.status_code == 200 and bool(data.get("ok")), error=data.get("error"),
-                  bytes_=data.get("bytes"), latency_ms=int((time.time() - t0) * 1000), client_ref=body.get("client_ref"))
-    return JSONResponse(data, status_code=r.status_code)
+    code, data = whatsapp.enviar(a, kind, body)     # {"fila": true} guarda o envio se o WhatsApp estiver fora
+    return JSONResponse(data, status_code=code)
+
+
+@app.get("/v1/whatsapp/outbox")
+def wa_outbox(_: str = Depends(auth.require_admin)):
+    return whatsapp.outbox_resumo()
 
 
 @app.get("/v1/whatsapp/status")
@@ -509,6 +707,92 @@ def wa_send_doc(body: dict = Body(...), a: dict = Depends(auth.require_app)):
     return _wa_send(a, "document", body)
 
 
+@app.post("/v1/jira/issues")
+def jira_issues(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    """Cria cards no Jira em nome da app (permissão em manifest.jira; auditado). Ver gateway/jira.py."""
+    ref = body.get("client_ref")
+    prev = audit.idem_get(a["name"], f"jira:{ref}") if ref else None
+    if prev is not None:
+        return {**prev, "duplicate": True}
+    try:
+        out = jira.criar(a, body.get("cards"))
+    except jira.JiraError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=e.status)
+    if ref:
+        audit.idem_put(a["name"], f"jira:{ref}", out)
+    return out
+
+
+@app.get("/v1/admin/backup")
+def admin_backup_estado(_: str = Depends(auth.require_admin)):
+    return backup.estado()
+
+
+@app.get("/v1/admin/bancos")
+def admin_bancos(_: str = Depends(auth.require_admin)):
+    return dba.estado()
+
+
+@app.post("/v1/admin/bancos/{banco}/auditar")
+def admin_banco_auditar(banco: str, _: str = Depends(auth.require_admin)):
+    if banco not in dba.bancos():
+        raise HTTPException(404, "banco não encontrado")
+    return dba.auditar(banco)
+
+
+@app.post("/v1/admin/bancos/{banco}/diagrama")
+def admin_banco_diagrama(banco: str, _: str = Depends(auth.require_admin)):
+    if banco not in dba.bancos():
+        raise HTTPException(404, "banco não encontrado")
+    return dba.diagrama(banco)
+
+
+@app.get("/v1/admin/conversas")
+def admin_conversas(_: str = Depends(auth.require_admin)):
+    return conversas.estado()
+
+
+@app.post("/v1/admin/backup")
+def admin_backup_agora(_: str = Depends(auth.require_admin)):
+    threading.Thread(target=backup.fazer, daemon=True, name="gateway-backup-agora").start()
+    return {"ok": True, "iniciado": True}
+
+
+@app.get("/v1/admin/ocioso")
+def admin_ocioso(_: str = Depends(auth.require_admin)):
+    """Dá para reiniciar o Gateway agora sem cortar trabalho? Fila de IA vazia, sem reserva de memória e sem pedido
+    de Jira em andamento. Nasceu do KAN-220: o Gateway reiniciou no meio de um pedido de cards e só parte foi criada."""
+    st = _q().status()
+    motivos = []
+    if st.get("active"):
+        motivos.append("tarefa de IA rodando")
+    if st.get("queue"):
+        motivos.append(f"{len(st['queue'])} tarefa(s) de IA na fila")
+    if st.get("reservas_memoria"):
+        motivos.append("reserva de memória ativa")
+    if jira.ocupado():
+        motivos.append("pedido de cards no Jira em andamento")
+    return {"ocioso": not motivos, "motivos": motivos}
+
+
+@app.get("/v1/jira/fontes")
+def jira_fontes(a: dict = Depends(auth.require_app)):
+    """Quais épicos cada app ativa registra no Jira (só leitura, sem segredos). A janela de melhoria do Falador
+    pergunta aqui qual é o épico do Investigador (fonte das melhorias) e o seu próprio (destino dos cards)."""
+    apps = []
+    for x in registry.all_apps():
+        if x["status"] != "active":
+            continue
+        m = x["manifest"] or {}
+        j = m.get("jira") or {}
+        if m.get("jira_epic") or j:
+            apps.append({"app": x["name"], "jira_epic": m.get("jira_epic"), "project": j.get("project"),
+                         "parents": j.get("parents") or []})
+    audit.record("jira", "fontes", app=a["name"])
+    eu = next((x for x in apps if x["app"] == a["name"]), None)
+    return {"site": jira.SITE, "eu": eu, "apps": apps}
+
+
 @app.post("/v1/whatsapp/media/download")
 def wa_media(body: dict = Body(...), a: dict = Depends(auth.require_app)):
     code, data = whatsapp.media_download(a, body.get("message_id", ""))
@@ -532,13 +816,8 @@ def wa_join(body: dict = Body(...), _: str = Depends(auth.require_admin)):
 def wa_admin_group(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
     if body.get("jid"):
         whatsapp.set_admin_group(body["jid"])
-        whatsapp.notify_admin("Este grupo agora recebe os comunicados do Gateway.", key="admin_set", min_interval_s=1)
         return {"ok": True, "jid": body["jid"]}
     code, data = whatsapp.create_admin_group(body.get("subject") or "Gateway · Admin")
-    if code == 200:
-        whatsapp.notify_admin("Grupo admin criado. Aqui chegam: apps registradas/bloqueadas/desligadas, queda do "
-                              "WhatsApp, webhooks mortos, fila de IA travada e apps que caíram.",
-                              key="admin_created", min_interval_s=1)
     return JSONResponse(data, status_code=code)
 
 
@@ -597,10 +876,20 @@ def int_event(body: dict = Body(...)):
     ev = body.get("event", "")
     audit.record("whatsapp", ev, direction="admin", error=body.get("error"),
                  status={"session_connected": "ok", "qr_required": "pending"}.get(ev, "error"))
+    # O Baileys cai e volta sozinho com frequência (ex.: "Stream Errored (ack)" a cada ~50 min, segundos fora).
+    # Só vale aviso no grupo admin se ficou fora mais de 10 min — e um aviso só, na volta (fora do ar não dá
+    # para mandar nada).
     if ev == "session_lost":
-        whatsapp.notify_admin(f"📵 WhatsApp caiu: {body.get('error') or 'sem detalhe'}", key="wa_lost")
-    if ev == "session_connected":
-        whatsapp.notify_admin("📶 WhatsApp conectado.", key="wa_conn")
+        if not db.kv_get("wa_lost_at"):
+            db.kv_set("wa_lost_at", {"ts": time.time(), "error": body.get("error")})
+    elif ev == "session_connected":
+        lost = db.kv_get("wa_lost_at")
+        db.kv_set("wa_lost_at", None)
+        if lost and time.time() - lost["ts"] > 600:
+            mins = round((time.time() - lost["ts"]) / 60)
+            whatsapp.notify_admin(f"📵 WhatsApp ficou fora do ar por {mins} min "
+                                  f"(desde {time.strftime('%H:%M', time.localtime(lost['ts']))}: "
+                                  f"{lost.get('error') or 'sem detalhe'}). Já voltou.", key="wa_back", min_interval_s=60)
     return {"ok": True}
 
 
@@ -656,10 +945,7 @@ def procs_job(label: str, action: str, force: bool = False, _: str = Depends(aut
           "restart": lambda: procs.job_restart(label)}.get(action)
     if not fn:
         raise HTTPException(400, "ação: stop | start | restart")
-    r = fn()
-    if action == "stop" and r.get("ok"):
-        whatsapp.notify_admin(f"🛑 Job *{label}* desligado pelo painel.", key=f"job:{label}", min_interval_s=5)
-    return r
+    return fn()
 
 
 @app.post("/v1/procs/kill/{pid}")
@@ -673,8 +959,6 @@ def procs_kill(pid: int, force: bool = False, _: str = Depends(auth.require_admi
 @app.post("/v1/procs/stop-all")
 def procs_stop_all(_: str = Depends(auth.require_admin)):
     r = procs.stop_all()
-    whatsapp.notify_admin("🛑 *Parar tudo* acionado no painel: todas as apps registradas foram desligadas.",
-                          key="stop_all", min_interval_s=5)
     return r
 
 
@@ -690,6 +974,62 @@ def get_audit(app_name: Optional[str] = None, module: Optional[str] = None, targ
 
 # ======================= vigia =======================
 
+def _mem_loop():
+    """Guardião de memória (10 s): o Mac não pode travar — o WindowServer trava comprimindo RAM."""
+    aviso_desde, critico = 0.0, False
+    while True:
+        try:
+            mem = macmem.estado(max_age_s=0)
+            if mem["nivel"] < macmem.CRITICO:
+                critico = False
+            if mem["nivel"] >= macmem.CRITICO:
+                n = _q().aliviar_memoria()
+                if n or not critico:
+                    audit.record("core", "memory_critical", status="error",
+                                 error=f"livre {mem['livre_gb']} GB, swap {mem['swap_gb']} GB, ejetados {n}")
+                critico = True
+                whatsapp.notify_admin(f"🧠 Memória do Mac em nível crítico (livre {mem['livre_gb']} GB, swap "
+                                      f"{mem['swap_gb']} GB). Tirei {n} modelo(s) da RAM.",
+                                      key="mem_critical", min_interval_s=1800)
+            elif mem["nivel"] >= macmem.AVISO:
+                aviso_desde = aviso_desde or time.time()
+                if time.time() - aviso_desde > 120 and _q().aliviar_memoria():
+                    audit.record("core", "memory_relief", error=f"livre {mem['livre_gb']} GB")
+            else:
+                aviso_desde = 0.0
+        except Exception:  # noqa: BLE001
+            log.exception("erro no guardião de memória")
+        time.sleep(10)
+
+
+def _disk_loop():
+    """Faxineiro do SSD (5 min): mantém GATEWAY_DISK_ALVO_GB livres. Apaga modelo parado só abaixo da reserva."""
+    time.sleep(60)
+    while True:
+        try:
+            for nome in disco.rotacionar_logs(config.ROOT / "logs"):
+                audit.record("core", "log_rotated", target=nome)
+        except Exception:  # noqa: BLE001
+            log.exception("erro ao rotacionar logs")
+        try:   # modelo parado não fica no disco enquanto não houver 150 GB livres
+            for nome in disco.apagar_modelos_ociosos(_q()):
+                log.info("agente do disco: %s saiu do disco (parado)", nome)
+        except Exception:  # noqa: BLE001
+            log.exception("erro ao tirar modelos parados")
+        try:
+            livre = disco.livre_gb()
+            if livre < disco.ALVO_GB:
+                # espaço SEMPRE (Felipe, 02/12): abaixo do alvo já pode apagar modelo (baixa de novo sob demanda)
+                r = disco.garantir(disco.ALVO_GB, _q(), pode_apagar_modelo=True, motivo="vigia")
+                if r["livre_gb"] < disco.RESERVA_GB:
+                    whatsapp.notify_admin(f"💾 SSD com {r['livre_gb']} GB livres mesmo depois da faxina "
+                                          f"(reserva {disco.RESERVA_GB:.0f} GB). Preciso que você escolha o que apagar.",
+                                          key="disk_short", min_interval_s=6 * 3600)
+        except Exception:  # noqa: BLE001
+            log.exception("erro no faxineiro do SSD")
+        time.sleep(300)
+
+
 def _watch_loop():
     last_running: dict[str, Optional[bool]] = {}
     last_wa: Optional[bool] = None
@@ -702,10 +1042,13 @@ def _watch_loop():
                 r = procs.app_health(a)["running"]
                 prev = last_running.get(a["name"])
                 if prev is True and r is False:
-                    whatsapp.notify_admin(f"💥 App *{a['name']}* parou de rodar.", key=f"down:{a['name']}")
+                    # desligada de propósito (painel/CLI) não é problema: só a queda sozinha vira aviso
+                    if not db.kv_get(f"intent_stop:{a['name']}"):
+                        whatsapp.notify_admin(f"💥 App *{a['name']}* caiu sozinha.", key=f"down:{a['name']}")
                     audit.record("procs", "app_down", app=a["name"], status="error")
                 if prev is False and r is True:
                     audit.record("procs", "app_up", app=a["name"])
+                    db.kv_set(f"intent_stop:{a['name']}", None)   # voltou: a próxima queda volta a ser aviso
                 last_running[a["name"]] = r
                 if not a["catalog_synced"] and time.time() - a["updated_at"] > 60:
                     catalog.sync_app(a)
@@ -731,7 +1074,22 @@ def _startup():
     db.conn()
     _q()
     whatsapp.start_delivery_worker()
+    whatsapp.start_outbox_worker()
+    backup.start_worker()           # backup diário dos bancos no Drive, 03:30 (gateway/backup.py)
+    conversas.start_worker()        # conversas do Claude Code no banco, a cada 5 min (gateway/conversas.py)
+    # nenhum modelo fica na memória sem uso (Felipe, 03/12/2026): ao ligar, tira o que ficou carregado de antes
+    threading.Thread(target=lambda: _q().evict_all(), daemon=True, name="gateway-ejetar-ao-ligar").start()
+    threading.Thread(target=reinicio.retomar_pendentes, daemon=True,   # app que o reinício pausou e o Gateway
+                     name="gateway-retomar").start()                   # caiu antes de retomar
+    disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
+    dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
+    threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
+    threading.Thread(target=_disk_loop, daemon=True, name="gateway-disk").start()
+    try:
+        garimpo.retomar_se_ligado()   # o garimpo continua de onde parou depois de reiniciar
+    except Exception:  # noqa: BLE001
+        log.warning("garimpo não retomou", exc_info=True)
     audit.record("core", "gateway_started", direction="admin")
 
 

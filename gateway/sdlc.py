@@ -30,7 +30,8 @@ def cards_prontos(buscar=None):
         if not spec or not aceite or not arquivos:
             cards.append({"key": issue["key"], "erro": f"falta {', '.join(filter(None, ['Spec', 'Aceite', 'Arquivos'] if not spec else ['Aceite', 'Arquivos'] if not aceite else ['Arquivos']))}"})
             continue
-        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido, "descricao": desc})
+        nivel = (_campo(desc, "Nível") or "pleno").strip().lower().replace("ú", "u").replace("ê", "e")
+        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido, "descricao": desc, "nivel": nivel})
     return cards
 
 def _campo(descricao, nome):
@@ -49,10 +50,11 @@ def adf_to_text(adf):
 def preparar(pasta_app, key):
     pasta_worktree = RAIZ / Path(pasta_app).name / key
     pasta_app = Path(pasta_app)
-    if not pasta_app / ".git":
+    if not (pasta_app / ".git").exists():
         raise SdlcErro("app sem git")
     if not pasta_worktree.exists():
-        subprocess.run(["git", "-C", str(pasta_app), "worktree", "add", "-B", f"sdlc/{key}", str(pasta_worktree)], check=True)
+        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False)
+        subprocess.run(["git", "-C", str(pasta_app), "worktree", "add", "-B", f"esteira/{key}", str(pasta_worktree)], check=True)
     return pasta_worktree
 
 def testar(worktree, comando):
@@ -60,19 +62,19 @@ def testar(worktree, comando):
     start_time = time.time()
     try:
         result = subprocess.run(comando, shell=True, cwd=worktree, capture_output=True, text=True, timeout=600)
-        return {"ok": result.returncode == 0, "saida": result.stdout[-3000:] + result.stderr[-3000:], "segundos": time.time() - start_time}
+        return {"ok": result.returncode == 0, "saida": result.stdout[-50000:] + result.stderr[-50000:], "segundos": time.time() - start_time}
     except subprocess.TimeoutExpired:
         return {"ok": False, "saida": "timeout", "segundos": time.time() - start_time}
 
 def diff(worktree):
-    subprocess.run(["git", "add", "-A"], cwd=worktree, check=True)
+    subprocess.run(["git", "add", "-A", "--", ".", ":(exclude,glob)**/__pycache__/**", ":(exclude,glob)**/*.pyc"], cwd=worktree, check=True)
     result = subprocess.run(["git", "diff", "--cached", "HEAD"], cwd=worktree, capture_output=True, text=True)
     return result.stdout
 
 def limpar(pasta_app, key):
     pasta_worktree = RAIZ / Path(pasta_app).name / key
     subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False)
-    subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"sdlc/{key}"], check=False)
+    subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False)
 
 def escrever(worktree, permitidos, arquivos):
     for caminho, conteudo in arquivos.items():
