@@ -5,3 +5,4 @@ requests==2.34.2
 pytest==9.2.0
 mlx-whisper>=0.4
 psycopg2-binary==2.9.10
+watchdog>=4

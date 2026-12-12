@@ -42,6 +42,15 @@ Exemplo, para trocar uma linha de `painel.html`:
 - `<<<<`, `====`, `>>>>` e `=== fim ===` sozinhos na linha, sem crases em volta.
 - O trecho atual vai igual ao do card, com os espaços do começo da linha.
 
+## PREGUIÇOSO DE PROPÓSITO (faça mais com menos)
+
+- Escreva o MENOR código que passa no Aceite. Se dá em 3 linhas, não escreva 10.
+- Só o que a ASSINATURA pede: nenhuma função, classe, parâmetro, opção ou arquivo a mais.
+- Antes de escrever, procure no arquivo uma função que já faz isso e USE ela.
+- Biblioteca padrão primeiro; uma expressão simples (`sum`, `max`, `s[::-1]`, `sorted`) ganha de um laço.
+- Nada de "para o futuro": sem config nova, sem camada nova, sem tratamento de erro que o card não pediu.
+- Mexa só no trecho que o card manda. O que já existe no arquivo CONTINUA lá, igual (não apague nem renomeie).
+
 ## REGRAS
 
 - Só a biblioteca padrão, salvo o card dizer outra coisa.

@@ -68,6 +68,18 @@ audita (`module=jira`) e devolve `{"chaves": [...]}`. 503 = Jira desligado no Ga
      do Gateway pode apagar o modelo.
 - Mudou o que a app usa (novo modelo, novo grupo, novo processo)? Atualize o `gateway.app.json` e rode `gw register` de novo (o token continua o mesmo).
 
+## Código nasce na esteira SDLC (Felipe, 10/12/2026: "manda todo mundo usar a esteira")
+
+Em qualquer projeto ligado ao Gateway (Gateway, Falador, Investigador, obsidian-graph e os que nascerem), o Claude não
+escreve código de produção. Código novo nasce dos modelos locais, pela esteira:
+
+1. O Claude escreve a spec e os testes com a skill `spec-sdlc` (molde único do card). O que dá para testar do
+   NÃO FAÇA vai no Aceite: o teste é o portão, o tech lead (modelo) não pega tudo.
+2. Card no Jira, filho do épico da app, com as labels `sdlc`, `<app>` e `pronto-para-ia`. O worker do Gateway pega,
+   os modelos locais escrevem pela fila, rodam os testes, o tech lead revisa e o Felipe aplica na aba Esteira SDLC.
+3. Falhou: o defeito é da spec. Conserte a spec ou o teste e mande de novo; não escreva o código à mão.
+4. A app precisa do campo `sdlc` no manifesto (`"sdlc": {"pasta": "~/App", "testes": "<comando da suíte>"}`).
+
 ## Referência rápida da API (Bearer GATEWAY_TOKEN)
 
 | O quê | Rota |

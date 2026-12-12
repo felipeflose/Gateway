@@ -1,9 +1,9 @@
 import os, json, time, threading, subprocess, base64, urllib.request, traceback
 from pathlib import Path
-from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora
+from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa, sdlc_validar
 from .sdlc import SdlcErro
 
-INTERVALO = 300
+INTERVALO = 300  # fallback se event-driven falhar
 
 
 class Jira:
@@ -39,6 +39,26 @@ class Jira:
     def tirar_label(self, key, label):
         self._req("PUT", f"/rest/api/3/issue/{key}", {"update": {"labels": [{"remove": label}]}})
 
+    def buscar(self, jql):
+        """Busca cards com JQL customizada."""
+        url = self.base + "/rest/api/3/search/jql"
+        params = {"jql": jql, "fields": "labels,description"}
+        req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())["issues"]
+
+
+def _criar_card(self, epico, titulo, descricao, labels):
+    paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
+                  for linha in descricao.split("\n") if linha.strip()]
+    corpo = {"fields": {"project": {"key": "KAN"}, "issuetype": {"name": "Tarefa"}, "parent": {"key": epico},
+                        "summary": titulo, "labels": list(labels),
+                        "description": {"type": "doc", "version": 1, "content": paragrafos}}}
+    return self._req("POST", "/rest/api/3/issue", corpo)["key"]
+
+
+Jira.criar = _criar_card
+
 
 def _sdlc_cfg(app):
     a = registry.get(app)
@@ -66,6 +86,43 @@ def _jira():
         return Jira()
     from .sdlc_jira_mcp import JiraMcp
     return JiraMcp()
+
+
+def _validar_e_marcar_pronto(card, jira):
+    """Valida spec + ensaio antes de marcar 'pronto-para-ia'. Se falha, comenta no card e remove label."""
+    from .sdlc_quebrar import tarefas
+    from .sdlc_parte import pedir
+    
+    pasta = _pasta(card["app"])
+    spec_path = pasta / card["spec"]
+    
+    if not spec_path.exists():
+        jira.comentar(card["key"], f"❌ Spec não encontrada: {spec_path}")
+        jira.tirar_label(card["key"], "pronto-para-ia")
+        return False
+    
+    # Validação + ensaio
+    resultado = sdlc_validar.validar_e_ensaiar_spec(str(spec_path), pasta)
+    
+    if not resultado["ok"]:
+        fase = resultado.get("fase", "desconhecida")
+        erro = resultado.get("erro", str(resultado))
+        tarefa = resultado.get("tarefa", "")
+        msg = f"❌ **Validação/Ensaio falhou** (fase: {fase})"
+        if tarefa:
+            msg += f"\nTarefa: {tarefa}"
+        msg += f"\n\n```\n{erro[:3000]}\n```"
+        msg += "\n\nCorrija a spec e remova a label `pronto-para-ia`; ela será adicionada automaticamente quando a spec passar."
+        jira.comentar(card["key"], msg)
+        jira.tirar_label(card["key"], "pronto-para-ia")
+        audit.record("sdlc", "validacao_falhou", app=card["app"], target=card["key"], error=erro[:200])
+        return False
+    
+    # Sucesso: especifica que passou na validação
+    jira.comentar(card["key"], f"✅ **Validação + Ensaio OK** — spec pronta para a esteira.\n"
+                    f"Checklist: {resultado['validacao']['passou']}/{resultado['validacao']['total_checks']} "
+                    f"| Ensaios: {len(resultado['ensaios'])} tarefas passaram")
+    return True
 
 
 def _rodada(jira, cards=None):
@@ -98,7 +155,14 @@ def _rodada(jira, cards=None):
         audit.record("sdlc", "pulado", target=k, status="pulado")
     if card is None:
         return {"key": pulados[0], "status": "pulado"} if pulados else None
+    
     key = card["key"]
+    
+    # Validação + ensaio é opt-in: o checklist é rígido e, se rodar sempre, desetiqueta cards bons.
+    if os.environ.get("GATEWAY_SDLC_VALIDAR", "0") == "1":
+        if not _validar_e_marcar_pronto(card, jira):
+            return {"key": key, "status": "validacao_falhou", "motivo": "spec não passou no ensaio"}
+    
     jira.mover(key, "Em andamento")
     inicio = time.time()
     try:
@@ -112,10 +176,6 @@ def _rodada(jira, cards=None):
           "motivo": res.get("motivo", ""), "diff": res.get("diff", "")[:20000], "inicio": inicio, "fim": time.time(),
           "nivel": res.get("nivel", ""), "modelo": res.get("modelo", ""), "log": res.get("log", "")[-100000:]}
     if ex["status"] == "aprovado":
-        # COMPLETE: commit no worktree (sdlc.preparar(pasta, key) devolve o caminho dele):
-        #   git -C <worktree> add -A
-        #   git -C <worktree> -c user.name=esteira -c user.email=esteira@local commit -m "<key>: esteira sdlc"
-        # (subprocess.run com check=True e capture_output=True)
         subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "add", "-A"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "-c", "user.name=esteira", "-c", "user.email=esteira@local", "commit", "-m", f"{key}: esteira sdlc"], check=True, capture_output=True)
         jira.mover(key, "Em revisão")
@@ -145,12 +205,6 @@ def aplicar(key, jira):
     if not ex or ex["status"] != "aprovado":
         raise SdlcErro(f"{key} não está aprovado")
     pasta = _pasta(ex["app"])
-    # COMPLETE, nesta ordem:
-    #   1. subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", f"sdlc/{key}"], check=True, capture_output=True)
-    #   2. sdlc.limpar(pasta, key)
-    #   3. jira.mover(key, "Concluído")
-    #   4. ex["status"] = "aplicado"; _salvar(ex); audit.record("sdlc", "aplicado", app=ex["app"], target=key)
-    #   5. return ex
     subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", f"esteira/{key}"], check=True, capture_output=True)
     sdlc.limpar(pasta, key)
     jira.mover(key, "Concluído")
@@ -160,13 +214,27 @@ def aplicar(key, jira):
     return ex
 
 
-def start_worker():
+# ==================== WORKERS ====================
+
+_worker = None
+_worker_poll = None
+_worker_event = None
+
+
+def start_worker(intervalo=INTERVALO):
+    """Um único fio da esteira: caixa de specs + rodada. O FastAPI roda o startup mais de uma vez; aqui é idempotente.
+    O watcher event-driven é opcional (GATEWAY_SDLC_EVENT=1) e nunca impede o polling de subir."""
+    global _worker
     if os.environ.get("GATEWAY_SDLC", "1") == "0":
         return None
+    if _worker is not None and _worker.is_alive():
+        return _worker
+
     def laco():
         while True:
             try:
                 j = _jira()
+                sdlc_caixa.passar(j)
                 r = _rodada(j)
             except Exception as e:
                 r = None
@@ -174,7 +242,44 @@ def start_worker():
             if r and r.get("status") != "pulado":
                 time.sleep(10)
             else:
-                time.sleep(getattr(j, "intervalo", INTERVALO) if "j" in locals() else INTERVALO)
-    t = threading.Thread(target=laco, name="sdlc-agente", daemon=True)
-    t.start()
-    return t
+                time.sleep(intervalo)
+
+    _worker = threading.Thread(target=laco, name="sdlc-agente", daemon=True)
+    _worker.start()
+    return _worker
+
+
+def start_poll_worker(intervalo=INTERVALO):
+    """Compatibilidade: o worker de polling é o mesmo `start_worker`."""
+    global _worker_poll
+    _worker_poll = start_worker(intervalo)
+    return _worker_poll
+
+
+def start_event_worker():
+    """Watcher opcional (precisa do pacote watchdog instalado). Sem ele, o polling cobre a esteira."""
+    global _worker_event
+    if os.environ.get("GATEWAY_SDLC_EVENT", "0") == "0":
+        return None
+    if _worker_event is not None:
+        return _worker_event
+    try:
+        from .sdlc_watch import start_event_worker as _start_watch
+        _worker_event = _start_watch()
+    except Exception as e:
+        audit.record("sdlc", "watch_indisponivel", status="erro", error=str(e)[:200])
+        _worker_event = None
+    return _worker_event
+
+
+def stop_workers():
+    global _worker, _worker_poll, _worker_event
+    _worker = None  # thread daemon morre sozinha
+    _worker_poll = None
+    if _worker_event is not None:
+        try:
+            from .sdlc_watch import stop_event_worker
+            stop_event_worker()
+        except Exception:
+            pass
+    _worker_event = None

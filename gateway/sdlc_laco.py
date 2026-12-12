@@ -1,23 +1,60 @@
 import re
+import time
 from pathlib import Path
 from .sdlc import preparar, testar, diff, escrever, SdlcErro
-from . import sdlc_tolerante, sdlc_trecho, sdlc_marcas, sdlc_fechar, sdlc_skill, sdlc_grande
+from . import sdlc_tolerante, sdlc_trecho, sdlc_marcas, sdlc_fechar, sdlc_skill, sdlc_grande, sdlc_perfil
+from . import db
 
-NIVEIS = {"junior": ["qwen2.5-coder:3b"], "pleno": ["qwen2.5-coder:7b"], "senior": ["qwen2.5-coder:14b"]}
+NIVEIS = {
+    "junior": ["qwen2.5-coder:1.5b", "qwen2.5-coder:3b"],
+    "pleno": ["qwen2.5-coder:7b"],
+    "senior": ["qwen2.5-coder:14b", "phi4:14b"],
+}
 ORDEM = ["junior", "pleno", "senior"]
 LIDER = "qwen2.5-coder:14b"
 
+MAX_VOLTAS_POR_NIVEL = 2
+MAX_VOLTAS_TOTAL = 6
+TEMPERATURAS = [0.2, 0.6, 0.9]
+
+
+def _modelos_disponiveis():
+    """Modelos que a fila conhece agora. Só consulta a rede quando a esteira executa (nunca no import)."""
+    try:
+        from . import config
+        url = f"http://{config.HOST}:{config.PORT}/v1/ai/models"
+        headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}"}
+        import urllib.request, json
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+        return [m["name"] for m in data.get("models", [])]
+    except Exception:
+        return []
+
+
+def _filtrar_modelos_ativos(niveis_dict):
+    """Filtra modelos que estão disponíveis na fila."""
+    disponiveis = set(_modelos_disponiveis())
+    resultado = {}
+    for nivel, modelos in niveis_dict.items():
+        ativos = [m for m in modelos if m in disponiveis]
+        if ativos:
+            resultado[nivel] = ativos
+    # Garante que pelo menos o nível senior tenha o líder
+    if "senior" not in resultado and LIDER in disponiveis:
+        resultado["senior"] = [LIDER]
+    return resultado or dict(niveis_dict)
+
 
 def _modelos():
-    try:
-        coder = "qwen2.5-coder:7b"
-        revisor = "qwen2.5-coder:14b"
-        return coder, revisor
-    except Exception:
-        return "qwen2.5-coder:7b", "qwen2.5:3b"
+    """Coder e revisor padrão (compatibilidade com a ficha técnica e a tela)."""
+    return "qwen2.5-coder:7b", LIDER
 
-def _prompt_coder(spec, base, erro):
+
+def _prompt_coder(spec, base, erro, nivel="pleno"):
     prompt = sdlc_skill.texto() + "\n\n# CARD\n" + f"Spec:\n{spec}\n\n"
+    prompt += f"Nível esperado: {nivel}\n\n"
     prompt += "Arquivos atuais:\n"
     for caminho, conteudo in base.items():
         if conteudo.count("\n") > 300:
@@ -28,6 +65,7 @@ def _prompt_coder(spec, base, erro):
         prompt += f"A sua última tentativa FALHOU. Erro: {erro}\n"
     prompt += "Escreva os arquivos de novo, do zero."
     return prompt
+
 
 def _prompt_revisor(spec, d, atuais=None):
     prompt = f"Spec:\n{spec}\n\n"
@@ -41,6 +79,7 @@ def _prompt_revisor(spec, d, atuais=None):
     prompt += ("O teste de aceite JÁ PASSOU: o código funciona. Se o diff obedece à spec, responda só APROVADO.\n"
                "Se falta algo ou algo está errado, responda só com os blocos EDITAR que arrumam. Nunca reprove.")
     return prompt
+
 
 def _blocos(resposta, atuais):
     resposta = sdlc_fechar.fechar(sdlc_trecho.consertar(sdlc_marcas.limpar(sdlc_tolerante.normalizar(resposta))))
@@ -81,6 +120,7 @@ def _blocos(resposta, atuais):
             buf.append(linha)
     return sdlc_grande.conferir(achados, atuais)
 
+
 def _reprovacao_valida(spec, resposta):
     texto = resposta.strip()
     if not texto.upper().startswith("REPROVADO"):
@@ -91,40 +131,32 @@ def _reprovacao_valida(spec, resposta):
     return len(frase) >= 10 and normal(frase) in normal(spec)
 
 
-def executar(card, pasta_app, perguntar):
-    w = preparar(pasta_app, card["key"])
-    if card["spec"].strip().lower() == "card":
-        spec = card.get("descricao", "")
-    else:
-        spec = (Path(w) / card["spec"]).read_text()
-    base = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
-    nivel = card.get("nivel") if card.get("nivel") in ORDEM else "pleno"
-    erro, volta, n, coder = "", 0, nivel, NIVEIS[nivel][0]
-    log = []
-    for n in ORDEM[ORDEM.index(nivel):]:
-        for coder in NIVEIS[n]:
-            for temp in (0.2, 0.6):
-                volta += 1
-                resposta = perguntar(coder, _prompt_coder(spec, base, erro), temperatura=temp)
-                try:
-                    escrever(w, card["arquivos"], _blocos(resposta, base))
-                except SdlcErro as e:
-                    erro = str(e)
-                    log.append(f"--- {coder} · volta {volta} · temperatura {temp}: resposta fora do formato ---\n{erro}\n{resposta}")
-                    continue
-                t = testar(w, card["aceite"])
-                if not t["ok"]:
-                    erro = t["saida"][-3000:]
-                    log.append(f"--- {coder} · volta {volta} · temperatura {temp}: teste falhou ---\n{t['saida']}")
-                    continue
-                res = _revisar(card, spec, w, coder, perguntar)
-                res.update(voltas=volta, nivel=n, modelo=coder)
-                return res
-    return {"status": "falhou", "voltas": volta, "diff": "", "motivo": erro[:500], "nivel": n, "modelo": coder,
-            "log": "\n\n".join(log)}
+def _tentar_modelo(modelo, prompt, temperatura, perguntar, w, card, base, log, volta, pasta_app=None):
+    """Tenta um modelo específico com uma temperatura. Retorna (ok, resposta, erro, novo_erro)."""
+    resposta = perguntar(modelo, prompt, temperatura=temperatura)
+    
+    # Registra perfil do modelo (aprendizado)
+    if "formato" in resposta.lower() and "erro" in resposta.lower():
+        sdlc_perfil.avisar(modelo, "resposta_fora_formato", resposta[:200])
+    
+    try:
+        blocos = _blocos(resposta, base)
+        escrever(w, card["arquivos"], blocos)
+    except SdlcErro as e:
+        erro = str(e)
+        log.append(f"--- {modelo} · volta {volta} · temp {temperatura}: formato inválido ---\n{erro}\n{resposta[-500:]}")
+        return False, resposta, erro, erro
+    
+    t = testar(w, card["aceite"], pasta_app=pasta_app)
+    if not t["ok"]:
+        erro = t["saida"][-3000:]
+        log.append(f"--- {modelo} · volta {volta} · temp {temperatura}: teste falhou ---\n{t['saida']}")
+        return False, resposta, erro, erro
+    
+    return True, resposta, "", ""
 
 
-def _revisar(card, spec, w, coder, perguntar):
+def _revisar(card, spec, w, coder, perguntar, pasta_app=None):
     d = diff(w)
     if coder == LIDER:
         return {"status": "aprovado", "diff": d, "motivo": "feito pelo tech lead; o teste é o portão"}
@@ -133,7 +165,7 @@ def _revisar(card, spec, w, coder, perguntar):
     if "=== EDITAR " in r:
         try:
             escrever(w, card["arquivos"], _blocos(r, atuais))
-            t = testar(w, card["aceite"])
+            t = testar(w, card["aceite"], pasta_app=pasta_app)
         except SdlcErro as e:
             t = {"ok": False, "saida": str(e)}
         if t["ok"]:
@@ -144,3 +176,81 @@ def _revisar(card, spec, w, coder, perguntar):
     if r.strip().upper().startswith("APROVADO"):
         return {"status": "aprovado", "diff": d, "motivo": ""}
     return {"status": "aprovado", "diff": d, "motivo": "tech lead comentou sem ajustar: " + r.strip()[:300]}
+
+
+def executar(card, pasta_app, perguntar):
+    """Executa o card na esteira com retry automático e rotação de modelos."""
+    w = preparar(pasta_app, card["key"])
+    if card["spec"].strip().lower() == "card":
+        spec = card.get("descricao", "")
+    else:
+        spec = (Path(w) / card["spec"]).read_text()
+    base = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
+    
+    nivel_inicial = card.get("nivel") if card.get("nivel") in ORDEM else "pleno"
+    erro, volta = "", 0
+    log = []
+    modelos_tentados = set()
+    
+    # Atualiza modelos ativos a cada execução (caso tenham subido/baixado)
+    ativos = _filtrar_modelos_ativos(NIVEIS)
+    
+    for n in ORDEM[ORDEM.index(nivel_inicial):]:
+        modelos_nivel = ativos.get(n, NIVEIS.get(n, []))
+        volta_nivel = volta
+        for coder in modelos_nivel:
+            if coder in modelos_tentados:
+                continue
+            if volta - volta_nivel >= MAX_VOLTAS_POR_NIVEL:
+                break
+            modelos_tentados.add(coder)
+            
+            for temp_idx, temp in enumerate(TEMPERATURAS):
+                if volta >= MAX_VOLTAS_TOTAL or volta - volta_nivel >= MAX_VOLTAS_POR_NIVEL:
+                    break
+                volta += 1
+                
+                prompt = _prompt_coder(spec, base, erro, n)
+                ok, resposta, erro_tentativa, novo_erro = _tentar_modelo(
+                    coder, prompt, temp, perguntar, w, card, base, log, volta, pasta_app=pasta_app
+                )
+                
+                if ok:
+                    # Teste passou! Vai para revisão
+                    res = _revisar(card, spec, w, coder, perguntar, pasta_app=pasta_app)
+                    res.update(voltas=volta, nivel=n, modelo=coder)
+                    
+                    # Registra sucesso no perfil
+                    sdlc_perfil.tirar(coder, "resposta_fora_formato")
+                    
+                    return res
+                
+                erro = novo_erro
+                
+                # Se errou formato, tenta mesma temperatura de novo (máx 1 retry)
+                if "formato" in erro.lower() and temp_idx == 0:
+                    continue  # tenta próxima temperatura
+            
+            # Se chegou aqui, todas as temperaturas falharam para este modelo
+            # Registra falha no perfil para aprendizado
+            if "teste falhou" in erro.lower():
+                sdlc_perfil.avisar(coder, "teste_falhou", erro[:200])
+    
+    # Todos os modelos falharam
+    return {"status": "falhou", "voltas": volta, "diff": "", "motivo": erro[:500], "nivel": n, "modelo": coder,
+            "log": "\n\n".join(log), "modelos_tentados": list(modelos_tentados)}
+
+
+def health_check_modelos():
+    """Verifica quais modelos estão respondendo na fila."""
+    from .sdlc_parte import pedir
+    disponiveis = _modelos_disponiveis()
+    resultados = {}
+    for modelo in disponiveis:
+        try:
+            inicio = time.time()
+            r = pedir(modelo, "Responda apenas: OK", 0.1)
+            resultados[modelo] = {"ok": "OK" in r.upper(), "latencia": round(time.time() - inicio, 2)}
+        except Exception as e:
+            resultados[modelo] = {"ok": False, "erro": str(e)[:100]}
+    return resultados

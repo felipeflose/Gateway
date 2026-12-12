@@ -9,6 +9,14 @@ description: Use ao escrever QUALQUER spec ou card para a esteira SDLC do Gatewa
 **Quando o modelo local erra, a spec está errada ou faltando coisa.** Corrija a spec, nunca o código. Cada erro novo
 vira um item novo no checklist abaixo e em `~/Gateway/docs/ESTEIRA_SDLC.md`.
 
+## Caixa de specs: só salvar a spec (10/12/2026)
+
+O Claude não cria card nem roda comando: salva a spec (com `## Tarefas` e `### Tn — …` no molde) em
+`<pasta sdlc da app>/docs/specs/esteira/<nome>.md`. A cada rodada (30 min) o worker do Gateway acha a spec nova,
+quebra em cards no Jira (filhos do `jira_epic` do manifesto, labels `sdlc`, `<app>`, `pronto-para-ia`), os modelos
+locais codam pela fila, testes + tech lead, merge sozinho. Mudou o texto da spec? Ela é lida de novo (cards novos).
+Resultado da última leitura: `sdlc_caixa_ultima` no banco do Gateway.
+
 ## O card no Jira (molde único, 10/12/2026)
 O modelo local recebe SEMPRE a skill `~/Gateway/docs/sdlc/SKILL_CODER.md` na frente do card. Ela ensina a ler as
 seções abaixo, nesta ordem. **Todo card usa este molde, sem prosa solta e sem código pronto:**
@@ -52,6 +60,12 @@ O tech lead ainda confere o NÃO FAÇA item por item (Partes 81/82), mas o teste
 8. **O que não pode**, escrito. (Fez `git checkout` na pasta de produção.)
 9. **Arquivo grande só com EDITAR** (trecho exato `<<<< ==== >>>>`). Arquivo novo e pequeno sempre que der.
 10. **Nunca aplicar em produção:** a esteira trabalha num worktree em `~/.sdlc`; só o botão "aplicar" faz o merge.
+11. **Pedir o mínimo (programador preguiçoso, 11/12/2026):** a spec diz a menor solução que passa no Aceite, sem
+    função, classe ou arquivo além da assinatura, e aponta a função que já existe para reaproveitar. Menos código
+    é menos lugar para o modelo pequeno errar.
+12. **O que fica, testado:** quando o card mexe num arquivo que já tem outras funções, o Aceite confere que elas
+    continuam lá. (O 7b e o 14b apagaram `tirar_label` ao acrescentar `criar`, mesmo com o NÃO FAÇA dizendo
+    "não mexa em outros métodos".) Para acrescentar, ancore o EDITAR num trecho que não muda e dê a cola pronta.
 
 ## Escada de modelos
 Não existe "o modelo da esteira". O card começa no menor e só sobe quando falha (2 voltas por degrau):

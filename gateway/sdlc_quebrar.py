@@ -18,8 +18,13 @@ def tarefas(spec_md):
     lista = []
     for cab, corpo in re.findall(r"^### (T\d+ — .+?)\n(.*?)(?=^### T\d+ — |\Z)", bloco, flags=re.M | re.S):
         def campo(nome):
-            m = re.search(rf"\*\*{nome}:\*\*\s*(.+)", corpo)
-            return m.group(1).strip() if m else ""
+            # Case-insensitive para aceitar ARQUIVOS, Arquivos, arquivos, etc.
+            m = re.search(rf"\*\*{nome}:\*\*\s*(.+)", corpo, flags=re.IGNORECASE)
+            val = m.group(1).strip() if m else ""
+            # Remove backticks se houver (comando de teste)
+            if val.startswith("`") and val.endswith("`"):
+                val = val[1:-1]
+            return val
         lista.append({"titulo": cab.strip(), "nivel": _nivel(campo("Nível")), "arquivos": campo("Arquivos"),
                       "aceite": campo("Aceite"), "corpo": corpo.strip()})
     return lista

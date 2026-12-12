@@ -113,6 +113,12 @@ Quando o modelo erra, a spec estava errada ou faltava algo. Antes de pôr `pront
 28. **O 14b tem teto de 8192 tokens na GPU** (pedido + resposta de 4096). Pedido acima de ~11 mil caracteres é
     recusado pela fila e o tech lead some sem aviso. Lógica nova vai num arquivo NOVO e pequeno (o modelo escreve
     inteiro); no arquivo grande entra só a cola, copiada com âncora. (Partes 55/59, 56.)
+32. **Âncora que outra parte põe: a marca tem de estar no arquivo real antes da parte que a usa.** A Parte 48 (cartões
+    no `panel.html`), a 50 (cartão da nota) e a 52 (função `cenario` no `esteira.js`) partem de marcas que as Partes
+    75, 76 e 73 colocam. Nas rodadas registradas, as três caíram em "trecho não encontrado" nas 2 voltas (partes
+    48, 50, 52; a 50 e a 52 passaram depois, na volta 1 de uma nova rodada). Hoje `grep` por `PERFIS:`, `NOTA:` e `CENARIO2` em `gateway/panel.html` e
+    `gateway/static/esteira.js` dá zero. Antes de mandar uma parte de cola, confira com `grep` que a marca existe no
+    arquivo do repositório. Se não existe, aplique antes a parte que a põe, nunca a parte que depende dela.
 
 ## Como falar com cada modelo (pesquisa de 10/12/2026)
 - **qwen2.5-coder 3b/7b:** são bons para copiar blocos prontos. Erram ao inventar o trecho antigo de um EDITAR. A

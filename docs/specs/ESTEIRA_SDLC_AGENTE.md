@@ -5878,3 +5878,232 @@ def diff(worktree):
 
 ### Teste
 `tests/test_sdlc_diff_lixo.py` (vem pronto; o coder NÃO escreve este arquivo).
+
+## Parte 84 — caixa de specs: o Gateway transforma spec em cards sozinho (`gateway/sdlc_caixa.py`, novo)
+
+Por quê (10/12/2026, meta do Felipe: "esteira 100% agêntica; só a criação de spec e delegando para a LLM local codar,
+usando a fila de IA"): hoje quebrar a spec em cards é um comando à mão (`python -m gateway.sdlc_quebrar`). Agora o
+Claude só salva a spec em `<pasta da app>/docs/specs/esteira/<nome>.md`; a cada rodada o worker acha as specs novas,
+quebra em cards (o gestor local confere o nível) e cria no Jira. O resto (coder, testes, tech lead, merge) já é sozinho.
+
+**Nível:** pleno
+**Arquivos:** gateway/sdlc_caixa.py (novo)
+**Aceite:** `.venv/bin/python -m pytest -q tests/test_sdlc_caixa.py tests/test_sdlc_caixa_passar.py`
+
+**O QUE:** acha as specs novas na caixa de cada app e manda criar os cards; lembra o que já fez no banco.
+**ASSINATURA:**
+- `def pendentes(apps, feitas)` → lista de `{"app", "epico", "caminho", "assinatura"}`
+- `def rodar(apps, feitas, criar)` → `(feitas_novas, resultados)`
+- `def passar(jira, apps=None, criar=None)` → `resultados`
+**EXEMPLOS:**
+- app `{"name": "app1", "manifest": {"jira_epic": "KAN-9", "sdlc": {"pasta": P}}}` com `P/docs/specs/esteira/a.md`
+  (texto `"A"`) e `b.md` → `pendentes([app], [])` devolve a.md e depois b.md, cada um com
+  `assinatura = "app1:a.md:" + hashlib.sha1(<bytes do arquivo>).hexdigest()[:12]`
+- `rodar([app], ["velha"], criar)` em que `criar("app1", "KAN-9", <caminho de a.md>)` devolve `[{"key": "KAN-100"}]` e o
+  de b.md levanta `RuntimeError("jira caiu")` → `(["velha", <assinatura de a.md>], [{"app": "app1", "spec": "a.md", "cards": ["KAN-100"], "erro": ""}, {"app": "app1", "spec": "b.md", "cards": [], "erro": "jira caiu"}])`
+- nada pendente → `rodar(...)` devolve `(feitas, [])` sem chamar `criar`
+**CASOS-LIMITE:**
+- App sem `sdlc` no manifesto, sem `jira_epic` (ou vazio) ou sem a pasta `docs/specs/esteira` → ignorada.
+- Só arquivos `*.md`, em ordem alfabética do nome.
+- Assinatura já em `feitas` → não é pendente. Se o texto da spec muda, a assinatura muda e ela volta a ser pendente.
+- `criar` deu erro → a spec NÃO entra em `feitas` (tenta de novo na próxima rodada) e o resultado leva o erro em texto.
+**PASSOS:**
+1. Imports: `import hashlib, os` e `from pathlib import Path`. Nada do Gateway no topo (evita import circular).
+2. `pendentes`: para cada `a` em `apps`: `m = a.get("manifest") or {}`; `s = m.get("sdlc") or {}`; `epico = m.get("jira_epic") or ""`;
+   se não há `s.get("pasta")` ou `epico` está vazio, pule. `caixa = Path(os.path.expanduser(s["pasta"])) / "docs" / "specs" / "esteira"`;
+   se `caixa` não é pasta, pule. Para cada `c` em `sorted(caixa.glob("*.md"))`:
+   `ass = f"{a['name']}:{c.name}:" + hashlib.sha1(c.read_bytes()).hexdigest()[:12]`; se `ass` não está em `feitas`,
+   acrescente `{"app": a["name"], "epico": epico, "caminho": str(c), "assinatura": ass}`.
+3. `rodar`: `novas = list(feitas)`, `res = []`; para cada `p` em `pendentes(apps, feitas)`: tente
+   `cards = criar(p["app"], p["epico"], p["caminho"])`, acrescente `p["assinatura"]` em `novas` e
+   `{"app": p["app"], "spec": Path(p["caminho"]).name, "cards": [c["key"] for c in cards], "erro": ""}` em `res`;
+   se der `Exception as e`, acrescente `{"app": ..., "spec": ..., "cards": [], "erro": str(e)}`. Devolva `(novas, res)`.
+4. `passar`: dentro da função, `from . import db, registry, sdlc_quebrar, sdlc_parte`. Se `apps is None`:
+   `apps = registry.all_apps()`. Se `criar is None`:
+   `criar = lambda app, epico, caminho: sdlc_quebrar.criar_cards(app, epico, caminho, jira, sdlc_parte.pedir)`.
+   `feitas = db.kv_get("sdlc_specs_feitas") or []`; `novas, res = rodar(apps, feitas, criar)`;
+   `db.kv_set("sdlc_specs_feitas", novas)`; se `res`, `db.kv_set("sdlc_caixa_ultima", res)`. Devolva `res`.
+**NÃO FAÇA:** não apague nem mova o arquivo da spec; não chame o Jira nem modelo direto (só pelo `criar`).
+
+### Teste
+`tests/test_sdlc_caixa.py` e `tests/test_sdlc_caixa_passar.py` (vêm prontos; o coder NÃO escreve estes arquivos).
+
+## Parte 85 — o worker passa pela caixa a cada rodada (cola, copiada)
+
+Vem depois da Parte 84. A resposta é EXATAMENTE estes 2 blocos (copie letra por letra):
+```
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora
+====
+from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+                j = _jira()
+                r = _rodada(j)
+====
+                j = _jira()
+                sdlc_caixa.passar(j)
+                r = _rodada(j)
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_caixa_liga.py` (vem pronto; o coder NÃO escreve este arquivo).
+
+## Parte 86 — ler a descrição ADF de verdade do Jira (`gateway/sdlc.py`, `adf_to_text`)
+
+Por quê (10/12/2026): `adf_to_text` trata cada parágrafo como lista; com o ADF real do Jira (parágrafo é um objeto)
+quebra com "string indices must be integers" (erro da rodada das 18:08). Sem isso o worker não lê card pela API REST.
+
+**Nível:** pleno
+**Arquivos:** gateway/sdlc.py
+**Aceite:** `.venv/bin/python -m pytest -q tests/test_sdlc_adf.py tests/test_sdlc_cards.py tests/test_sdlc_niveis.py tests/test_sdlc_quebrar.py tests/test_sdlc_spec_card.py`
+
+**O QUE:** reescrever só a função `adf_to_text` (o resto do arquivo fica igual), de forma recursiva.
+**ASSINATURA:** `def adf_to_text(adf)` → texto
+**EXEMPLOS:**
+- `{"type": "doc", "content": [<parágrafo "**Spec:** card">, <parágrafo com os textos "**Aceite:** " e "python3 x.py">]}` → `"**Spec:** card\n**Aceite:** python3 x.py"`
+- parágrafo com `texto "a"`, `{"type": "hardBreak"}`, `texto "b"` → `"a\nb"`
+- `{"content": [[texto "a", texto "b"], [texto "c"]]}` (formato antigo) → `"a\nb\nc"`
+- `"**Spec:** card"` → ele mesmo; `None` → `""`
+**CASOS-LIMITE:** nó sem `content` (ex.: `{"type": "rule"}`) → `""`.
+**PASSOS:** (responda com EDITAR; o trecho antigo é exatamente este)
+```
+def adf_to_text(adf):
+    def _junte_textos(nodos):
+        return "\n".join(node["text"] for node in nodos if node["type"] == "text")
+    if isinstance(adf, dict):
+        return adf_to_text(adf["content"])
+    elif isinstance(adf, list):
+        return "\n".join(_junte_textos(nodo) for nodo in adf)
+    return adf
+```
+e o novo segue estas regras, nesta ordem:
+1. `adf is None` → `""`. `isinstance(adf, str)` → `adf`.
+2. lista → `"\n".join(adf_to_text(x) for x in adf)`.
+3. dicionário: `tipo = adf.get("type")`. `tipo == "text"` → `adf.get("text", "")`. `tipo == "hardBreak"` → `"\n"`.
+   `filhos = adf.get("content") or []`. Se `tipo in ("paragraph", "heading", "codeBlock")` →
+   `"".join(adf_to_text(x) for x in filhos)`; senão → `"\n".join(adf_to_text(x) for x in filhos)`.
+4. qualquer outra coisa → `str(adf)`.
+**NÃO FAÇA:** não mexa em outra função do arquivo; nada de import novo.
+
+### Teste
+`tests/test_sdlc_adf.py` (vem pronto; o coder NÃO escreve este arquivo).
+
+## Parte 87 — criar card pela API REST do Jira (`gateway/sdlc_agente.py`, classe `Jira`)
+
+Por quê (10/12/2026, meta "esteira 100% agêntica"): com o token do Jira no `.env` o worker fala com o Jira direto, sem
+o Claude no meio (hoje só a versão pelo Claude, `JiraMcp`, sabe criar card; sem ela a caixa de specs não cria cards).
+
+**Nível:** pleno
+**Arquivos:** gateway/sdlc_agente.py
+**Aceite:** `.venv/bin/python -m pytest -q tests/test_sdlc_jira_criar.py tests/test_sdlc_agente.py tests/test_sdlc_adf.py`
+
+**O QUE:** acrescentar o método `criar` na classe `Jira`, logo depois de `tirar_label`.
+**ASSINATURA:** `def criar(self, epico, titulo, descricao, labels)` → a key do card criado (texto)
+**EXEMPLOS:** `criar("KAN-9", "[app1] T1", "linha1\n\nlinha2", ["sdlc", "app1", "pronto-para-ia"])` faz UM
+`self._req("POST", "/rest/api/3/issue", corpo)` e devolve o `"key"` da resposta, com
+`corpo = {"fields": {"project": {"key": "KAN"}, "issuetype": {"name": "Tarefa"}, "parent": {"key": "KAN-9"}, "summary": "[app1] T1", "labels": ["sdlc", "app1", "pronto-para-ia"], "description": {"type": "doc", "version": 1, "content": [<parágrafo "linha1">, <parágrafo "linha2">]}}}`
+onde `<parágrafo "x">` é `{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}`.
+**CASOS-LIMITE:** linha vazia (ou só espaços) da descrição não vira parágrafo.
+**PASSOS:** a resposta é EXATAMENTE este bloco (copie letra por letra; ele põe `criar` antes de `_sdlc_cfg` e não toca
+em `tirar_label`, que tem que continuar existindo):
+```
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+def _sdlc_cfg(app):
+====
+def _criar_card(self, epico, titulo, descricao, labels):
+    paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
+                  for linha in descricao.split("\n") if linha.strip()]
+    corpo = {"fields": {"project": {"key": "KAN"}, "issuetype": {"name": "Tarefa"}, "parent": {"key": epico},
+                        "summary": titulo, "labels": list(labels),
+                        "description": {"type": "doc", "version": 1, "content": paragrafos}}}
+    return self._req("POST", "/rest/api/3/issue", corpo)["key"]
+
+
+Jira.criar = _criar_card
+
+
+def _sdlc_cfg(app):
+>>>>
+=== fim ===
+```
+**NÃO FAÇA:** não mexa em outros métodos; não leia nem imprima token; nada de import novo.
+
+### Teste
+`tests/test_sdlc_jira_criar.py` (vem pronto; o coder NÃO escreve este arquivo).
+
+## Parte 88 — o worker da esteira liga uma vez só (cola, copiada)
+
+Por quê (11/12/2026): o FastAPI 0.165 roda o `startup` de um router incluído no app DUAS vezes (medido: 2 chamadas),
+então `start_worker` ligava 2 laços: cada spec da caixa virava cards em dobro (KAN-1604/1605, KAN-1606/1607), cada
+card era feito duas vezes e o segundo merge falhava (não era fast-forward). Agora a segunda chamada devolve o mesmo fio.
+
+**Nível:** junior
+**Arquivos:** gateway/sdlc_agente.py
+**Aceite:** `.venv/bin/python -m pytest -q tests/test_sdlc_worker_unico.py tests/test_sdlc_agente.py tests/test_sdlc_caixa_liga.py`
+
+A resposta é EXATAMENTE estes 2 blocos (copie letra por letra):
+```
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+def start_worker():
+    if os.environ.get("GATEWAY_SDLC", "1") == "0":
+        return None
+====
+_worker = None
+
+
+def start_worker():
+    global _worker
+    if os.environ.get("GATEWAY_SDLC", "1") == "0":
+        return None
+    if _worker is not None and _worker.is_alive():
+        return _worker
+>>>>
+=== fim ===
+=== EDITAR gateway/sdlc_agente.py ===
+<<<<
+    t = threading.Thread(target=laco, name="sdlc-agente", daemon=True)
+    t.start()
+    return t
+====
+    _worker = threading.Thread(target=laco, name="sdlc-agente", daemon=True)
+    _worker.start()
+    return _worker
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_worker_unico.py` (vem pronto; o coder NÃO escreve este arquivo).
+
+## Parte 89 — achar o campo do card com ou sem negrito (cola, copiada)
+
+Por quê (11/12/2026): card criado pelo Claude/MCP guarda o negrito como marca do ADF, então o texto vem "Spec: card"
+sem `**` e `_campo` não achava nada (KAN-1553…1583 apareciam "card incompleto"). Mesmo conserto que a spec
+`gateway-esteira-revisao-2.md` (sessão do Falador) pediu no KAN-1583, que ficava pulado porque a app `gateway` não tem
+bloco `sdlc`.
+
+**Nível:** junior
+**Arquivos:** gateway/sdlc.py
+**Aceite:** `.venv/bin/python -m pytest -q tests/test_sdlc_campo_negrito.py tests/test_sdlc_cards.py tests/test_sdlc_jira_criar.py tests/test_sdlc_adf.py`
+
+A resposta é EXATAMENTE este bloco (copie letra por letra):
+```
+=== EDITAR gateway/sdlc.py ===
+<<<<
+    match = re.search(rf"\*\*{nome}:\*\*\s*(.+)", descricao)
+====
+    match = re.search(rf"^\s*(?:\*\*)?{nome}:(?:\*\*)?[ \t]*(.+)$", descricao, re.M)
+>>>>
+=== fim ===
+```
+
+### Teste
+`tests/test_sdlc_campo_negrito.py` (vem pronto; o coder NÃO escreve este arquivo).
