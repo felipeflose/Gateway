@@ -172,6 +172,90 @@ CREATE TABLE IF NOT EXISTS wa_outbox (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wa_outbox_due ON wa_outbox(status, next_at);
+CREATE TABLE IF NOT EXISTS atlas_ocorrencias (
+    erro_id TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,            -- execucao_falha | seguranca | demanda_incompleta | demanda_pulada | auditoria | parte_falha | saude
+    app TEXT,
+    alvo TEXT NOT NULL,
+    severidade TEXT NOT NULL,      -- critica | alta | media | baixa
+    resumo TEXT NOT NULL,
+    causa_raiz TEXT,
+    acao_tomada TEXT,
+    melhoria TEXT,
+    modelo TEXT,
+    task_id TEXT,
+    status TEXT NOT NULL,          -- pendente | tratado | autocura | resolvido | erro
+    tentativas INTEGER NOT NULL DEFAULT 1,
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_atlas_status ON atlas_ocorrencias(status, atualizado_em);
+CREATE TABLE IF NOT EXISTS atlas_delegacoes (
+    delegacao_id TEXT PRIMARY KEY,
+    erro_id TEXT,
+    app TEXT,
+    origem TEXT NOT NULL DEFAULT 'atlas', -- atlas | cerbero
+    alvo TEXT NOT NULL,
+    prioridade TEXT NOT NULL,      -- critica | alta | media | baixa
+    titulo TEXT NOT NULL,
+    contexto TEXT,
+    acao_pedida TEXT NOT NULL,
+    arquivos_sugeridos TEXT,
+    status TEXT NOT NULL,          -- pendente | em_andamento | concluida | rejeitada
+    resolucao TEXT,
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL,
+    concluido_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_atlas_del_status ON atlas_delegacoes(status, atualizado_em);
+CREATE TABLE IF NOT EXISTS cerbero_acoes (
+    acao_id TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,            -- destravar_fila | zumbi_tarefa | zumbi_processo | liberar_ram | reserva_expirada | tarefa_travada | diagnostico_ia
+    app TEXT,
+    alvo TEXT NOT NULL,
+    severidade TEXT NOT NULL,      -- critica | alta | media | baixa
+    detalhe TEXT NOT NULL,
+    acao_tomada TEXT NOT NULL,
+    ram_liberada_gb REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL,          -- autocura | delegado | erro | info
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cerbero_ts ON cerbero_acoes(atualizado_em);
+CREATE TABLE IF NOT EXISTS odisseu_cards (
+    card_key TEXT PRIMARY KEY,
+    app TEXT,
+    titulo TEXT,
+    nota_antes INTEGER NOT NULL DEFAULT 0,
+    nota_depois INTEGER NOT NULL DEFAULT 0,
+    problemas TEXT,
+    status TEXT NOT NULL,          -- aprovado | ajustado | delegado | erro
+    resumo_acao TEXT,
+    modelo TEXT,
+    task_id TEXT,
+    delegacao_id TEXT,
+    tentativas INTEGER NOT NULL DEFAULT 1,
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_odisseu_status ON odisseu_cards(status, atualizado_em);
+CREATE TABLE IF NOT EXISTS panteao_acoes (
+    acao_id TEXT PRIMARY KEY,
+    agente TEXT NOT NULL,          -- hestia | egide | hermes | prometeu
+    tipo TEXT NOT NULL,
+    app TEXT,
+    alvo TEXT NOT NULL,
+    severidade TEXT NOT NULL,      -- critica | alta | media | baixa
+    detalhe TEXT NOT NULL,
+    acao_tomada TEXT NOT NULL,
+    modelo TEXT,
+    task_id TEXT,
+    delegacao_id TEXT,
+    status TEXT NOT NULL,          -- autocura | tratado | delegado | erro | info
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_panteao_agente ON panteao_acoes(agente, atualizado_em);
 """
 
 
@@ -183,7 +267,9 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "ai_pins": ["app", "model"], "model_cards": ["model"],
        "provas_codigo": ["model"], "provas_esteira": ["combo"], "garimpo": ["model"],
        "wa_outbox": ["envio_id"], "ai_task_io": ["task_id"], "claude_conversas": ["chave"],
-       "modelos": ["nome"], "claude_sessoes": ["sessao"], "disco_guardados": ["id"], "modelo_reservas": ["id"]}
+       "modelos": ["nome"], "claude_sessoes": ["sessao"], "disco_guardados": ["id"], "modelo_reservas": ["id"],
+       "atlas_ocorrencias": ["erro_id"], "atlas_delegacoes": ["delegacao_id"],
+       "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -206,6 +292,15 @@ FKS = [
     ("model_cards", "model", "modelos", "nome", None),
     ("provas_codigo", "model", "modelos", "nome", None),
     ("claude_conversas", "sessao", "claude_sessoes", "sessao", None),
+    ("atlas_ocorrencias", "app", "apps", "name", None),
+    ("atlas_ocorrencias", "modelo", "modelos", "nome", None),
+    ("atlas_delegacoes", "app", "apps", "name", None),
+    ("atlas_delegacoes", "erro_id", "atlas_ocorrencias", "erro_id", "SET NULL"),
+    ("cerbero_acoes", "app", "apps", "name", None),
+    ("odisseu_cards", "app", "apps", "name", None),
+    ("odisseu_cards", "modelo", "modelos", "nome", None),
+    ("panteao_acoes", "app", "apps", "name", None),
+    ("panteao_acoes", "modelo", "modelos", "nome", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -218,6 +313,8 @@ _PAI_NOVO = {
     "ai_tasks": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM ai_tasks p WHERE p.task_id = c.{col})",
     "claude_sessoes": "INSERT INTO claude_sessoes(sessao) SELECT DISTINCT c.{col} FROM {tab} c WHERE c.{col} IS NOT NULL "
                       "AND NOT EXISTS (SELECT 1 FROM claude_sessoes p WHERE p.sessao = c.{col})",
+    "atlas_ocorrencias": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
+                         "AND NOT EXISTS (SELECT 1 FROM atlas_ocorrencias p WHERE p.erro_id = c.{col})",
 }
 
 
@@ -348,6 +445,7 @@ def _pg_pool():
                 try:
                     for ddl in _pg_schema():
                         cur.execute(ddl)
+                    cur.execute("ALTER TABLE atlas_delegacoes ADD COLUMN IF NOT EXISTS origem TEXT NOT NULL DEFAULT 'atlas'")
                     _pg_migrar_fks(cur)
                 finally:
                     cur.execute("SELECT pg_advisory_unlock(424242)")

@@ -30,8 +30,15 @@ class JiraMcp:
 
     def buscar(self, jql):
         r = self._pedir(f'busque as issues com o JQL `{jql}` e devolva a lista '
-                        '[{"key": ..., "fields": {"labels": [...], "description": <descrição em ADF>}}]')
+                        '[{"key": ..., "fields": {"summary": ..., "labels": [...], "parent": {"key": ...}, "description": <descrição em ADF>}}]')
         return r if isinstance(r, list) else []
+
+    def ler(self, key):
+        return self._pedir(f'leia a issue {key} e devolva {{"key": "{key}", "fields": {{"summary": ..., "labels": [...], "parent": {{"key": ...}}, "description": <descrição>}}}}') or {}
+
+    def atualizar_card(self, key, descricao, add_labels=()):
+        extra = f" e adicione as labels {json.dumps(list(add_labels), ensure_ascii=False)}" if add_labels else ""
+        self._pedir(f"atualize a descrição de {key} para exatamente (markdown): {json.dumps(descricao, ensure_ascii=False)}{extra}. Devolva {{\"ok\": true}}")
 
     def mover(self, key, status):
         self._pedir(f'mude o status de {key} para "{status}" (use a transição que leva a ele). Devolva {{"ok": true}}')

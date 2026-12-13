@@ -1,0 +1,325 @@
+"""Testes do agente Atlas (fila de IA P0, coleta de erros, autocura, diagnóstico LLM, APIs e HTML)."""
+from __future__ import annotations
+
+import json
+import time
+from concurrent.futures import Future
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gateway import atlas, audit, db, main, sdlc
+
+
+class JiraFalso:
+    def __init__(self):
+        self.comentarios = []
+
+    def comentar(self, key, texto):
+        self.comentarios.append((key, texto))
+
+
+def _garantir_app(nome="falador"):
+    db.execute(
+        "INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, '{}', 'active', 0, 0)",
+        (nome,),
+    )
+
+
+def test_atlas_submete_na_fila_com_prioridade_maxima_p0(monkeypatch):
+    chamadas = []
+
+    class WorkerVivo:
+        def is_alive(self):
+            return True
+
+    class FilaFake:
+        _worker = WorkerVivo()
+
+        def installed_models(self):
+            return [{"name": "qwen2.5-coder:14b"}]
+
+        def submit(self, app, **kwargs):
+            chamadas.append((app, kwargs))
+            fut = Future()
+            fut.set_result({"response": '{"causa_raiz":"ok"}'})
+            t = type("TaskFake", (), {"task_id": "ai_atlas_p0", "priority": kwargs["priority"], "future": fut})()
+            return t
+
+    monkeypatch.setattr(atlas.ai_queue, "get_queue", lambda: FilaFake())
+    res = atlas.pedir_llm("teste prompt", "erro KAN-1")
+
+    assert res["ok"] is True
+    assert res["priority"] == 0  # P0 = prioridade máxima!
+    assert res["task_id"] == "ai_atlas_p0"
+    assert len(chamadas) == 1
+    app_arg, kw = chamadas[0]
+    assert app_arg["admin"] is True
+    assert kw["priority"] == 0
+    assert kw["category"] == "atlas"
+    assert kw["caller"] == "atlas"
+
+
+def test_atlas_recusa_resposta_vazia_da_fila(monkeypatch):
+    class WorkerVivo:
+        def is_alive(self):
+            return True
+
+    class FilaVazia:
+        _worker = WorkerVivo()
+
+        def installed_models(self):
+            return [{"name": "qwen2.5-coder:14b"}]
+
+        def submit(self, app, **kwargs):
+            fut = Future()
+            fut.set_result(None)
+            return type("TaskFake", (), {"task_id": "ai_vazia", "priority": 0, "status": "queued", "error": None, "future": fut})()
+
+    monkeypatch.setattr(atlas.ai_queue, "get_queue", lambda: FilaVazia())
+    res = atlas.pedir_llm("teste", "erro vazio")
+    assert res["ok"] is False
+    assert "resposta vazia" in res["error"]
+
+
+def test_coletar_erros_cobre_todas_as_fontes(tmp_path, monkeypatch):
+    _garantir_app("falador")
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    # 1. Execução falha e segurança
+    db.kv_set("sdlc_execucoes", [
+        {"key": "KAN-10", "app": "falador", "status": "falhou", "motivo": "pytest falhou", "modelo": "qwen2.5-coder:7b"},
+        {"key": "KAN-11", "app": "falador", "status": "falhou_seguranca", "motivo": "segredo detectado"},
+        {"key": "KAN-12", "app": "falador", "status": "aplicado", "motivo": ""},
+    ])
+    # 2. Demandas puladas e incompletas
+    db.kv_set("sdlc_ultima_rodada", {
+        "demandas": [
+            {"key": "KAN-20", "app": "", "situacao": "card incompleto: falta Aceite, Arquivos"},
+            {"key": "KAN-21", "app": "demo", "situacao": "pulado: app demo sem bloco sdlc no manifesto"},
+        ]
+    })
+    # 3. Evento de auditoria com erro
+    audit.record("sdlc", "erro", app="falador", target="KAN-30", status="erro", error="timeout na fila")
+    # 4. Partes falhando recorrentemente
+    db.kv_set("sdlc_partes", [
+        {"alvo": "KAN-40", "modelo": "qwen2.5-coder:7b", "ok": False, "erro": "formato invalido"},
+        {"alvo": "KAN-40", "modelo": "qwen2.5-coder:7b", "ok": False, "erro": "formato invalido"},
+    ])
+    # 5. Estado travado sem tarefa ativa
+    db.kv_set("sdlc_agora", {
+        "app": "falador", "alvo": "KAN-50", "etapa": "coder", "quando": time.time() - 5000,
+    })
+    # 6. Worktree órfão de card já aplicado
+    wt = tmp_path / "sdlc" / "falador" / "KAN-12"
+    wt.mkdir(parents=True)
+
+    erros = atlas.coletar_erros()
+    tipos = {e["tipo"] for e in erros}
+    assert {"execucao_falha", "seguranca", "demanda_incompleta", "demanda_pulada",
+            "auditoria", "parte_falha", "esteira_travada", "worktree_orfao"} <= tipos
+
+
+def test_autocura_destrava_estado_e_remove_worktree_orfao(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    db.kv_set("sdlc_execucoes", [{"key": "KAN-99", "app": "falador", "status": "aplicado"}])
+    db.kv_set("sdlc_agora", {"app": "falador", "alvo": "KAN-50", "etapa": "tech_lead", "quando": time.time() - 5000})
+    wt = tmp_path / "sdlc" / "falador" / "KAN-99"
+    wt.mkdir(parents=True)
+
+    res = atlas.rodar_ciclo(max_erros=5, pedir=lambda *a, **k: {"ok": True, "response": "{}"})
+    assert res["ok"] is True
+    assert db.kv_get("sdlc_agora")["etapa"] == "parado"
+    assert not wt.exists()
+    rows = db.query("SELECT tipo, status FROM atlas_ocorrencias")
+    assert all(r["status"] == "autocura" for r in rows)
+
+
+def test_tratamento_llm_grava_perfil_comenta_jira_e_e_idempotente(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    _garantir_app("falador")
+    db.kv_set("sdlc_execucoes", [
+        {"key": "KAN-77", "app": "falador", "status": "falhou", "motivo": "formato JSON indevido", "modelo": "qwen2.5-coder:7b"},
+    ])
+    chamadas_llm = []
+
+    def pedir_fake(prompt, titulo, modelo=None):
+        chamadas_llm.append(titulo)
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:14b",
+            "task_id": "ai_fake_p0",
+            "priority": 0,
+            "response": json.dumps({
+                "causa_raiz": "O modelo 7b devolveu JSON em vez de blocos de arquivo.",
+                "acao_sugerida": "Reforçar no cabeçalho da spec que a resposta nunca é JSON.",
+                "aviso_modelo": "Nunca responda em JSON; use apenas blocos === arquivo ===",
+                "melhoria_esteira": "Validar resposta antes de tentar parsear EDITAR.",
+                "comentario_jira": "O modelo respondeu em JSON. Reforce o formato na spec.",
+            }),
+        }
+
+    j = JiraFalso()
+    r1 = atlas.rodar_ciclo(max_erros=5, pedir=pedir_fake, jira=j)
+    assert r1["ok"] is True
+    assert r1["estado"]["tratados_na_rodada"] == 1
+    assert len(chamadas_llm) == 1
+    assert len(j.comentarios) == 1 and j.comentarios[0][0] == "KAN-77" and "[Atlas · P0]" in j.comentarios[0][1]
+
+    # Regra injetada no perfil do modelo que falhou
+    perfis = db.kv_get("sdlc_perfis") or {}
+    assert "qwen2.5-coder:7b" in perfis
+    assert any("Atlas (KAN-77)" in a["aviso"] for a in perfis["qwen2.5-coder:7b"]["avisos"])
+
+    # Segunda rodada não reprocessa o mesmo erro (idempotente)
+    r2 = atlas.rodar_ciclo(max_erros=5, pedir=pedir_fake, jira=j)
+    assert r2["estado"]["tratados_na_rodada"] == 0
+    assert len(chamadas_llm) == 1
+
+
+def test_analisar_melhorias_persiste_plano():
+    def pedir_fake(prompt, titulo, modelo=None):
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:14b",
+            "task_id": "ai_mel_p0",
+            "priority": 0,
+            "response": json.dumps([
+                {"titulo": "Ativar validação de spec", "area": "spec", "prioridade": "alta",
+                 "problema": "Cards sem Aceite travam fila", "acao": "Ligar GATEWAY_SDLC_VALIDAR=1"},
+            ]),
+        }
+
+    res = atlas.analisar_melhorias(pedir=pedir_fake)
+    assert res["ok"] is True
+    assert len(res["itens"]) == 1
+    assert res["itens"][0]["titulo"] == "Ativar validação de spec"
+    assert db.kv_get(atlas.KV_MELHORIAS)["itens"][0]["area"] == "spec"
+
+
+def test_rotas_api_atlas_e_panel_html(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    cl = TestClient(main.app)
+    # Público funciona
+    r_pub = cl.get("/v1/atlas")
+    assert r_pub.status_code == 200
+    assert r_pub.json()["estado"]["prioridade"] == 0
+
+    # Admin exige token
+    assert cl.get("/v1/admin/atlas").status_code == 401
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/admin/atlas", headers=hdr).status_code == 200
+
+    # Pausar e retomar
+    assert cl.post("/v1/admin/atlas/pausar", headers=hdr).json()["pausado"] is True
+    assert atlas.pausado() is True
+    assert cl.post("/v1/admin/atlas/retomar", headers=hdr).json()["pausado"] is False
+
+    # Rodar síncrono sem erros
+    monkeypatch.setattr(atlas, "pedir_llm", lambda *a, **k: {"ok": True, "response": "[]", "model": "qwen2.5-coder:14b", "priority": 0})
+    r_run = cl.post("/v1/admin/atlas/rodar?sync=1", headers=hdr)
+    assert r_run.status_code == 200 and r_run.json()["ok"] is True
+
+    # HTML do Gateway contém a aba e os controles do Atlas
+    html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
+    for trecho in (
+        '["atlas","🏛️ Atlas"]',
+        "async atlas(v){",
+        "/v1/admin/atlas",
+        "/v1/admin/atlas/rodar",
+        "/v1/admin/atlas/melhorias",
+        "/v1/admin/atlas/delegacoes",
+        "Delegações do Atlas → Agente N2",
+        "AO VIVO — O que o Atlas está fazendo agora",
+        "atlas-live",
+        "Solução do Atlas",
+        "Delegação → N2",
+        "% Solução do N2",
+        "P0",
+    ):
+        assert trecho in html
+
+    # Estado inclui feed ao vivo e passos recentes
+    body = cl.get("/v1/atlas").json()
+    assert "ao_vivo" in body and "status" in body["ao_vivo"]
+    assert "passos" in body and len(body["passos"]) >= 1
+
+
+def test_atlas_delega_automaticamente_e_n2_conclui_resolvendo_ocorrencia(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    _garantir_app("falador")
+    db.kv_set("sdlc_execucoes", [
+        {"key": "KAN-301", "app": "falador", "status": "falhou", "motivo": "worktree add status 128"},
+    ])
+
+    def pedir_fake(prompt, titulo, modelo=None):
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:14b",
+            "task_id": "ai_del_p0",
+            "priority": 0,
+            "response": json.dumps({
+                "causa_raiz": "Diretório órfão impediu git worktree add.",
+                "acao_sugerida": "Limpar pasta antes de criar worktree.",
+                "aviso_modelo": "",
+                "melhoria_esteira": "Limpar worktree órfão em sdlc.preparar().",
+                "comentario_jira": "Worktree preso detectado.",
+                "delegar_n2": True,
+                "tarefa_n2_titulo": "Proteger sdlc.preparar contra pasta órfã",
+                "tarefa_n2_acao": "Adicionar limpeza segura antes de git worktree add em gateway/sdlc.py",
+                "tarefa_n2_arquivos": "gateway/sdlc.py, tests/test_sdlc_agente.py",
+            }),
+        }
+
+    r = atlas.rodar_ciclo(max_erros=3, pedir=pedir_fake, jira=JiraFalso())
+    assert r["ok"] is True
+    did = r["resultados"][0]["delegacao_id"]
+    assert did is not None
+
+    # Verifica pela API
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    pendentes = cl.get("/v1/atlas/delegacoes?status=pendente").json()["delegacoes"]
+    assert len(pendentes) == 1
+    assert pendentes[0]["delegacao_id"] == did
+    assert pendentes[0]["titulo"] == "Proteger sdlc.preparar contra pasta órfã"
+
+    # Agente N2 conclui a delegação -> ocorrência vinculada vira 'resolvido' automaticamente
+    up = cl.post(
+        f"/v1/admin/atlas/delegacoes/{did}",
+        headers=hdr,
+        json={"status": "concluida", "resolucao": "Corrigido em gateway/sdlc.py com teste verde."},
+    )
+    assert up.status_code == 200 and up.json()["status"] == "concluida"
+    assert cl.get("/v1/atlas/delegacoes?status=pendente").json()["delegacoes"] == []
+    oc = db.one("SELECT status FROM atlas_ocorrencias WHERE alvo='KAN-301'")
+    assert oc["status"] == "resolvido"
+
+
+def test_metricas_eficiencia_atlas_e_n2():
+    _garantir_app("falador")
+    # 4 ocorrências: 1 autocura, 1 tratado sozinho, 2 delegadas (1 concluída pelo N2, 1 pendente)
+    for eid, st in (("e1", "autocura"), ("e2", "tratado"), ("e3", "tratado"), ("e4", "tratado")):
+        db.execute(
+            "INSERT INTO atlas_ocorrencias(erro_id, tipo, app, alvo, severidade, resumo, status, tentativas, criado_em, atualizado_em) "
+            "VALUES(?, 'execucao_falha', 'falador', ?, 'alta', 'x', ?, 1, 1, 1)",
+            (eid, f"KAN-{eid}", st),
+        )
+    d1 = atlas.criar_delegacao(alvo="KAN-e3", titulo="Fix e3", acao_pedida="corrigir", erro_id="e3", app="falador")
+    atlas.criar_delegacao(alvo="KAN-e4", titulo="Fix e4", acao_pedida="corrigir", erro_id="e4", app="falador")
+    atlas.atualizar_delegacao(d1["delegacao_id"], status="concluida", resolucao="resolvido com teste")
+
+    ef = atlas.metricas_eficiencia()
+    assert ef["total_ocorrencias"] == 4
+    assert ef["atlas_resolveu_sozinho"] == 2
+    assert ef["solucao_atlas_pct"] == 50.0
+    assert ef["ocorrencias_delegadas"] == 2
+    assert ef["delegacao_n2_pct"] == 50.0
+    assert ef["n2_total"] == 2
+    assert ef["n2_concluidas"] == 1
+    assert ef["solucao_n2_pct"] == 50.0
+
+    from gateway import sdlc_metricas
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "atlas_solucao_atlas_pct 50.0" in prom
+    assert "atlas_delegacao_n2_pct 50.0" in prom
+    assert "atlas_solucao_n2_pct 50.0" in prom

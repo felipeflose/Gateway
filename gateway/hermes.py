@@ -1,0 +1,197 @@
+"""Hermes — Mensageiro das Apps, WhatsApp e Webhooks (parceiro N2: ☀️ Apolo).
+
+Autonomia:
+  - Vigia `wa_outbox` (mensagens presas, incertas ou mortas) e `webhook_queue` (entregas falhas/atrasadas).
+  - Testa o pulso das apps registradas (processos `launchd` e status do bridge WhatsApp).
+  - Autocura: reenfileira envios recuperáveis (`status='incerto'` ou atrasados) em `wa_outbox` e `webhook_queue`.
+  - Delega para ☀️ Apolo (N2) quando há mensagens mortas, webhooks quebrados recorrentes ou app crítica parada.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from collections.abc import Callable
+
+from . import atlas, db, panteao, procs, registry
+
+log = logging.getLogger("gateway.hermes")
+
+AGENTE = "hermes"
+INTERVALO_PADRAO = int(os.environ.get("HERMES_INTERVALO", "180"))  # 3 min
+
+_lock = threading.Lock()
+_worker: threading.Thread | None = None
+
+
+def coletar_saude(agora: float | None = None) -> dict:
+    now = time.time() if agora is None else float(agora)
+    wa_rows = db.query("SELECT status, count(*) n FROM wa_outbox GROUP BY status")
+    wa = {r["status"]: int(r["n"]) for r in wa_rows}
+    wh_rows = db.query("SELECT status, count(*) n FROM webhook_queue GROUP BY status")
+    wh = {r["status"]: int(r["n"]) for r in wh_rows}
+
+    apps = registry.all_apps()
+    online = 0
+    paradas: list[str] = []
+    for a in apps:
+        proclist = (a.get("manifest") or {}).get("processes") or []
+        if not proclist:
+            continue
+        try:
+            rodando = any(procs.is_running(p) for p in proclist) if hasattr(procs, "is_running") else True
+        except Exception:
+            rodando = True
+        if rodando:
+            online += 1
+        else:
+            paradas.append(a["name"])
+
+    return {
+        "wa_pendentes": wa.get("pendente", 0),
+        "wa_incertos": wa.get("incerto", 0),
+        "wa_mortos": wa.get("morto", 0),
+        "wh_pendentes": wh.get("pending", 0) + wh.get("pendente", 0),
+        "wh_falhos": wh.get("failed", 0) + wh.get("dead", 0),
+        "apps_online": online,
+        "apps_total": online + len(paradas),
+        "apps_paradas": paradas,
+        "quando": now,
+    }
+
+
+def rodar_ciclo(*, agora: float | None = None) -> dict:
+    if not _lock.acquire(blocking=False):
+        return {"ok": False, "motivo": "hermes já está em ronda"}
+    now = time.time() if agora is None else float(agora)
+    inicio = time.time()
+    try:
+        panteao.marcar_passo(AGENTE, "varrendo", "mensageria", "Checando WhatsApp outbox, webhooks e pulso das apps...")
+        saude = coletar_saude(agora=now)
+        acoes: list[dict] = []
+
+        # 1. Autocura: destravar mensagens presas em wa_outbox com next_at antigo (> 5 min) e poucas tentativas
+        presas = db.query(
+            "SELECT envio_id, app, attempts FROM wa_outbox WHERE status = 'pendente' AND next_at < ? AND attempts < 5 LIMIT 20",
+            (now - 300,),
+        )
+        if presas:
+            for p in presas:
+                db.execute("UPDATE wa_outbox SET next_at=?, updated_at=? WHERE envio_id=?", (now, now, p["envio_id"]))
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="outbox_reativado", alvo=f"wa:{len(presas)}", severidade="media",
+                detalhe=f"{len(presas)} mensagem(ns) pendente(s) com agendamento vencido",
+                acao_tomada=f"Reagendou imediatamente {len(presas)} envio(s) na fila do WhatsApp",
+                app=presas[0].get("app"), status="autocura",
+            ))
+
+        # 2. Mensagens mortas no WhatsApp -> delega para ☀️ Apolo (N2)
+        if saude["wa_mortos"] > 0:
+            ex_mortos = db.query("SELECT envio_id, app, last_error FROM wa_outbox WHERE status='morto' ORDER BY updated_at DESC LIMIT 5")
+            resumo_m = "; ".join(f"{r['app']}: {r.get('last_error') or '?'}" for r in ex_mortos)
+            d = atlas.criar_delegacao(
+                alvo="hermes:whatsapp",
+                titulo=f"{saude['wa_mortos']} mensagem(ns) morta(s) na fila do WhatsApp",
+                acao_pedida=f"Diagnosticar falha permanente no envio WhatsApp e recuperar/descartar fila: {resumo_m}",
+                contexto=json.dumps(ex_mortos, ensure_ascii=False),
+                prioridade="alta",
+                arquivos_sugeridos="gateway/whatsapp.py, whatsapp/src/main.mjs",
+                origem=AGENTE,
+            )
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="wa_morto", alvo="whatsapp", severidade="alta",
+                detalhe=resumo_m[:300], acao_tomada=f"Delegado para ☀️ Apolo ({d['delegacao_id']})",
+                delegacao_id=d["delegacao_id"], status="delegado",
+            ))
+
+        # 3. Webhooks falhos -> delega para ☀️ Apolo (N2)
+        if saude["wh_falhos"] > 0:
+            d = atlas.criar_delegacao(
+                alvo="hermes:webhooks",
+                titulo=f"{saude['wh_falhos']} webhook(s) com falha definitiva",
+                acao_pedida="Verificar endpoints destino das apps e retentativas em webhook_queue.",
+                contexto=json.dumps(saude, ensure_ascii=False),
+                prioridade="media",
+                arquivos_sugeridos="gateway/whatsapp.py, gateway/main.py",
+                origem=AGENTE,
+            )
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="webhook_falho", alvo="webhooks", severidade="media",
+                detalhe=f"{saude['wh_falhos']} webhooks falhos",
+                acao_tomada=f"Delegado para ☀️ Apolo ({d['delegacao_id']})",
+                delegacao_id=d["delegacao_id"], status="delegado",
+            ))
+
+        fim = time.time()
+        resumo = f"Outbox: {saude['wa_pendentes']} pend · {saude['wa_mortos']} mortos · {len(acoes)} ação(ões)"
+        panteao.marcar_passo(AGENTE, "vigiando", "", resumo)
+        return {"ok": True, "saude": saude, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
+    finally:
+        _lock.release()
+
+
+def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
+    panteao.marcar_passo(AGENTE, "fila_ia", "mensageria", "Consultando LLM local (P3) para diagnóstico de canais...")
+    saude = coletar_saude()
+    prompt = (
+        "Você é Hermes, mensageiro guardião do WhatsApp, webhooks e saúde das apps. Seu parceiro N2 é Apolo.\n"
+        "Responda SOMENTE em JSON válido (pt-BR):\n"
+        '{"diagnostico":"...", "acoes_imediatas":["..."], "delegar_n2":false, "tarefa_n2_titulo":"", "tarefa_n2_acao":""}\n\n'
+        f"SAÚDE DOS CANAIS:\n{json.dumps(saude, ensure_ascii=False)}\n"
+    )
+    fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t))
+    resp = fn(prompt, "análise de canais e WhatsApp")
+    if not resp.get("ok"):
+        panteao.marcar_passo(AGENTE, "vigiando", "", f"Falha IA: {resp.get('error', '?')}")
+        return {"ok": False, "error": resp.get("error")}
+    dados = atlas._extrair_json(resp.get("response", ""))
+    if not isinstance(dados, dict):
+        dados = {"diagnostico": str(resp.get("response", ""))[:400], "acoes_imediatas": []}
+    diag = {"quando": time.time(), "modelo": resp.get("model"), "task_id": resp.get("task_id"),
+            "diagnostico": str(dados.get("diagnostico") or "")[:400],
+            "acoes_imediatas": [str(x)[:200] for x in (dados.get("acoes_imediatas") or [])[:5]]}
+    db.kv_set(f"{AGENTE}_diagnostico", diag)
+    did = None
+    if dados.get("delegar_n2") and dados.get("tarefa_n2_titulo"):
+        d = atlas.criar_delegacao(
+            alvo="hermes:canais", titulo=str(dados["tarefa_n2_titulo"]),
+            acao_pedida=str(dados.get("tarefa_n2_acao") or diag["diagnostico"]),
+            contexto=diag["diagnostico"], prioridade="media", origem=AGENTE,
+        )
+        did = d["delegacao_id"]
+    panteao.registrar_acao(
+        agente=AGENTE, tipo="diagnostico_ia", alvo="mensageria", severidade="baixa",
+        detalhe=diag["diagnostico"][:300], acao_tomada="Diagnóstico de canais gerado via LLM",
+        modelo=resp.get("model"), task_id=resp.get("task_id"), delegacao_id=did,
+        status="delegado" if did else "tratado",
+    )
+    panteao.marcar_passo(AGENTE, "vigiando", "", "Diagnóstico de canais concluído")
+    return {"ok": True, **diag}
+
+
+def estado_completo() -> dict:
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+
+
+def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
+    global _worker
+    if not panteao.ativo():
+        return None
+    if _worker is not None and _worker.is_alive():
+        return _worker
+
+    def _laco():
+        time.sleep(45)
+        while True:
+            try:
+                if not panteao.pausado(AGENTE):
+                    rodar_ciclo()
+            except Exception as e:
+                log.warning("Hermes erro na ronda: %s", e, exc_info=True)
+            time.sleep(max(60, int(intervalo)))
+
+    _worker = threading.Thread(target=_laco, name="hermes-agente", daemon=True)
+    _worker.start()
+    return _worker

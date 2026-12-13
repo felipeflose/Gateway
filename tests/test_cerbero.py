@@ -1,0 +1,158 @@
+"""Testes do agente Cérbero e das correções de deadlock/zumbis da Fila de IA."""
+from __future__ import annotations
+
+import heapq
+import json
+import signal
+import time
+from concurrent.futures import Future
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gateway import ai_queue, atlas, cerbero, db, macmem, main, sdlc_metricas
+
+
+def _task(tid, prio=4, cat="sdlc", title="t", model="qwen2.5-coder:14b", age_s=10, blocked=None):
+    t = ai_queue.Task(
+        priority=prio, seq=1, task_id=tid, app="admin", category=cat, title=title,
+        model=model, kind="generate", payload={"prompt": "x"},
+        created_at=time.time() - age_s,
+    )
+    t.blocked_reason = blocked
+    if blocked:
+        t.mem_wait_start = time.time() - 20
+        t.meta["mem_retry_at"] = time.time() + 60
+    return t
+
+
+def test_anti_hol_blocking_e_destravamento_waiting_memory(monkeypatch):
+    q = ai_queue.AIQueue(start_worker=False)
+    # Tarefa P0 bloqueada por RAM (com retry no futuro) + tarefa P4 livre
+    t_big = _task("t_big", prio=0, cat="atlas", model="qwen2.5-coder:14b", blocked="waiting_memory")
+    t_small = _task("t_small", prio=4, cat="chat", model="qwen2.5:0.5b", blocked=None)
+    t_small.seq = 2
+    q._heap = [t_big, t_small]
+    heapq.heapify(q._heap)
+
+    # 1. Enquanto t_big está em cooldown de RAM, t_small passa na frente (anti head-of-line blocking!)
+    escolhida = q._escolher_proxima_no_lock()
+    assert escolhida is t_small
+    assert q._heap == [t_big]
+
+    # 2. Quando o cooldown vence e há RAM suficiente, t_big é destravada automaticamente
+    t_big.meta["mem_retry_at"] = time.time() - 1
+    monkeypatch.setattr(macmem, "estado", lambda **k: {"nivel": 0, "livre_gb": 9.0, "total_gb": 16.0, "swap_gb": 1.0})
+    escolhida2 = q._escolher_proxima_no_lock()
+    assert escolhida2 is t_big
+    assert t_big.blocked_reason is None
+
+
+def test_retomar_do_banco_descarta_zumbis_internos_mas_mantem_apps_externas():
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('falador', '{}', 'active', 0, 0)")
+    db.garantir_modelo("qwen2.5-coder:14b")
+    now = time.time()
+    for tid, app, cat in (("t_atlas", "admin", "atlas"), ("t_sdlc", "admin", "sdlc"), ("t_fal", "falador", "videos")):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at) "
+            "VALUES(?, ?, ?, 'x', 'qwen2.5-coder:14b', 'generate', 0, 'queued', ?)",
+            (tid, app, cat, now),
+        )
+        db.execute("INSERT INTO ai_task_io(task_id, payload, meta, auto_lifecycle) VALUES(?, '{\"prompt\":\"a\"}', '{}', 0)", (tid,))
+
+    q = ai_queue.AIQueue(start_worker=False)
+    ids_heap = [t.task_id for t in q._heap]
+    assert ids_heap == ["t_fal"]
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_atlas'")["status"] == "cancelled"
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_sdlc'")["status"] == "cancelled"
+
+
+def test_cerbero_limpa_duplicadas_e_destrava_fila(monkeypatch):
+    q = ai_queue.AIQueue(start_worker=False)
+    t1 = _task("dup1", prio=0, cat="atlas", title="Atlas: KAN-1", age_s=100, blocked="waiting_memory")
+    t2 = _task("dup2", prio=0, cat="atlas", title="Atlas: KAN-1", age_s=10, blocked="waiting_memory")
+    t2.seq = 2
+    q._heap = [t1, t2]
+    heapq.heapify(q._heap)
+    monkeypatch.setattr(cerbero.ai_queue, "get_queue", lambda: q)
+    monkeypatch.setattr(macmem, "estado", lambda **k: {"nivel": 0, "livre_gb": 9.0, "total_gb": 16.0, "swap_gb": 1.0})
+
+    a1 = cerbero.limpar_zumbis_fila()
+    assert len(a1) >= 1
+    assert [t.task_id for t in q._heap] == ["dup2"]  # manteve a mais nova e cancelou a duplicada
+
+    a2 = cerbero.destravar_fila()
+    assert len(a2) == 1
+    assert q._heap[0].blocked_reason is None
+
+
+def test_cerbero_mata_zumbis_seguros_e_nunca_toca_em_protegidos():
+    ps_fake = (
+        "  PID  PPID     ELAPSED    RSS STAT COMMAND\n"
+        " 1001     1    02:00:00 100000 S    /opt/homebrew/bin/python -m gateway.main\n"
+        " 1002     1    02:00:00 200000 S    postgres: felipeflose gateway_db\n"
+        " 1003     1    02:00:00 300000 S    /opt/homebrew/bin/ollama serve\n"
+        " 1004     1    02:00:00 150000 S    uvicorn Falador/backend/server:app --port 8051\n"
+        " 9001     1    00:15:00  51200 S    /usr/bin/python3 scripts/sdlc_autonomo.py\n"
+        " 9002     1    00:45:00 102400 S    /usr/bin/python3 -m pytest /Users/x/.sdlc/Falador/KAN-1/tests\n"
+    )
+    mortos = []
+    acoes = cerbero.cacar_processos_zumbis(ps_stdout=ps_fake, matar_fn=lambda pid, sig: mortos.append((pid, sig)))
+    assert mortos == [(9001, signal.SIGTERM), (9002, signal.SIGTERM)]
+    assert len(acoes) == 2
+    assert all(a["status"] == "autocura" for a in acoes)
+
+
+def test_cerbero_libera_reservas_vencidas_e_metricas_controle_e_n2():
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', '{}', 'active', 0, 0)")
+    db.garantir_modelo("phi4:14b")
+    now = time.time()
+    db.execute(
+        "INSERT INTO modelo_reservas(id, app, model, motivo, criada_em, ate, fim) VALUES('res_old', 'investigador', 'phi4:14b', 'job', ?, ?, NULL)",
+        (now - 3600, now - 600),
+    )
+    a = cerbero.liberar_reservas_expiradas(agora=now)
+    assert len(a) == 1
+    assert db.one("SELECT fim FROM modelo_reservas WHERE id='res_old'")["fim"] is not None
+
+    # Delegação do Cérbero para o N2 + conclusão
+    d1 = atlas.criar_delegacao(alvo="cerbero:fila", titulo="Otimizar RAM", acao_pedida="ajustar", origem="cerbero")
+    atlas.criar_delegacao(alvo="cerbero:zumbis", titulo="Zumbi recorrente", acao_pedida="corrigir", origem="cerbero")
+    atlas.atualizar_delegacao(d1["delegacao_id"], status="concluida", resolucao="ajustado")
+
+    mc = cerbero.metricas_controle(agora=now)
+    assert mc["autocura_cerbero_pct"] == 100.0
+    assert mc["n2_total"] == 2 and mc["n2_concluidas"] == 1
+    assert mc["solucao_n2_pct"] == 50.0
+
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "cerbero_saude_fila_pct" in prom
+    assert "cerbero_autocura_cerbero_pct 100.0" in prom
+    assert "cerbero_solucao_n2_pct 50.0" in prom
+
+
+def test_rotas_api_cerbero_e_panel_html():
+    cl = TestClient(main.app)
+    r = cl.get("/v1/cerbero")
+    assert r.status_code == 200
+    body = r.json()
+    assert "metricas" in body and "memoria" in body and "fila" in body and "passos" in body
+
+    assert cl.get("/v1/admin/cerbero").status_code == 401
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/admin/cerbero", headers=hdr).status_code == 200
+    assert cl.post("/v1/admin/cerbero/pausar", headers=hdr).json()["pausado"] is True
+    assert cl.post("/v1/admin/cerbero/retomar", headers=hdr).json()["pausado"] is False
+
+    html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
+    for trecho in (
+        '["cerbero","🐺 Cérbero"]',
+        "async cerbero(v){",
+        "/v1/admin/cerbero",
+        "cerbero-live",
+        "Saúde da Fila",
+        "Autocura do Cérbero",
+        "Delegações do Cérbero → Agente N2",
+    ):
+        assert trecho in html

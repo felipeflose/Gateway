@@ -1,0 +1,137 @@
+"""Testes do Panteão completo: Héstia (Hefesto), Égide (Zeus), Hermes (Apolo), Prometeu (Métis), APIs e HTML."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gateway import atlas, db, egide, hermes, hestia, main, panteao, prometeu, sdlc_metricas
+
+
+def test_catalogo_panteao_tem_7_pares_com_contexto_historico():
+    assert len(panteao.PANTEAO) == 7
+    pares = {k: v["n2_nome"] for k, v in panteao.PANTEAO.items()}
+    assert pares == {
+        "cerbero": "Hades",
+        "odisseu": "Atena",
+        "atlas": "Héracles",
+        "hestia": "Hefesto",
+        "egide": "Zeus",
+        "hermes": "Apolo",
+        "prometeu": "Métis",
+    }
+    for info in panteao.PANTEAO.values():
+        assert len(info["historia"]) > 40
+        assert len(info["relacao_n2"]) > 20
+        assert len(info["visual_animacao"]) > 20
+
+
+def test_hestia_autocura_ssd_e_delega_para_hefesto_quando_critico():
+    # 1. SSD em 17 GB -> limpeza libera 4 GB -> 21 GB -> autocura
+    r1 = hestia.rodar_ciclo(
+        saude_override={"ssd_livre_gb": 17.0, "ssd_total_gb": 250.0, "ssd_uso_pct": 93.0, "pg_total_mb": 200.0, "bancos": [], "ultimo_backup": None},
+        limpar_fn=lambda: 4.0,
+    )
+    assert r1["ok"] is True and r1["acoes"][0]["status"] == "autocura"
+
+    # 2. SSD em 10 GB -> limpeza libera só 1 GB -> 11 GB (< 15) -> delega para Hefesto
+    r2 = hestia.rodar_ciclo(
+        saude_override={"ssd_livre_gb": 10.0, "ssd_total_gb": 250.0, "ssd_uso_pct": 96.0, "pg_total_mb": 200.0, "bancos": [], "ultimo_backup": None},
+        limpar_fn=lambda: 1.0,
+    )
+    assert r2["acoes"][0]["status"] == "delegado"
+    dels = atlas.listar_delegacoes(origem="hestia")
+    assert len(dels) == 1 and dels[0]["origem"] == "hestia"
+
+
+def test_egide_detecta_porta_publica_e_gera_sbom_e_delega_para_zeus(tmp_path, monkeypatch):
+    from gateway import sdlc_seguranca
+    monkeypatch.setattr(sdlc_seguranca.ScannerSeguranca, "_scan_sca", lambda self: None)
+    repo = tmp_path / "appsec"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("pytest==9.0.0\n")
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('appsec', ?, 'active', 0, 0)",
+        (json.dumps({"description": "sec", "owner": "felipe", "sdlc": {"pasta": str(repo)}}),),
+    )
+
+    r = egide.rodar_ciclo(
+        escanear_repos=True,
+        portas_override=[{"port": 9999, "pid": 1234, "command": "python -m http.server"}],
+    )
+    assert r["ok"] is True
+    assert r["saude"]["portas_publicas"] == 1
+    assert r["saude"]["sboms_gerados"] >= 1
+    assert any(a["tipo"] == "sbom_gerado" and a["status"] == "autocura" for a in r["acoes"])
+    assert any(a["tipo"] == "porta_publica" and a["status"] == "delegado" for a in r["acoes"])
+    assert len(atlas.listar_delegacoes(origem="egide")) == 1
+
+
+def test_hermes_destrava_outbox_e_delega_mortos_para_apolo():
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('falador', '{}', 'active', 0, 0)")
+    now = time.time()
+    # Mensagem presa há 10 min -> autocura
+    db.execute(
+        "INSERT INTO wa_outbox(envio_id, app, kind, body, status, attempts, next_at, created_at, updated_at) "
+        "VALUES('env_preso', 'falador', 'text', '{}', 'pendente', 1, ?, ?, ?)",
+        (now - 600, now - 700, now - 600),
+    )
+    # Mensagem morta -> delega para Apolo
+    db.execute(
+        "INSERT INTO wa_outbox(envio_id, app, kind, body, status, attempts, next_at, last_error, created_at, updated_at) "
+        "VALUES('env_morto', 'falador', 'text', '{}', 'morto', 5, ?, 'socket fechado', ?, ?)",
+        (now - 100, now - 900, now - 100),
+    )
+
+    r = hermes.rodar_ciclo(agora=now)
+    assert r["ok"] is True
+    tipos = {a["tipo"]: a["status"] for a in r["acoes"]}
+    assert tipos["outbox_reativado"] == "autocura"
+    assert tipos["wa_morto"] == "delegado"
+    assert db.one("SELECT next_at FROM wa_outbox WHERE envio_id='env_preso'")["next_at"] >= now
+    assert len(atlas.listar_delegacoes(origem="hermes")) == 1
+
+
+def test_prometeu_identifica_modelo_fraco_e_delega_para_metis():
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    db.garantir_modelo("modelo-ruim:3b")
+    now = time.time()
+    for i in range(6):
+        st = "completed" if i == 0 else "failed"  # 1/6 = 16.7% (< 50%)
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s) "
+            "VALUES(?, 'admin', 'sdlc', 'x', 'modelo-ruim:3b', 'generate', 5, ?, ?, 12.0)",
+            (f"tp_{i}", st, now - 60),
+        )
+
+    r = prometeu.rodar_ciclo(agora=now)
+    assert r["ok"] is True
+    assert r["saude"]["modelos_fracos"] == 1
+    tipos = {a["tipo"]: a["status"] for a in r["acoes"]}
+    assert tipos["calibracao_perfil"] == "autocura"
+    assert tipos["modelo_fraco"] == "delegado"
+    assert len(atlas.listar_delegacoes(origem="prometeu")) == 1
+
+
+def test_rotas_panteao_prometheus_e_panel_html():
+    cl = TestClient(main.app)
+    r = cl.get("/v1/panteao")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["agentes"]) == 7
+    assert body["resumo_global"]["total_agentes"] == 7
+
+    assert cl.get("/v1/admin/panteao").status_code == 401
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/admin/panteao/hestia", headers=hdr).status_code == 200
+    assert cl.post("/v1/admin/panteao/hestia/pausar", headers=hdr).json()["pausado"] is True
+    assert cl.post("/v1/admin/panteao/hestia/retomar", headers=hdr).json()["pausado"] is False
+
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "hestia_total_incidentes" in prom and "prometeu_total_incidentes" in prom
+
+    html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
+    for txt in ('["panteao","⚡ Panteão"]', "async panteao(v){", "/v1/admin/panteao", "Fila Unificada de Delegações do Panteão"):
+        assert txt in html

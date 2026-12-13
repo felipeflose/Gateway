@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import ai_queue, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
+from .ai_queue import MAX_WAIT_S
 from . import backup
 from . import conversas
 from . import dba
@@ -27,6 +28,10 @@ STATIC = Path(__file__).with_name("static")
 STATIC.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 from .sdlc_painel import router as _sdlc_router; app.include_router(_sdlc_router)
+from .atlas_painel import router as _atlas_router; app.include_router(_atlas_router)
+from .cerbero_painel import router as _cerbero_router; app.include_router(_cerbero_router)
+from .odisseu_painel import router as _odisseu_router; app.include_router(_odisseu_router)
+from .panteao_painel import router as _panteao_router; app.include_router(_panteao_router)
 STARTED = time.time()
 
 
@@ -241,7 +246,18 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
         return JSONResponse({"ok": False, "task_id": t.task_id, "status": t.status,
                              "error": "tempo esgotado; a tarefa continua na fila (consulte /v1/ai/tasks/{id})"},
                             status_code=504)
+    except ai_queue.MemoriaInsuficienteTotal as e:
+        return JSONResponse({
+            "ok": False, "error": "memória total insuficiente",
+            "reservas_gb": e.reservas_gb, "precisa_gb": e.precisa_gb, "total_gb": e.total_gb,
+            "retry_after": 60
+        }, status_code=429)
     except Exception as e:  # noqa: BLE001
+        # Se a task falhou por timeout de memória, devolve 504
+        if t.status == "failed" and t.error and "timeout esperando memória" in t.error:
+            return JSONResponse({"ok": False, "task_id": t.task_id, "status": t.status,
+                                 "error": t.error, "retry_after": MAX_WAIT_S},
+                                status_code=504)
         return JSONResponse({"ok": False, "task_id": t.task_id, "status": t.status, "error": str(e)},
                             status_code=502)
     out = _result_payload(t, result)
@@ -311,6 +327,12 @@ def ai_status(a: dict = Depends(auth.require_app)):
     if not a.get("admin"):
         st["queue"] = [t for t in st["queue"] if t["app"] == a["name"]]
     return st
+
+
+@app.get("/v1/mem/estado")
+def mem_estado(a: dict = Depends(auth.require_app)):
+    """Métrica de memória: livre_gb, reservado_gb, modelos_carregados[], fila_bloqueada."""
+    return _q().mem_estado()
 
 
 @app.get("/v1/ai/ao-vivo")
@@ -1083,6 +1105,14 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
+    from . import atlas, cerbero, egide, hermes, hestia, odisseu, prometeu
+    atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
+    cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
+    odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC
+    hestia.start_worker()           # agente Héstia: guardiã do SSD, PostgreSQL e backups (N2: Hefesto)
+    egide.start_worker()            # agente Égide: escudo DevSecOps contínuo e SBOM (N2: Zeus)
+    hermes.start_worker()           # agente Hermes: mensageiro de WhatsApp, webhooks e apps (N2: Apolo)
+    prometeu.start_worker()         # agente Prometeu: benchmarks e escada de modelos locais (N2: Métis)
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
     threading.Thread(target=_disk_loop, daemon=True, name="gateway-disk").start()

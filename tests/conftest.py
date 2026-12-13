@@ -1,5 +1,9 @@
 import os
 os.environ["GATEWAY_SDLC"] = "0"
+os.environ["GATEWAY_ATLAS"] = "0"
+os.environ["GATEWAY_CERBERO"] = "0"
+os.environ["GATEWAY_ODISSEU"] = "0"
+os.environ["GATEWAY_PANTEAO"] = "0"
 import sys
 from pathlib import Path
 

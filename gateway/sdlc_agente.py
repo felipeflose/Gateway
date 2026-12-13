@@ -1,6 +1,6 @@
 import os, json, time, threading, subprocess, base64, urllib.request, traceback
 from pathlib import Path
-from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa, sdlc_validar
+from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa, sdlc_validar, sdlc_seguranca
 from .sdlc import SdlcErro
 
 INTERVALO = 300  # fallback se event-driven falhar
@@ -41,11 +41,23 @@ class Jira:
 
     def buscar(self, jql):
         """Busca cards com JQL customizada."""
+        import urllib.parse
         url = self.base + "/rest/api/3/search/jql"
-        params = {"jql": jql, "fields": "labels,description"}
+        params = {"jql": jql, "fields": "summary,labels,description,parent,status"}
         req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())["issues"]
+
+    def ler(self, key):
+        return self._req("GET", f"/rest/api/3/issue/{key}?fields=summary,labels,description,parent,status")
+
+    def atualizar_card(self, key, descricao, add_labels=()):
+        paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
+                      for linha in descricao.split("\n") if linha.strip()]
+        corpo = {"fields": {"description": {"type": "doc", "version": 1, "content": paragrafos}}}
+        if add_labels:
+            corpo["update"] = {"labels": [{"add": lb} for lb in add_labels if lb]}
+        self._req("PUT", f"/rest/api/3/issue/{key}", corpo)
 
 
 def _criar_card(self, epico, titulo, descricao, labels):
@@ -60,13 +72,21 @@ def _criar_card(self, epico, titulo, descricao, labels):
 Jira.criar = _criar_card
 
 
+def _app_para_sdlc(app):
+    """Retorna o registro da app para a esteira (inclui apps 'sistema' como o próprio gateway, mas nunca 'removida')."""
+    a = registry.get(app, todos=True)
+    if not a or a.get("status") == "removida":
+        return None
+    return a
+
+
 def _sdlc_cfg(app):
-    a = registry.get(app)
+    a = _app_para_sdlc(app)
     return ((a or {}).get("manifest") or {}).get("sdlc") or {}
 
 
 def _pasta(app):
-    a = registry.get(app)
+    a = _app_para_sdlc(app)
     if not a or "sdlc" not in a["manifest"]:
         raise SdlcErro(f"app {app} sem bloco sdlc no manifesto")
     return Path(os.path.expanduser(a["manifest"]["sdlc"]["pasta"]))
@@ -128,7 +148,14 @@ def _validar_e_marcar_pronto(card, jira):
 def _rodada(jira, cards=None):
     if cards is None:
         cards = lambda: sdlc.cards_prontos(buscar=getattr(jira, "buscar", None))
-    todos = cards()
+    try:
+        todos = cards()
+    except Exception as e:
+        erro = str(e)
+        if "weekly limit" in erro.lower() or "rate limit" in erro.lower():
+            audit.record("sdlc", "jira_limite_rodada", error=erro)
+            return {"status": "jira_rate_limited", "motivo": "Jira weekly limit atingido"}
+        raise
     prontos = [c for c in todos if not c.get("erro")]
     demandas = [{"key": c["key"], "app": c.get("app", ""), "situacao": "card incompleto: " + c["erro"]}
                 for c in todos if c.get("erro")]
@@ -179,6 +206,56 @@ def _rodada(jira, cards=None):
         subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "add", "-A"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "-c", "user.name=esteira", "-c", "user.email=esteira@local", "commit", "-m", f"{key}: esteira sdlc"], check=True, capture_output=True)
         jira.mover(key, "Em revisão")
+        
+        # === GATE DE SEGURANÇA (fail-closed) ===
+        try:
+            pasta_worktree = sdlc.preparar(pasta, key)
+            print(f"[sdlc_agente] Executando gate de segurança para {key}...", flush=True)
+            resultado_seg = sdlc_seguranca.scan_seguranca_completo(pasta_worktree, arquivos=card.get("arquivos"))
+
+            if sdlc_seguranca.bloquear_merge_se_inseguro(resultado_seg, limite_critico=0, limite_alto=0, fail_closed=True):
+                relatorio = sdlc_seguranca.gerar_relatorio_seguranca(resultado_seg, "markdown")
+                jira.comentar(key, f"🔴 **GATE DE SEGURANÇA FALHOU** — Merge bloqueado.\n\n{relatorio}")
+                jira.mover(key, "Tarefas pendentes")
+                jira.tirar_label(key, "pronto-para-ia")
+                ex["status"] = "falhou_seguranca"
+                ex["motivo"] = (
+                    "Gate de segurança falhou: "
+                    + ("; ".join(resultado_seg.erros_scanner) if resultado_seg.erros_scanner
+                       else "vulnerabilidades críticas/altas ou segredos detectados")
+                )
+                _salvar(ex)
+                sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
+                audit.record(
+                    "sdlc", "gate_seguranca_falhou", app=card.get("app"), target=key,
+                    error=(
+                        f"criticas={resultado_seg.resumo.get('criticas', 0)},"
+                        f"altas={resultado_seg.resumo.get('altas', 0)},"
+                        f"segredos={len(resultado_seg.segredos)},"
+                        f"erros={len(resultado_seg.erros_scanner)}"
+                    ),
+                )
+                return ex
+
+            scanners_txt = ", ".join(resultado_seg.scanners_executados) or "nenhum alvo aplicável"
+            print(f"[sdlc_agente] ✅ Gate de segurança passou para {key} ({scanners_txt})", flush=True)
+            jira.comentar(
+                key,
+                f"✅ **Gate de segurança passou** ({scanners_txt}) — "
+                f"0 críticas/altas, 0 segredos. SLSA: {resultado_seg.slsa_nivel}/3",
+            )
+        except Exception as e:
+            print(f"[sdlc_agente] 🔴 Erro no gate de segurança (fail-closed): {e}", flush=True)
+            jira.comentar(key, f"🔴 **GATE DE SEGURANÇA BLOQUEOU (erro interno)** — {str(e)[:300]}")
+            jira.mover(key, "Tarefas pendentes")
+            jira.tirar_label(key, "pronto-para-ia")
+            ex["status"] = "falhou_seguranca"
+            ex["motivo"] = f"Gate de segurança com erro (fail-closed): {str(e)[:200]}"
+            _salvar(ex)
+            sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
+            audit.record("sdlc", "gate_seguranca_erro", app=card.get("app"), target=key, error=str(e)[:200])
+            return ex
+        
         if _sdlc_cfg(card["app"]).get("auto_aplicar", True):
             jira.comentar(key, f"Esteira: aprovado em {ex['voltas']} volta(s) ({ex['nivel']} · {ex['modelo']}). Merge automático.")
             _salvar(ex)
@@ -186,6 +263,12 @@ def _rodada(jira, cards=None):
                 ex = aplicar(key, jira)
             except Exception as e:
                 ex["motivo"] = (ex["motivo"] + " | merge automático falhou: " + str(e)[:200]).strip(" |")
+                _registrar_evento_deploy(
+                    key=key,
+                    app=card.get("app", "?"),
+                    status="falhou",
+                    lead_time_s=time.time() - inicio,
+                )
         else:
             jira.comentar(key, f"Esteira: aprovado em {ex['voltas']} volta(s). Falta clicar em aplicar.")
     else:
@@ -200,16 +283,71 @@ def _rodada(jira, cards=None):
     return ex
 
 
+def _registrar_evento_deploy(key: str, app: str, status: str, lead_time_s: float, retrabalho: bool = False, recuperacao_s: float | None = None):
+    """Append-only de eventos de entrega para as 5 métricas DORA."""
+    eventos = db.kv_get("sdlc_deploys") or []
+    eventos.append({
+        "key": key,
+        "app": app,
+        "status": status,  # aplicado | falhou | revertido
+        "quando": time.time(),
+        "lead_time_s": round(max(0.0, lead_time_s), 2),
+        "retrabalho": bool(retrabalho),
+        "recuperacao_s": round(recuperacao_s, 2) if recuperacao_s is not None else None,
+    })
+    db.kv_set("sdlc_deploys", eventos[-200:])
+
+
 def aplicar(key, jira):
     ex = next((e for e in (db.kv_get("sdlc_execucoes") or []) if e["key"] == key), None)
     if not ex or ex["status"] != "aprovado":
         raise SdlcErro(f"{key} não está aprovado")
     pasta = _pasta(ex["app"])
-    subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", f"esteira/{key}"], check=True, capture_output=True)
+    branch = f"esteira/{key}"
+    # 1. Tenta fast-forward direto preservando o commit do worktree
+    ff = subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", branch], capture_output=True, text=True)
+    if ff.returncode != 0:
+        # 2. Se o branch principal avançou, tenta rebase seguro do worktree sobre o HEAD atual
+        wt = sdlc.RAIZ / Path(pasta).name / key
+        if not wt.exists():
+            raise SdlcErro(f"fast-forward falhou e worktree não existe: {ff.stderr.strip()}")
+        head_atual = subprocess.run(
+            ["git", "-C", str(pasta), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        rb = subprocess.run(["git", "-C", str(wt), "rebase", head_atual], capture_output=True, text=True)
+        if rb.returncode != 0:
+            subprocess.run(["git", "-C", str(wt), "rebase", "--abort"], check=False, capture_output=True)
+            raise SdlcErro(f"conflito no rebase de {branch}: {(rb.stderr or rb.stdout).strip()[:200]}")
+        ff2 = subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", branch], capture_output=True, text=True)
+        if ff2.returncode != 0:
+            raise SdlcErro(f"merge --ff-only falhou após rebase: {ff2.stderr.strip()[:200]}")
     sdlc.limpar(pasta, key)
+    agora = time.time()
     jira.mover(key, "Concluído")
     ex["status"] = "aplicado"
+    ex["aplicado_em"] = agora
     _salvar(ex)
+    # Detecta retrabalho e tempo de recuperação (DORA) a partir do histórico de deploys
+    deploys_prev = db.kv_get("sdlc_deploys") or []
+    ja_entregue = any(d.get("key") == key for d in deploys_prev)
+    ultima_falha = next(
+        (d for d in reversed(deploys_prev) if d.get("app") == ex.get("app") and d.get("status") in ("falhou", "revertido")),
+        None,
+    )
+    recuperacao_s = None
+    if ultima_falha and not any(
+        d.get("app") == ex.get("app") and d.get("status") == "aplicado" and d.get("quando", 0) > ultima_falha.get("quando", 0)
+        for d in deploys_prev
+    ):
+        recuperacao_s = max(0.0, agora - float(ultima_falha.get("quando", agora)))
+    _registrar_evento_deploy(
+        key=key,
+        app=ex.get("app", "?"),
+        status="aplicado",
+        lead_time_s=agora - float(ex.get("inicio") or agora),
+        retrabalho=ja_entregue,
+        recuperacao_s=recuperacao_s,
+    )
     audit.record("sdlc", "aplicado", app=ex["app"], target=key)
     return ex
 
@@ -231,15 +369,25 @@ def start_worker(intervalo=INTERVALO):
         return _worker
 
     def laco():
+        backoff = 30  # backoff inicial 30s
+        max_backoff = 300  # max 5 min
         while True:
             try:
                 j = _jira()
                 sdlc_caixa.passar(j)
                 r = _rodada(j)
+                # Reset backoff on success
+                backoff = 30
             except Exception as e:
                 r = None
                 audit.record("sdlc", "erro", status="erro", error=str(e)[:300])
-            if r and r.get("status") != "pulado":
+            
+            # Handle rate limited status
+            if r and r.get("status") == "jira_rate_limited":
+                print(f"[sdlc_agente] Jira rate limited, aguardando {backoff}s", flush=True)
+                time.sleep(backoff)
+                backoff = min(backoff * 2, max_backoff)
+            elif r and r.get("status") != "pulado":
                 time.sleep(10)
             else:
                 time.sleep(intervalo)
@@ -259,7 +407,10 @@ def start_poll_worker(intervalo=INTERVALO):
 def start_event_worker():
     """Watcher opcional (precisa do pacote watchdog instalado). Sem ele, o polling cobre a esteira."""
     global _worker_event
-    if os.environ.get("GATEWAY_SDLC_EVENT", "0") == "0":
+    event_enabled = os.environ.get("GATEWAY_SDLC_EVENT", "0")
+    print(f"[sdlc_agente] start_event_worker: GATEWAY_SDLC_EVENT={event_enabled}", flush=True)
+    if event_enabled == "0":
+        print("[sdlc_agente] Event-driven DESABILITADO", flush=True)
         return None
     if _worker_event is not None:
         return _worker_event

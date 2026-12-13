@@ -1,0 +1,222 @@
+"""Héstia — Guardiã da Chama, do SSD, do PostgreSQL e dos Backups (parceiro N2: ⚒️ Hefesto).
+
+Autonomia:
+  - Vigia espaço livre no SSD e previne quedas abaixo de 20 GB acionando limpeza segura de caches/parciais (`disco`).
+  - Monitora tamanho dos bancos PostgreSQL e integridade de backups recentes no Drive.
+  - Diagnostica tendências de crescimento via LLM local pela fila de IA (P3).
+  - Delega para ⚒️ Hefesto (N2) quando SSD continua crítico (<15 GB) ou há crescimento anômalo de banco/backup falho.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+import threading
+import time
+from collections.abc import Callable
+
+from . import atlas, db, disco, panteao
+
+log = logging.getLogger("gateway.hestia")
+
+AGENTE = "hestia"
+INTERVALO_PADRAO = int(os.environ.get("HESTIA_INTERVALO", "600"))
+SSD_ALERTA_GB = float(os.environ.get("HESTIA_SSD_ALERTA_GB", "20.0"))
+SSD_CRITICO_GB = float(os.environ.get("HESTIA_SSD_CRITICO_GB", "15.0"))
+PG_ALERTA_MB = float(os.environ.get("HESTIA_PG_ALERTA_MB", "4096.0"))
+
+_lock = threading.Lock()
+_worker: threading.Thread | None = None
+
+
+def coletar_saude() -> dict:
+    """Lê estado real do SSD, PostgreSQL e últimos backups."""
+    du = shutil.disk_usage("/")
+    ssd_livre_gb = round(du.free / (1024**3), 2)
+    ssd_total_gb = round(du.total / (1024**3), 1)
+    ssd_uso_pct = round(du.used / max(1, du.total) * 100, 1)
+
+    pg_total_mb = 0.0
+    bancos: list[dict] = []
+    try:
+        rows = db.query("SELECT datname, pg_database_size(datname) AS sz FROM pg_database WHERE datistemplate = false ORDER BY sz DESC LIMIT 10")
+        for r in rows:
+            mb = round(float(r["sz"]) / (1024**2), 1)
+            bancos.append({"nome": r["datname"], "mb": mb})
+            pg_total_mb += mb
+        pg_total_mb = round(pg_total_mb, 1)
+    except Exception:
+        pass  # SQLite nos testes
+
+    ult_backup = db.one("SELECT ts, status, error FROM audit_events WHERE module='backup' ORDER BY ts DESC LIMIT 1")
+    return {
+        "ssd_livre_gb": ssd_livre_gb,
+        "ssd_total_gb": ssd_total_gb,
+        "ssd_uso_pct": ssd_uso_pct,
+        "pg_total_mb": pg_total_mb,
+        "bancos": bancos,
+        "ultimo_backup": ult_backup,
+    }
+
+
+def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], float] | None = None) -> dict:
+    """Patrulha SSD + PostgreSQL + Backups, aplica autocura segura e delega para ⚒️ Hefesto se necessário."""
+    if not _lock.acquire(blocking=False):
+        return {"ok": False, "motivo": "héstia já está em ronda"}
+    inicio = time.time()
+    try:
+        panteao.marcar_passo(AGENTE, "varrendo", "ssd/postgres", "Verificando SSD, bancos PostgreSQL e backups...")
+        saude = saude_override or coletar_saude()
+        acoes: list[dict] = []
+
+        # 1. Proteção preventiva do SSD (evita travar downloads de modelos como ocorreu ontem!)
+        livre = float(saude.get("ssd_livre_gb") or 0)
+        if livre < SSD_ALERTA_GB:
+            panteao.marcar_passo(AGENTE, "limpando_ssd", "ssd", f"SSD em {livre:.1f} GB (< {SSD_ALERTA_GB:.0f} GB); acionando limpeza segura...")
+            ganho_gb = 0.0
+            try:
+                if limpar_fn:
+                    ganho_gb = float(limpar_fn())
+                elif hasattr(disco, "garantir_espaco"):
+                    antes = disco.livre_gb()
+                    disco.garantir_espaco(SSD_ALERTA_GB)
+                    ganho_gb = max(0.0, round(disco.livre_gb() - antes, 2))
+            except Exception as e:
+                log.warning("Héstia erro ao limpar disco: %s", e)
+
+            livre_depois = round(livre + ganho_gb, 2) if saude_override else round(shutil.disk_usage("/").free / (1024**3), 2)
+            if livre_depois >= SSD_CRITICO_GB:
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="limpeza_ssd", alvo="ssd", severidade="alta",
+                    detalhe=f"SSD baixo ({livre:.1f} GB livres)",
+                    acao_tomada=f"Limpeza preventiva liberou {ganho_gb:.2f} GB (agora {livre_depois:.1f} GB)",
+                    status="autocura",
+                ))
+            else:
+                d = atlas.criar_delegacao(
+                    alvo="hestia:ssd",
+                    titulo=f"SSD crítico ({livre_depois:.1f} GB livres mesmo após limpeza)",
+                    acao_pedida="Investigar pastas/arquivos pesados no Mac, arquivar mídia no Drive e ajustar política de retenção.",
+                    contexto=json.dumps(saude, ensure_ascii=False),
+                    prioridade="critica",
+                    arquivos_sugeridos="gateway/disco.py, gateway/hestia.py",
+                    origem=AGENTE,
+                )
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="ssd_critico", alvo="ssd", severidade="critica",
+                    detalhe=f"SSD permaneceu em {livre_depois:.1f} GB (< {SSD_CRITICO_GB:.0f} GB)",
+                    acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                    delegacao_id=d["delegacao_id"], status="delegado",
+                ))
+
+        # 2. Alerta de banco PostgreSQL inchado
+        if float(saude.get("pg_total_mb") or 0) > PG_ALERTA_MB:
+            d = atlas.criar_delegacao(
+                alvo="hestia:postgres",
+                titulo=f"PostgreSQL acima de {PG_ALERTA_MB:.0f} MB ({saude['pg_total_mb']:.0f} MB)",
+                acao_pedida="Auditar tabelas grandes, políticas de retenção (audit_events/ai_task_io) e VACUUM.",
+                contexto=json.dumps(saude.get("bancos", []), ensure_ascii=False),
+                prioridade="alta",
+                arquivos_sugeridos="gateway/db.py, gateway/dba.py",
+                origem=AGENTE,
+            )
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="postgres_tamanho", alvo="postgres", severidade="alta",
+                detalhe=f"Total PG: {saude['pg_total_mb']:.0f} MB",
+                acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                delegacao_id=d["delegacao_id"], status="delegado",
+            ))
+
+        # 3. Backup recente falhou
+        ub = saude.get("ultimo_backup")
+        if ub and ub.get("status") not in (None, "ok"):
+            d = atlas.criar_delegacao(
+                alvo="hestia:backup",
+                titulo="Backup diário dos bancos falhou",
+                acao_pedida=f"Corrigir falha no backup automático para o Google Drive: {ub.get('error') or ub.get('status')}",
+                contexto=json.dumps(ub, ensure_ascii=False),
+                prioridade="alta",
+                arquivos_sugeridos="gateway/backup.py",
+                origem=AGENTE,
+            )
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="backup_falho", alvo="backup", severidade="alta",
+                detalhe=str(ub.get("error") or ub.get("status")),
+                acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                delegacao_id=d["delegacao_id"], status="delegado",
+            ))
+
+        fim = time.time()
+        resumo = f"SSD {saude['ssd_livre_gb']:.1f} GB livres · PG {saude['pg_total_mb']:.0f} MB · {len(acoes)} ação(ões)"
+        panteao.marcar_passo(AGENTE, "vigiando", "", resumo)
+        return {"ok": True, "saude": saude, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
+    finally:
+        _lock.release()
+
+
+def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
+    """Usa LLM local pela fila de IA (P3) para análise de SSD/PostgreSQL/Backups e delega a ⚒️ Hefesto se preciso."""
+    panteao.marcar_passo(AGENTE, "fila_ia", "ssd/postgres", "Consultando LLM local (P3) para análise de disco e bancos...")
+    saude = coletar_saude()
+    prompt = (
+        "Você é Héstia, guardiã do SSD, PostgreSQL e backups de um Mac Mini de 16 GB.\n"
+        "Seu parceiro N2 é Hefesto (engenheiro que executa mudanças estruturais 1x/dia).\n"
+        "Responda SOMENTE em JSON válido (pt-BR):\n"
+        '{"diagnostico":"...", "acoes_imediatas":["..."], "delegar_n2":false, "tarefa_n2_titulo":"", "tarefa_n2_acao":""}\n\n'
+        f"SAÚDE ATUAL:\n{json.dumps(saude, ensure_ascii=False)}\n"
+    )
+    fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t))
+    resp = fn(prompt, "análise de SSD e PostgreSQL")
+    if not resp.get("ok"):
+        panteao.marcar_passo(AGENTE, "vigiando", "", f"Falha na fila IA: {resp.get('error', '?')}")
+        return {"ok": False, "error": resp.get("error")}
+    dados = atlas._extrair_json(resp.get("response", ""))
+    if not isinstance(dados, dict):
+        dados = {"diagnostico": str(resp.get("response", ""))[:400], "acoes_imediatas": []}
+    diag = {"quando": time.time(), "modelo": resp.get("model"), "task_id": resp.get("task_id"),
+            "diagnostico": str(dados.get("diagnostico") or "")[:400],
+            "acoes_imediatas": [str(x)[:200] for x in (dados.get("acoes_imediatas") or [])[:5]]}
+    db.kv_set(f"{AGENTE}_diagnostico", diag)
+    did = None
+    if dados.get("delegar_n2") and dados.get("tarefa_n2_titulo"):
+        d = atlas.criar_delegacao(
+            alvo="hestia:storage", titulo=str(dados["tarefa_n2_titulo"]),
+            acao_pedida=str(dados.get("tarefa_n2_acao") or diag["diagnostico"]),
+            contexto=diag["diagnostico"], prioridade="media", origem=AGENTE,
+        )
+        did = d["delegacao_id"]
+    panteao.registrar_acao(
+        agente=AGENTE, tipo="diagnostico_ia", alvo="storage", severidade="baixa",
+        detalhe=diag["diagnostico"][:300], acao_tomada="Diagnóstico gerado via LLM local",
+        modelo=resp.get("model"), task_id=resp.get("task_id"), delegacao_id=did,
+        status="delegado" if did else "tratado",
+    )
+    panteao.marcar_passo(AGENTE, "vigiando", "", "Diagnóstico IA concluído")
+    return {"ok": True, **diag}
+
+
+def estado_completo() -> dict:
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+
+
+def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
+    global _worker
+    if not panteao.ativo():
+        return None
+    if _worker is not None and _worker.is_alive():
+        return _worker
+
+    def _laco():
+        time.sleep(35)
+        while True:
+            try:
+                if not panteao.pausado(AGENTE):
+                    rodar_ciclo()
+            except Exception as e:
+                log.warning("Héstia erro na ronda: %s", e, exc_info=True)
+            time.sleep(max(120, int(intervalo)))
+
+    _worker = threading.Thread(target=_laco, name="hestia-agente", daemon=True)
+    _worker.start()
+    return _worker

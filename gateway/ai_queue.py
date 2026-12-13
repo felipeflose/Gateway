@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import heapq
 import json
-import re
 import logging
+import os
+import re
 import shutil
 import subprocess
 import threading
@@ -50,10 +51,12 @@ DISALLOWED_HEAVY_MODELS = {
     "deepseek-r1:32b", "deepseek-r1:70b", "deepseek-v3", "deepseek-v3:latest", "command-r-plus",
     "command-r-plus:latest", "mixtral:8x22b", "mixtral:8x7b", "athene-v2", "dbrx",
 }
-PROTECTED_CORE_MODELS = {"qwen2.5:0.5b", "nomic-embed-text:latest", "nomic-embed-text",
-                         "qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.1:8b",
-                         "qwen2.5-coder:14b"}  # 09-10/12/2026: modelos da esteira SDLC ficam no SSD (nunca saem na faxina)
+PROTECTED_CORE_MODELS = {"phi4:14b", "qwen2.5-coder:14b"}  # 13/12/2026: só phi4 e qwen2.5-coder:14b ficam no SSD (pinos das apps protegem o resto)
 RESULT_TTL_S = 3600
+
+# Memória: LRU de modelos ociosos e bloqueio de tarefas
+MODELO_OCIOSO_MIN = 300  # 5 min sem uso para ser elegível a ejeção
+MAX_WAIT_S = int(os.environ.get("AI_QUEUE_MAX_WAIT_S", "1800"))  # 30 min timeout esperando memória
 
 _ctx_max_cache: dict[str, int] = {}
 
@@ -139,6 +142,18 @@ class PedidoGrandeDemais(QueueDenied):
     """O texto não cabe no contexto do modelo: o Ollama cortaria o começo em silêncio. Melhor recusar claro."""
 
 
+class MemoriaInsuficienteTotal(Exception):
+    """Soma das reservas ativas + modelo pedido > RAM total do Mac. Devolve 429 com retry_after."""
+    def __init__(self, reservas_gb: float, precisa_gb: float, total_gb: float):
+        self.reservas_gb = reservas_gb
+        self.precisa_gb = precisa_gb
+        self.total_gb = total_gb
+        super().__init__(
+            f"memória total insuficiente: reservas {reservas_gb:.1f} GB + modelo {precisa_gb:.1f} GB = "
+            f"{reservas_gb + precisa_gb:.1f} GB > total {total_gb:.1f} GB"
+        )
+
+
 @dataclass(order=True)
 class Task:
     priority: int
@@ -160,6 +175,8 @@ class Task:
     meta: dict = field(compare=False, default_factory=dict)
     future: Future = field(compare=False, default_factory=Future)
     queued_while_held: bool = field(compare=False, default=False)
+    blocked_reason: Optional[str] = field(compare=False, default=None)
+    mem_wait_start: Optional[float] = field(compare=False, default=None)
 
     def public(self) -> dict:
         return {
@@ -268,8 +285,11 @@ class AIQueue:
                         "io.payload, io.meta, io.auto_lifecycle FROM ai_tasks t "
                         "LEFT JOIN ai_task_io io ON io.task_id = t.task_id "
                         "WHERE t.status IN ('queued', 'running') ORDER BY t.created_at")
-        voltaram, perdidas = 0, []
+        voltaram, perdidas, descartadas_internas = 0, [], []
         for r in rows:
+            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu"):
+                descartadas_internas.append(r["task_id"])
+                continue
             if not r.get("payload"):
                 perdidas.append(r["task_id"])
                 continue
@@ -287,6 +307,9 @@ class AIQueue:
             db.execute("UPDATE ai_tasks SET status='queued', started_at=NULL WHERE status='running'")
             log.warning("fila: %d tarefa(s) voltaram do banco depois do reinício", voltaram)
             audit.record("ai", "fila_retomada", direction="admin", kind=f"{voltaram} tarefas")
+        for tid in descartadas_internas:
+            db.execute("UPDATE ai_tasks SET status='cancelled', error='Gateway reiniciado: tarefa interna órfã limpa', "
+                       "finished_at=? WHERE task_id=?", (time.time(), tid))
         for tid in perdidas:
             db.execute("UPDATE ai_tasks SET status='failed', error='Gateway reiniciado: tarefa sem pedido gravado', "
                        "finished_at=? WHERE task_id=?", (time.time(), tid))
@@ -717,8 +740,11 @@ class AIQueue:
             return False, f"'{model}' não roda neste Mac: {recusa['motivo']}"
         # o processo não para por disco: antes de baixar, o faxineiro abre espaço (caches, Drive, modelos parados)
         from . import disco
-        disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
-        free_gb = shutil.disk_usage("/").free / 1024 ** 3
+        resultado = disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
+        free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
+        if not resultado.get("ok"):
+            feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
+            return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {MIN_FREE_DISK_GB} GB)"
         if free_gb < MIN_FREE_DISK_GB:
             return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
         self._pulling = True
@@ -915,13 +941,58 @@ class AIQueue:
                     "tail": "", "chars": 0, "pedacos": 0} if ativo else None
         return av
 
+    def _escolher_proxima_no_lock(self) -> Optional[Task]:
+        """Seleciona a próxima tarefa do heap evitando deadlock de `waiting_memory` e head-of-line blocking."""
+        agora = time.time()
+        expiradas = []
+        vivas = []
+        for t in self._heap:
+            if getattr(t, "blocked_reason", None) == "waiting_memory":
+                if t.mem_wait_start and (agora - t.mem_wait_start) > MAX_WAIT_S:
+                    expiradas.append(t)
+                    continue
+                retry_at = float(t.meta.get("mem_retry_at") or 0)
+                if agora >= retry_at:
+                    e = macmem.estado()
+                    if e.get("nivel", 0) < macmem.CRITICO and e.get("livre_gb", 0) >= 4.0:
+                        t.blocked_reason = None
+            vivas.append(t)
+        if expiradas:
+            self._heap = vivas
+            heapq.heapify(self._heap)
+            for t in expiradas:
+                t.status = "failed"
+                t.error = f"timeout esperando memória (> {MAX_WAIT_S // 60} min)"
+                t.finished_at = agora
+                self._persist(t)
+                audit.record("ai", "timeout_memoria", app=t.app, target=t.model, ref=t.task_id,
+                             status="failed", error=t.error)
+                if not t.future.done():
+                    t.future.set_exception(RuntimeError(t.error))
+        if not self._heap:
+            return None
+        if getattr(self._heap[0], "blocked_reason", None) != "waiting_memory":
+            return heapq.heappop(self._heap)
+        # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
+        ordenadas = sorted(self._heap)
+        escolhida = next((t for t in ordenadas if getattr(t, "blocked_reason", None) != "waiting_memory"), None)
+        if escolhida is None:
+            return None
+        self._heap.remove(escolhida)
+        heapq.heapify(self._heap)
+        return escolhida
+
     def _loop(self):
         while True:
             try:
                 with self._cond:
                     while self._held() or not self._heap:
                         self._cond.wait(timeout=2.0)
-                    t = heapq.heappop(self._heap)
+                    # Destrava tarefas waiting_memory quando RAM voltou ou deixa tarefa menor passar (anti-HOL blocking)
+                    t = self._escolher_proxima_no_lock()
+                    if t is None:
+                        self._cond.wait(timeout=3.0)
+                        continue
                     if t.status == "cancelled":
                         continue
                     t.status = "running"
@@ -931,6 +1002,7 @@ class AIQueue:
                 model = t.model
                 exc: Optional[BaseException] = None
                 devolver = False
+                adiada = False
                 try:
                     if self._last_model and self._last_model != t.model:
                         self.evict_all(only_mine=not self.exclusive_ollama)
@@ -938,6 +1010,16 @@ class AIQueue:
                     model = t.model if t.kind == "transcribe" else self._ensure_model(t)
                     if macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
                         self._guardar_memoria(t, model)
+                    # Se a tarefa foi bloqueada esperando memória, não executa: devolve para a fila sem resolver o future
+                    if t.status == "queued" and t.blocked_reason == "waiting_memory":
+                        adiada = True
+                        with self._cond:
+                            heapq.heappush(self._heap, t)
+                            self._active = None
+                            self._cond.notify_all()
+                        db.execute("UPDATE ai_tasks SET status='queued' WHERE task_id=?", (t.task_id,))
+                        time.sleep(2)
+                        continue
                     self._last_model = model
                     self._mine.add(model)
                     t.result = self._execute(t, model)
@@ -951,6 +1033,8 @@ class AIQueue:
                 finally:
                     if devolver:
                         self._devolver(t, model)
+                    elif adiada:
+                        pass
                     else:
                         t.finished_at = time.time()
                         try:
@@ -1005,14 +1089,14 @@ class AIQueue:
         return None
 
     def _guardar_memoria(self, t: Task, model: str) -> None:
-        """Antes de carregar um modelo: se não cabe na RAM, ejeta os outros, espera e, no limite, recusa."""
+        """Antes de carregar um modelo: se não cabe na RAM, ejeta LRU (sem reserva, >5 min ocioso),
+        bloqueia a tarefa na fila (status=queued, blocked_reason=waiting_memory) se houver reservas ativas,
+        só recusa 429 se reservas_ativas_gb + precisa_gb > RAM total."""
         if t.kind != "transcribe":
             opts0 = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else None
             disco0 = next((m["size_gb"] for m in self.installed_models() if m["name"] == model), 0.0)
             teto = self.teto_ctx(disco0)
             if opts0 is not None and teto and int(opts0.get("num_ctx") or 0) > teto:
-                # Só reduz até onde o pedido ainda cabe. Antes cortava para o teto sempre, e o Ollama descartava o
-                # começo do texto (roteiros do Falador fora do assunto, 30/11/2026).
                 need = tokens_precisos(int(t.meta.get("prompt_chars") or 0), opts0.get("num_predict"), model)
                 alvo = teto if need <= teto else next((s_ for s_ in NUM_CTX_STEPS if s_ >= need), need)
                 if alvo > TETO_GRANDE_MAX:
@@ -1033,8 +1117,7 @@ class AIQueue:
         if self._reservas_ativas():
             self._esperar_reserva(t, model, precisa)
             return
-        # respiro: logo depois de um render/lip-sync a memória ainda está voltando para o macOS. Carregar já deixava
-        # a pressão crítica por alguns segundos (26/11: 17:04, 19:30, 21:45). Espera até caber de verdade.
+        # respiro: logo depois de um render/lip-sync a memória ainda está voltando para o macOS
         while time.time() < self._respiro_ate:
             ok, e = macmem.cabe(precisa)
             if ok and e["nivel"] < macmem.AVISO:
@@ -1048,22 +1131,53 @@ class AIQueue:
             t.meta["num_ctx"] = 8192
             t.meta["memoria"] = "num_ctx reduzido (pressão de memória)"
         ok, e = macmem.cabe(precisa, sum(m["size_vram_gb"] for m in carregados))
-        if ok and e["nivel"] < macmem.AVISO:
+        # Usa mesma lógica do wait loop: ok OU (pressão < AVISO e espaço suficiente)
+        if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
             return
+        # 1) Tenta ejetar modelos ociosos (LRU, sem reserva, >5 min)
         if carregados:
             self.evict_all(only_mine=not self.exclusive_ollama)
+        # 2) Ejeção direcionada LRU
+        ejetaveis = self.modelos_ejetaveis()
+        for m in ejetaveis:
+            ok, e = macmem.cabe(precisa)
+            if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+                return
+            self.evict(m["modelo"])
+            t.meta["memoria"] = f"ejetado LRU {m['modelo']} ({m['gb']:.1f} GB)"
+            time.sleep(1)
+        # 3) Verifica se cabe após ejeções
+        ok, e = macmem.cabe(precisa)
+        if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+            return
+        # 4) Se há reservas ativas (mem_lease), bloqueia a tarefa na fila em vez de falhar
+        reservas_gb = sum(r["gb"] for r in self._reservas_ativas())
+        mem_estado = macmem.estado()
+        total_gb = mem_estado.get("total_gb", 16.0)  # fallback para Mac de 16 GB
+        if reservas_gb + precisa > total_gb:
+            audit.record("ai", "denied_memory_total", app=t.app, target=model, ref=t.task_id, status="denied",
+                         error=f"reservas {reservas_gb:.1f} GB + modelo {precisa:.1f} GB > total {total_gb:.1f} GB")
+            raise MemoriaInsuficienteTotal(reservas_gb, precisa, total_gb)
+        # 5) Bloqueia a tarefa: marca para o _loop devolver ao heap com cooldown curto antes de retestar RAM
+        if not t.blocked_reason:  # evita loop se já foi bloqueada antes
+            t.status = "queued"
+            t.blocked_reason = "waiting_memory"
+            if not t.mem_wait_start:
+                t.mem_wait_start = time.time()
+            t.meta["mem_retry_at"] = time.time() + 8.0
+            t.meta["memoria"] = "bloqueado esperando memória"
+            # Não faz heappush aqui: o _loop fará isso após detectar blocked_reason
+            return
+        # Se já estava bloqueada e ainda não couber, espera mais um ciclo
         fim = time.time() + self.GUARDA_ESPERA_S
         while True:
             ok, e = macmem.cabe(precisa)
-            # pressão normal: o macOS ainda recupera memória comprimida/inativa — pode carregar, mas só com
-            # pelo menos metade do modelo livre de verdade (em 26/11 a pressão "normal" piscou e o phi4 entrou
-            # com 0.9 GB livres em cima de um Wav2Lip de 11 GB: o Mac travou)
             if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
                 return
             if time.time() > fim:
                 break
             time.sleep(5)
-        # aviso (não crítico) e cabe pelo menos boa parte: carrega com contexto mínimo em vez de parar o trabalho
+        # aviso (não crítico) e cabe pelo menos boa parte: carrega com contexto mínimo
         if e["nivel"] < macmem.CRITICO and e["livre_gb"] >= precisa * 0.6:
             if opts is not None:
                 opts["num_ctx"] = min(int(opts.get("num_ctx") or 4096), 4096)
@@ -1087,6 +1201,81 @@ class AIQueue:
                 raise RuntimeError("cancelada")
             time.sleep(3)
         t.meta["memoria"] = "carregado após a reserva"
+
+    def modelos_ejetaveis(self) -> list[dict]:
+        """Lista modelos carregados no Ollama que podem ser ejetados (LRU):
+        - sem reserva ativa em modelo_reservas (ttl_s > agora)
+        - último uso na fila há > MODELO_OCIOSO_MIN (5 min)
+        - não é modelo core protegido
+        - não é o modelo da tarefa ativa (_active)
+        - não tem tarefa na fila (_heap) com o mesmo modelo
+        Retorna lista ordenada por ultimo_uso crescente (mais antigo primeiro = mais elegível)."""
+        agora = time.time()
+        carregados = self.loaded_models()
+        if not carregados:
+            return []
+
+        # Modelos com reserva ativa (ttl_s > agora)
+        reservas_ativas = db.query(
+            "SELECT model, ate FROM modelo_reservas WHERE fim IS NULL AND ate > ?", (agora,)
+        )
+        modelos_com_reserva = set()
+        for r in reservas_ativas:
+            modelos_com_reserva.add(r["model"])
+            modelos_com_reserva.add(r["model"].split(":latest")[0])
+
+        # Último uso de cada modelo na fila (tarefa ativa + heap)
+        ultimo_uso: dict[str, float] = {}
+        with self._lock:
+            # Tarefa ativa
+            if self._active:
+                m = self._active.model
+                base = m.split(":")[0]
+                ultimo_uso[m] = max(ultimo_uso.get(m, 0), self._active.started_at or agora)
+                ultimo_uso[base] = max(ultimo_uso.get(base, 0), self._active.started_at or agora)
+            # Heap (fila)
+            for t in self._heap:
+                if t.status == "queued":
+                    m = t.model
+                    base = m.split(":")[0]
+                    ultimo_uso[m] = max(ultimo_uso.get(m, 0), t.created_at)
+                    ultimo_uso[base] = max(ultimo_uso.get(base, 0), t.created_at)
+
+        ejetaveis = []
+        for m in carregados:
+            nome = m.get("name", "")
+            if not nome:
+                continue
+            base = nome.split(":")[0]
+
+            # Protegidos: core, com reserva ativa, tarefa ativa, na fila
+            if nome in PROTECTED_CORE_MODELS or base in PROTECTED_CORE_MODELS:
+                continue
+            if nome in modelos_com_reserva or base in modelos_com_reserva:
+                continue
+            if self._active and self._active.model.split(":")[0] == base:
+                continue
+            if any(t.status == "queued" and t.model.split(":")[0] == base for t in self._heap):
+                continue
+
+            # Último uso
+            lu = max(ultimo_uso.get(nome, 0), ultimo_uso.get(base, 0), m.get("expires_at") or 0)
+            if lu == 0:
+                lu = agora  # fallback: considera como uso recente
+
+            if agora - lu < MODELO_OCIOSO_MIN:
+                continue  # usado há menos de 5 min
+
+            ejetaveis.append({
+                "modelo": nome,
+                "gb": float(m.get("size_vram_gb") or 0),
+                "ultimo_uso": lu,
+                "sem_reserva": True,
+            })
+
+        # Ordena por último uso crescente (mais antigo primeiro = LRU)
+        ejetaveis.sort(key=lambda x: x["ultimo_uso"])
+        return ejetaveis
 
     def aliviar_memoria(self) -> int:
         """Pressão alta e fila ociosa: tira modelos da RAM."""
@@ -1170,6 +1359,51 @@ class AIQueue:
             "memoria": macmem.estado(),
             "baixando": dict(getattr(self, "_baixando", None) or {}) or None,
             "baixando_todos": [dict(p) for p in list(self.__dict__.get("_baixando_todos", {}).values())],
+        }
+
+    def mem_estado(self) -> dict:
+        """Métrica de memória para monitoramento: livre, reservado, modelos carregados, fila bloqueada."""
+        with self._lock:
+            mem = macmem.estado(max_age_s=0)
+            livre_gb = mem["livre_gb"]
+            total_gb = mem["total_gb"]
+            reservado_gb = sum(r["gb"] for r in self._reservas_ativas())
+            carregados = self.loaded_models()
+            # Para cada modelo carregado, verifica se há reserva ativa (mem_lease) para ele
+            modelos_carregados = []
+            for m in carregados:
+                nome = m.get("name", "")
+                if not nome:
+                    continue
+                base = nome.split(":")[0]
+                reserva_id = None
+                for rid, r in self._reservas.items():
+                    # A reserva de memória (mem_lease) não é por modelo específico, mas podemos associar
+                    # se o modelo é o que está sendo "protegido" indiretamente
+                    pass
+                # Último uso: max de tarefa ativa, heap, _last_model
+                ultimo_uso = 0.0
+                if self._active and self._active.model.split(":")[0] == base:
+                    ultimo_uso = self._active.started_at or 0
+                for t in self._heap:
+                    if t.status == "queued" and t.model.split(":")[0] == base:
+                        ultimo_uso = max(ultimo_uso, t.created_at)
+                if self._last_model and self._last_model.split(":")[0] == base:
+                    # não temos timestamp exato do _last_model, usa created_at da task mais recente no banco
+                    pass
+                modelos_carregados.append({
+                    "modelo": nome,
+                    "gb": float(m.get("size_vram_gb") or 0),
+                    "reserva_id": reserva_id,
+                    "ultimo_uso": ultimo_uso,
+                })
+            fila_bloqueada = sum(1 for t in self._heap if getattr(t, "blocked_reason", None) == "waiting_memory")
+        return {
+            "livre_gb": round(livre_gb, 2),
+            "reservado_gb": round(reservado_gb, 2),
+            "total_gb": round(total_gb, 1),
+            "modelos_carregados": modelos_carregados,
+            "fila_bloqueada": fila_bloqueada,
         }
 
     def history(self, limit: int = 50, app: Optional[str] = None) -> list[dict]:

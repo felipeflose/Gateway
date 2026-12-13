@@ -1,0 +1,476 @@
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 7 Guardiões + 7 N2s.
+
+Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
+Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
+na fila unificada (`atlas_delegacoes`), atendida diariamente.
+
+Este módulo também expõe todo o contexto histórico e metadados visuais para a futura grande animação do Panteão.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import time
+import urllib.request
+from typing import Any
+
+from . import ai_queue, atlas, audit, config, db
+
+log = logging.getLogger("gateway.panteao")
+
+PANTEAO: dict[str, dict[str, Any]] = {
+    "cerbero": {
+        "id": "cerbero",
+        "nome": "Cérbero",
+        "icone": "🐺",
+        "epiteto": "Guardião dos Portões da Fila",
+        "dominio": "Fila de IA, Memória 16 GB e Processos Zumbis",
+        "prioridade": 0,
+        "cor": "#f97316",
+        "n2_id": "hades",
+        "n2_nome": "Hades",
+        "n2_icone": "👑",
+        "n2_epiteto": "Senhor das Profundezas da Infraestrutura",
+        "relacao_n2": "Cérbero vigia os portões do Submundo para que nenhuma alma zumbi escape; quando o próprio reino das profundezas precisa ser reordenado, Hades intervém.",
+        "historia": (
+            "Na mitologia grega, Cérbero é o cão de três cabeças filho de Tifão e Equidna, guardião das portas "
+            "do Hades. Suas três cabeças simbolizam aqui as três frentes sob sua guarda: a Fila de IA, a Memória RAM "
+            "de 16 GB e a caça a Processos Zumbis. Ele impede deadlocks e mantém o fluxo vivo, recorrendo a Hades "
+            "quando falhas estruturais exigem reescrever as leis do subsolo."
+        ),
+        "visual_animacao": "Portão de ferro negro e brasas laranja; Cérbero de três cabeças com placa de status diante da fila de tarefas; coroa sombria de Hades ao fundo quando há delegação N2.",
+    },
+    "odisseu": {
+        "id": "odisseu",
+        "nome": "Odisseu",
+        "icone": "🧭",
+        "epiteto": "O Estrategista dos Cards",
+        "dominio": "Jira, Auditoria SDD e Refinamento de Especificações",
+        "prioridade": 2,
+        "cor": "#38bdf8",
+        "n2_id": "atena",
+        "n2_nome": "Atena",
+        "n2_icone": "🦉",
+        "n2_epiteto": "Deusa da Sabedoria e Arquitetura",
+        "relacao_n2": "Na Odisseia, Atena é a mentora direta de Odisseu. Ele navega e traduz os enigmas dos cards no Jira; quando a travessia é ambígua demais, invoca Atena.",
+        "historia": (
+            "Rei de Ítaca e herói da Odisseia de Homero, Odisseu era célebre por sua métis — inteligência prática "
+            "para transformar caos em plano executável. No Gateway, ele inspeciona cada card recém-nascido no Jira, "
+            "valida arquivos reais e critérios de aceite e reescreve o que veio nebuloso antes que a esteira tropece."
+        ),
+        "visual_animacao": "Mesa de cartas náuticas azuis e bússola dourada; Odisseu examinando pergaminhos do Jira sob o olhar de uma coruja luminosa de Atena.",
+    },
+    "atlas": {
+        "id": "atlas",
+        "nome": "Atlas",
+        "icone": "🏛️",
+        "epiteto": "O Titã que Sustenta a Esteira",
+        "dominio": "Esteira SDLC, Diagnóstico de Erros e Métricas DORA",
+        "prioridade": 0,
+        "cor": "#34d399",
+        "n2_id": "heracles",
+        "n2_nome": "Héracles",
+        "n2_icone": "🦁",
+        "n2_epiteto": "O Herói dos Grandes Consertos",
+        "relacao_n2": "No 11º Trabalho, Héracles tomou a abóbada celeste dos ombros de Atlas por um momento. Quando um erro estrutural ameaça vergar a esteira, Atlas passa o peso para Héracles resolver.",
+        "historia": (
+            "Titã condenado por Zeus a sustentar a abóbada dos céus sobre os ombros para impedir que céu e terra "
+            "colapsassem. No Gateway, Atlas sustenta a Esteira SDLC com prioridade máxima (P0): absorve cada falha "
+            "de build, teste ou segurança, aplica autocura, ensina os modelos locais e registra a evolução DORA."
+        ),
+        "visual_animacao": "Colunas de mármore esmeralda e esfera celeste com engrenagens da esteira girando sobre os ombros de Atlas; leão dourado de Héracles surgindo ao receber delegações.",
+    },
+    "hestia": {
+        "id": "hestia",
+        "nome": "Héstia",
+        "icone": "🏺",
+        "epiteto": "Guardiã da Chama, do SSD e dos Bancos",
+        "dominio": "Disco (SSD), PostgreSQL, FKs e Backups no Drive",
+        "prioridade": 3,
+        "cor": "#f59e0b",
+        "n2_id": "hefesto",
+        "n2_nome": "Hefesto",
+        "n2_icone": "⚒️",
+        "n2_epiteto": "Ferreiro das Fundações e Armazenamento",
+        "relacao_n2": "Héstia guarda a chama perene do lar doméstico; quando as fundações físicas (tabelas, índices ou espaço em disco) racham, Hefesto entra com a bigorna para reforjar a estrutura.",
+        "historia": (
+            "Deusa grega do lar, da lareira sagrada e da estabilidade doméstica — a primeira a receber oferendas "
+            "em toda casa grega porque, sem a chama acesa, nada funciona. No Mac Mini, Héstia protege o lar dos "
+            "dados: impede que o SSD zere e derrube downloads, vigia o PostgreSQL e confere os backups no Drive."
+        ),
+        "visual_animacao": "Pira de bronze com chama âmbar constante ao lado de ânforas de dados (SSD e PostgreSQL); faíscas da forja de Hefesto acendem quando há delegação estrutural.",
+    },
+    "egide": {
+        "id": "egide",
+        "nome": "Égide",
+        "icone": "🛡️",
+        "epiteto": "O Escudo DevSecOps Contínuo",
+        "dominio": "SAST (Bandit), Segredos, SCA, SBOM CycloneDX e Portas",
+        "prioridade": 3,
+        "cor": "#a855f7",
+        "n2_id": "zeus",
+        "n2_nome": "Zeus",
+        "n2_icone": "⚡",
+        "n2_epiteto": "Soberano do Raio Corretivo",
+        "relacao_n2": "A Égide é o escudo invencível forjado para Zeus. Ela aparará cada vulnerabilidade, segredo vazado e porta exposta; quando um golpe crítico atravessa, Zeus desce com o raio para corrigir.",
+        "historia": (
+            "Na Ilíada, a Égide (Aigís) é o escudo impenetrável empunhado por Zeus e emprestado a Atena, capaz "
+            "de espalhar pânico nos inimigos e proteger quem está sob sua sombra. No Gateway, Égide executa "
+            "varreduras reais (Bandit, Detect-Secrets, SBOM CycloneDX e portas abertas) sobre todas as apps."
+        ),
+        "visual_animacao": "Escudo púrpura radiante projetando ondas de radar sobre os repositórios; relâmpagos de Zeus piscando quando vulnerabilidades críticas são delegadas.",
+    },
+    "hermes": {
+        "id": "hermes",
+        "nome": "Hermes",
+        "icone": "⚡",
+        "epiteto": "Mensageiro das Apps e Canais",
+        "dominio": "WhatsApp (Outbox), Webhooks e Saúde das Apps",
+        "prioridade": 3,
+        "cor": "#06b6d4",
+        "n2_id": "apolo",
+        "n2_nome": "Apolo",
+        "n2_icone": "☀️",
+        "n2_epiteto": "Deus da Clareza e Restauração do Sinal",
+        "relacao_n2": "Irmãos olímpicos ligados pela música e pela comunicação: Hermes corre com as mensagens do WhatsApp e webhooks; quando um canal perde a sintonia, Apolo traz luz e restaura a harmonia.",
+        "historia": (
+            "Filho de Zeus e Maia, Hermes de sandálias aladas atravessava fronteiras entre deuses e mortais "
+            "levando mensagens sem jamais se perder. No Gateway, ele vigia a ponte do WhatsApp, destrava filas "
+            "de outbox/webhooks e testa o pulso das apps (Falador 8051, OpenMetadata e serviços launchd)."
+        ),
+        "visual_animacao": "Caduceu ciano com asas pulsando entre nós conectados (WhatsApp, Webhooks, Falador 8051); halo solar de Apolo iluminando conexões restauradas.",
+    },
+    "prometeu": {
+        "id": "prometeu",
+        "nome": "Prometeu",
+        "icone": "🔥",
+        "epiteto": "Portador do Fogo da Inteligência",
+        "dominio": "Modelos Locais, Escada SDLC, Benchmarks e Prompts",
+        "prioridade": 4,
+        "cor": "#ef4444",
+        "n2_id": "metis",
+        "n2_nome": "Métis",
+        "n2_icone": "🧠",
+        "n2_epiteto": "Titânide da Prudência e Calibração",
+        "relacao_n2": "Prometeu roubou o fogo do Olimpo para dar poder técnico aos mortais; Métis, a titânide da sabedoria estratégica, calibra esse fogo para que cada modelo renda o máximo nos 16 GB.",
+        "historia": (
+            "Titã visionário ('aquele que pensa antes'), Prometeu desafiou o Olimpo para entregar o fogo e as "
+            "artes técnicas à humanidade. No Gateway, ele mede a performance real de cada modelo local na Copa "
+            "e na esteira, detecta modelos abaixo de 50% de acerto e calibra a inteligência coletiva do Mac."
+        ),
+        "visual_animacao": "Tocha flamejante vermelha alimentando cristais de modelos (3B, 7B, 14B) numa balança de precisão sob a constelação pensante de Métis.",
+    },
+}
+
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu")
+
+
+def ativo() -> bool:
+    return os.environ.get("GATEWAY_PANTEAO", "1") != "0"
+
+
+def pausado(agente: str) -> bool:
+    return bool(db.kv_get(f"{agente}_pausado", False))
+
+
+def set_pausado(agente: str, valor: bool) -> dict:
+    db.kv_set(f"{agente}_pausado", bool(valor))
+    marcar_passo(agente, "pausado" if valor else "retomado", detalhe="Pausado manualmente" if valor else "Retomado manualmente")
+    audit.record(agente, "pausado" if valor else "retomado", status="ok")
+    return {"ok": True, "agente": agente, "pausado": bool(valor)}
+
+
+def _app_valida_fk(app: str | None) -> str | None:
+    if not app:
+        return None
+    row = db.one("SELECT name FROM apps WHERE name=?", (app,))
+    return row["name"] if row else None
+
+
+def marcar_passo(
+    agente: str,
+    etapa: str,
+    alvo: str = "",
+    detalhe: str = "",
+    *,
+    modelo: str | None = None,
+    progresso: str | None = None,
+) -> None:
+    agora = time.time()
+    meta = PANTEAO.get(agente, {})
+    kv_est = f"{agente}_estado"
+    est = db.kv_get(kv_est) or {}
+    est.update({
+        "etapa": etapa,
+        "alvo_atual": alvo,
+        "detalhe_atual": detalhe[:240],
+        "modelo": modelo or est.get("modelo") or atlas.modelo_preferido(),
+        "prioridade": meta.get("prioridade", 3),
+        "pausado": pausado(agente),
+        "atualizado_em": agora,
+    })
+    if progresso is not None:
+        est["progresso"] = progresso
+    db.kv_set(kv_est, est)
+
+    kv_p = f"{agente}_passos"
+    passos = db.kv_get(kv_p) or []
+    passos.append({"ts": agora, "etapa": etapa, "alvo": alvo, "detalhe": detalhe[:240], "modelo": modelo or ""})
+    db.kv_set(kv_p, passos[-30:])
+
+
+def registrar_acao(
+    *,
+    agente: str,
+    tipo: str,
+    alvo: str,
+    severidade: str,
+    detalhe: str,
+    acao_tomada: str,
+    status: str = "autocura",
+    app: str | None = None,
+    modelo: str | None = None,
+    task_id: str | None = None,
+    delegacao_id: str | None = None,
+    bucket_min: int = 30,
+) -> dict:
+    agora = time.time()
+    slot = int(agora // max(60, bucket_min * 60))
+    aid = hashlib.sha256(f"{agente}|{tipo}|{alvo}|{slot}".encode("utf-8", errors="ignore")).hexdigest()[:16]
+    app_fk = _app_valida_fk(app)
+    if modelo:
+        db.garantir_modelo(modelo)
+    db.execute(
+        "INSERT OR REPLACE INTO panteao_acoes("
+        "acao_id, agente, tipo, app, alvo, severidade, detalhe, acao_tomada, modelo, task_id, delegacao_id, "
+        "status, criado_em, atualizado_em) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT criado_em FROM panteao_acoes WHERE acao_id=?), ?), ?)",
+        (aid, agente, tipo, app_fk, alvo[:120], severidade, detalhe[:600], acao_tomada[:600],
+         modelo, task_id, delegacao_id, status, aid, agora, agora),
+    )
+    audit.record(agente, tipo, app=app_fk, target=alvo[:120], kind=status, status="ok" if status != "erro" else "erro")
+    return {"acao_id": aid, "agente": agente, "tipo": tipo, "alvo": alvo, "status": status, "acao_tomada": acao_tomada, "delegacao_id": delegacao_id}
+
+
+def pedir_llm(
+    agente: str,
+    prompt: str,
+    titulo: str,
+    *,
+    modelo: str | None = None,
+    prioridade: int | None = None,
+    timeout: int = 600,
+) -> dict:
+    """Chama a LLM local exclusivamente pela fila oficial de IA do Gateway."""
+    meta = PANTEAO.get(agente, {})
+    prio = meta.get("prioridade", 3) if prioridade is None else int(prioridade)
+    m = modelo or atlas.modelo_preferido()
+    payload = {"prompt": prompt, "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}}
+    titulo_completo = f"{meta.get('nome', agente)}: {titulo[:80]}"
+
+    try:
+        q = ai_queue.get_queue()
+        if getattr(q, "_worker", None) is not None and q._worker.is_alive():
+            duplicada = None
+            if hasattr(q, "_lock") and hasattr(q, "_heap"):
+                with q._lock:
+                    existentes = [getattr(q, "_active", None), *q._heap]
+                duplicada = next(
+                    (t for t in existentes if t and t.category == agente and t.title == titulo_completo and t.status in ("queued", "running")),
+                    None,
+                )
+            if duplicada is not None:
+                task = duplicada
+            else:
+                app_admin = {"name": "admin", "admin": True, "manifest": {}}
+                task = q.submit(
+                    app_admin, kind="generate", model=m, payload=payload,
+                    category=agente, title=titulo_completo, priority=prio,
+                    caller=agente, acao=f"panteao_{agente}",
+                )
+            res = task.future.result(timeout=timeout)
+            texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
+            if not texto.strip():
+                return {"ok": False, "error": getattr(task, "error", None) or "resposta vazia", "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
+            return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority}
+    except Exception as e:
+        log.warning("Panteão %s submit in-process falhou, tentando HTTP: %s", agente, e)
+
+    url = f"http://{config.HOST}:{config.PORT}/v1/ai/generate"
+    headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
+    corpo = {"model": m, "prompt": prompt, "category": agente, "title": titulo_completo, "priority": prio, "wait": True, "options": payload["options"]}
+    try:
+        req = urllib.request.Request(url, headers=headers, data=json.dumps(corpo).encode("utf-8"))
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.load(r)
+        txt = data.get("response", "")
+        if not txt.strip():
+            return {"ok": False, "error": "resposta vazia", "response": "", "model": m, "task_id": data.get("task_id"), "priority": prio}
+        return {"ok": True, "response": txt, "model": m, "task_id": data.get("task_id"), "priority": prio}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": prio}
+
+
+def fila_ao_vivo(agente: str) -> dict:
+    agora = time.time()
+    try:
+        q = ai_queue.get_queue()
+        with q._lock:
+            at = q._active
+            fila = list(q._heap)
+        av = q.ao_vivo()
+    except Exception:
+        return {"status": "livre", "mensagem": "Sem tarefa ativa na fila"}
+    if at and at.category == agente:
+        segs = round(max(0.0, agora - (at.started_at or at.created_at)), 1)
+        tail = (av or {}).get("tail", "") if av and av.get("task_id") == at.task_id else ""
+        chars = int((av or {}).get("chars", 0)) if av and av.get("task_id") == at.task_id else 0
+        return {"status": "gerando_llm", "task_id": at.task_id, "model": at.model, "priority": at.priority,
+                "segundos": segs, "chars": chars, "tail": tail[-500:],
+                "mensagem": f"Gerando em {at.model} (P{at.priority}) há {segs}s · {chars} chars"}
+    na_fila = [t for t in fila if t.category == agente and t.status == "queued"]
+    if na_fila:
+        t = sorted(na_fila, key=lambda x: (x.priority, x.seq))[0]
+        esp = round(max(0.0, agora - t.created_at), 1)
+        return {"status": "na_fila", "task_id": t.task_id, "model": t.model, "priority": t.priority,
+                "segundos": esp, "mensagem": f"Na fila P{t.priority} há {esp}s"}
+    return {"status": "livre", "mensagem": "Sem tarefa ativa na fila"}
+
+
+def metricas_agente(agente: str) -> dict:
+    """Mesmas 3 métricas de controle para qualquer agente em `panteao_acoes` + delegações N2."""
+    acoes = db.query("SELECT status, delegacao_id FROM panteao_acoes WHERE agente = ?", (agente,))
+    dels = db.query("SELECT status FROM atlas_delegacoes WHERE origem = ?", (agente,))
+
+    incidentes = [a for a in acoes if a.get("status") in ("autocura", "tratado", "delegado", "erro")]
+    total_inc = len(incidentes)
+    sozinho = sum(1 for a in incidentes if a.get("status") in ("autocura", "tratado") and not a.get("delegacao_id"))
+    delegados_inc = sum(1 for a in incidentes if a.get("status") == "delegado" or a.get("delegacao_id"))
+
+    n2_total = len(dels)
+    n2_concluidas = sum(1 for d in dels if d.get("status") == "concluida")
+    n2_pendentes = sum(1 for d in dels if d.get("status") in ("pendente", "em_andamento"))
+
+    base = max(total_inc, n2_total)
+    return {
+        "total_incidentes": total_inc,
+        "resolvidos_sozinho": sozinho,
+        "solucao_pct": round(sozinho / total_inc * 100, 1) if total_inc else None,
+        "delegados": max(delegados_inc, n2_total),
+        "delegacao_n2_pct": round(max(delegados_inc, n2_total) / base * 100, 1) if base else None,
+        "n2_total": n2_total,
+        "n2_concluidas": n2_concluidas,
+        "n2_pendentes": n2_pendentes,
+        "solucao_n2_pct": round(n2_concluidas / n2_total * 100, 1) if n2_total else None,
+    }
+
+
+def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | None = None) -> dict:
+    est = db.kv_get(f"{agente}_estado") or {}
+    est.setdefault("etapa", "vigiando")
+    est["pausado"] = pausado(agente)
+    est["prioridade"] = PANTEAO[agente]["prioridade"]
+    est["worker_ativo"] = bool(worker_ref is not None and worker_ref.is_alive())
+    return {
+        "meta": PANTEAO[agente],
+        "estado": est,
+        "metricas": metricas_agente(agente),
+        "acoes": db.query("SELECT * FROM panteao_acoes WHERE agente = ? ORDER BY atualizado_em DESC LIMIT 40", (agente,)),
+        "delegacoes": atlas.listar_delegacoes(limit=30, origem=agente),
+        "diagnostico_ia": db.kv_get(f"{agente}_diagnostico") or {},
+        "ao_vivo": fila_ao_vivo(agente),
+        "passos": list(reversed((db.kv_get(f"{agente}_passos") or [])[-20:])),
+        **(extra or {}),
+    }
+
+
+def estado_completo_panteao() -> dict:
+    """Snapshot unificado de TODOS os 7 Guardiões N1 + 7 Parceiros N2 (para o painel e a grande animação)."""
+    from . import cerbero, egide, hermes, hestia, odisseu, prometeu
+
+    c_st = cerbero.estado_completo()
+    o_st = odisseu.estado_completo()
+    a_st = atlas.estado_completo()
+    h_st = hestia.estado_completo()
+    e_st = egide.estado_completo()
+    hm_st = hermes.estado_completo()
+    p_st = prometeu.estado_completo()
+
+    def _pack(aid: str, raw: dict, sol: float | None, del_pct: float | None, n2_sol: float | None,
+              n2_pend: int, n2_tot: int, n2_ok: int, resumo_curto: str) -> dict:
+        meta = PANTEAO[aid]
+        est = raw.get("estado") or {}
+        av = raw.get("ao_vivo") or {}
+        return {
+            **meta,
+            "etapa": est.get("etapa", "vigiando"),
+            "alvo_atual": est.get("alvo_atual", ""),
+            "detalhe_atual": est.get("detalhe_atual") or resumo_curto,
+            "pausado": bool(est.get("pausado")),
+            "worker_ativo": bool(est.get("worker_ativo")),
+            "atualizado_em": est.get("atualizado_em") or est.get("ultima_rodada") or est.get("ultima_ronda"),
+            "ao_vivo": av,
+            "passos": (raw.get("passos") or [])[:6],
+            "metricas": {
+                "solucao_pct": sol,
+                "delegacao_n2_pct": del_pct,
+                "solucao_n2_pct": n2_sol,
+                "n2_pendentes": n2_pend,
+                "n2_concluidas": n2_ok,
+                "n2_total": n2_tot,
+            },
+            "resumo_curto": resumo_curto,
+        }
+
+    cm = c_st["metricas"]
+    om = o_st["metricas"]
+    ae = a_st["eficiencia"]
+    hm = h_st["metricas"]
+    em = e_st["metricas"]
+    hrm = hm_st["metricas"]
+    pm = p_st["metricas"]
+
+    agentes = [
+        _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
+              cm["n2_pendentes"], cm["n2_total"], cm["n2_concluidas"],
+              f"Saúde fila {cm['saude_fila_pct']}% · RAM {c_st['memoria'].get('livre_gb', 0):.1f} GB"),
+        _pack("odisseu", o_st, om["solucao_odisseu_pct"], om["delegacao_n2_pct"], om["solucao_n2_pct"],
+              om["n2_pendentes"], om["n2_total"], om["n2_concluidas"],
+              f"{om['cards_inspecionados']} cards · {om['ajustados_sozinho']} ajustados"),
+        _pack("atlas", a_st, ae["solucao_atlas_pct"], ae["delegacao_n2_pct"], ae["solucao_n2_pct"],
+              ae["n2_pendentes"], ae["n2_total"], ae["n2_concluidas"],
+              f"{ae['total_ocorrencias']} ocorrências · {a_st['resumo']['erros_aguardando']} aguardando"),
+        _pack("hestia", h_st, hm["solucao_pct"], hm["delegacao_n2_pct"], hm["solucao_n2_pct"],
+              hm["n2_pendentes"], hm["n2_total"], hm["n2_concluidas"],
+              f"SSD {h_st['saude'].get('ssd_livre_gb', 0):.1f} GB · PG {h_st['saude'].get('pg_total_mb', 0):.0f} MB"),
+        _pack("egide", e_st, em["solucao_pct"], em["delegacao_n2_pct"], em["solucao_n2_pct"],
+              em["n2_pendentes"], em["n2_total"], em["n2_concluidas"],
+              f"Postura {e_st['saude'].get('postura_pct', 100)}% · {e_st['saude'].get('portas_publicas', 0)} portas pub."),
+        _pack("hermes", hm_st, hrm["solucao_pct"], hrm["delegacao_n2_pct"], hrm["solucao_n2_pct"],
+              hrm["n2_pendentes"], hrm["n2_total"], hrm["n2_concluidas"],
+              f"Outbox {hm_st['saude'].get('wa_pendentes', 0)} pend · {hm_st['saude'].get('apps_online', 0)}/{hm_st['saude'].get('apps_total', 0)} apps"),
+        _pack("prometeu", p_st, pm["solucao_pct"], pm["delegacao_n2_pct"], pm["solucao_n2_pct"],
+              pm["n2_pendentes"], pm["n2_total"], pm["n2_concluidas"],
+              f"{p_st['saude'].get('modelos_ativos_7d', 0)} modelos · {p_st['saude'].get('modelos_fracos', 0)} abaixo de 50%"),
+    ]
+
+    todas_del = atlas.listar_delegacoes(limit=60)
+    tot_n2 = len(todas_del)
+    tot_n2_ok = sum(1 for x in todas_del if x.get("status") == "concluida")
+    tot_n2_pend = sum(1 for x in todas_del if x.get("status") in ("pendente", "em_andamento"))
+
+    return {
+        "timestamp": time.time(),
+        "agentes": agentes,
+        "delegacoes": todas_del,
+        "resumo_global": {
+            "total_agentes": len(agentes),
+            "ativos": sum(1 for a in agentes if not a["pausado"]),
+            "delegacoes_pendentes": tot_n2_pend,
+            "delegacoes_concluidas": tot_n2_ok,
+            "delegacoes_total": tot_n2,
+            "solucao_n2_global_pct": round(tot_n2_ok / tot_n2 * 100, 1) if tot_n2 else None,
+        },
+    }

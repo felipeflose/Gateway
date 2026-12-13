@@ -104,7 +104,9 @@ def coletar_metricas() -> dict:
         "nota": agora.get("nota"),
         "quando": agora.get("quando"),
     }
-    
+
+    dora = metricas_dora()
+
     return {
         "timestamp": time.time(),
         "resumo": {
@@ -122,7 +124,10 @@ def coletar_metricas() -> dict:
                 sum(d["voltas_total"] for d in por_app.values()) / max(1, sum(d["cards_total"] for d in por_app.values())), 1
             ),
         },
+        "dora": dora,
         "por_app": {k: dict(v) for k, v in por_app.items()},
+        "por_modelo": dict(por_modelo_partes),
+        "execucoes": execucoes[-40:],
         "taxa_por_nivel": taxa_nivel,
         "taxa_por_modelo": taxa_modelo,
         "partes_por_modelo": dict(por_modelo_partes),
@@ -131,6 +136,79 @@ def coletar_metricas() -> dict:
         "estado_atual": estado_atual,
         "ultima_rodada": ultima_rodada,
         "perfis_modelos": {k: len(v.get("avisos", [])) for k, v in perfis.items()},
+    }
+
+
+def _deploys_de_execucoes() -> list[dict]:
+    """Fallback histórico a partir de `sdlc_execucoes` quando `sdlc_deploys` ainda está vazio."""
+    execucoes = db.kv_get("sdlc_execucoes") or []
+    eventos: list[dict] = []
+    ultima_falha_por_app: dict[str, float] = {}
+    for ex in sorted(execucoes, key=lambda e: float(e.get("fim") or e.get("inicio") or 0)):
+        st = ex.get("status") or ""
+        quando = float(ex.get("aplicado_em") or ex.get("fim") or ex.get("inicio") or 0)
+        inicio = float(ex.get("inicio") or quando)
+        app = ex.get("app") or "?"
+        if st in ("aplicado", "aprovado"):
+            rec = None
+            if app in ultima_falha_por_app and quando >= ultima_falha_por_app[app]:
+                rec = round(quando - ultima_falha_por_app.pop(app), 2)
+            eventos.append({
+                "key": ex.get("key", "?"),
+                "app": app,
+                "status": "aplicado",
+                "quando": quando,
+                "lead_time_s": round(max(0.0, quando - inicio), 2),
+                "retrabalho": int(ex.get("voltas") or 1) > 1,
+                "recuperacao_s": rec,
+            })
+        elif st in ("falhou", "falhou_seguranca", "reprovado"):
+            ultima_falha_por_app[app] = quando
+            eventos.append({
+                "key": ex.get("key", "?"),
+                "app": app,
+                "status": "falhou",
+                "quando": quando,
+                "lead_time_s": round(max(0.0, quando - inicio), 2),
+                "retrabalho": False,
+                "recuperacao_s": None,
+            })
+    return eventos
+
+
+def metricas_dora(deploys: list | None = None, janela_dias: int = 7, agora: float | None = None) -> dict:
+    """Calcula as 5 métricas oficiais DORA (2024-2025) sobre eventos `sdlc_deploys` (ou fallback histórico)."""
+    now = time.time() if agora is None else float(agora)
+    corte = now - janela_dias * 86400
+    if deploys is None:
+        eventos = db.kv_get("sdlc_deploys") or []
+        fonte = "sdlc_deploys"
+        if not eventos:
+            eventos = _deploys_de_execucoes()
+            fonte = "sdlc_execucoes"
+    else:
+        eventos = deploys
+        fonte = "parametro"
+    recentes = [e for e in eventos if float(e.get("quando") or 0) >= corte]
+
+    aplicados = [e for e in recentes if e.get("status") == "aplicado"]
+    falhos = [e for e in recentes if e.get("status") in ("falhou", "revertido")]
+    total = len(aplicados) + len(falhos)
+
+    lead_times = [float(e["lead_time_s"]) for e in aplicados if e.get("lead_time_s") is not None]
+    recuperacoes = [float(e["recuperacao_s"]) for e in aplicados if e.get("recuperacao_s") is not None]
+    retrabalhos = [e for e in aplicados if e.get("retrabalho")]
+
+    return {
+        "janela_dias": janela_dias,
+        "fonte": fonte,
+        "amostra": total,
+        "deployment_frequency": len(aplicados),
+        "deployment_frequency_por_dia": round(len(aplicados) / max(1, janela_dias), 2),
+        "change_lead_time_s": round(sum(lead_times) / len(lead_times), 1) if lead_times else 0.0,
+        "failed_deployment_recovery_time_s": round(sum(recuperacoes) / len(recuperacoes), 1) if recuperacoes else 0.0,
+        "change_fail_rate_pct": round(len(falhos) / total * 100, 1) if total else 0.0,
+        "deployment_rework_rate_pct": round(len(retrabalhos) / len(aplicados) * 100, 1) if aplicados else 0.0,
     }
 
 
@@ -162,6 +240,59 @@ def exportar_prometheus() -> str:
     # Resumo global
     for k, v in m["resumo"].items():
         linhas.append(f'sdlc_{k} {v}')
+
+    # 5 métricas DORA
+    for k, v in (m.get("dora") or {}).items():
+        if isinstance(v, (int, float)):
+            linhas.append(f'sdlc_dora_{k} {v}')
+
+    # Métricas de eficácia do Atlas + N2
+    try:
+        from . import atlas
+        ef = atlas.metricas_eficiencia()
+        for k in ("solucao_atlas_pct", "delegacao_n2_pct", "solucao_n2_pct",
+                  "atlas_resolveu_sozinho", "ocorrencias_delegadas", "n2_concluidas", "n2_total"):
+            if ef.get(k) is not None:
+                linhas.append(f'atlas_{k} {ef[k]}')
+    except Exception:
+        pass
+
+    # Métricas de controle do Cérbero (Fila de IA, RAM, zumbis, N2)
+    try:
+        from . import cerbero
+        mc = cerbero.metricas_controle()
+        for k in ("saude_fila_pct", "taxa_sucesso_fila_24h_pct", "espera_media_fila_s",
+                  "autocura_cerbero_pct", "delegacao_n2_pct", "solucao_n2_pct",
+                  "zumbis_processos_mortos", "zumbis_tarefas_limpas", "travamentos_destravados",
+                  "ram_liberada_total_gb"):
+            if mc.get(k) is not None:
+                linhas.append(f'cerbero_{k} {mc[k]}')
+    except Exception:
+        pass
+
+    # Métricas de controle do Odisseu (Jira → Esteira SDLC + N2)
+    try:
+        from . import odisseu
+        mo = odisseu.metricas_controle()
+        for k in ("cards_inspecionados", "cards_ja_prontos", "precisaram_ajuste",
+                  "ajustados_sozinho", "delegados", "solucao_odisseu_pct",
+                  "delegacao_n2_pct", "solucao_n2_pct", "prontidao_geral_pct"):
+            if mo.get(k) is not None:
+                linhas.append(f'odisseu_{k} {mo[k]}')
+    except Exception:
+        pass
+
+    # Métricas de controle do restante do Panteão (Héstia, Égide, Hermes, Prometeu)
+    try:
+        from . import panteao
+        for ag in ("hestia", "egide", "hermes", "prometeu"):
+            mp = panteao.metricas_agente(ag)
+            for k in ("total_incidentes", "resolvidos_sozinho", "solucao_pct",
+                      "delegacao_n2_pct", "solucao_n2_pct", "n2_pendentes", "n2_concluidas"):
+                if mp.get(k) is not None:
+                    linhas.append(f'{ag}_{k} {mp[k]}')
+    except Exception:
+        pass
     
     # Por app
     for app, data in m["por_app"].items():
@@ -214,11 +345,11 @@ def html_dashboard() -> str:
 <body>
     <h1>🏗️ SDLC Pipeline Dashboard</h1>
     <div class="estado">
-        <strong>Estado atual:</strong> {m['estado_atual'].get('etapa', 'parado').upper()} | 
-        App: {m['estado_atual'].get('app', '—')} | 
-        Card: {m['estado_atual'].get('alvo', '—')} | 
-        Modelo: {m['estado_atual'].get('modelo', '—')} | 
-        Volta: {m['estado_atual'].get('volta', 0)}
+        <strong>Estado atual:</strong> {(m['estado_atual'].get('etapa') or 'parado').upper()} | 
+        App: {m['estado_atual'].get('app') or '—'} | 
+        Card: {m['estado_atual'].get('alvo') or '—'} | 
+        Modelo: {m['estado_atual'].get('modelo') or '—'} | 
+        Volta: {m['estado_atual'].get('volta') or 0}
     </div>
     
     <div class="grid">
@@ -231,6 +362,15 @@ def html_dashboard() -> str:
             <div class="metric"><span class="label">Taxa de sucesso</span><span class="value">{m['resumo']['taxa_sucesso_global']}%</span></div>
             <div class="metric"><span class="label">Tempo médio/card</span><span class="value">{m['resumo']['tempo_medio_card']:.1f}s</span></div>
             <div class="metric"><span class="label">Voltas média</span><span class="value">{m['resumo']['voltas_media']:.1f}</span></div>
+        </div>
+        
+        <div class="card">
+            <h3>📈 Métricas DORA ({m['dora']['janela_dias']}d)</h3>
+            <div class="metric"><span class="label">Deployment Frequency</span><span class="value">{m['dora']['deployment_frequency']} ({m['dora']['deployment_frequency_por_dia']}/dia)</span></div>
+            <div class="metric"><span class="label">Change Lead Time</span><span class="value">{m['dora']['change_lead_time_s']:.1f}s</span></div>
+            <div class="metric"><span class="label">Recovery Time (MTTR)</span><span class="value">{m['dora']['failed_deployment_recovery_time_s']:.1f}s</span></div>
+            <div class="metric"><span class="label">Change Fail Rate</span><span class="value">{m['dora']['change_fail_rate_pct']}%</span></div>
+            <div class="metric"><span class="label">Deployment Rework Rate</span><span class="value">{m['dora']['deployment_rework_rate_pct']}%</span></div>
         </div>
         
         <div class="card">

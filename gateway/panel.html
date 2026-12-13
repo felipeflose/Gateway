@@ -20,6 +20,7 @@ main{max-width:1180px;margin:0 auto;padding:16px}
 .card h3{margin:0 0 6px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .muted{color:var(--muted)}.small{font-size:12px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--muted)}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+.pulse{animation:atlasPulse 1.4s infinite}@keyframes atlasPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(1.35)}}
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--chip);font-size:12px;margin:2px 2px 0 0}
 button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:5px 10px;border-radius:8px;cursor:pointer}
 button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad);border-color:var(--bad)}
@@ -53,9 +54,9 @@ input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-ra
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["esteira","Esteira SDLC"],["modelos","Modelos"],["disco","Disco"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["jira","Jira"],["audit","Auditoria"]];
+const TABS=[["overview","Visão geral"],["panteao","⚡ Panteão"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["disco","Disco"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
-let tab=(location.hash||"#overview").slice(1);let timer=null;
+let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ago=t=>{if(!t)return"-";const s=Math.round(Date.now()/1000-t);return s<60?s+"s":s<3600?Math.round(s/60)+"min":s<86400?Math.round(s/3600)+"h":Math.round(s/86400)+"d"};
@@ -68,7 +69,7 @@ function login(){TOKEN=$("#tok").value.trim();try{localStorage.setItem("gw_admin
 function logout(){TOKEN="";try{localStorage.removeItem("gw_admin")}catch(e){}$("#app").style.display="none";$("#login").style.display="block"}
 function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("#app").style.display="block";
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" onclick="go('${k}')">${v}</a>`).join("");go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},8000)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao")?2000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
@@ -85,11 +86,12 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{}
  <div class="card kpi"><div class="muted small">Partes ok</div><div class="v">${pc(m.partes_ok_pct)} <span class="muted small">de ${m.partes??0}</span></div></div>
  <div class="card kpi"><div class="muted small">Falhas: modelo · Claude</div><div class="v">${m.falhas_modelo??0} · ${m.falhas_claude??0} <span class="muted small">${m.falhas_abertas??0} em aberto</span></div></div>
  <div class="card kpi"><div class="muted small">ROI da esteira</div><div class="v">${(m.roi||{}).pct_tempo_em_falha??0}% do tempo em falha, ${(m.roi||{}).minutos_modelo??0} minutos de modelo, ${(m.roi||{}).partes_do_modelo??0} do modelo · ${(m.roi||{}).partes_copiadas??0} copiadas</div></div></div>
+ ${doraBloco(d.dora,d.dora_30d)}
  <div class="card"><h3>Demandas <span class="muted small">escolhido: ${esc(u.escolhido||"nenhum")}</span></h3><table><tr><th>Card</th><th>App</th><th>Situação</th></tr>${(u.demandas||[]).map(x=>`<tr><td><a href="https://feelipflose.atlassian.net/browse/${esc(x.key)}" target="_blank">${esc(x.key)}</a></td><td>${esc(x.app)}</td><td>${esc(x.situacao)}</td></tr>`).join("")||'<tr><td colspan="3" class="muted">Nenhuma demanda na última rodada.</td></tr>'}</table></div>
  <div class="card" style="margin-top:10px"><h3>Modelos trabalhando (${rod.length} rodando · ${esp.length} esperando)</h3>${[...rod,...esp].map(t=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:6px"><div><b>${esc(t.model)}</b> <span class="muted small">${t.status==="running"?"rodando há "+ago(t.started_at):"entrou "+ago(t.created_at)}</span></div></div>`).join("")||'<span class="muted">nada</span>'}</div>
  <div class="grid" style="margin-top:10px"><div class="card"><h3>Execuções</h3><table><tr><th>Card</th><th>App</th><th>Status</th><th>Voltas</th><th>Motivo</th><th></th></tr>${d.execucoes.slice().reverse().map(e=>`<tr><td>${esc(e.key)}</td><td>${esc(e.app)}</td><td><span class="chip" style="color:${cor[e.status]||"var(--muted)"}">${esc(e.status)}</span></td><td>${esc(e.voltas)}</td><td class="small">${esc(e.motivo)}</td><td>${e.status==="aprovado"?`<button class="primary small" onclick="act('Aplicar ${esc(e.key)}',()=>post('/v1/admin/sdlc/${esc(e.key)}/aplicar'))">aplicar</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">Nenhuma execução ainda.</td></tr>'}</table></div>
 <div class="card"><h3>Modelo × estilo da spec</h3><table><tr><th>Modelo</th><th>Estilo</th><th>Rodadas</th><th>Passou (%)</th><th>Na primeira volta (%)</th><th>Minutos</th></tr>${Object.entries((m.modelo_estilo||{})).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${esc(n.estilo)}</td><td>${n.rodadas}</td><td>${n.ok_pct.toFixed(2)}%</td><td>${n.primeira_volta_pct.toFixed(2)}%</td><td>${n.minutos}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">nada ainda</td></tr>'}</table></div>
-<div class="card"><h3>Perfil de cada modelo</h3><table><tr><th>Modelo</th><th>Avisos</th></tr>${Object.entries((d.perfis||{})).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n.avisos.map(a=>`<div>${esc(a.texto)}</div><div class="muted small">${esc(a.prova)}</div>`).join("")}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
+<div class="card"><h3>Perfil de cada modelo</h3><table><tr><th>Modelo</th><th>Avisos</th></tr>${Object.entries((d.perfis||{})).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${(n.avisos||[]).map(a=>`<div>${esc(a.aviso||a.texto)}</div><div class="muted small">${esc(a.prova)}</div>`).join("")}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
 <div class="card">
     <h2>Nota da esteira</h2>
     <p>Valor: ${(m.nota||{}).valor || '-'}</p>
@@ -117,7 +119,8 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{}
         </tbody>
     </table>
 </div>
- <div class="card"><h3>Partes entregues por modelo</h3><table><tr><th>Modelo</th><th>Entregas</th></tr>${Object.entries(m.partes_por_modelo||{}).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div></div>`},
+ <div class="card"><h3>Partes entregues por modelo</h3><table><tr><th>Modelo</th><th>Entregas</th></tr>${Object.entries(m.partes_por_modelo||{}).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
+ <div class="card"><h3>🏛️ Atlas &amp; 🧭 Odisseu <span class="chip" style="color:var(--ok)">Guardiões da Esteira</span></h3><p class="muted small"><b>Odisseu</b> audita e reescreve cards mal escritos no Jira antes da esteira; <b>Atlas (P0)</b> trata erros de execução e propõe melhorias.</p><div class="row"><button class="primary small" onclick="go('odisseu')">🧭 Abrir Odisseu</button><button class="primary small" onclick="go('atlas')">🏛️ Abrir Atlas</button><button class="small" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar Jira</button><button class="small" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar erros</button></div></div></div>`},
 async overview(v){const o=await api("/v1/overview");
  v.innerHTML=`<div class="kpis">
   <div class="card kpi"><div class="muted small">Apps</div><div class="v">${o.apps.filter(a=>a.running).length}/${o.apps.length} rodando</div></div>
@@ -149,7 +152,7 @@ async ai(v){const [s,m,md]=await Promise.all([api("/v1/ai/status"),api("/v1/ai/m
  <div class="card kpi"><div class="muted small">Na fila</div><div class="v">${s.waiting}</div></div></div>
  <div class="row" style="margin-bottom:10px">${s.paused?`<button class="primary" onclick="act('Retomar',()=>post('/v1/ai/admin/resume'))">▶ Retomar</button>`:`<button onclick="act('Pausar',()=>post('/v1/ai/admin/pause'))">⏸ Pausar</button><button onclick="act('Pausar e fechar Ollama',()=>post('/v1/ai/admin/pause',{close_ollama:true}),'Pausar a fila e fechar o Ollama quando a tarefa atual terminar?')">⏸ Pausar e liberar RAM</button>`}
  ${s.vram_frozen?`<button onclick="act('Descongelar',()=>post('/v1/ai/admin/unfreeze'))">Descongelar VRAM</button>`:`<button onclick="act('Congelar VRAM',()=>post('/v1/ai/admin/freeze'))">🧊 Congelar VRAM</button>`}
- <button onclick="act('Ejetar modelos',()=>post('/v1/ai/admin/evict'))">Ejetar modelos</button><button class="danger" onclick="act('Limpar fila',()=>post('/v1/ai/admin/clear'),'Cancelar todas as tarefas em espera?')">Limpar fila</button></div>
+ <button act-cerb onclick="go('cerbero')" class="primary">🐺 Cérbero</button><button onclick="act('Cérbero limpar zumbis',()=>post('/v1/admin/cerbero/limpar-zumbis'))">🧹 Destravar &amp; limpar zumbis</button><button onclick="act('Ejetar modelos',()=>post('/v1/ai/admin/evict'))">Ejetar modelos</button><button class="danger" onclick="act('Limpar fila',()=>post('/v1/ai/admin/clear'),'Cancelar todas as tarefas em espera?')">Limpar fila</button></div>
  <div class="card"><h3>Executando</h3>${s.active?taskRow(s.active,false):'<span class="muted">nada</span>'}</div>
  <div class="card" style="margin-top:10px"><h3>Esperando (${s.waiting})</h3>${s.queue.map(t=>taskRow(t,true)).join("")||'<span class="muted">fila vazia</span>'}</div>
  <div class="grid" style="margin-top:10px"><div class="card"><h3>Últimas 24 h por app</h3><table><tr><th>App</th><th>Chamadas</th><th>OK</th><th>Tempo ocupado</th></tr>${md.by_app.map(r=>`<tr><td>${esc(r.app)}</td><td>${r.n}</td><td>${r.ok}</td><td>${r.busy_s??0}s</td></tr>`).join("")}</table>
@@ -257,14 +260,225 @@ async jira(v){const f=window._jf||"";const d=await api("/v1/audit?"+new URLSearc
  ${ev.length?ev.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.app||"")}</td>
  <td style="color:${e.action==="created"?"var(--ok)":"var(--bad)"}">${e.action==="created"?"criado":"falhou"}${e.error?`<div class="small">${esc(e.error)}</div>`:""}</td>
  <td>${esc(e.kind||"")}</td><td>${e.latency_ms!=null?(e.latency_ms/1000).toFixed(0)+" s":""}</td><td class="small">${links(e.ref)}</td></tr>`).join(""):'<tr><td colspan="6" class="muted">nenhum pedido ainda</td></tr>'}</table></div>`},
+async atlas(v){const d=await api("/v1/admin/atlas");const est=d.estado||{};const r=d.resumo||{};const dora=d.dora||{};
+ const mel=d.melhorias||{};const itensMel=mel.itens||[];const av=d.ao_vivo||{};const passos=d.passos||[];
+ const corSt={tratado:"var(--ok)",autocura:"var(--ok)",resolvido:"var(--accent)",pendente:"var(--warn)",erro:"var(--bad)"};
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const linkAlvo=a=>{const m=String(a||"").match(/KAN-\d+/);return m?`<a href="https://feelipflose.atlassian.net/browse/${esc(m[0])}" target="_blank" rel="noopener">${esc(a)}</a>`:esc(a||"-")};
+ const trabalhando=!est.pausado&&(est.etapa&&est.etapa!=="ocioso"&&est.etapa!=="pausado"||av.status==="gerando_llm"||av.status==="na_fila"||av.status==="esperando_memoria");
+ const corLive=av.status==="gerando_llm"?"var(--ok)":av.status==="esperando_memoria"||av.status==="na_fila"?"var(--warn)":trabalhando?"var(--accent)":"var(--muted)";
+ const lblFila={gerando_llm:"⚡ Gerando na LLM agora",esperando_memoria:"🧠 Aguardando RAM livre",na_fila:"⏳ Na fila P0",livre:"✓ Fila livre"}[av.status]||"✓ Fila livre";
+ const fmtHora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"-";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🏛️ Atlas — Guardião da Esteira SDLC <span class="chip" style="color:var(--ok)">Fila IA · P${est.prioridade??0} (máxima)</span></h3>
+   <div class="muted small">Modelo local: <b>${esc(est.modelo||"-")}</b> · atualização ao vivo a cada 2s ${est.ultima_rodada?"· último ciclo há "+ago(est.ultima_rodada):""}</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar agora</button>
+    <button onclick="act('Atlas propor melhorias',()=>post('/v1/admin/atlas/melhorias'))">💡 Propor melhorias</button>
+    ${est.pausado?`<button onclick="act('Retomar Atlas',()=>post('/v1/admin/atlas/retomar'))">▶ Retomar</button>`:`<button class="danger" onclick="act('Pausar Atlas',()=>post('/v1/admin/atlas/pausar'))">⏸ Pausar</button>`}
+    <button onclick="go('esteira')">↳ Esteira</button>
+   </div>
+  </div>
+ </div>
+ <div id="atlas-live" class="card" style="margin-bottom:12px;border-color:${corLive}">
+  <h3><span><span class="dot ${trabalhando?"ok pulse":est.pausado?"bad":""}"></span>AO VIVO — O que o Atlas está fazendo agora</span>
+   <span><span class="chip" style="color:${corLive}">${lblFila}</span>${est.progresso?` <span class="chip">${esc(est.progresso)}</span>`:""}</span></h3>
+  <div style="margin-top:6px">
+   <b>Etapa:</b> <span class="chip">${esc(est.pausado?"pausado":(est.etapa||"ocioso"))}</span>
+   ${est.alvo_atual?`<b>Alvo:</b> ${linkAlvo(est.alvo_atual)} · `:""}
+   <span>${esc(est.detalhe_atual||av.mensagem||"Aguardando próxima varredura")}</span>
+  </div>
+  ${av.mensagem&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:${corLive}"><b>Fila P0:</b> ${esc(av.mensagem)}</div>`:""}
+  ${av.tail||av.pensando?`<pre style="margin:8px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto">${esc(av.tail||av.pensando)}</pre>`:""}
+  ${passos.length?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="muted small" style="margin-bottom:4px">Atividade recente (tempo real):</div><div style="max-height:150px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${passos.slice(0,12).map(p=>`<div style="padding:2px 0"><span class="muted">${fmtHora(p.ts)}</span> <span class="chip">${esc(p.etapa)}</span> ${p.alvo?`<b>${esc(p.alvo)}</b> · `:""}${esc(p.detalhe)}</div>`).join("")}</div></div>`:""}
+ </div>
+ <div class="kpis">
+  <div class="card kpi"><div class="muted small">Status</div><div class="v">${dot(est.pausado?false:true)}${est.pausado?"Pausado":esc(est.etapa||"ocioso")}</div><div class="small muted">worker ${est.worker_ativo?"ativo":"inativo"} · fila P${est.prioridade??0} (${r.chamadas_fila??0})</div></div>
+  <div class="card kpi"><div class="muted small">Erros na esteira</div><div class="v" style="color:${(r.erros_aguardando||0)?"var(--warn)":"var(--ok)"}">${r.erros_aguardando??0} <span class="muted small">novos de ${r.erros_ativos??0} ativos</span></div><div class="small muted">${r.tratados??0} LLM · ${r.autocuras??0} autocura · ${r.resolvidos??0} resolvidos</div></div>
+  <div class="card kpi"><div class="muted small">Solução do Atlas</div><div class="v" style="color:${r.solucao_atlas_pct==null?"var(--muted)":r.solucao_atlas_pct>=60?"var(--ok)":r.solucao_atlas_pct>=30?"var(--warn)":"var(--bad)"}">${r.solucao_atlas_pct==null?"-":r.solucao_atlas_pct+"%"}</div><div class="small muted">${r.atlas_resolveu_sozinho??0} de ${r.total_ocorrencias??0} resolvidos sozinho</div></div>
+  <div class="card kpi"><div class="muted small">Delegação → N2</div><div class="v" style="color:var(--accent)">${r.delegacao_n2_pct==null?"-":r.delegacao_n2_pct+"%"}</div><div class="small muted">${r.ocorrencias_delegadas??0} de ${r.total_ocorrencias??0} · ${r.delegacoes_pendentes??0} pendentes</div></div>
+  <div class="card kpi"><div class="muted small">% Solução do N2</div><div class="v" style="color:${r.solucao_n2_pct==null?"var(--muted)":r.solucao_n2_pct>=70?"var(--ok)":r.solucao_n2_pct>=40?"var(--warn)":"var(--bad)"}">${r.solucao_n2_pct==null?"-":r.solucao_n2_pct+"%"}</div><div class="small muted">${r.delegacoes_concluidas??0} de ${r.delegacoes_total??0} delegações concluídas</div></div>
+ </div>
+ ${doraBloco(dora,null)}
+ <div class="card" style="margin-bottom:12px"><h3>📋 Delegações do Atlas → Agente N2 (${(d.delegacoes||[]).length}) <span class="muted small">atuo nesta fila 1x por dia</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa delegada</th><th>Ação pedida / Resolução N2</th><th>Quando</th><th></th></tr>
+ ${(d.delegacoes||[]).map(x=>{const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td>${linkAlvo(x.alvo)}<div class="muted small">${esc(x.app||"")}</div></td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b>${x.arquivos_sugeridos?`<div class="muted">${esc(x.arquivos_sugeridos)}</div>`:""}</td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td><td>${x.status==="pendente"?`<button class="small" onclick="act('Rejeitar',()=>post('/v1/admin/atlas/delegacoes/${esc(x.delegacao_id)}',{status:'rejeitada',resolucao:'Descartada no painel'}))">descartar</button>`:""}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda. Quando o Atlas encontrar erro estrutural, ele delega aqui automaticamente.</td></tr>'}</table></div></div>
+ ${(d.erros_aguardando||[]).length?`<div class="card" style="margin-bottom:12px"><h3>Erros detectados aguardando tratamento (${d.erros_aguardando.length})</h3><div class="tbl" style="max-height:32vh"><table><tr><th>Severidade</th><th>Tipo</th><th>Alvo</th><th>App</th><th>Resumo</th></tr>${d.erros_aguardando.map(e=>`<tr><td><span class="chip" style="color:${corSev[e.severidade]||"var(--muted)"}">${esc(e.severidade)}</span></td><td>${esc(e.tipo)}</td><td>${linkAlvo(e.alvo)}</td><td>${esc(e.app||"-")}</td><td class="small">${esc(e.resumo)}</td></tr>`).join("")}</table></div></div>`:""}
+ <div class="card" style="margin-bottom:12px"><h3>Ocorrências tratadas pelo Atlas (${(d.ocorrencias||[]).length})</h3><div class="tbl" style="max-height:48vh"><table><tr><th>Alvo</th><th>Tipo</th><th>Status</th><th>Causa raiz (LLM)</th><th>Ação tomada</th><th>Melhoria</th><th>Quando</th><th></th></tr>
+ ${(d.ocorrencias||[]).map(o=>`<tr><td>${linkAlvo(o.alvo)}<div class="muted small">${esc(o.app||"")}</div></td><td>${esc(o.tipo)}<div class="small" style="color:${corSev[o.severidade]||"var(--muted)"}">${esc(o.severidade)}</div></td>
+ <td><span class="chip" style="color:${corSt[o.status]||"var(--muted)"}">${esc(o.status)}</span><div class="muted small">${esc(o.modelo||"autocura")}</div></td>
+ <td class="small">${esc(o.causa_raiz||"-")}</td><td class="small">${esc(o.acao_tomada||"-")}</td><td class="small">${esc(o.melhoria||"-")}</td>
+ <td class="small" title="${new Date((o.atualizado_em||0)*1000).toLocaleString("pt-BR")}">${ago(o.atualizado_em)}</td>
+ <td>${o.status==="resolvido"?`<button class="small" onclick="act('Reabrir',()=>post('/v1/admin/atlas/ocorrencias/${esc(o.erro_id)}/resolver',{status:'pendente'}))">reabrir</button>`:`<button class="small" onclick="act('Delegar ao N2',()=>post('/v1/admin/atlas/ocorrencias/${esc(o.erro_id)}/delegar'))">delegar N2</button> <button class="small" onclick="act('Resolver',()=>post('/v1/admin/atlas/ocorrencias/${esc(o.erro_id)}/resolver',{status:'resolvido'}))">resolver</button>`}</td></tr>`).join("")||'<tr><td colspan="8" class="muted">Nenhuma ocorrência registrada ainda. Clique em “Analisar agora”.</td></tr>'}</table></div></div>
+ <div class="grid">
+  <div class="card"><h3>💡 Melhorias propostas para a esteira ${mel.quando?`<span class="muted small">há ${ago(mel.quando)}</span>`:""}</h3>
+   ${itensMel.length?itensMel.map(x=>`<div style="border-top:1px solid var(--line);padding:8px 0"><div><span class="chip" style="color:${corSev[x.prioridade]||"var(--accent)"}">${esc(x.prioridade)}</span> <span class="chip">${esc(x.area)}</span> <b>${esc(x.titulo)}</b></div><div class="small muted" style="margin-top:4px">${esc(x.problema)}</div><div class="small" style="margin-top:4px"><b>Ação:</b> ${esc(x.acao)}</div></div>`).join(""):'<p class="muted small">Nenhuma análise ainda. Clique em “Propor melhorias” para o Atlas avaliar DORA e erros via LLM local (P0).</p>'}
+  </div>
+  <div class="card"><h3>⚡ Chamadas do Atlas na Fila de IA (P0)</h3><div class="tbl" style="max-height:38vh"><table><tr><th>Prio</th><th>Modelo</th><th>Tarefa</th><th>Status</th><th>Quando</th></tr>
+   ${(d.tarefas_fila||[]).map(t=>`<tr><td><span class="chip" style="color:var(--ok)">P${t.priority}</span></td><td class="small">${esc(t.model)}</td><td class="small">${esc(t.title||"atlas")}</td><td class="small">${esc(t.status)}</td><td class="small">${ago(t.created_at)}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhuma chamada na fila ainda.</td></tr>'}</table></div>
+  </div>
+ </div>`},
+async cerbero(v){const d=await api("/v1/admin/cerbero");const est=d.estado||{};const mem=d.memoria||{};const f=d.fila||{};const mc=d.metricas||{};const passos=d.passos||[];const diag=d.diagnostico_ia||{};
+ const corSt={autocura:"var(--ok)",delegado:"var(--accent)",info:"var(--muted)",erro:"var(--bad)"};
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
+ const fmtHora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"-";
+ const ativo=!est.pausado;
+ const corLive=est.pausado?"var(--bad)":(mc.saude_fila_pct||0)>=80?"var(--ok)":(mc.saude_fila_pct||0)>=50?"var(--warn)":"var(--bad)";
+ const modelosMem=(f.modelos_carregados||[]).map(x=>`${x.name} (${(x.size_vram_gb||0).toFixed(1)} GB)`).join(", ")||"nenhum carregado";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🐺 Cérbero — Guardião da Fila de IA, Memória e Zumbis <span class="chip" style="color:${corLive}">Saúde ${mc.saude_fila_pct??0}%</span></h3>
+   <div class="muted small">Autonomia: fila · RAM 16 GB · kill seguro de zumbis (${est.kill_ativo?"ativo":"dry-run"}) · atualização ao vivo a cada 2s</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary" onclick="act('Cérbero rondar agora',()=>post('/v1/admin/cerbero/rodar'))">▶ Varrer &amp; destravar</button>
+    <button onclick="act('Limpar zumbis',()=>post('/v1/admin/cerbero/limpar-zumbis'))">🧹 Limpar zumbis</button>
+    <button onclick="act('Liberar RAM',()=>post('/v1/admin/cerbero/liberar-ram'))">🧠 Liberar RAM</button>
+    <button onclick="act('Diagnóstico IA P0',()=>post('/v1/admin/cerbero/diagnosticar'))">💡 Diagnosticar (IA P0)</button>
+    ${est.pausado?`<button onclick="act('Retomar Cérbero',()=>post('/v1/admin/cerbero/retomar'))">▶ Retomar</button>`:`<button class="danger" onclick="act('Pausar Cérbero',()=>post('/v1/admin/cerbero/pausar'))">⏸ Pausar</button>`}
+    <button onclick="go('ai')">↳ Fila de IA</button>
+   </div>
+  </div>
+ </div>
+ <div id="cerbero-live" class="card" style="margin-bottom:12px;border-color:${corLive}">
+  <h3><span><span class="dot ${ativo?"ok pulse":"bad"}"></span>AO VIVO — Patrulha do Cérbero</span>
+   <span><span class="chip">RAM livre: ${(mem.livre_gb??0).toFixed(1)} / ${(mem.total_gb??16).toFixed(0)} GB</span> <span class="chip">Swap: ${(mem.swap_gb??0).toFixed(1)} GB</span> <span class="chip">Fila: ${f.ativa?"1 rodando":"livre"} · ${f.na_fila??0} esperando${f.bloqueadas_ram?" ("+f.bloqueadas_ram+" RAM)":""}</span></span></h3>
+  <div style="margin-top:6px"><b>Etapa:</b> <span class="chip">${esc(est.pausado?"pausado":(est.etapa||"vigiando"))}</span> <span>${esc(est.detalhe_atual||"Monitorando fila de IA, memória e processos zumbis")}</span></div>
+  <div class="small muted" style="margin-top:4px"><b>Ollama na RAM:</b> ${esc(modelosMem)}${f.ativa?` · <b>Rodando agora:</b> P${f.ativa.priority} ${esc(f.ativa.category)} / ${esc(f.ativa.model)} (${f.ativa.segundos}s)`:""}</div>
+  ${passos.length?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="muted small" style="margin-bottom:4px">Atividade recente (tempo real):</div><div style="max-height:140px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${passos.slice(0,10).map(p=>`<div style="padding:2px 0"><span class="muted">${fmtHora(p.ts)}</span> <span class="chip">${esc(p.etapa)}</span> ${p.alvo?`<b>${esc(p.alvo)}</b> · `:""}${esc(p.detalhe)}</div>`).join("")}</div></div>`:""}
+ </div>
+ <div class="kpis">
+  <div class="card kpi"><div class="muted small">Saúde da Fila</div><div class="v" style="color:${corPct(mc.saude_fila_pct,80,50)}">${mc.saude_fila_pct??0}%</div><div class="small muted">24h: ${mc.taxa_sucesso_fila_24h_pct??0}% ok · espera ${mc.espera_media_fila_s??0}s</div></div>
+  <div class="card kpi"><div class="muted small">Autocura do Cérbero</div><div class="v" style="color:${corPct(mc.autocura_cerbero_pct,70,40)}">${mc.autocura_cerbero_pct==null?"-":mc.autocura_cerbero_pct+"%"}</div><div class="small muted">${mc.autocuras??0} de ${mc.total_incidentes??0} incidentes resolvidos</div></div>
+  <div class="card kpi"><div class="muted small">Delegação → N2</div><div class="v" style="color:var(--accent)">${mc.delegacao_n2_pct==null?"-":mc.delegacao_n2_pct+"%"}</div><div class="small muted">${mc.n2_pendentes??0} pendentes · ${mc.n2_total??0} total</div></div>
+  <div class="card kpi"><div class="muted small">% Solução do N2</div><div class="v" style="color:${corPct(mc.solucao_n2_pct,70,40)}">${mc.solucao_n2_pct==null?"-":mc.solucao_n2_pct+"%"}</div><div class="small muted">${mc.n2_concluidas??0} de ${mc.n2_total??0} concluídas</div></div>
+  <div class="card kpi"><div class="muted small">Zumbis &amp; Destraves</div><div class="v">${(mc.zumbis_processos_mortos??0)+(mc.zumbis_tarefas_limpas??0)} <span class="muted small">zumbis</span></div><div class="small muted">${mc.zumbis_processos_mortos??0} procs · ${mc.zumbis_tarefas_limpas??0} tarefas · ${mc.travamentos_destravados??0} destraves</div></div>
+  <div class="card kpi"><div class="muted small">RAM liberada</div><div class="v" style="color:var(--ok)">${(mc.ram_liberada_total_gb??0).toFixed(1)} GB</div><div class="small muted">acumulado pelo Cérbero</div></div>
+ </div>
+ ${diag.diagnostico?`<div class="card" style="margin-bottom:12px"><h3>💡 Último diagnóstico IA (P0) <span class="muted small">${esc(diag.modelo||"")} · há ${ago(diag.quando)}</span></h3><div>${esc(diag.diagnostico)}</div>${(diag.acoes_imediatas||[]).length?`<ul class="small" style="margin:6px 0 0 18px">${diag.acoes_imediatas.map(a=>`<li>${esc(a)}</li>`).join("")}</ul>`:""}</div>`:""}
+ <div class="card" style="margin-bottom:12px"><h3>📋 Delegações do Cérbero → Agente N2 (${(d.delegacoes||[]).length}) <span class="muted small">atendidas na rotina diária das 08:00</span></h3><div class="tbl" style="max-height:36vh"><table><tr><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação pedida / Resolução N2</th><th>Quando</th></tr>
+ ${(d.delegacoes||[]).map(x=>{const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Nenhuma delegação do Cérbero ainda.</td></tr>'}</table></div></div>
+ <div class="card"><h3>Ações executadas pelo Cérbero (${(d.acoes||[]).length})</h3><div class="tbl" style="max-height:46vh"><table><tr><th>Quando</th><th>Tipo</th><th>Alvo</th><th>Status</th><th>Detalhe</th><th>Ação tomada</th><th>RAM</th></tr>
+ ${(d.acoes||[]).map(a=>`<tr><td class="small">${ago(a.atualizado_em)}</td><td><span class="chip">${esc(a.tipo)}</span></td><td class="small">${esc(a.alvo)}</td><td><span class="chip" style="color:${corSt[a.status]||"var(--muted)"}">${esc(a.status)}</span></td><td class="small">${esc(a.detalhe)}</td><td class="small">${esc(a.acao_tomada)}</td><td class="small">${a.ram_liberada_gb?a.ram_liberada_gb.toFixed(1)+" GB":"-"}</td></tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhuma ação necessária ainda — fila e memória saudáveis.</td></tr>'}</table></div></div>`},
+async odisseu(v){const d=await api("/v1/admin/odisseu");const est=d.estado||{};const mo=d.metricas||{};const av=d.ao_vivo||{};const passos=d.passos||[];
+ const corSt={aprovado:"var(--ok)",ajustado:"var(--ok)",delegado:"var(--accent)",erro:"var(--bad)"};
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
+ const linkKey=k=>`<a href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`;
+ const fmtHora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"-";
+ const trabalhando=!est.pausado&&(est.etapa&&est.etapa!=="ocioso"&&est.etapa!=="pausado"||av.status==="gerando_llm"||av.status==="na_fila");
+ const corLive=av.status==="gerando_llm"?"var(--ok)":av.status==="na_fila"?"var(--warn)":trabalhando?"var(--accent)":"var(--muted)";
+ const lblFila={gerando_llm:"⚡ Refinando na LLM agora",na_fila:"⏳ Na fila P"+(est.prioridade??2),livre:"✓ Fila livre"}[av.status]||"✓ Fila livre";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🧭 Odisseu — Guardião dos Cards no Jira <span class="chip" style="color:var(--accent)">Fila IA · P${est.prioridade??2}</span></h3>
+   <div class="muted small">Modelo local: <b>${esc(est.modelo||"-")}</b> · audita, reescreve cards no molde SDD e delega ao N2 quando ambíguo · atualização a cada 2s</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar &amp; ajustar Jira</button>
+    ${est.pausado?`<button onclick="act('Retomar Odisseu',()=>post('/v1/admin/odisseu/retomar'))">▶ Retomar</button>`:`<button class="danger" onclick="act('Pausar Odisseu',()=>post('/v1/admin/odisseu/pausar'))">⏸ Pausar</button>`}
+    <button onclick="go('esteira')">↳ Esteira</button>
+    <button onclick="go('atlas')">🏛️ Atlas</button>
+   </div>
+  </div>
+ </div>
+ <div id="odisseu-live" class="card" style="margin-bottom:12px;border-color:${corLive}">
+  <h3><span><span class="dot ${trabalhando?"ok pulse":est.pausado?"bad":""}"></span>AO VIVO — O que o Odisseu está fazendo agora</span>
+   <span><span class="chip" style="color:${corLive}">${lblFila}</span>${est.progresso?` <span class="chip">${esc(est.progresso)}</span>`:""}</span></h3>
+  <div style="margin-top:6px"><b>Etapa:</b> <span class="chip">${esc(est.pausado?"pausado":(est.etapa||"ocioso"))}</span> ${est.alvo_atual&&est.alvo_atual.startsWith("KAN-")?`<b>Card:</b> ${linkKey(est.alvo_atual)} · `:""}<span>${esc(est.detalhe_atual||av.mensagem||"Aguardando próxima varredura do Jira")}</span></div>
+  ${av.mensagem&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:${corLive}"><b>Fila IA:</b> ${esc(av.mensagem)}</div>`:""}
+  ${av.tail?`<pre style="margin:8px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto">${esc(av.tail)}</pre>`:""}
+  ${passos.length?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="muted small" style="margin-bottom:4px">Atividade recente (tempo real):</div><div style="max-height:140px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${passos.slice(0,10).map(p=>`<div style="padding:2px 0"><span class="muted">${fmtHora(p.ts)}</span> <span class="chip">${esc(p.etapa)}</span> ${p.alvo?`<b>${esc(p.alvo)}</b> · `:""}${esc(p.detalhe)}</div>`).join("")}</div></div>`:""}
+ </div>
+ <div class="kpis">
+  <div class="card kpi"><div class="muted small">Prontidão Geral</div><div class="v" style="color:${corPct(mo.prontidao_geral_pct,80,50)}">${mo.prontidao_geral_pct==null?"-":mo.prontidao_geral_pct+"%"}</div><div class="small muted">${mo.cards_inspecionados??0} inspecionados · ${mo.cards_ja_prontos??0} já prontos</div></div>
+  <div class="card kpi"><div class="muted small">Solução do Odisseu</div><div class="v" style="color:${corPct(mo.solucao_odisseu_pct,60,30)}">${mo.solucao_odisseu_pct==null?"-":mo.solucao_odisseu_pct+"%"}</div><div class="small muted">${mo.ajustados_sozinho??0} de ${mo.precisaram_ajuste??0} ajustados sozinho</div></div>
+  <div class="card kpi"><div class="muted small">Delegação → N2</div><div class="v" style="color:var(--accent)">${mo.delegacao_n2_pct==null?"-":mo.delegacao_n2_pct+"%"}</div><div class="small muted">${mo.delegados??0} de ${mo.precisaram_ajuste??0} · ${mo.n2_pendentes??0} pendentes</div></div>
+  <div class="card kpi"><div class="muted small">% Solução do N2</div><div class="v" style="color:${corPct(mo.solucao_n2_pct,70,40)}">${mo.solucao_n2_pct==null?"-":mo.solucao_n2_pct+"%"}</div><div class="small muted">${mo.n2_concluidas??0} de ${mo.n2_total??0} delegações concluídas</div></div>
+ </div>
+ <div class="card" style="margin-bottom:12px"><h3>Cards auditados / ajustados pelo Odisseu (${(d.cards||[]).length})</h3><div class="tbl" style="max-height:46vh"><table><tr><th>Card</th><th>App</th><th>Nota</th><th>Status</th><th>Problemas detectados</th><th>Ação tomada</th><th>Quando</th><th></th></tr>
+ ${(d.cards||[]).map(c=>`<tr><td>${linkKey(c.card_key)}<div class="muted small">${esc((c.titulo||"").slice(0,55))}</div></td><td>${esc(c.app||"-")}</td><td class="small"><b>${c.nota_antes}</b> → <b style="color:${c.nota_depois>=80?"var(--ok)":"var(--warn)"}">${c.nota_depois}</b></td><td><span class="chip" style="color:${corSt[c.status]||"var(--muted)"}">${esc(c.status)}</span><div class="muted small">${esc(c.modelo||"")}</div></td><td class="small">${esc(c.problemas||"-")}</td><td class="small">${esc(c.resumo_acao||"-")}</td><td class="small">${ago(c.atualizado_em)}</td><td><button class="small" onclick="act('Reavaliar ${esc(c.card_key)}',()=>post('/v1/admin/odisseu/cards/${esc(c.card_key)}/reavaliar'))">reavaliar</button></td></tr>`).join("")||'<tr><td colspan="8" class="muted">Nenhum card avaliado ainda. Clique em “Auditar &amp; ajustar Jira”.</td></tr>'}</table></div></div>
+ <div class="card"><h3>📋 Delegações do Odisseu → Agente N2 (${(d.delegacoes||[]).length}) <span class="muted small">atendidas na rotina diária das 08:00</span></h3><div class="tbl" style="max-height:36vh"><table><tr><th>Prioridade</th><th>Card</th><th>Status</th><th>Tarefa</th><th>Ação pedida / Resolução N2</th><th>Quando</th></tr>
+ ${(d.delegacoes||[]).map(x=>{const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td>${linkKey(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Nenhuma delegação do Odisseu ainda.</td></tr>'}</table></div></div>`},
+async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global||{};const ags=d.agentes||[];const dels=d.delegacoes||[];
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
+ const mapaPares=Object.fromEntries(ags.map(a=>[a.id,a]));
+ const sel=window._panteaoSel||null;
+ let detHtml="";
+ if(sel&&mapaPares[sel]){
+  try{
+   const dt=await api("/v1/admin/panteao/"+encodeURIComponent(sel));
+   const a=mapaPares[sel];
+   const acs=dt.acoes||dt.ocorrencias||dt.cards||[];
+   const ps=dt.passos||[];
+   const diag=dt.diagnostico_ia||{};
+   detHtml=`<div class="card" style="margin-bottom:12px;border-color:${esc(a.cor)}">
+    <h3><span>${a.icone} ${esc(a.nome)} ↔ ${a.n2_icone} ${esc(a.n2_nome)} <span class="muted small">(${esc(a.dominio)})</span></span>
+    <button class="small" onclick="window._panteaoSel=null;render()">Fechar detalhe</button></h3>
+    <p class="small muted" style="margin:4px 0 8px">${esc(a.historia)}<br><b>Parceria N2 (${a.n2_icone} ${esc(a.n2_nome)}):</b> ${esc(a.relacao_n2)}</p>
+    ${diag.diagnostico?`<div class="alert" style="border-color:${esc(a.cor)};color:var(--fg)"><b>💡 Diagnóstico IA:</b> ${esc(diag.diagnostico)}</div>`:""}
+    <div class="grid" style="margin-top:8px">
+     <div><div class="muted small" style="margin-bottom:4px">Atividade em tempo real:</div><div style="max-height:180px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${ps.slice(0,10).map(p=>`<div style="padding:2px 0"><span class="muted">${p.ts?new Date(p.ts*1000).toLocaleTimeString("pt-BR"):"-"}</span> <span class="chip">${esc(p.etapa)}</span> ${esc(p.detalhe)}</div>`).join("")||'<span class="muted">sem passos ainda</span>'}</div></div>
+     <div><div class="muted small" style="margin-bottom:4px">Últimas ações (${acs.length}):</div><div class="tbl" style="max-height:180px"><table><tr><th>Alvo</th><th>Status</th><th>Ação</th></tr>${acs.slice(0,12).map(x=>`<tr><td class="small">${esc(x.alvo||x.card_key||"-")}</td><td><span class="chip">${esc(x.status)}</span></td><td class="small">${esc(x.acao_tomada||x.resumo_acao||x.causa_raiz||"-")}</td></tr>`).join("")||'<tr><td colspan="3" class="muted">nenhuma ação ainda</td></tr>'}</table></div></div>
+    </div></div>`;
+  }catch(e){}
+ }
+ v.innerHTML=`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">⚡ Panteão do Gateway — 7 Guardiões N1 ↔ 7 Parceiros N2</h3>
+   <div class="muted small">Todos usam automação segura + LLM local pela fila de IA e delegam casos estruturais para seu N2 (rotina diária 08:00) · ao vivo (2s)</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??7} ativos</span>
+    <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
+    <span class="chip">N2 resolvido: ${rg.solucao_n2_global_pct==null?"-":rg.solucao_n2_global_pct+"%"}</span>
+   </div>
+  </div>
+ </div>
+ ${detHtml}
+ <div class="grid" style="margin-bottom:12px">
+  ${ags.map(a=>{const m=a.metricas||{};const av=a.ao_vivo||{};const trab=!a.pausado&&(a.etapa&&!["ocioso","vigiando","pausado"].includes(a.etapa)||av.status==="gerando_llm");const abaDed=["cerbero","atlas","odisseu"].includes(a.id);return `<div class="card" style="border-top:3px solid ${esc(a.cor)}">
+   <h3><span><span class="dot ${trab?"ok pulse":a.pausado?"bad":"ok"}"></span>${a.icone} ${esc(a.nome)}</span><span><span class="chip">P${a.prioridade}</span> <span class="chip" title="${esc(a.n2_epiteto)}">N2: ${a.n2_icone} ${esc(a.n2_nome)}</span></span></h3>
+   <div class="muted small">${esc(a.epiteto)} · ${esc(a.dominio)}</div>
+   <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${esc(a.detalhe_atual||a.resumo_curto)}</div>
+   ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:4px;color:${esc(a.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
+   <div class="row" style="margin-top:8px;justify-content:space-between;font-size:12px">
+    <span>Solução N1: <b style="color:${corPct(m.solucao_pct,60,30)}">${m.solucao_pct==null?"-":m.solucao_pct+"%"}</b></span>
+    <span>Deleg. N2: <b style="color:var(--accent)">${m.delegacao_n2_pct==null?"-":m.delegacao_n2_pct+"%"}</b></span>
+    <span>Sol. N2: <b style="color:${corPct(m.solucao_n2_pct,70,40)}">${m.solucao_n2_pct==null?"-":m.solucao_n2_pct+"%"}</b></span>
+   </div>
+   <details style="margin-top:6px"><summary class="muted small" style="cursor:pointer">📜 Contexto histórico &amp; parceria com ${a.n2_icone} ${esc(a.n2_nome)}</summary>
+    <div class="small muted" style="margin-top:4px">${esc(a.historia)}<br><b>N2:</b> ${esc(a.relacao_n2)}<br><b>Cena (animação):</b> ${esc(a.visual_animacao)}</div>
+   </details>
+   <div class="row">
+    <button class="primary small" onclick="act('Rodar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/rodar'))">▶ Rodar</button>
+    ${a.id!=="odisseu"?`<button class="small" onclick="act('IA ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/diagnosticar'))">💡 IA</button>`:""}
+    ${a.pausado?`<button class="small" onclick="act('Retomar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/retomar'))">▶ Retomar</button>`:`<button class="small danger" onclick="act('Pausar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/pausar'))">⏸</button>`}
+    ${abaDed?`<button class="small" onclick="go('${esc(a.id)}')">Abrir aba →</button>`:`<button class="small" onclick="window._panteaoSel='${esc(a.id)}';render()">Ver detalhes</button>`}
+   </div>
+  </div>`}).join("")}
+ </div>
+ <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 7 pares · rotina diária 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
+ ${dels.map(x=>{const p=mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"🦁",n2_nome:"N2"};const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
 async audit(v){const f=window._af||{};const qs=new URLSearchParams({limit:200,...(f.app?{app_name:f.app}:{}),...(f.module?{module:f.module}:{})});const d=await api("/v1/audit?"+qs);
  v.innerHTML=`<div class="row" style="margin-bottom:10px"><input placeholder="app" value="${esc(f.app||"")}" onchange="window._af={...(window._af||{}),app:this.value};render()">
- <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+ <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
  <span class="muted small">Só metadados — nenhum texto, prompt ou mídia é gravado.</span></div>
  <div class="tbl"><table><tr><th>Quando</th><th>Módulo</th><th>App</th><th>Ação</th><th>Alvo</th><th>Tipo</th><th>Status</th><th>ms</th></tr>
  ${d.events.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.module)}</td><td>${esc(e.app||"")}</td><td>${esc(e.action)}</td><td class="cmd" title="${esc(e.target||"")}">${esc(e.target||"")}</td><td>${esc(e.kind||"")}</td>
  <td style="color:${e.status==="ok"?"var(--ok)":e.status==="denied"?"var(--warn)":"var(--bad)"}">${esc(e.status)}${e.error?` <span class="small" title="${esc(e.error)}">ⓘ</span>`:""}</td><td>${e.latency_ms??""}</td></tr>`).join("")}</table></div>`}
 };
+function doraBloco(d7,d30){
+ const x=d7||{};const y=d30||null;
+ const fmtT=s=>{s=Number(s||0);if(!s)return "-";return s<60?Math.round(s)+"s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(1)+" h"};
+ const corTaxa=(v,bom,med)=>v<=bom?"var(--ok)":v<=med?"var(--warn)":"var(--bad)";
+ return `<div class="card" style="margin-bottom:12px"><h3>📈 Métricas DORA (${x.janela_dias||7} dias) <span class="muted small">amostra: ${x.amostra??0}${y?" · 30d: "+(y.deployment_frequency??0)+" deploys ("+(y.change_fail_rate_pct??0)+"% falha)":""}</span></h3>
+  <div class="kpis" style="margin:8px 0 0">
+   <div class="card kpi"><div class="muted small">1. Deployment Frequency</div><div class="v" style="color:${(x.deployment_frequency||0)>0?"var(--ok)":"var(--muted)"}">${x.deployment_frequency??0} <span class="muted small">(${x.deployment_frequency_por_dia??0}/dia)</span></div><div class="small muted">entregas aplicadas</div></div>
+   <div class="card kpi"><div class="muted small">2. Change Lead Time</div><div class="v">${fmtT(x.change_lead_time_s)}</div><div class="small muted">início do card → deploy</div></div>
+   <div class="card kpi"><div class="muted small">3. Recovery Time (MTTR)</div><div class="v">${fmtT(x.failed_deployment_recovery_time_s)}</div><div class="small muted">recuperação após falha</div></div>
+   <div class="card kpi"><div class="muted small">4. Change Fail Rate</div><div class="v" style="color:${corTaxa(x.change_fail_rate_pct||0,15,35)}">${x.change_fail_rate_pct??0}%</div><div class="small muted">entregas com falha</div></div>
+   <div class="card kpi"><div class="muted small">5. Deployment Rework Rate</div><div class="v" style="color:${corTaxa(x.deployment_rework_rate_pct||0,15,35)}">${x.deployment_rework_rate_pct??0}%</div><div class="small muted">entregas por retrabalho</div></div>
+  </div></div>`}
 function appCard(a,full){const wa=a.whatsapp||{},ai=a.ai||{};const blocked=a.status==="blocked";
  return `<div class="card"><h3><span>${dot(blocked?null:a.running)}${esc(a.name)} ${blocked?'<span class="chip" style="color:var(--bad)">bloqueada</span>':""}</span><span class="muted small">${a.running===null?"sem processo declarado":a.running?"rodando":"parada"}</span></h3>
  <div class="muted small">${esc(a.description||"")}</div>
