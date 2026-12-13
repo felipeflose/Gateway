@@ -48,8 +48,19 @@ Todos os Semideuses aparecem automaticamente em **`GET /v1/panteao`** (campo `se
 
 ## Endpoints (`gateway/semideuses_painel.py`)
 
+### No Gateway (`http://127.0.0.1:3050`)
 - `GET /v1/semideuses` / `GET /v1/admin/semideuses` — lista os Semideuses, métricas globais e milagres recentes.
 - `GET /v1/admin/semideuses/{app}` — histórico de chat, milagres e status ao vivo do Semideus escolhido.
 - `POST /v1/admin/semideuses/{app}/chat` — envia mensagem (`{"mensagem": "..."}`), gera resposta e eventual rascunho SDD pré-auditado.
 - `POST /v1/admin/semideuses/{app}/milagre` — cria o card real no Jira (`{"titulo": "...", "descricao": "..."}`).
 - `POST /v1/admin/semideuses/{app}/limpar-chat` — limpa o histórico do chat daquela app.
+- `GET /v1/meu-semideus` · `/v1/meu-semideus/html` · `POST /v1/meu-semideus/chat` · `/milagre` · `/limpar-chat` — API escopada por app (autenticada via `Bearer <GATEWAY_TOKEN>` da própria aplicação, sem nunca expor `ADMIN_TOKEN`).
+
+### Endpoint `/semideus` direto em cada aplicação
+Todas as aplicações expõem `GET /semideus` (chat HTML) e `/api/semideus`, `/api/semideus/chat`, `/api/semideus/milagre`, `/api/semideus/limpar-chat`:
+
+- **🏹 Quíron (Gateway):** `http://127.0.0.1:3050/semideus` (`gateway/semideuses_painel.py`)
+- **🎵 Orfeu (Falador):** `http://127.0.0.1:8051/semideus` (`~/Falador/backend/semideus_router.py`)
+- **🔭 Perseu (Investigador):** `http://127.0.0.1:8020/semideus` (`~/Investigador/app/semideus_router.py`)
+- **🕸️ Dédalo (Obsidian Graph):** `http://127.0.0.1:8091/semideus` (`~/obsidian_graph_app/semideus_blueprint.py`)
+- **🪽 Pégaso (Pílulas / Instagram):** `http://127.0.0.1:8061/semideus` (`~/Claude Code/Instagram/semideus_endpoint.py`, WSGI stdlib)

@@ -1,12 +1,50 @@
-"""Rotas FastAPI dos Semideuses — chat interativo por projeto e pedido de Milagres (cards SDD no Jira)."""
+"""Rotas FastAPI dos Semideuses — painel admin, API por app (`/v1/meu-semideus`) e endpoint local `/semideus`."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 from . import auth, semideuses
 
 router = APIRouter()
 
+
+def _chamar_chat(app: str, body: dict) -> dict:
+    mensagem = str((body or {}).get("mensagem") or "")
+    try:
+        return semideuses.conversar(app, mensagem)
+    except ValueError as e:
+        code = 404 if "não encontrada" in str(e) else 400
+        raise HTTPException(code, str(e)) from e
+
+
+def _chamar_milagre(app: str, body: dict) -> dict:
+    titulo = str((body or {}).get("titulo") or "")
+    descricao = str((body or {}).get("descricao") or "")
+    try:
+        return semideuses.pedir_milagre(app, titulo, descricao)
+    except ValueError as e:
+        code = 404 if "não encontrada" in str(e) else 400
+        raise HTTPException(code, str(e)) from e
+    except Exception as e:
+        raise HTTPException(502, f"falha ao criar card no Jira: {e}") from e
+
+
+def _chamar_detalhe(app: str) -> dict:
+    try:
+        return semideuses.detalhe_semideus(app)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+def _chamar_limpar(app: str) -> dict:
+    try:
+        return semideuses.limpar_chat(app)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+# ======================= Painel Gateway (Admin / Público) =======================
 
 @router.get("/v1/semideuses")
 def semideuses_publico():
@@ -20,46 +58,82 @@ def semideuses_admin(_: str = Depends(auth.require_admin)):
 
 @router.get("/v1/admin/semideuses/{app}")
 def semideus_detalhe(app: str, _: str = Depends(auth.require_admin)):
-    try:
-        return semideuses.detalhe_semideus(app)
-    except ValueError as e:
-        raise HTTPException(404, str(e)) from e
+    return _chamar_detalhe(app)
 
 
 @router.post("/v1/admin/semideuses/{app}/chat")
-def semideus_chat(
-    app: str,
-    body: dict = Body(...),
-    _: str = Depends(auth.require_admin),
-):
-    mensagem = str((body or {}).get("mensagem") or "")
-    try:
-        return semideuses.conversar(app, mensagem)
-    except ValueError as e:
-        code = 404 if "não encontrada" in str(e) else 400
-        raise HTTPException(code, str(e)) from e
+def semideus_chat(app: str, body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    return _chamar_chat(app, body)
 
 
 @router.post("/v1/admin/semideuses/{app}/milagre")
-def semideus_milagre(
-    app: str,
-    body: dict = Body(...),
-    _: str = Depends(auth.require_admin),
-):
-    titulo = str((body or {}).get("titulo") or "")
-    descricao = str((body or {}).get("descricao") or "")
-    try:
-        return semideuses.pedir_milagre(app, titulo, descricao)
-    except ValueError as e:
-        code = 404 if "não encontrada" in str(e) else 400
-        raise HTTPException(code, str(e)) from e
-    except Exception as e:
-        raise HTTPException(502, f"falha ao criar card no Jira: {e}") from e
+def semideus_milagre(app: str, body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    return _chamar_milagre(app, body)
 
 
 @router.post("/v1/admin/semideuses/{app}/limpar-chat")
 def semideus_limpar_chat(app: str, _: str = Depends(auth.require_admin)):
-    try:
-        return semideuses.limpar_chat(app)
-    except ValueError as e:
-        raise HTTPException(404, str(e)) from e
+    return _chamar_limpar(app)
+
+
+# ======================= API por App (usada pelos endpoints `/semideus` de cada aplicação) =======================
+
+@router.get("/v1/meu-semideus")
+def meu_semideus(a: dict = Depends(auth.require_app)):
+    return _chamar_detalhe(a["name"])
+
+
+@router.get("/v1/meu-semideus/html", response_class=HTMLResponse)
+def meu_semideus_html(
+    api_base: str = Query(default="/api/semideus"),
+    a: dict = Depends(auth.require_app),
+):
+    return HTMLResponse(
+        semideuses.renderizar_pagina_semideus(a["name"], api_base=api_base),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/v1/meu-semideus/chat")
+def meu_semideus_chat(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    return _chamar_chat(a["name"], body)
+
+
+@router.post("/v1/meu-semideus/milagre")
+def meu_semideus_milagre(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    return _chamar_milagre(a["name"], body)
+
+
+@router.post("/v1/meu-semideus/limpar-chat")
+def meu_semideus_limpar_chat(a: dict = Depends(auth.require_app)):
+    return _chamar_limpar(a["name"])
+
+
+# ======================= Endpoint do próprio Gateway (🏹 Quíron) =======================
+
+@router.get("/semideus", response_class=HTMLResponse)
+def gateway_semideus_pagina():
+    return HTMLResponse(
+        semideuses.renderizar_pagina_semideus("gateway", api_base="/api/semideus"),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/api/semideus")
+def gateway_semideus_detalhe():
+    return _chamar_detalhe("gateway")
+
+
+@router.post("/api/semideus/chat")
+def gateway_semideus_chat(body: dict = Body(...)):
+    return _chamar_chat("gateway", body)
+
+
+@router.post("/api/semideus/milagre")
+def gateway_semideus_milagre(body: dict = Body(...)):
+    return _chamar_milagre("gateway", body)
+
+
+@router.post("/api/semideus/limpar-chat")
+def gateway_semideus_limpar():
+    return _chamar_limpar("gateway")

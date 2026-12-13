@@ -628,3 +628,137 @@ def detalhe_semideus(app: str) -> dict[str, Any]:
         "milagres": listar_milagres(app=app, limit=25),
         "ao_vivo": panteao.fila_ao_vivo(CATEGORIA),
     }
+
+
+def renderizar_pagina_semideus(app_name: str, api_base: str = "/api/semideus") -> str:
+    """Gera a página HTML standalone do Semideus para ser servida no `/semideus` de cada aplicação."""
+    info = info_semideus(app_name)
+    base_limpa = "/" + api_base.strip("/") if api_base.strip("/") else "/api/semideus"
+    titulo_pag = f"{info['icone']} {info['nome']} · Semideus ({app_name})"
+    cor = str(info.get("cor") or "#60a5fa")
+    return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{titulo_pag}</title>
+<style>
+:root{{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--muted:#667085;--line:#e4e7ec;--accent:{cor};--ok:#12805c;--warn:#b54708;--bad:#c01048;--chip:#eef2f6}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#0f1115;--card:#171a21;--fg:#e8eaee;--muted:#98a2b3;--line:#2a2f3a;--ok:#34d399;--warn:#fbbf24;--bad:#fb7185;--chip:#222733}}}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}}
+main{{max-width:960px;margin:0 auto;padding:18px}}
+.card{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}}
+.muted{{color:var(--muted)}}.small{{font-size:12px}}
+.chip{{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--chip);font-size:12px;margin:2px 4px 0 0}}
+.row{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}
+button{{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:6px 12px;border-radius:8px;cursor:pointer}}
+button:hover{{border-color:var(--accent)}}button.primary{{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}}
+button.danger{{color:var(--bad);border-color:var(--bad)}}button:disabled{{opacity:.5;cursor:default}}
+input,textarea{{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)}}
+table{{width:100%;border-collapse:collapse;font-size:13px}}th,td{{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}}
+a{{color:var(--accent)}}
+#chatBox{{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-top:10px}}
+#toast{{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:10px;display:none;z-index:9;max-width:90vw}}
+</style>
+</head>
+<body>
+<main id="root"><div class="card"><p class="muted">Invocando {info['icone']} {info['nome']}…</p></div></main>
+<div id="toast"></div>
+<script>
+const API_BASE={json.dumps(base_limpa)};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
+const ago=t=>{{if(!t)return"-";const s=Math.round(Date.now()/1000-t);return s<60?s+"s":s<3600?Math.round(s/60)+"min":s<86400?Math.round(s/3600)+"h":Math.round(s/86400)+"d"}};
+function toast(m){{const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",3600)}}
+async function req(path,opt={{}}){{
+ const r=await fetch(API_BASE+path,{{...opt,headers:{{"Content-Type":"application/json",...(opt.headers||{{}})}}}});
+ let d={{}};try{{d=await r.json()}}catch(e){{}}
+ if(!r.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));
+ return d;
+}}
+async function carregar(){{
+ const root=document.getElementById("root");
+ try{{
+  const d=await req("");
+  const s=d.semideus||{{}};const hist=d.historico||[];const mils=d.milagres||[];const av=d.ao_vivo||{{}};
+  const m=s.metricas||{{}};
+  const corSt={{enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"}};
+  const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
+  root.innerHTML=`<div class="card" style="border-top:4px solid ${{esc(s.cor||'var(--accent)')}}">
+   <div class="row" style="justify-content:space-between">
+    <div>
+     <h2 style="margin:0">${{s.icone||"⚔️"}} ${{esc(s.nome||"Semideus")}} <span class="chip">${{esc(s.app||"")}}</span></h2>
+     <div class="muted small">${{esc(s.epiteto||"")}} · ${{esc(s.dominio||"")}}</div>
+     <div class="small muted" style="margin-top:4px">Épico: <a href="https://feelipflose.atlassian.net/browse/${{esc(s.jira_epic||"")}}" target="_blank" rel="noopener"><b>${{esc(s.jira_epic||"-")}}</b></a> · Testes: <code>${{esc(s.testes||"-")}}</code> · ✨ ${{m.milagres_total??0}} milagres</div>
+    </div>
+    <div class="row">
+     <a href="http://127.0.0.1:3050/#panteao" target="_blank" rel="noopener"><button>⚡ Panteão</button></a>
+     <button onclick="carregar()">↻ Atualizar</button>
+     <button class="danger" onclick="limparChat()">🗑 Limpar chat</button>
+    </div>
+   </div>
+   <details style="margin-top:8px"><summary class="muted small" style="cursor:pointer">📜 Mitologia, filiação &amp; cena na animação</summary>
+    <div class="small muted" style="margin-top:4px"><b>Filiação:</b> ${{esc(s.filiacao||"-")}}<br>${{esc(s.historia||"")}}<br><b>Cena (animação):</b> ${{esc(s.visual_animacao||"")}}</div>
+   </details>
+   ${{(s.exemplos_prece||[]).length?`<div class="row" style="margin-top:8px"><span class="muted small">Ideias rápidas:</span>${{s.exemplos_prece.map(ex=>`<button class="small" onclick="document.getElementById('msg').value=${{esc(JSON.stringify(ex))}};document.getElementById('msg').focus()">${{esc(ex.slice(0,66))}}${{ex.length>66?"…":""}}</button>`).join("")}}</div>`:""}}
+   ${{av.status&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:var(--accent)">⚡ ${{esc(av.mensagem)}}</div>`:""}}
+   <div id="chatBox">
+    ${{hist.length?hist.map((item,idx)=>{{const eu=item.papel==="user";const r=item.rascunho;return `<div style="align-self:${{eu?"flex-end":"flex-start"}};max-width:92%;background:var(--card);border:1px solid ${{eu?"var(--accent)":"var(--line)"}};border-radius:10px;padding:8px 10px">
+     <div class="small muted" style="margin-bottom:4px"><b>${{eu?"👤 Felipe":(s.icone||"⚔️")+" "+esc(s.nome||"Semideus")}}</b> · ${{ago(item.criado_em)}}${{item.modelo?` · <span class="chip">${{esc(item.modelo)}}</span>`:""}}</div>
+     <div style="white-space:pre-wrap">${{esc(item.conteudo)}}</div>
+     ${{r?`<div style="margin-top:8px;padding:8px;border:1px dashed var(--accent);border-radius:8px;background:var(--bg)">
+      <div class="row" style="justify-content:space-between"><b>📜 Rascunho de Milagre (Card SDD)</b>
+      <span class="chip" style="color:${{corNota(r.nota_odisseu||0)}}">🧭 Odisseu: ${{r.nota_odisseu??0}}/100 ${{r.pronto_odisseu?"✓ pronto":"⚠ ajustar"}}</span></div>
+      ${{(r.problemas||[]).length?`<div class="small" style="color:var(--warn);margin:4px 0">Avisos: ${{r.problemas.map(esc).join(" · ")}}</div>`:""}}
+      <div style="margin-top:6px"><label class="small muted">Título</label><input id="tit_${{idx}}" style="width:100%;margin-top:2px" value="${{esc(r.titulo)}}"></div>
+      <div style="margin-top:6px"><label class="small muted">Descrição SDD</label><textarea id="desc_${{idx}}" rows="9" style="width:100%;margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:12px">${{esc(r.descricao)}}</textarea></div>
+      <div class="row" style="margin-top:8px"><button class="primary" onclick="pedirMilagre(${{idx}})">✨ Pedir Milagre (Criar Card no Jira)</button></div>
+     </div>`:""}}
+    </div>`}}).join(""):`<div class="muted small">Conte sua ideia abaixo — mesmo vaga — que ${{esc(s.nome||"o Semideus")}} transforma em um card SDD pronto para o 🧭 Odisseu e a Esteira SDLC.</div>`}}
+   </div>
+   <div class="row" style="margin-top:10px;align-items:flex-end">
+    <textarea id="msg" rows="2" style="flex:1;min-width:240px" placeholder="Descreva o que você quer melhorar aqui… (Ctrl+Enter para enviar)" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){{event.preventDefault();enviarChat()}}"></textarea>
+    <button id="sendBtn" class="primary" onclick="enviarChat()">Enviar prece →</button>
+   </div>
+   <div id="st" class="small muted" style="margin-top:4px"></div>
+  </div>
+  <div class="card">
+   <h3 style="margin:0 0 8px">✨ Milagres Pedidos (${{mils.length}}) <span class="muted small">sincronizado com a Esteira SDLC</span></h3>
+   <table><tr><th>Card</th><th>Título</th><th>Odisseu</th><th>Status</th><th>Atualizado</th></tr>
+   ${{mils.map(x=>`<tr><td><a href="${{esc(x.url_jira)}}" target="_blank" rel="noopener"><b>${{esc(x.card_key)}}</b></a></td><td class="small">${{esc(x.titulo)}}</td><td><span class="chip" style="color:${{corNota(x.nota_odisseu||0)}}">${{x.nota_odisseu??0}}/100</span></td><td><span class="chip" style="color:${{corSt[x.status]||"var(--muted)"}}">${{esc(x.status)}}</span></td><td class="small">${{ago(x.atualizado_em)}}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhum milagre criado ainda.</td></tr>'}}
+   </table>
+  </div>`;
+  const box=document.getElementById("chatBox");if(box)box.scrollTop=box.scrollHeight;
+ }}catch(e){{
+  root.innerHTML=`<div class="card"><h3 style="margin:0 0 6px">⚠️ Não foi possível conectar ao Semideus</h3><p class="small" style="color:var(--bad)">${{esc(e.message)}}</p><button onclick="carregar()">Tentar novamente</button></div>`;
+ }}
+}}
+async function enviarChat(){{
+ const inp=document.getElementById("msg"),btn=document.getElementById("sendBtn"),st=document.getElementById("st");
+ const txt=(inp&&inp.value||"").trim();if(!txt){{toast("Escreva sua ideia primeiro.");return}}
+ btn.disabled=true;inp.disabled=true;st.textContent="⚡ Consultando LLM local pela fila de IA do Gateway (prioridade P1)…";
+ try{{
+  const r=await req("/chat",{{method:"POST",body:JSON.stringify({{mensagem:txt}})}});
+  toast(r.ok?(r.rascunho?"Rascunho de card pronto!":"Resposta recebida"):"Erro: "+(r.error||"falhou"));
+  await carregar();
+ }}catch(e){{toast("Erro: "+e.message);btn.disabled=false;inp.disabled=false;st.textContent="Erro: "+e.message}}
+}}
+async function pedirMilagre(idx){{
+ const tit=(document.getElementById("tit_"+idx)?.value||"").trim();
+ const desc=(document.getElementById("desc_"+idx)?.value||"").trim();
+ if(!tit||!desc){{toast("Preencha título e descrição.");return}}
+ if(!confirm("Criar o card '"+tit+"' no Jira agora?"))return;
+ try{{
+  const r=await req("/milagre",{{method:"POST",body:JSON.stringify({{titulo:tit,descricao:desc}})}});
+  toast("✨ Milagre criado: "+r.card_key+" (Odisseu "+r.nota_odisseu+"/100)");
+  await carregar();
+ }}catch(e){{toast("Falhou: "+e.message)}}
+}}
+async function limparChat(){{
+ if(!confirm("Apagar o histórico deste chat?"))return;
+ try{{await req("/limpar-chat",{{method:"POST"}});toast("Chat limpo");await carregar()}}catch(e){{toast("Erro: "+e.message)}}
+}}
+carregar();
+</script>
+</body>
+</html>"""
+

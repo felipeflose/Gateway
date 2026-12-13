@@ -188,3 +188,45 @@ def test_api_semideuses_panteao_e_aba_html(tmp_path, monkeypatch):
     assert "async semideuses(v){" in html
     assert "/v1/admin/semideuses" in html
     assert "semideusEnviarMilagre" in html
+
+
+def test_api_meu_semideus_por_app_e_endpoint_gateway(tmp_path, monkeypatch):
+    from gateway import registry
+    repo = tmp_path / "falador"
+    repo.mkdir()
+    (repo / "core.py").write_text("x = 1\n", encoding="utf-8")
+    _, app_token = registry.register({
+        "name": "falador",
+        "description": "Falador",
+        "owner": "felipe",
+        "jira_epic": "KAN-122",
+        "sdlc": {"pasta": str(repo), "testes": "pytest -q"},
+    })
+    _registrar_app_sdlc(tmp_path, "gateway", "KAN-1", status="sistema")
+    monkeypatch.setattr(semideuses.panteao, "pedir_llm", lambda *a, **kw: {
+        "ok": True, "model": "qwen2.5-coder:14b", "task_id": "t2",
+        "response": json.dumps({"resposta": "Olá do Orfeu!", "pronto_para_card": False}),
+    })
+
+    c = TestClient(main.app)
+    app_hdr = {"Authorization": f"Bearer {app_token}"}
+
+    # Sem token -> 401
+    assert c.get("/v1/meu-semideus").status_code == 401
+    # Com token da app -> acessa SOMENTE seu próprio Semideus
+    r_me = c.get("/v1/meu-semideus", headers=app_hdr)
+    assert r_me.status_code == 200
+    assert r_me.json()["semideus"]["nome"] == "Orfeu"
+
+    r_html = c.get("/v1/meu-semideus/html", headers=app_hdr)
+    assert r_html.status_code == 200
+    assert "Orfeu" in r_html.text
+
+    r_chat = c.post("/v1/meu-semideus/chat", headers=app_hdr, json={"mensagem": "oi Orfeu"})
+    assert r_chat.status_code == 200
+    assert r_chat.json()["semideus"] == "Orfeu"
+
+    # Endpoint próprio do Gateway (Quíron)
+    assert c.get("/semideus").status_code == 200
+    assert "Quíron" in c.get("/semideus").text
+    assert c.get("/api/semideus").json()["semideus"]["nome"] == "Quíron"
