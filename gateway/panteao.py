@@ -389,7 +389,7 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 def estado_completo_panteao() -> dict:
     """Snapshot unificado de TODOS os 7 Guardiões N1 + 7 Parceiros N2 (para o painel e a grande animação)."""
-    from . import cerbero, egide, hermes, hestia, odisseu, prometeu
+    from . import cerbero, egide, hermes, hestia, odisseu, prometeu, semideuses
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -462,12 +462,18 @@ def estado_completo_panteao() -> dict:
     tot_n2_ok = sum(1 for x in todas_del if x.get("status") == "concluida")
     tot_n2_pend = sum(1 for x in todas_del if x.get("status") in ("pendente", "em_andamento"))
 
+    semideuses_lista = semideuses.listar_semideuses()
+    semideuses_met = semideuses.metricas_controle()
+
     return {
         "timestamp": time.time(),
         "agentes": agentes,
+        "semideuses": semideuses_lista,
         "delegacoes": todas_del,
         "resumo_global": {
             "total_agentes": len(agentes),
+            "total_semideuses": len(semideuses_lista),
+            "milagres_total": semideuses_met["milagres_total"],
             "ativos": sum(1 for a in agentes if not a["pausado"]),
             "delegacoes_pendentes": tot_n2_pend,
             "delegacoes_concluidas": tot_n2_ok,

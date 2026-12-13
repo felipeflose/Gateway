@@ -25,10 +25,13 @@ O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login pa
 6. **Estrada Alada (⚡ Hermes ↔ ☀️ Apolo):** caduceu ciano com asas ligando WhatsApp, Webhooks e Falador 8051; halo solar de Apolo restaura canais silenciosos.
 7. **Forja do Fogo Cognitivo (🔥 Prometeu ↔ 🧠 Métis):** tocha vermelha alimentando cristais `3B / 7B / 14B` numa balança sob a constelação pensante de Métis.
 
+## Os 5 Semideuses (Projetos Locais)
+Os projetos do Mac (**🎵 Orfeu** / `falador`, **🔭 Perseu** / `investigador`, **🪽 Pégaso** / `pilulas`, **🕸️ Dédalo** / `obsidian-graph` e **🏹 Quíron** / `gateway`) atuam como **Semideuses**: cada um tem um assistente de chat na aba **⚔️ Semideuses** que usa a fila de IA (P1), pré-audita o rascunho no 🧭 Odisseu e cria o card real (**Milagre**) no Jira. Detalhes completos em [SEMIDEUSES.md](SEMIDEUSES.md).
+
 ## Documentos Individuais
-- [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md)
+- [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
 
 ## Endpoints Unificados (`gateway/panteao_painel.py`)
-- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 7 pares + delegações globais.
+- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 7 pares + 5 Semideuses + delegações globais.
 - `GET /v1/panteao/{agente}` — detalhe completo de um guardião específico.
 - `POST /v1/admin/panteao/{agente}/rodar` | `/diagnosticar` | `/pausar` | `/retomar`.

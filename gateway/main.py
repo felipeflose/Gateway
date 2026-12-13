@@ -32,6 +32,7 @@ from .atlas_painel import router as _atlas_router; app.include_router(_atlas_rou
 from .cerbero_painel import router as _cerbero_router; app.include_router(_cerbero_router)
 from .odisseu_painel import router as _odisseu_router; app.include_router(_odisseu_router)
 from .panteao_painel import router as _panteao_router; app.include_router(_panteao_router)
+from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
 STARTED = time.time()
 
 

@@ -293,6 +293,17 @@ def exportar_prometheus() -> str:
                     linhas.append(f'{ag}_{k} {mp[k]}')
     except Exception:
         pass
+
+    # Métricas de controle dos Semideuses (chat + milagres criados no Jira)
+    try:
+        from . import semideuses
+        ms = semideuses.metricas_controle()
+        for k in ("milagres_total", "enviados_jira", "em_esteira", "concluidos", "falhou",
+                  "nota_odisseu_media", "aprovados_odisseu_pct", "concluidos_esteira_pct", "conversas_total"):
+            if ms.get(k) is not None:
+                linhas.append(f'semideuses_{k} {ms[k]}')
+    except Exception:
+        pass
     
     # Por app
     for app, data in m["por_app"].items():

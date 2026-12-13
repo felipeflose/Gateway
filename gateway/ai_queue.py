@@ -287,7 +287,7 @@ class AIQueue:
                         "WHERE t.status IN ('queued', 'running') ORDER BY t.created_at")
         voltaram, perdidas, descartadas_internas = 0, [], []
         for r in rows:
-            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu"):
+            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "semideus"):
                 descartadas_internas.append(r["task_id"])
                 continue
             if not r.get("payload"):

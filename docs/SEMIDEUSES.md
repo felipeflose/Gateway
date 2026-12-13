@@ -1,0 +1,55 @@
+# ⚔️ Os Semideuses — Assistentes dos Projetos Locais
+
+> Na mitologia do Gateway, os **7 Guardiões N1 ↔ 7 Parceiros N2** governam o Olimpo (infraestrutura, fila de IA, segurança e esteira SDLC). Os projetos reais do Mac do Felipe são os **Semideuses**: heróis que vivem no mundo mortal do código, ouvem ideias — mesmo vagas — em um chat interativo e transformam cada desejo em um **Milagre** (card SDD completo no Jira).
+
+## Os 5 Semideuses
+
+| Semideus | App / Projeto | Épico Jira | Filiação Mitológica | Domínio | Cor |
+|---|---|---|---|---|---|
+| **🎵 Orfeu** | `falador` (`~/Falador`) | `KAN-122` | Filho de Apolo e da musa Calíope | Roteiros por LLM, voz neural, lip-sync, Copa de modelos e Remotion | `#ec4899` |
+| **🔭 Perseu** | `investigador` (`~/Investigador`) | `KAN-24` | Filho de Zeus e Dânae | Pesquisa estruturada, coleta de fontes, cruzamento e síntese | `#6366f1` |
+| **🪽 Pégaso** | `pilulas` (`~/Claude Code/Instagram`) | `KAN-1529` | Nascido de Poseidon e das águas do Hélicon | Pílulas de conteúdo, roteiros curtos, grade editorial e Instagram | `#f43f5e` |
+| **🕸️ Dédalo** | `obsidian-graph` (`~/obsidian_graph_app`) | `KAN-108` | Descendente de Hefesto e da linhagem de Atenas | Grafo de conhecimento, conexões Obsidian e busca semântica | `#14b8a6` |
+| **🏹 Quíron** | `gateway` (`~/Gateway`) | `KAN-1` | Filho de Cronos e da oceânide Filira | Plataforma Gateway, fila de IA, WhatsApp, catálogo e Panteão | `#eab308` |
+
+> Qualquer nova app registrada no Gateway com bloco `sdlc` no `gateway.app.json` ganha automaticamente um Semideus padrão e aparece na aba **⚔️ Semideuses**.
+
+## Fluxo Completo (da Prece à Entrega)
+
+```
+👤 Felipe (chat na aba ⚔️ Semideuses)
+   ↓  ideia vaga ou específica
+⚔️ Semideus do Projeto (LLM local via Fila de IA · prioridade P1 · lê arquivos reais + AGENTS.md/README.md)
+   ↓  rascunho SDD + pré-auditoria imediata em odisseu.auditar_card() (nota 0–100)
+✨ Botão "Pedir Milagre (Criar Card no Jira)"
+   ↓  cria card real no épico do projeto com labels [app, "sdlc", "pronto-para-ia"]
+🧭 Odisseu (P2) → Esteira SDLC → 🏛️ Atlas (P0) ↔ ⚖️ Têmis (N2)
+   ↑  protegidos por 🐺 Cérbero (fila/RAM), 🏺 Héstia, 🛡️ Égide, ⚡ Hermes e 🔥 Prometeu
+```
+
+## Roteiro Visual para a Grande Animação
+
+Todos os Semideuses aparecem automaticamente em **`GET /v1/panteao`** (campo `semideuses`) e em **`GET /v1/semideuses`**, com cor, história e `visual_animacao`:
+
+1. **🎵 Orfeu (`falador`):** lira luminosa rosa-dourada emitindo ondas sonoras que viram cenas de vídeo e legendas; ao pedir um milagre, uma nota dourada sobe até a bússola de Odisseu.
+2. **🔭 Perseu (`investigador`):** luneta índigo e escudo espelhado refletindo evidências conectadas; ao pedir um milagre, um pergaminho selado voa ao Olimpo.
+3. **🪽 Pégaso (`pilulas`):** asas carmim espalhando cápsulas luminosas de conteúdo; ao pedir um milagre, dispara uma centelha alada até o Jira.
+4. **🕸️ Dédalo (`obsidian-graph`):** teia turquesa 3D com nós de notas pulsando como estrelas; ao pedir um milagre, um fio dourado sobe até o altar do Jira.
+5. **🏹 Quíron (`gateway`):** arco dourado e mapa estelar ligando todos os projetos ao templo central; ao pedir um milagre, uma flecha dourada acende um novo card na esteira.
+
+## Persistência, Segurança e Métricas
+
+- **Banco PostgreSQL (`gateway_db`):**
+  - `semideuses_chat` (FKs: `app → apps(name)`, `modelo → modelos(nome)`): histórico de conversas e rascunhos SDD por projeto.
+  - `semideuses_milagres` (FK: `app → apps(name)`): registro de cada card criado no Jira, nota prévia do Odisseu e status sincronizado com `sdlc_execucoes` (`enviado_jira` → `em_esteira` → `concluido` / `falhou`).
+- **Fila de IA:** todas as respostas do chat usam exclusivamente `panteao.pedir_llm("semideus", ..., prioridade=1)` — nunca chamam o Ollama diretamente.
+- **Métricas de controle (JSON + Prometheus):**
+  - `semideuses_milagres_total`, `semideuses_nota_odisseu_media`, `semideuses_aprovados_odisseu_pct`, `semideuses_concluidos_esteira_pct`, `semideuses_conversas_total`.
+
+## Endpoints (`gateway/semideuses_painel.py`)
+
+- `GET /v1/semideuses` / `GET /v1/admin/semideuses` — lista os Semideuses, métricas globais e milagres recentes.
+- `GET /v1/admin/semideuses/{app}` — histórico de chat, milagres e status ao vivo do Semideus escolhido.
+- `POST /v1/admin/semideuses/{app}/chat` — envia mensagem (`{"mensagem": "..."}`), gera resposta e eventual rascunho SDD pré-auditado.
+- `POST /v1/admin/semideuses/{app}/milagre` — cria o card real no Jira (`{"titulo": "...", "descricao": "..."}`).
+- `POST /v1/admin/semideuses/{app}/limpar-chat` — limpa o histórico do chat daquela app.

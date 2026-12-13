@@ -256,6 +256,31 @@ CREATE TABLE IF NOT EXISTS panteao_acoes (
     atualizado_em REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_panteao_agente ON panteao_acoes(agente, atualizado_em);
+CREATE TABLE IF NOT EXISTS semideuses_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app TEXT NOT NULL,
+    semideus TEXT NOT NULL,
+    papel TEXT NOT NULL,           -- user | assistant
+    conteudo TEXT NOT NULL,
+    rascunho_json TEXT,
+    modelo TEXT,
+    task_id TEXT,
+    criado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_semi_chat_app ON semideuses_chat(app, id);
+CREATE TABLE IF NOT EXISTS semideuses_milagres (
+    milagre_id TEXT PRIMARY KEY,
+    app TEXT NOT NULL,
+    semideus TEXT NOT NULL,
+    card_key TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL,
+    nota_odisseu INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,          -- enviado_jira | em_esteira | concluido | falhou
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_semi_milagres_app ON semideuses_milagres(app, atualizado_em);
 """
 
 
@@ -269,7 +294,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "wa_outbox": ["envio_id"], "ai_task_io": ["task_id"], "claude_conversas": ["chave"],
        "modelos": ["nome"], "claude_sessoes": ["sessao"], "disco_guardados": ["id"], "modelo_reservas": ["id"],
        "atlas_ocorrencias": ["erro_id"], "atlas_delegacoes": ["delegacao_id"],
-       "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"]}
+       "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"],
+       "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -301,6 +327,9 @@ FKS = [
     ("odisseu_cards", "modelo", "modelos", "nome", None),
     ("panteao_acoes", "app", "apps", "name", None),
     ("panteao_acoes", "modelo", "modelos", "nome", None),
+    ("semideuses_chat", "app", "apps", "name", None),
+    ("semideuses_chat", "modelo", "modelos", "nome", None),
+    ("semideuses_milagres", "app", "apps", "name", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
