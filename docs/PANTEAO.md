@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | **🐺 Cérbero** | Fila de IA, RAM 16 GB e Zumbis | P0 | **👑 Hades** | Cérbero vigia os portões do Submundo; Hades reordena as leis das profundezas quando o reino trava. | `#f97316` |
 | **🧭 Odisseu** | Entrada / Cards do Jira (SDLC) | P2 | **🦉 Atena** | Atena é a mentora direta de Odisseu na *Odisseia*, guiando-o quando o enigma do card é ambíguo. | `#38bdf8` |
-| **🏛️ Atlas** | Execução da Esteira SDLC & DORA | P0 | **🦁 Héracles** | No 11º Trabalho, Héracles tomou o céu dos ombros de Atlas — assume os grandes consertos estruturais. | `#34d399` |
+| **🏛️ Atlas** | Execução da Esteira SDLC & DORA | P0 | **⚖️ Têmis** | Titânide primordial da Ordem e das Leis; quando um contrato estrutural da esteira se rompe, Têmis restabelece a ordem. | `#34d399` |
 | **🏺 Héstia** | Disco (SSD), PostgreSQL & Backups | P3 | **⚒️ Hefesto** | Héstia mantém a chama sagrada do lar; Hefesto reforja as fundações físicas quando racham. | `#f59e0b` |
 | **🛡️ Égide** | Segurança DevSecOps, SBOM & Portas | P3 | **⚡ Zeus** | A Égide é o escudo invencível de Zeus; ela apara os golpes diários e Zeus responde com o raio corretivo. | `#a855f7` |
 | **⚡ Hermes** | WhatsApp, Webhooks & Saúde das Apps | P3 | **☀️ Apolo** | Irmãos olímpicos: Hermes leva as mensagens; quando o canal cala, Apolo traz clareza e restaura o sinal. | `#06b6d4` |
@@ -19,7 +19,7 @@ O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login pa
 
 1. **Portão da Fila (🐺 Cérbero ↔ 👑 Hades):** portão de ferro negro com brasas laranja; Cérbero de três cabeças (Fila · RAM · Zumbis) acorda quando há pressão ou zumbi; coroa sombria de Hades emerge ao receber delegação.
 2. **Mesa das Cartas do Jira (🧭 Odisseu ↔ 🦉 Atena):** cartas náuticas azuis e bússola dourada; pergaminhos do Jira sendo auditados e reescritos; coruja luminosa de Atena pousa quando o card precisa de estratégia N2.
-3. **Abóbada da Esteira (🏛️ Atlas ↔ 🦁 Héracles):** colunas de mármore esmeralda sustentando a esfera de engrenagens SDLC + placar DORA; leão dourado de Héracles assume o peso nos consertos pesados.
+3. **Abóbada da Esteira (🏛️ Atlas ↔ ⚖️ Têmis):** colunas de mármore esmeralda sustentando a esfera de engrenagens SDLC + placar DORA; a balança dourada de Têmis desce para restabelecer as leis quando há delegação estrutural.
 4. **Lareira dos Dados (🏺 Héstia ↔ ⚒️ Hefesto):** pira de bronze com chama âmbar ao lado de ânforas do SSD e PostgreSQL; faíscas da bigorna de Hefesto acendem sob pressão de disco/banco.
 5. **Torre do Escudo (🛡️ Égide ↔ ⚡ Zeus):** escudo púrpura girando radar de segurança (`bandit`, `detect-secrets`, SBOM); relâmpagos de Zeus caem quando há vulnerabilidade crítica.
 6. **Estrada Alada (⚡ Hermes ↔ ☀️ Apolo):** caduceu ciano com asas ligando WhatsApp, Webhooks e Falador 8051; halo solar de Apolo restaura canais silenciosos.

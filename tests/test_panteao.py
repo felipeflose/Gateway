@@ -16,7 +16,7 @@ def test_catalogo_panteao_tem_7_pares_com_contexto_historico():
     assert pares == {
         "cerbero": "Hades",
         "odisseu": "Atena",
-        "atlas": "Héracles",
+        "atlas": "Têmis",
         "hestia": "Hefesto",
         "egide": "Zeus",
         "hermes": "Apolo",

@@ -70,17 +70,18 @@ PANTEAO: dict[str, dict[str, Any]] = {
         "dominio": "Esteira SDLC, Diagnóstico de Erros e Métricas DORA",
         "prioridade": 0,
         "cor": "#34d399",
-        "n2_id": "heracles",
-        "n2_nome": "Héracles",
-        "n2_icone": "🦁",
-        "n2_epiteto": "O Herói dos Grandes Consertos",
-        "relacao_n2": "No 11º Trabalho, Héracles tomou a abóbada celeste dos ombros de Atlas por um momento. Quando um erro estrutural ameaça vergar a esteira, Atlas passa o peso para Héracles resolver.",
+        "n2_id": "temis",
+        "n2_nome": "Têmis",
+        "n2_icone": "⚖️",
+        "n2_epiteto": "Titânide da Ordem, da Justiça e das Leis",
+        "relacao_n2": "Têmis é a Titânide primordial da Ordem Divina e das Leis imutáveis. Atlas sustenta o peso diário da esteira; quando um contrato arquitetural ou lei estrutural se rompe, Têmis intervém para restabelecer a ordem.",
         "historia": (
-            "Titã condenado por Zeus a sustentar a abóbada dos céus sobre os ombros para impedir que céu e terra "
-            "colapsassem. No Gateway, Atlas sustenta a Esteira SDLC com prioridade máxima (P0): absorve cada falha "
-            "de build, teste ou segurança, aplica autocura, ensina os modelos locais e registra a evolução DORA."
+            "Titã condenado a sustentar a abóbada dos céus sobre os ombros para impedir o colapso cósmico. "
+            "No Gateway, Atlas sustenta a Esteira SDLC com prioridade máxima (P0), absorvendo cada falha "
+            "de build, teste ou segurança e medindo DORA — e recorre à sua igual primordial Têmis, guardiã "
+            "das leis eternas, sempre que as regras estruturais da esteira precisam ser refeitas."
         ),
-        "visual_animacao": "Colunas de mármore esmeralda e esfera celeste com engrenagens da esteira girando sobre os ombros de Atlas; leão dourado de Héracles surgindo ao receber delegações.",
+        "visual_animacao": "Colunas de mármore esmeralda e esfera celeste com engrenagens da esteira girando sobre os ombros de Atlas; a balança dourada de Têmis desce dos céus quando há delegação estrutural.",
     },
     "hestia": {
         "id": "hestia",

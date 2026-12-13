@@ -1,7 +1,7 @@
 # Atlas — Guardião Autônomo da Esteira SDLC
 
-- **Parceiro N2:** **🦁 Héracles** *(O Herói dos Grandes Consertos)* · **Ver:** [PANTEAO.md](PANTEAO.md)
-- **Contexto histórico:** Titã que sustenta a abóbada celeste sobre os ombros; no 11º Trabalho, **Héracles** tomou o céu de Atlas para destravar o impasse — aqui, Héracles assume as delegações estruturais da esteira na rotina diária.
+- **Parceira N2:** **⚖️ Têmis** *(Titânide da Ordem, da Justiça e das Leis)* · **Ver:** [PANTEAO.md](PANTEAO.md)
+- **Contexto histórico:** Titã que sustenta a abóbada celeste sobre os ombros; quando as leis e contratos estruturais da esteira precisam ser refeitos, Atlas recorre à sua igual primordial **Têmis**, guardiã da ordem cósmica.
 
 > Agente residente no Gateway (`gateway/atlas.py`) que usa LLM local pela **fila oficial de IA com prioridade máxima (`P0`)** para sustentar a esteira SDLC, tratar erros automaticamente e propor melhorias contínuas.
 
