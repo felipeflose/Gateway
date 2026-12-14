@@ -235,3 +235,47 @@ def test_demeter_bancos_autocura_delegacao_persefone_e_rotas(tmp_path, monkeypat
     # Olimpo roteia pedido de bancos para 🌿 Deméter
     r_dm = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "auditar bancos de dados postgres", "canal": "openbot"})
     assert r_dm.status_code == 200 and r_dm.json()["acao"] == "rodar_guardiao" and r_dm.json()["destino"] == "demeter"
+
+
+def test_log_central_middleware_http_filtros_e_post_audit_log():
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+
+    # 1. Middleware HTTP grava 404 e 401 automaticamente em audit_events (module='http')
+    assert cl.get("/rota-inexistente-teste").status_code == 404
+    assert cl.get("/v1/admin/panteao").status_code == 401
+
+    # 2. Endpoint POST /v1/audit/log aceita log externo e salva no log central
+    r_log = cl.post(
+        "/v1/audit/log",
+        headers=hdr,
+        json={"module": "falador", "action": "render_falhou", "status": "failed", "target": "short_123", "error": "timeout remotion", "latency_ms": 420},
+    )
+    assert r_log.status_code == 200 and r_log.json()["ok"] is True
+
+    # 3. Ruído de catalog.om_write pode ser filtrado quando desejado
+    from gateway import audit
+    audit.record("catalog", "om_write", status="ok", target="table_x")
+
+    r_all = cl.get("/v1/audit?limit=100", headers=hdr)
+    assert r_all.status_code == 200
+    body = r_all.json()
+    assert body["resumo_24h"] is not None
+    mods = {e["module"] for e in body["events"]}
+    assert "http" in mods and "falador" in mods and "catalog" in mods
+
+    # 4. Filtro status=erro agrupa erro, error e failed; q= busca por texto; ocultar_ruido esconde catalog.om_write
+    r_err = cl.get("/v1/audit?status=erro&q=remotion", headers=hdr)
+    assert r_err.status_code == 200 and len(r_err.json()["events"]) >= 1
+    assert r_err.json()["events"][0]["action"] == "render_falhou"
+
+    r_clean = cl.get("/v1/audit?ocultar_ruido=true&limit=100", headers=hdr)
+    assert not any(e["module"] == "catalog" and e["action"] == "om_write" for e in r_clean.json()["events"])
+
+    # 5. Nêmesis contabiliza 'failed' e retorna por_modulo + ultimos_erros
+    sn = nemesis.coletar_saude()
+    assert sn["erros_24h"] >= 2
+    assert sn["negados_24h"] >= 1
+    assert sn["middleware_http_ativo"] is True
+    assert len(sn["por_modulo"]) >= 2
+    assert len(sn["ultimos_erros"]) >= 1

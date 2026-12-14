@@ -35,7 +35,9 @@ def record(module: str, action: str, *, app: Optional[str] = None, direction: Op
 
 
 def list_events(app: Optional[str] = None, module: Optional[str] = None, target: Optional[str] = None,
-                since: Optional[float] = None, limit: int = 100) -> list[dict]:
+                since: Optional[float] = None, limit: int = 100, *,
+                status: Optional[str] = None, q: Optional[str] = None,
+                ocultar_ruido: bool = False) -> list[dict]:
     where, params = [], []
     for col, val in (("app", app), ("module", module), ("target", target)):
         if val:
@@ -44,12 +46,73 @@ def list_events(app: Optional[str] = None, module: Optional[str] = None, target:
     if since:
         where.append("ts>=?")
         params.append(since)
+    if status:
+        st = status.strip().lower()
+        if st in ("erro", "error", "erros", "falha"):
+            where.append("status IN ('erro','error','failed')")
+        elif st == "ok":
+            where.append("status IN ('ok','completed')")
+        else:
+            where.append("status=?")
+            params.append(st)
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
+        where.append("(LOWER(COALESCE(module,'')) LIKE ? OR LOWER(COALESCE(app,'')) LIKE ? "
+                     "OR LOWER(COALESCE(action,'')) LIKE ? OR LOWER(COALESCE(target,'')) LIKE ? "
+                     "OR LOWER(COALESCE(kind,'')) LIKE ? OR LOWER(COALESCE(error,'')) LIKE ?)")
+        params.extend([like] * 6)
+    if ocultar_ruido:
+        where.append("NOT (module='catalog' AND action='om_write' AND status='ok')")
     sql = "SELECT * FROM audit_events"
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY id DESC LIMIT ?"
     params.append(max(1, min(int(limit), 2000)))
     return db.query(sql, params)
+
+
+def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
+    """Resumo agregado da trilha de auditoria nas últimas N horas (para Auditoria e Nêmesis)."""
+    now = time.time() if agora is None else float(agora)
+    corte = now - max(1, int(horas)) * 3600
+    rows = db.query("SELECT status, COUNT(*) n, AVG(latency_ms) lat FROM audit_events WHERE ts >= ? GROUP BY status", (corte,))
+    por_st = {str(r["status"]): int(r["n"] or 0) for r in rows}
+    total = sum(por_st.values())
+    erros = por_st.get("erro", 0) + por_st.get("error", 0) + por_st.get("failed", 0)
+    negados = por_st.get("denied", 0)
+    ok_n = por_st.get("ok", 0) + por_st.get("completed", 0)
+    lats = [float(r["lat"]) for r in rows if r.get("lat") is not None]
+    lat_ms = round(sum(lats) / len(lats), 1) if lats else 0.0
+    por_mod = db.query(
+        "SELECT module, COUNT(*) n, "
+        "SUM(CASE WHEN status IN ('erro','error','failed') THEN 1 ELSE 0 END) AS erros, "
+        "SUM(CASE WHEN status='denied' THEN 1 ELSE 0 END) AS negados "
+        "FROM audit_events WHERE ts >= ? GROUP BY module ORDER BY n DESC LIMIT 15",
+        (corte,),
+    )
+    top_erros = db.query(
+        "SELECT module, action, status, COUNT(*) n FROM audit_events "
+        "WHERE ts >= ? AND status IN ('erro','error','failed','denied') "
+        "GROUP BY module, action, status ORDER BY n DESC LIMIT 10",
+        (corte,),
+    )
+    ultimos_erros = db.query(
+        "SELECT ts, module, app, action, target, status, error, latency_ms FROM audit_events "
+        "WHERE ts >= ? AND status IN ('erro','error','failed','denied') ORDER BY id DESC LIMIT 15",
+        (corte,),
+    )
+    return {
+        "horas": int(horas),
+        "total": total,
+        "ok": ok_n,
+        "erros": erros,
+        "negados": negados,
+        "taxa_erro_pct": round(erros / total * 100, 1) if total else 0.0,
+        "latencia_media_ms": lat_ms,
+        "por_modulo": por_mod,
+        "top_erros": top_erros,
+        "ultimos_erros": ultimos_erros,
+    }
 
 
 def purge_old() -> int:

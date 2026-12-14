@@ -28,36 +28,25 @@ _worker: threading.Thread | None = None
 
 
 def coletar_saude(agora: float | None = None) -> dict:
-    """Analisa os eventos de auditoria das últimas 24h e eventos vencidos para expurgo."""
+    """Analisa os eventos de auditoria das últimas 24h (incluindo failed/http/apps) e eventos vencidos."""
     now = time.time() if agora is None else float(agora)
-    corte_24h = now - 86400
     corte_exp = now - RETENCAO_DIAS * 86400
-
-    rows = db.query("SELECT status, COUNT(*) n, AVG(latency_ms) lat FROM audit_events WHERE ts >= ? GROUP BY status", (corte_24h,))
-    por_st = {str(r["status"]): int(r["n"] or 0) for r in rows}
-    total_24h = sum(por_st.values())
-    erros_24h = por_st.get("erro", 0) + por_st.get("error", 0)
-    negados_24h = por_st.get("denied", 0)
-    taxa_erro = round(erros_24h / total_24h * 100, 1) if total_24h else 0.0
-    lats = [float(r["lat"]) for r in rows if r.get("lat") is not None]
-    lat_ms = round(sum(lats) / len(lats), 1) if lats else 0.0
-
+    res = audit.resumo_janela(horas=24, agora=now)
     exp_row = db.one("SELECT COUNT(*) AS n FROM audit_events WHERE ts < ?", (corte_exp,))
     expirados = int((exp_row or {}).get("n") or 0)
-
-    top_erros = db.query(
-        "SELECT module, action, COUNT(*) n FROM audit_events WHERE ts >= ? AND status IN ('erro','error') "
-        "GROUP BY module, action ORDER BY n DESC LIMIT 5",
-        (corte_24h,),
-    )
     return {
-        "total_24h": total_24h,
-        "erros_24h": erros_24h,
-        "negados_24h": negados_24h,
-        "taxa_erro_24h_pct": taxa_erro,
-        "latencia_media_ms": lat_ms,
+        "total_24h": res["total"],
+        "ok_24h": res["ok"],
+        "erros_24h": res["erros"],
+        "negados_24h": res["negados"],
+        "taxa_erro_24h_pct": res["taxa_erro_pct"],
+        "latencia_media_ms": res["latencia_media_ms"],
         "expirados_30d": expirados,
-        "top_erros": top_erros,
+        "por_modulo": res["por_modulo"],
+        "top_erros": res["top_erros"],
+        "ultimos_erros": res["ultimos_erros"],
+        "modulos_ativos_24h": len(res["por_modulo"]),
+        "middleware_http_ativo": True,
         "quando": now,
     }
 

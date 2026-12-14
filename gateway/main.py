@@ -41,6 +41,36 @@ def _q() -> ai_queue.AIQueue:
     return ai_queue.get_queue()
 
 
+@app.middleware("http")
+async def _audit_http_middleware(request: Request, call_next):
+    """Log central global: registra toda mutação (POST/PUT/PATCH/DELETE) e todo erro HTTP (>= 400)."""
+    path = request.url.path
+    method = request.method.upper()
+    t0 = time.time()
+    pular = path in ("/", "/health", "/v1/audit", "/v1/audit/log") or path.startswith("/static/")
+    try:
+        resp = await call_next(request)
+        code = int(resp.status_code)
+    except Exception as exc:
+        ms = int((time.time() - t0) * 1000)
+        if not pular:
+            try:
+                audit.record("http", f"{method} {path[:100]}", target=path[:120], kind="500",
+                             status="error", error=str(exc)[:240], latency_ms=ms)
+            except Exception:
+                pass
+        raise
+    if not pular and (method in ("POST", "PUT", "PATCH", "DELETE") or code >= 400):
+        ms = int((time.time() - t0) * 1000)
+        st = "denied" if code in (401, 403) else ("error" if code >= 400 else "ok")
+        try:
+            audit.record("http", f"{method} {path[:100]}", target=path[:120], kind=str(code),
+                         status=st, error=(f"HTTP {code}" if code >= 400 else None), latency_ms=ms)
+        except Exception:
+            pass
+    return resp
+
+
 @app.exception_handler(ai_queue.QueueDenied)
 async def _denied(_: Request, exc: ai_queue.QueueDenied):
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=403)
@@ -990,10 +1020,43 @@ def procs_stop_all(_: str = Depends(auth.require_admin)):
 
 @app.get("/v1/audit")
 def get_audit(app_name: Optional[str] = None, module: Optional[str] = None, target: Optional[str] = None,
-              since: Optional[float] = None, limit: int = 100, a: dict = Depends(auth.require_app)):
+              since: Optional[float] = None, since_h: Optional[int] = None, status: Optional[str] = None,
+              q: Optional[str] = None, ocultar_ruido: bool = False, limit: int = 200,
+              a: dict = Depends(auth.require_app)):
     if not a.get("admin"):
         app_name = a["name"]
-    return {"events": audit.list_events(app_name, module, target, since, limit)}
+    if since is None and since_h and int(since_h) > 0:
+        since = time.time() - int(since_h) * 3600
+    eventos = audit.list_events(
+        app_name, module, target, since, limit,
+        status=status, q=q, ocultar_ruido=ocultar_ruido,
+    )
+    return {
+        "events": eventos,
+        "resumo_24h": audit.resumo_janela(horas=24) if a.get("admin") else None,
+    }
+
+
+@app.post("/v1/audit/log")
+def post_audit_log(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    """Permite que qualquer app registrada envie eventos/erros internos para o log central (Nêmesis/Auditoria)."""
+    action = str(body.get("action") or "evento").strip()[:100]
+    module = str(body.get("module") or (a["name"] if not a.get("admin") else "app")).strip()[:40]
+    app_nm = None if a.get("admin") and not body.get("app") else (str(body.get("app")) if a.get("admin") else a["name"])
+    st = str(body.get("status") or "ok").strip().lower()[:20]
+    if st not in ("ok", "erro", "error", "failed", "warn", "denied", "info"):
+        st = "ok"
+    audit.record(
+        module, action,
+        app=app_nm,
+        direction=str(body.get("direction") or "app")[:20],
+        target=str(body.get("target") or "")[:120] or None,
+        kind=str(body.get("kind") or "")[:40] or None,
+        status=st,
+        error=str(body.get("error") or "")[:300] or None,
+        latency_ms=int(body["latency_ms"]) if body.get("latency_ms") is not None else None,
+    )
+    return {"ok": True}
 
 
 # ======================= vigia =======================
