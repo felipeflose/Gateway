@@ -955,11 +955,30 @@ async function renderGuardiao(v,id){
      ${cg&&!cg.instalado?`<div class="row" style="margin-top:6px"><button class="small primary" onclick="act('Instalar campeão ${esc(cg.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(cg.model)}'}),'Baixar o campeão ${esc(cg.model)} pelo Gateway (com checagem de SSD)?')">⬇ Instalar campeão</button></div>`:""}
     </div>`}).join("")}
    </div>
-   <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">📊 Ver Placar Científico dos Modelos Testados (${(ar.placar||[]).length} melhores)</summary>
-    <div class="tbl" style="max-height:36vh;margin-top:6px"><table><tr><th>Modelo</th><th>GB</th><th>Média</th><th>⚡ Triagem</th><th>💻 Código</th><th>🧭 SDD</th><th>🗄️ SQL</th><th>🛡️ Sec</th><th>Status</th></tr>
-     ${(ar.placar||[]).slice(0,25).map(p=>{const fn=k=>{const x=(p.funcoes||{})[k];return x?(x.nota_pct+"%"+(x.fonte==="arena"?"":"*")):"-"};return `<tr><td class="small"><code>${esc(p.model)}</code></td><td class="small">${p.size_gb??"-"}</td><td class="small"><b>${p.nota_media_pct??"-"}%</b></td><td class="small">${fn("triagem_json")}</td><td class="small">${fn("codigo_patch")}</td><td class="small">${fn("sdd_spec")}</td><td class="small">${fn("sql_dados")}</td><td class="small">${fn("devsecops")}</td><td>${p.instalado?'<span class="chip" style="color:var(--ok)">instalado</span>':`<button class="small" onclick="act('Baixar ${esc(p.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(p.model)}'}))">⬇ baixar</button>`}</td></tr>`}).join("")}
-    </table><div class="muted small" style="margin-top:4px">* estimativa vinda de <code>provas_codigo</code>; sem asterisco = prova oficial da Arena com o Manual <code>.md</code>.</div></div>
-   </details>
+   <div style="margin-top:12px">
+    <h4 style="margin:0 0 8px">⚔️ Armas Instaladas Agora — No que cada uma é boa</h4>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">
+     ${(ar.placar||[]).filter(p=>p.instalado).map(p=>{const w=p.arma||{};const corM=(p.nota_media_pct??0)>=80?"var(--ok)":(p.nota_media_pct??0)>=50?"var(--warn)":"var(--bad)";const fnCell=(k,ic,lb)=>{const x=(p.funcoes||{})[k];const v=x?x.nota_pct:null;const c=v==null?"var(--muted)":v>=80?"var(--ok)":v>=50?"var(--warn)":"var(--bad)";return `<span class="chip" style="color:${c}" title="${lb}">${ic} ${v==null?"-":v+"%"}</span>`};
+      return `<div class="card" style="background:var(--bg);border-left:4px solid ${corM}">
+       <div class="row" style="justify-content:space-between;margin-top:0">
+        <b>${w.icone||"⚔️"} ${esc(w.nome||p.model)}</b>
+        <span class="chip" style="color:${corM};font-weight:700">Média ${p.nota_media_pct==null?"-":p.nota_media_pct+"%"}</span>
+       </div>
+       <div class="small"><code>${esc(p.model)}</code> · ${p.size_gb??w.ram_tipica_gb??"-"} GB · ${esc(w.faixa||"")} · ${esc(w.velocidade||"")}</div>
+       <div class="small muted" style="margin-top:4px">${esc(w.papel_tatico||"")}</div>
+       <div style="margin-top:6px">${fnCell("triagem_json","⚡","Triagem")}${fnCell("codigo_patch","💻","Código")}${fnCell("sdd_spec","🧭","SDD")}${fnCell("sql_dados","🗄️","SQL")}${fnCell("devsecops","🛡️","DevSecOps")}${fnCell("juiz_kpi","🗣️","Juiz KPI")}</div>
+       ${(p.boa_em||[]).length?`<div class="small" style="margin-top:6px"><b style="color:var(--ok)">✅ Boa em:</b> ${p.boa_em.map(b=>`<span class="chip" style="color:var(--ok)">${esc(b)}</span>`).join("")}</div>`:""}
+       ${(p.fraca_em||[]).length?`<div class="small" style="margin-top:4px"><b style="color:var(--bad)">⚠️ Fraca em:</b> ${p.fraca_em.map(b=>`<span class="chip" style="color:var(--bad)">${esc(b)}</span>`).join("")}</div>`:""}
+       ${(p.recomendada_para||[]).length?`<div class="small muted" style="margin-top:4px"><b>🎯 Indicada para:</b> ${esc(p.recomendada_para.join(", "))}</div>`:""}
+      </div>`}).join("")||'<div class="muted small">Nenhuma arma instalada medida ainda — clique em “🧪 Testar instalados”.</div>'}
+    </div>
+   </div>
+   <div style="margin-top:12px">
+    <h4 style="margin:0 0 6px">📊 Catálogo de Armas Testadas (${(ar.placar||[]).length} melhores — do Ollama)</h4>
+    <div class="tbl" style="max-height:40vh"><table><tr><th>Arma &amp; Modelo</th><th>GB</th><th>Média</th><th>✅ Boa em</th><th>⚡</th><th>💻</th><th>🧭</th><th>🗄️</th><th>🛡️</th><th>🗣️</th><th>Ação</th></tr>
+     ${(ar.placar||[]).slice(0,25).map(p=>{const w=p.arma||{};const fn=k=>{const x=(p.funcoes||{})[k];return x?(x.nota_pct+"%"+(x.fonte==="arena"?"":"*")):"-"};return `<tr><td class="small">${w.icone||"⚔️"} <b>${esc(w.nome||"")}</b><div><code>${esc(p.model)}</code></div></td><td class="small">${p.size_gb??"-"}</td><td class="small"><b>${p.nota_media_pct??"-"}%</b></td><td class="small">${(p.boa_em||[]).map(b=>`<span class="chip" style="color:var(--ok)">${esc(b)}</span>`).join("")||'<span class="muted">-</span>'}</td><td class="small">${fn("triagem_json")}</td><td class="small">${fn("codigo_patch")}</td><td class="small">${fn("sdd_spec")}</td><td class="small">${fn("sql_dados")}</td><td class="small">${fn("devsecops")}</td><td class="small">${fn("juiz_kpi")}</td><td>${p.instalado?'<span class="chip" style="color:var(--ok)">instalada</span>':`<button class="small" onclick="act('Baixar ${esc(p.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(p.model)}'}))">⬇ instalar</button>`}</td></tr>`}).join("")}
+    </table><div class="muted small" style="margin-top:4px">* estimativa de <code>provas_codigo</code>; sem asterisco = prova oficial da Arena das 6 Funções com o Manual <code>.md</code>.</div></div>
+   </div>
   </div>`})():""}
  ${id==="prometeu"&&dt.matriz_agentes?`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">

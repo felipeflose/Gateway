@@ -28,7 +28,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import ai_queue, atlas, audit, db, garimpo, model_cards, odisseu, playbooks, provas_codigo
+from . import ai_queue, arsenal, atlas, audit, db, garimpo, model_cards, odisseu, playbooks, provas_codigo
 
 log = logging.getLogger("gateway.arena_prometeu")
 
@@ -546,6 +546,26 @@ def _placar_unificado(instalados: list[str] | None = None) -> list[dict[str, Any
         }
 
     for it in por_m.values():
+        it["arma"] = arsenal.descrever_arma(it["model"])
+        boa: list[str] = []
+        fraca: list[str] = []
+        ags_rec: list[str] = []
+        for fid, fmeta in FUNCOES.items():
+            fv = it["funcoes"].get(fid)
+            if not fv:
+                continue
+            nota = float(fv.get("nota_pct") or 0)
+            rot = f"{fmeta['icone']} {fmeta['nome'].split(' ')[0]} ({nota:.0f}%)"
+            if nota >= 80.0:
+                boa.append(rot)
+                for ag in fmeta.get("agentes") or []:
+                    if ag not in ags_rec:
+                        ags_rec.append(ag)
+            elif nota < 60.0:
+                fraca.append(rot)
+        it["boa_em"] = boa
+        it["fraca_em"] = fraca
+        it["recomendada_para"] = ags_rec
         notas_f = [v["nota_pct"] for v in it["funcoes"].values()]
         if notas_f:
             it["nota_media_pct"] = round(sum(notas_f) / len(notas_f), 1)
