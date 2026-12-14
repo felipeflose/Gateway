@@ -1106,7 +1106,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import atlas, cerbero, egide, hermes, hestia, odisseu, prometeu
+    from . import atlas, cerbero, egide, hermes, hestia, odisseu, prometeu, semideuses
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC
@@ -1114,6 +1114,7 @@ def _startup():
     egide.start_worker()            # agente Égide: escudo DevSecOps contínuo e SBOM (N2: Zeus)
     hermes.start_worker()           # agente Hermes: mensageiro de WhatsApp, webhooks e apps (N2: Apolo)
     prometeu.start_worker()         # agente Prometeu: benchmarks e escada de modelos locais (N2: Métis)
+    semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
     threading.Thread(target=_disk_loop, daemon=True, name="gateway-disk").start()

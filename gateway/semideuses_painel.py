@@ -44,6 +44,13 @@ def _chamar_limpar(app: str) -> dict:
         raise HTTPException(404, str(e)) from e
 
 
+def _chamar_diagnosticar(app: str) -> dict:
+    try:
+        return semideuses.diagnosticar_e_tratar(app, usar_llm=True, publicar_no_chat=True)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 # ======================= Painel Gateway (Admin / Público) =======================
 
 @router.get("/v1/semideuses")
@@ -74,6 +81,11 @@ def semideus_milagre(app: str, body: dict = Body(...), _: str = Depends(auth.req
 @router.post("/v1/admin/semideuses/{app}/limpar-chat")
 def semideus_limpar_chat(app: str, _: str = Depends(auth.require_admin)):
     return _chamar_limpar(app)
+
+
+@router.post("/v1/admin/semideuses/{app}/diagnosticar")
+def semideus_diagnosticar(app: str, _: str = Depends(auth.require_admin)):
+    return _chamar_diagnosticar(app)
 
 
 # ======================= API por App (usada pelos endpoints `/semideus` de cada aplicação) =======================
@@ -109,6 +121,11 @@ def meu_semideus_limpar_chat(a: dict = Depends(auth.require_app)):
     return _chamar_limpar(a["name"])
 
 
+@router.post("/v1/meu-semideus/diagnosticar")
+def meu_semideus_diagnosticar(a: dict = Depends(auth.require_app)):
+    return _chamar_diagnosticar(a["name"])
+
+
 # ======================= Endpoint do próprio Gateway (🏹 Quíron) =======================
 
 @router.get("/semideus", response_class=HTMLResponse)
@@ -137,3 +154,8 @@ def gateway_semideus_milagre(body: dict = Body(...)):
 @router.post("/api/semideus/limpar-chat")
 def gateway_semideus_limpar():
     return _chamar_limpar("gateway")
+
+
+@router.post("/api/semideus/diagnosticar")
+def gateway_semideus_diagnosticar():
+    return _chamar_diagnosticar("gateway")

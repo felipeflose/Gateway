@@ -46,6 +46,16 @@ Todos os Semideuses aparecem automaticamente em **`GET /v1/panteao`** (campo `se
 - **Métricas de controle (JSON + Prometheus):**
   - `semideuses_milagres_total`, `semideuses_nota_odisseu_media`, `semideuses_aprovados_odisseu_pct`, `semideuses_concluidos_esteira_pct`, `semideuses_conversas_total`.
 
+## Autocura, Diagnóstico e Delegação N2
+
+Cada Semideus não apenas conversa no chat: ele também **vigia erros reais** da própria aplicação (lendo `ai_tasks`, `audit_events`, `wa_outbox` e o banco PostgreSQL próprio `<app>_db` em modo `READ ONLY`):
+- **Autocura segura (N1):**
+  - Em timeouts/pressão na fila de IA ou fila represada → aciona **🐺 Cérbero** para destravar tarefas e aliviar RAM.
+  - Em falhas transitórias de `"conexão recusada"` (ex.: reinício do Gateway) → re-enfileira com segurança até 3 jobs via `/jobs/{id}/reprocessar` (quando suportado pela app).
+- **Delegação automática ao N2 (`atlas_delegacoes`, `origem='semideus'`):**
+  - Quando encontra erro estrutural/recorrente (timeouts repetidos de `num_ctx`/fallback, dependência ausente, disco baixo, fila travada), consulta a LLM local (P1, não-bloqueante), abre delegação para a rotina N2 das 08:00 e publica no chat do Semideus um **rascunho SDD pré-auditado pelo 🧭 Odisseu** pronto para ir ao Jira com 1 clique.
+- **Vigilância automática:** roda a cada 10 minutos (`semideuses.start_worker()`) sem poluir a fila de IA, e também sob demanda pelo botão **🩺 Diagnosticar & Tratar** (`POST /api/semideus/diagnosticar`).
+
 ## Endpoints (`gateway/semideuses_painel.py`)
 
 ### No Gateway (`http://127.0.0.1:3050`)

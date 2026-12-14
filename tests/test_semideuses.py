@@ -230,3 +230,85 @@ def test_api_meu_semideus_por_app_e_endpoint_gateway(tmp_path, monkeypatch):
     assert c.get("/semideus").status_code == 200
     assert "Quíron" in c.get("/semideus").text
     assert c.get("/api/semideus").json()["semideus"]["nome"] == "Quíron"
+
+
+def test_perseu_detecta_erros_reais_aplica_autocura_e_delega_para_n2(tmp_path):
+    from gateway import atlas
+    repo = tmp_path / "investigador"
+    repo.mkdir()
+    (repo / "app").mkdir()
+    (repo / "app" / "analyzer.py").write_text("# analyzer\n", encoding="utf-8")
+    (repo / "app" / "gateway_client.py").write_text("# client\n", encoding="utf-8")
+    manifest = {
+        "name": "investigador",
+        "description": "Investigador",
+        "owner": "felipe",
+        "jira_epic": "KAN-24",
+        "database": {"name": "investigador_db"},
+        "processes": [{"label": "com.flose.investigador", "port": 8020}],
+        "sdlc": {"pasta": str(repo), "testes": "pytest -q"},
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', ?, 'active', 0, 0)",
+        (json.dumps(manifest),),
+    )
+    db.garantir_modelo("qwen2.5vl:7b")
+    now = time.time()
+    for i in range(3):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'investigador', 'ver frames', 'qwen2.5vl:7b', 'generate', 4, 'failed', ?, 360.1, 'timed out')",
+            (f"ai_inv_{i}", now - 600 - i * 60),
+        )
+
+    def db_fake(db_name, agora):
+        assert db_name == "investigador_db"
+        return {
+            "banco": db_name,
+            "jobs_por_status": {"concluido": 234, "erro": 32, "recebido": 16, "vendo_frames": 1},
+            "jobs_travados": [{"job_id": "6f7b5363df62", "status": "vendo_frames", "idade_min": 35.0}],
+            "jobs_transitorios": ["abf1040b85ea", "c62f1bdeaf9e"],
+            "erros_recentes": [
+                {"ts": now - 100, "job_id": "354dff09e19c", "etapa": "erro", "detalhe": '{"erro": "ver_frames", "detalhe": "GatewayError: timed out"}'},
+                {"ts": now - 200, "job_id": "eeff29280864", "etapa": "erro", "detalhe": '{"erro": "ver_frames", "detalhe": "GatewayError: timed out"}'},
+            ],
+        }
+
+    saude = semideuses.inspecionar_saude_app("investigador", db_reader=db_fake, agora=now)
+    assert saude["status"] == "critico"
+    tipos = {a["tipo"] for a in saude["achados"]}
+    assert {"timeout_llm_recorrente", "conexao_gateway_transitoria", "fila_app_acumulada"} <= tipos
+
+    cerbero_chamado = []
+    reprocessados = []
+    res = semideuses.diagnosticar_e_tratar(
+        "investigador",
+        saude_override=saude,
+        chamar_cerbero=lambda: (cerbero_chamado.append(1) or {"ok": True, "acoes": [{"tipo": "destravar_fila"}]}),
+        reprocessar_fn=lambda app, m, jid: (reprocessados.append(jid) or True, "HTTP 200"),
+        pedir=lambda *a, **kw: {
+            "ok": True, "model": "qwen2.5-coder:14b", "task_id": "t_diag",
+            "response": json.dumps({"causa_raiz": "num_ctx 16384 estoura RAM no qwen2.5vl:7b", "acao_n2": "reduzir num_ctx para 4096 e fazer fallback em timed out"}),
+        },
+        usar_llm=True,
+        publicar_no_chat=True,
+    )
+    assert res["ok"] is True
+    assert res["status"] == "delegado"
+    assert len(cerbero_chamado) == 1
+    assert reprocessados == ["abf1040b85ea", "c62f1bdeaf9e"]
+    assert len(res["delegacoes"]) >= 2
+
+    dels = atlas.listar_delegacoes(origem="semideus")
+    assert any(d["app"] == "investigador" and "timeout_llm_recorrente" in d["alvo"] for d in dels)
+    assert res["rascunho"] is not None and res["rascunho"]["nota_odisseu"] >= 80
+
+    hist = semideuses.historico_chat("investigador")
+    assert len(hist) == 1 and "Diagnóstico automático" in hist[0]["conteudo"]
+
+    met = semideuses.metricas_controle("investigador")
+    assert met["autocuras"] >= 2
+    assert met["delegacoes_n2"] >= 2
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "semideuses_delegacoes_n2 " in prom
+    assert "semideuses_autocuras " in prom

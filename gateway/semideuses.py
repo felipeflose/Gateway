@@ -16,18 +16,25 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import threading
 import time
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
 
-from . import atlas, audit, db, odisseu, panteao, sdlc_agente
+from . import ai_queue, atlas, audit, cerbero, db, odisseu, panteao, sdlc_agente
 
 log = logging.getLogger("gateway.semideuses")
 
 CATEGORIA = "semideus"
 PRIORIDADE = int(os.environ.get("SEMIDEUS_PRIORIDADE", "1"))  # P1: interativo no chat sem atropelar P0 (Atlas/Cérbero)
+INTERVALO_VIGIA = int(os.environ.get("SEMIDEUS_INTERVALO", "600"))
 JIRA_BASE = os.environ.get("GATEWAY_JIRA_URL", "https://feelipflose.atlassian.net").rstrip("/")
+_DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,60}$")
+_worker: threading.Thread | None = None
+_vigia_lock = threading.Lock()
 
 ORDEM_SEMIDEUSES = ("falador", "investigador", "pilulas", "obsidian-graph", "gateway")
 
@@ -203,6 +210,9 @@ def _contexto_projeto(app: str, manifest: dict[str, Any], mensagem: str) -> dict
                 except OSError:
                     pass
 
+    saude = db.kv_get(f"semideus_saude_{app}") or inspecionar_saude_app(app)
+    resumo_saude = str((saude or {}).get("resumo_texto") or "")
+
     return {
         "app": app,
         "epico": epico,
@@ -210,6 +220,7 @@ def _contexto_projeto(app: str, manifest: dict[str, Any], mensagem: str) -> dict
         "testes": testes,
         "arquivos": arquivos,
         "resumo_doc": resumo_doc,
+        "resumo_saude": resumo_saude,
     }
 
 
@@ -258,6 +269,7 @@ def _montar_prompt(
         f"- Arquivos reais do repositório (use SOMENTE caminhos desta lista ou marque '(novo)' para arquivo novo):\n"
         f"{ctx['arquivos']}\n\n"
         + (f"RESUMO DO PROJETO:\n{ctx['resumo_doc']}\n\n" if ctx["resumo_doc"] else "")
+        + (f"SAÚDE E ERROS RECENTES AO VIVO:\n{ctx['resumo_saude']}\n\n" if ctx.get("resumo_saude") else "")
         + f"HISTÓRICO RECENTE DO CHAT:\n{hist_txt}\n\n"
         f"NOVA MENSAGEM DO FELIPE:\n{mensagem}\n\n"
         "REGRAS PARA O CARD SDD:\n"
@@ -543,14 +555,494 @@ def listar_milagres(app: str | None = None, limit: int = 40) -> list[dict[str, A
     return [{**r, "url_jira": _url_jira(r["card_key"])} for r in rows]
 
 
+def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
+    """Lê de forma estritamente somente-leitura os jobs/erros recentes do PostgreSQL próprio da app."""
+    if not db_name or not _DB_NAME_RE.match(db_name) or not db.usando_postgres():
+        return {}
+    try:
+        import psycopg2
+        conn = psycopg2.connect(dbname=db_name, connect_timeout=3)
+        conn.set_session(readonly=True, autocommit=True)
+    except Exception:
+        return {}
+    out: dict[str, Any] = {"banco": db_name, "jobs_por_status": {}, "erros_recentes": [], "jobs_transitorios": [], "jobs_travados": []}
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public'")
+        tabelas = {r[0] for r in cur.fetchall()}
+        corte = agora - 86400
+        if "jobs" in tabelas:
+            cur.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status")
+            out["jobs_por_status"] = {str(st): int(n) for st, n in cur.fetchall()}
+            cur.execute(
+                "SELECT job_id, status, created_at FROM jobs "
+                "WHERE status NOT IN ('concluido','erro','recebido') AND created_at < %s "
+                "ORDER BY created_at DESC LIMIT 10",
+                (agora - 1200,),
+            )
+            out["jobs_travados"] = [{"job_id": r[0], "status": r[1], "idade_min": round((agora - float(r[2] or agora)) / 60, 1)} for r in cur.fetchall()]
+        if "events" in tabelas:
+            cur.execute(
+                "SELECT ts, job_id, etapa, detalhe FROM events "
+                "WHERE ts >= %s AND (etapa ILIKE '%%erro%%' OR etapa ILIKE '%%falh%%' OR etapa = 'aviso_drive') "
+                "ORDER BY ts DESC LIMIT 20",
+                (corte,),
+            )
+            seen_trans: set[str] = set()
+            for ts, jid, etapa, det in cur.fetchall():
+                det_s = str(det or "")[:300]
+                out["erros_recentes"].append({"ts": float(ts or 0), "job_id": jid, "etapa": etapa, "detalhe": det_s})
+                low = det_s.lower()
+                if jid and jid not in seen_trans and ("conexão recusada" in low or "connection refused" in low):
+                    seen_trans.add(jid)
+                    out["jobs_transitorios"].append(str(jid))
+    except Exception as e:
+        log.debug("Leitura RO de %s falhou: %s", db_name, e)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    return out
+
+
+def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = None) -> dict[str, Any]:
+    """Inspeciona erros reais da app no Gateway (`ai_tasks`, `audit_events`, `wa_outbox`) e no banco próprio."""
+    now = time.time() if agora is None else float(agora)
+    corte = now - 86400
+    apps = odisseu._apps_com_sdlc()
+    manifest = apps.get(app) or {}
+
+    ai_falhas = db.query(
+        "SELECT task_id, model, category, status, duration_s, created_at, error "
+        "FROM ai_tasks WHERE app = ? AND created_at >= ? AND status IN ('failed','cancelled') "
+        "ORDER BY created_at DESC LIMIT 25",
+        (app, corte),
+    )
+    ai_presas = db.query(
+        "SELECT task_id, model, status, created_at, started_at "
+        "FROM ai_tasks WHERE app = ? AND status IN ('queued','running') AND created_at < ? "
+        "ORDER BY created_at ASC LIMIT 10",
+        (app, now - 1200),
+    )
+    audit_erros = db.query(
+        "SELECT ts, module, action, target, error FROM audit_events "
+        "WHERE app = ? AND ts >= ? AND status = 'erro' ORDER BY ts DESC LIMIT 15",
+        (app, corte),
+    )
+    wa_mortos_row = db.one("SELECT COUNT(*) AS n FROM wa_outbox WHERE app = ? AND status = 'morto'", (app,))
+    wa_mortos = int((wa_mortos_row or {}).get("n") or 0)
+
+    db_name = str((manifest.get("database") or {}).get("name") or f"{app.replace('-', '_')}_db").strip()
+    leitor = db_reader or _ler_banco_app_ro
+    app_db = leitor(db_name, now) if db_name else {}
+
+    timeouts_ai = [t for t in ai_falhas if "timed out" in str(t.get("error") or "").lower() or "timeout" in str(t.get("error") or "").lower()]
+    erros_app = list(app_db.get("erros_recentes") or [])
+    timeouts_app = [e for e in erros_app if "timed out" in str(e.get("detalhe") or "").lower()]
+    jobs_st = app_db.get("jobs_por_status") or {}
+    jobs_recebido = int(jobs_st.get("recebido") or 0)
+    jobs_erro = int(jobs_st.get("erro") or 0)
+    jobs_travados = list(app_db.get("jobs_travados") or [])
+    jobs_transitorios = list(app_db.get("jobs_transitorios") or [])
+
+    achados: list[dict[str, Any]] = []
+
+    # 1. Timeouts recorrentes na LLM / fila de IA
+    n_timeouts = max(len(timeouts_ai), len(timeouts_app))
+    if n_timeouts >= 2:
+        modelos_to = sorted({str(t.get("model") or "") for t in timeouts_ai if t.get("model")})
+        etapas_to = sorted({
+            str(m.group(1))
+            for e in timeouts_app
+            for m in [re.search(r'"erro":\s*"([^"]+)"', str(e.get("detalhe") or ""))]
+            if m
+        })
+        achados.append({
+            "tipo": "timeout_llm_recorrente",
+            "severidade": "alta",
+            "autocura_possivel": True,
+            "exige_n2": True,
+            "titulo": f"{app}: {n_timeouts} timeouts na fila de IA em 24h ({', '.join(modelos_to or ['LLM'])})",
+            "detalhe": (
+                f"Detectados {n_timeouts} timeouts (360s) nas últimas 24h"
+                + (f" nos modelos {', '.join(modelos_to)}" if modelos_to else "")
+                + (f" nas etapas {', '.join(etapas_to)}" if etapas_to else "")
+                + ". Em Mac de 16 GB isso ocorre quando num_ctx alto (ex.: 16384 em modelo 7B/14B) causa swap ou o cliente não faz fallback de modelo ao receber 'timed out'."
+            ),
+            "arquivos_sugeridos": "app/analyzer.py, app/gateway_client.py" if app == "investigador" else "",
+        })
+
+    # 2. Falhas transitórias de conexão com o Gateway (ex.: reinício) -> autocura via reprocessamento
+    if jobs_transitorios:
+        achados.append({
+            "tipo": "conexao_gateway_transitoria",
+            "severidade": "media",
+            "autocura_possivel": True,
+            "exige_n2": len(jobs_transitorios) >= 4,
+            "titulo": f"{app}: {len(jobs_transitorios)} job(s) falharam por conexão recusada ao Gateway",
+            "detalhe": f"Jobs afetados: {', '.join(jobs_transitorios[:6])}. O cliente também deve tratar 'conexão recusada' em PT-BR no retry automático.",
+            "jobs_transitorios": jobs_transitorios[:6],
+            "arquivos_sugeridos": "app/analyzer.py, app/gateway_client.py" if app == "investigador" else "",
+        })
+
+    # 3. Fila acumulada / job travado na app ou tarefa presa >20 min na fila de IA
+    if jobs_recebido >= 5 or jobs_travados or ai_presas:
+        partes = []
+        if jobs_recebido:
+            partes.append(f"{jobs_recebido} jobs em 'recebido'")
+        if jobs_travados:
+            partes.append(f"{len(jobs_travados)} travado(s) ({jobs_travados[0]['job_id']}:{jobs_travados[0]['status']} há {jobs_travados[0]['idade_min']} min)")
+        if ai_presas:
+            partes.append(f"{len(ai_presas)} tarefa(s) de IA presa(s) há >20 min")
+        achados.append({
+            "tipo": "fila_app_acumulada",
+            "severidade": "alta" if (jobs_travados or ai_presas or jobs_recebido >= 10) else "media",
+            "autocura_possivel": True,
+            "exige_n2": bool(jobs_travados and jobs_recebido >= 8),
+            "titulo": f"{app}: fila represada ({', '.join(partes)})",
+            "detalhe": "A fila de processamento da app está represada enquanto uma etapa lenta ou travada segura o worker.",
+            "arquivos_sugeridos": "app/main.py, app/analyzer.py" if app == "investigador" else "",
+        })
+
+    # 4. Erros de ambiente / dependência (módulo ausente, SSD baixo, Drive, WhatsApp morto)
+    erros_env = [
+        e for e in erros_app
+        if any(k in str(e.get("detalhe") or "").lower() for k in ("no module named", "ssd com", "resource deadlock", "weekly limit"))
+    ]
+    if erros_env or wa_mortos > 0:
+        amostras = [str(e.get("detalhe") or "")[:120] for e in erros_env[:3]]
+        if wa_mortos:
+            amostras.append(f"{wa_mortos} mensagem(ns) mortas no wa_outbox")
+        achados.append({
+            "tipo": "erro_ambiente_ou_dep",
+            "severidade": "alta",
+            "autocura_possivel": False,
+            "exige_n2": True,
+            "titulo": f"{app}: erro de ambiente/dependência ({len(erros_env)} evento(s), {wa_mortos} WA morto)",
+            "detalhe": " | ".join(amostras)[:500],
+            "arquivos_sugeridos": "requirements.txt, gateway.app.json",
+        })
+
+    status = "ok"
+    if any(a["severidade"] == "alta" for a in achados):
+        status = "critico"
+    elif achados:
+        status = "atencao"
+
+    resumo_linhas = [
+        f"Status: {status} | AI falhas 24h: {len(ai_falhas)} (timeouts: {len(timeouts_ai)}, presas >20m: {len(ai_presas)}) | Audit erros 24h: {len(audit_erros)} | WA mortos: {wa_mortos}",
+    ]
+    if jobs_st:
+        resumo_linhas.append(f"Banco {db_name}: jobs={jobs_st} (erro={jobs_erro}, recebido={jobs_recebido}, travados={len(jobs_travados)})")
+    for a in achados:
+        resumo_linhas.append(f"- [{a['severidade'].upper()}] {a['titulo']}: {a['detalhe'][:180]}")
+
+    saude = {
+        "app": app,
+        "status": status,
+        "erros_ativos": len(achados),
+        "ai_falhas_24h": len(ai_falhas),
+        "ai_timeouts_24h": len(timeouts_ai),
+        "ai_presas": len(ai_presas),
+        "audit_erros_24h": len(audit_erros),
+        "wa_mortos": wa_mortos,
+        "app_db": app_db,
+        "achados": achados,
+        "resumo_texto": "\n".join(resumo_linhas),
+        "verificado_em": now,
+    }
+    db.kv_set(f"semideus_saude_{app}", saude)
+    return saude
+
+
+def _reprocessar_job_app(app: str, manifest: dict[str, Any], job_id: str) -> tuple[bool, str]:
+    """Tenta reprocessamento seguro em loopback (`127.0.0.1:<porta>/jobs/<id>/reprocessar`) quando suportado."""
+    porta = next((p.get("port") for p in (manifest.get("processes") or []) if p.get("port")), None)
+    if not porta or not re.match(r"^[a-zA-Z0-9_-]{4,40}$", str(job_id)):
+        return False, "sem porta HTTP ou job_id inválido"
+    url = f"http://127.0.0.1:{int(porta)}/jobs/{job_id}/reprocessar"
+    req = urllib.request.Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return (200 <= r.status < 300), f"HTTP {r.status}"
+    except Exception as e:
+        return False, str(e)[:120]
+
+
+def _montar_rascunho_correcao(app: str, manifest: dict[str, Any], achados: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Monta um rascunho de card SDD cirúrgico para os achados estruturais, já auditado pelo Odisseu."""
+    estruturais = [a for a in achados if a.get("exige_n2")]
+    if not estruturais:
+        return None
+    principal = estruturais[0]
+    testes = str((manifest.get("sdlc") or {}).get("testes") or "pytest -q")
+    pasta = Path(os.path.expanduser(str((manifest.get("sdlc") or {}).get("pasta") or "")))
+    arqs = [x.strip() for x in str(principal.get("arquivos_sugeridos") or "").split(",") if x.strip()]
+    arqs_validos = [a for a in arqs if pasta.is_dir() and (pasta / a).is_file()]
+    if not arqs_validos and pasta.is_dir():
+        arqs_validos = [linha.strip() for linha in odisseu._contexto_repo(pasta, principal["titulo"], principal["detalhe"], limite=2).splitlines() if linha.strip() and not linha.startswith("(")]
+
+    tit = f"Corrigir {principal['tipo'].replace('_', ' ')} no {app}"
+    desc = (
+        f"Pedido: Resolver erro recorrente detectado pelo Semideus ({principal['titulo']})\n"
+        "Spec: card\n"
+        "Nível: 2\n"
+        f"Arquivos: {', '.join(arqs_validos[:3]) or 'README.md'}\n"
+        f"Aceite: {testes}\n\n"
+        "O QUE:\n"
+        + "\n".join(f"- {a['titulo']}: {a['detalhe']}" for a in estruturais[:3])
+        + "\n\nASSINATURA:\nManter interfaces públicas existentes; ajustar timeout/fallback/contexto de forma retrocompatível.\n\n"
+        "EXEMPLOS:\n- Ao receber 'timed out' ou 'conexão recusada', tentar fallback de modelo mais leve/menor num_ctx antes de falhar o job.\n\n"
+        "CASOS-LIMITE:\n- Nunca travar o worker em loop infinito; respeitar teto de tentativas e memória livre no Mac de 16 GB.\n\n"
+        "PASSOS:\n"
+        "1. Ajustar o tratamento de erro/fallback e limites de contexto nos arquivos listados.\n"
+        "2. Criar/atualizar teste unitário reproduzindo o erro e provando a correção.\n"
+        f"3. Rodar `{testes}`.\n\n"
+        "NÃO FAÇA:\n- Não alterar arquivos fora do campo Arquivos\n- Não chamar LLM fora da fila oficial do Gateway"
+    )
+    return _auditar_rascunho(app, manifest, tit, desc)
+
+
+def diagnosticar_e_tratar(
+    app: str,
+    *,
+    saude_override: dict[str, Any] | None = None,
+    pedir=None,
+    chamar_cerbero=None,
+    reprocessar_fn=None,
+    usar_llm: bool = True,
+    publicar_no_chat: bool = True,
+) -> dict[str, Any]:
+    """Ensina o Semideus a diagnosticar sua própria app, aplicar autocura segura e delegar erros de código ao N2."""
+    apps = odisseu._apps_com_sdlc()
+    if app not in apps:
+        raise ValueError(f"app '{app}' não encontrada ou sem bloco sdlc")
+    manifest = apps[app]
+    info = info_semideus(app)
+
+    saude = saude_override if saude_override is not None else inspecionar_saude_app(app)
+    achados = list(saude.get("achados") or [])
+    if not achados:
+        return {
+            "ok": True,
+            "app": app,
+            "semideus": info["nome"],
+            "status": "saudavel",
+            "saude": saude,
+            "acoes": [],
+            "delegacoes": [],
+            "rascunho": None,
+        }
+
+    acoes: list[dict[str, Any]] = []
+    delegacoes: list[dict[str, Any]] = []
+    tipos_presentes = {a["tipo"] for a in achados}
+
+    # 1. AUTOCURA SEGURA A: acionar Cérbero em caso de timeout/fila acumulada
+    if tipos_presentes & {"timeout_llm_recorrente", "fila_app_acumulada"}:
+        try:
+            fn_cerb = chamar_cerbero or (lambda: cerbero.rodar_ciclo(forcar_ram=False))
+            rc = fn_cerb()
+            n_ac = len((rc or {}).get("acoes") or [])
+            ac = panteao.registrar_acao(
+                agente="semideus",
+                tipo="autocura_fila_cerbero",
+                alvo=f"{app}:fila_ia",
+                severidade="media",
+                detalhe=f"{info['nome']} detectou pressão/timeout na fila de IA da app {app}",
+                acao_tomada=f"Acionou 🐺 Cérbero para destravar fila e aliviar RAM ({n_ac} ação(ões))",
+                status="autocura",
+                app=app,
+            )
+            acoes.append(ac)
+        except Exception as e:
+            log.warning("Semideus %s falhou ao acionar Cérbero: %s", app, e)
+
+    # 2. AUTOCURA SEGURA B: reprocessar até 3 jobs que caíram por 'conexão recusada' (Gateway reiniciando)
+    ach_trans = next((a for a in achados if a["tipo"] == "conexao_gateway_transitoria"), None)
+    if ach_trans and ach_trans.get("jobs_transitorios"):
+        reproc = reprocessar_fn or _reprocessar_job_app
+        reprocessados: list[str] = []
+        for jid in list(ach_trans["jobs_transitorios"])[:3]:
+            ok_r, msg_r = reproc(app, manifest, jid)
+            if ok_r:
+                reprocessados.append(jid)
+        if reprocessados:
+            ac = panteao.registrar_acao(
+                agente="semideus",
+                tipo="reprocessar_transitorio",
+                alvo=f"{app}:{','.join(reprocessados)}",
+                severidade="media",
+                detalhe="Jobs falharam apenas por conexão recusada transitória ao Gateway",
+                acao_tomada=f"Re-enfileirou {len(reprocessados)} job(s) com segurança: {', '.join(reprocessados)}",
+                status="autocura",
+                app=app,
+            )
+            acoes.append(ac)
+
+    # 3. DIAGNÓSTICO IA (opcional e não-bloqueante) + DELEGAÇÃO AUTOMÁTICA AO N2
+    estruturais = [a for a in achados if a.get("exige_n2")]
+    analise_ia = ""
+    modelo_usado = None
+    task_id = None
+    if estruturais and usar_llm:
+        fila_livre = True
+        if pedir is None:
+            try:
+                q = ai_queue.get_queue()
+                with q._lock:
+                    fila_livre = len(q._heap) < 3
+            except Exception:
+                fila_livre = False
+        if fila_livre:
+            prompt_diag = (
+                f"Você é {info['nome']}, Semideus da app '{app}'. Analise os erros reais abaixo e responda em JSON:\n"
+                f"{saude.get('resumo_texto', '')}\n\n"
+                'Responda APENAS JSON: {"causa_raiz": "1-2 frases", "acao_n2": "o que o N2 deve corrigir no código"}'
+            )
+            chamar = pedir or panteao.pedir_llm
+            res_ia = chamar(CATEGORIA, prompt_diag, f"Diagnóstico {info['nome']} ({app})", prioridade=PRIORIDADE, timeout=120)
+            if res_ia.get("ok"):
+                modelo_usado = res_ia.get("model")
+                task_id = res_ia.get("task_id")
+                parsed = atlas._extrair_json(str(res_ia.get("response") or ""))
+                if isinstance(parsed, dict) and (parsed.get("causa_raiz") or parsed.get("acao_n2")):
+                    analise_ia = f"Causa raiz (IA): {parsed.get('causa_raiz', '')} | Ação N2: {parsed.get('acao_n2', '')}".strip()
+
+    for a in estruturais:
+        acao_pedida = (
+            f"{a['detalhe']}"
+            + (f"\n{analise_ia}" if analise_ia else "")
+            + "\nCorrigir a causa raiz de forma cirúrgica, adicionar teste verificável e validar segurança."
+        )
+        del_res = atlas.criar_delegacao(
+            origem="semideus",
+            app=app,
+            alvo=f"{app}:{a['tipo']}",
+            prioridade=a["severidade"],
+            titulo=f"[{info['nome']}] {a['titulo']}",
+            contexto=saude.get("resumo_texto", "")[:1400],
+            acao_pedida=acao_pedida[:1400],
+            arquivos_sugeridos=str(a.get("arquivos_sugeridos") or ""),
+        )
+        delegacoes.append(del_res)
+        ac = panteao.registrar_acao(
+            agente="semideus",
+            tipo=a["tipo"],
+            alvo=f"{app}:{a['tipo']}",
+            severidade=a["severidade"],
+            detalhe=a["detalhe"],
+            acao_tomada=f"Delegado ao N2 ({del_res['delegacao_id']})" + (" [já aberto]" if del_res.get("duplicada") else ""),
+            status="delegado",
+            app=app,
+            modelo=modelo_usado,
+            task_id=task_id,
+            delegacao_id=del_res["delegacao_id"],
+        )
+        acoes.append(ac)
+
+    rascunho = _montar_rascunho_correcao(app, manifest, achados)
+
+    # Publica diagnóstico + rascunho SDD no chat do Semideus (com deduplicação de 30 min para não floodar)
+    if publicar_no_chat:
+        slot = int(time.time() // 1800)
+        chave_dedup = f"semideus_diag_chat_{app}"
+        if db.kv_get(chave_dedup) != slot or usar_llm:
+            db.kv_set(chave_dedup, slot)
+            linhas_msg = [f"🩺 **Diagnóstico automático de {info['icone']} {info['nome']} ({app}):**"]
+            for a in achados:
+                linhas_msg.append(f"- [{a['severidade'].upper()}] {a['titulo']}")
+            if any(x["status"] == "autocura" for x in acoes):
+                linhas_msg.append("🔧 **Autocura aplicada:** " + "; ".join(x["acao_tomada"] for x in acoes if x["status"] == "autocura"))
+            if delegacoes:
+                linhas_msg.append(
+                    "📋 **Delegado ao N2 (rotina 08:00):** "
+                    + ", ".join(d["delegacao_id"] for d in delegacoes)
+                    + ". Se quiser mandar direto para a Esteira SDLC agora, clique em **✨ Pedir Milagre** abaixo."
+                )
+            if analise_ia:
+                linhas_msg.append(f"💡 {analise_ia}")
+            if modelo_usado:
+                db.garantir_modelo(modelo_usado)
+            db.execute(
+                "INSERT INTO semideuses_chat(app, semideus, papel, conteudo, rascunho_json, modelo, task_id, criado_em) "
+                "VALUES(?, ?, 'assistant', ?, ?, ?, ?, ?)",
+                (
+                    app,
+                    info["nome"],
+                    "\n".join(linhas_msg),
+                    json.dumps(rascunho, ensure_ascii=False) if rascunho else None,
+                    modelo_usado,
+                    task_id,
+                    time.time(),
+                ),
+            )
+
+    return {
+        "ok": True,
+        "app": app,
+        "semideus": info["nome"],
+        "status": "delegado" if delegacoes else "autocura",
+        "saude": saude,
+        "acoes": acoes,
+        "delegacoes": delegacoes,
+        "rascunho": rascunho,
+    }
+
+
+def rodar_vigilancia_semideuses() -> dict[str, Any]:
+    """Ronda periódica dos Semideuses: vigia erros reais de cada app, tenta autocura segura e delega ao N2."""
+    if not _vigia_lock.acquire(blocking=False):
+        return {"ok": True, "ocupado": True}
+    try:
+        apps = [a for a in odisseu._apps_com_sdlc() if a != "esteira-demo"]
+        resultados = {}
+        for app in apps:
+            try:
+                r = diagnosticar_e_tratar(app, usar_llm=False, publicar_no_chat=True)
+                resultados[app] = {"status": r["status"], "erros": r["saude"]["erros_ativos"], "delegacoes": len(r["delegacoes"])}
+            except Exception as e:
+                log.warning("Vigilância Semideus %s falhou: %s", app, e)
+                resultados[app] = {"status": "erro", "erro": str(e)[:120]}
+        return {"ok": True, "resultados": resultados}
+    finally:
+        _vigia_lock.release()
+
+
+def _loop_vigilancia() -> None:
+    time.sleep(25)
+    while True:
+        try:
+            if panteao.ativo():
+                rodar_vigilancia_semideuses()
+        except Exception:
+            log.exception("Semideuses: erro inesperado na vigilância")
+        time.sleep(max(120, INTERVALO_VIGIA))
+
+
+def start_worker() -> None:
+    global _worker
+    if not panteao.ativo():
+        return
+    if _worker is not None and _worker.is_alive():
+        return
+    _worker = threading.Thread(target=_loop_vigilancia, name="semideuses-vigia", daemon=True)
+    _worker.start()
+
+
 def metricas_controle(app: str | None = None) -> dict[str, Any]:
     _sincronizar_status_milagres()
     if app:
         milagres = db.query("SELECT status, nota_odisseu FROM semideuses_milagres WHERE app = ?", (app,))
         chat_row = db.one("SELECT COUNT(*) AS n FROM semideuses_chat WHERE app = ? AND papel = 'user'", (app,))
+        acoes = db.query("SELECT status, delegacao_id FROM panteao_acoes WHERE agente = 'semideus' AND app = ?", (app,))
+        dels = db.query("SELECT status FROM atlas_delegacoes WHERE origem = 'semideus' AND app = ?", (app,))
     else:
         milagres = db.query("SELECT status, nota_odisseu FROM semideuses_milagres")
         chat_row = db.one("SELECT COUNT(*) AS n FROM semideuses_chat WHERE papel = 'user'")
+        acoes = db.query("SELECT status, delegacao_id FROM panteao_acoes WHERE agente = 'semideus'")
+        dels = db.query("SELECT status FROM atlas_delegacoes WHERE origem = 'semideus'")
 
     total = len(milagres)
     enviados = sum(1 for m in milagres if m["status"] == "enviado_jira")
@@ -559,6 +1051,14 @@ def metricas_controle(app: str | None = None) -> dict[str, Any]:
     falhos = sum(1 for m in milagres if m["status"] == "falhou")
     aprov_od = sum(1 for m in milagres if int(m.get("nota_odisseu") or 0) >= 80)
     nota_media = round(sum(int(m.get("nota_odisseu") or 0) for m in milagres) / total, 1) if total else None
+
+    inc = [a for a in acoes if a.get("status") in ("autocura", "tratado", "delegado", "erro")]
+    total_inc = len(inc)
+    autocuras = sum(1 for a in inc if a.get("status") in ("autocura", "tratado") and not a.get("delegacao_id"))
+    n2_tot = len(dels)
+    n2_ok = sum(1 for d in dels if d.get("status") == "concluida")
+    n2_pend = sum(1 for d in dels if d.get("status") in ("pendente", "em_andamento"))
+    base_inc = max(total_inc, n2_tot)
 
     return {
         "milagres_total": total,
@@ -570,11 +1070,19 @@ def metricas_controle(app: str | None = None) -> dict[str, Any]:
         "aprovados_odisseu_pct": round(aprov_od / total * 100, 1) if total else None,
         "concluidos_esteira_pct": round(concluidos / total * 100, 1) if total else None,
         "conversas_total": int((chat_row or {}).get("n") or 0),
+        "incidentes_total": total_inc,
+        "autocuras": autocuras,
+        "autocura_pct": round(autocuras / total_inc * 100, 1) if total_inc else None,
+        "delegacoes_n2": n2_tot,
+        "n2_pendentes": n2_pend,
+        "n2_concluidas": n2_ok,
+        "delegacao_n2_pct": round(n2_tot / base_inc * 100, 1) if base_inc else None,
+        "solucao_n2_pct": round(n2_ok / n2_tot * 100, 1) if n2_tot else None,
     }
 
 
 def listar_semideuses() -> list[dict[str, Any]]:
-    """Retorna todos os projetos SDLC como Semideuses, com lore, contexto e métricas."""
+    """Retorna todos os projetos SDLC como Semideuses, com lore, contexto, saúde e métricas."""
     _sincronizar_status_milagres()
     apps = odisseu._apps_com_sdlc()
     ordenados = [a for a in ORDEM_SEMIDEUSES if a in apps] + sorted(a for a in apps if a not in ORDEM_SEMIDEUSES)
@@ -591,6 +1099,7 @@ def listar_semideuses() -> list[dict[str, Any]]:
             "FROM semideuses_milagres WHERE app = ? ORDER BY atualizado_em DESC LIMIT 1",
             (app,),
         )
+        saude_cache = db.kv_get(f"semideus_saude_{app}") or {"status": "ok", "erros_ativos": 0, "achados": []}
         out.append({
             **info,
             "jira_epic": str(manifest.get("jira_epic") or ""),
@@ -599,6 +1108,12 @@ def listar_semideuses() -> list[dict[str, Any]]:
             "testes": str(sdlc_cfg.get("testes") or ""),
             "prioridade": PRIORIDADE,
             "metricas": metricas_controle(app),
+            "saude": {
+                "status": saude_cache.get("status", "ok"),
+                "erros_ativos": int(saude_cache.get("erros_ativos") or 0),
+                "achados": list(saude_cache.get("achados") or [])[:4],
+                "verificado_em": saude_cache.get("verificado_em"),
+            },
             "ultimo_milagre": ({**ult, "url_jira": _url_jira(ult["card_key"])} if ult else None),
             "ao_vivo": ao_vivo if (ao_vivo.get("status") != "livre" and f"({app})" in str(ao_vivo.get("mensagem", ""))) else {"status": "livre", "mensagem": "Pronto para ouvir sua prece"},
         })
@@ -620,10 +1135,14 @@ def detalhe_semideus(app: str) -> dict[str, Any]:
     apps = odisseu._apps_com_sdlc()
     if app not in apps:
         raise ValueError(f"app '{app}' não encontrada ou sem bloco sdlc")
+    saude = inspecionar_saude_app(app)
     lista = listar_semideuses()
     item = next((s for s in lista if s["app"] == app), None)
+    dels = [d for d in atlas.listar_delegacoes(limit=20, origem="semideus") if d.get("app") == app]
     return {
         "semideus": item,
+        "saude": saude,
+        "delegacoes": dels,
         "historico": historico_chat(app, limit=40),
         "milagres": listar_milagres(app=app, limit=25),
         "ao_vivo": panteao.fila_ao_vivo(CATEGORIA),
@@ -680,22 +1199,29 @@ async function carregar(){{
  try{{
   const d=await req("");
   const s=d.semideus||{{}};const hist=d.historico||[];const mils=d.milagres||[];const av=d.ao_vivo||{{}};
+  const sd=d.saude||s.saude||{{}};const ach=sd.achados||[];const dels=d.delegacoes||[];
   const m=s.metricas||{{}};
   const corSt={{enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"}};
   const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
+  const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
   root.innerHTML=`<div class="card" style="border-top:4px solid ${{esc(s.cor||'var(--accent)')}}">
    <div class="row" style="justify-content:space-between">
     <div>
-     <h2 style="margin:0">${{s.icone||"⚔️"}} ${{esc(s.nome||"Semideus")}} <span class="chip">${{esc(s.app||"")}}</span></h2>
+     <h2 style="margin:0">${{s.icone||"⚔️"}} ${{esc(s.nome||"Semideus")}} <span class="chip">${{esc(s.app||"")}}</span> <span class="chip" style="color:${{corSaude}}">Saúde: ${{esc(sd.status||"ok")}}${{ach.length?" ("+ach.length+" erro(s))":""}}</span></h2>
      <div class="muted small">${{esc(s.epiteto||"")}} · ${{esc(s.dominio||"")}}</div>
-     <div class="small muted" style="margin-top:4px">Épico: <a href="https://feelipflose.atlassian.net/browse/${{esc(s.jira_epic||"")}}" target="_blank" rel="noopener"><b>${{esc(s.jira_epic||"-")}}</b></a> · Testes: <code>${{esc(s.testes||"-")}}</code> · ✨ ${{m.milagres_total??0}} milagres</div>
+     <div class="small muted" style="margin-top:4px">Épico: <a href="https://feelipflose.atlassian.net/browse/${{esc(s.jira_epic||"")}}" target="_blank" rel="noopener"><b>${{esc(s.jira_epic||"-")}}</b></a> · Testes: <code>${{esc(s.testes||"-")}}</code> · ✨ ${{m.milagres_total??0}} milagres · 🔧 Autocura: ${{m.autocura_pct==null?"-":m.autocura_pct+"%"}} · 📋 N2: ${{m.delegacoes_n2??0}}</div>
     </div>
     <div class="row">
+     <button class="primary" onclick="diagnosticar()">🩺 Diagnosticar &amp; Tratar</button>
      <a href="http://127.0.0.1:3050/#panteao" target="_blank" rel="noopener"><button>⚡ Panteão</button></a>
      <button onclick="carregar()">↻ Atualizar</button>
      <button class="danger" onclick="limparChat()">🗑 Limpar chat</button>
     </div>
    </div>
+   ${{ach.length?`<div style="margin-top:8px;padding:8px 10px;border:1px solid ${{corSaude}};border-radius:8px;background:var(--bg)">
+    <div class="small" style="font-weight:600;color:${{corSaude}}">⚠️ Erros detectados ao vivo (${{ach.length}}):</div>
+    ${{ach.map(a=>`<div class="small" style="margin-top:4px"><b>[${{esc(a.severidade)}}] ${{esc(a.titulo)}}</b> — <span class="muted">${{esc(a.detalhe)}}</span></div>`).join("")}}
+   </div>`:""}}
    <details style="margin-top:8px"><summary class="muted small" style="cursor:pointer">📜 Mitologia, filiação &amp; cena na animação</summary>
     <div class="small muted" style="margin-top:4px"><b>Filiação:</b> ${{esc(s.filiacao||"-")}}<br>${{esc(s.historia||"")}}<br><b>Cena (animação):</b> ${{esc(s.visual_animacao||"")}}</div>
    </details>
@@ -752,6 +1278,14 @@ async function pedirMilagre(idx){{
   toast("✨ Milagre criado: "+r.card_key+" (Odisseu "+r.nota_odisseu+"/100)");
   await carregar();
  }}catch(e){{toast("Falhou: "+e.message)}}
+}}
+async function diagnosticar(){{
+ const st=document.getElementById("st");if(st)st.textContent="🩺 Inspecionando erros, aplicando autocura segura e delegando ao N2 se necessário…";
+ try{{
+  const r=await req("/diagnosticar",{{method:"POST"}});
+  toast("🩺 Diagnóstico: "+r.status+" ("+(r.acoes||[]).length+" ações, "+(r.delegacoes||[]).length+" delegações N2)");
+  await carregar();
+ }}catch(e){{toast("Diagnóstico falhou: "+e.message);if(st)st.textContent="Erro: "+e.message}}
 }}
 async function limparChat(){{
  if(!confirm("Apagar o histórico deste chat?"))return;

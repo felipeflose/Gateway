@@ -299,7 +299,8 @@ def exportar_prometheus() -> str:
         from . import semideuses
         ms = semideuses.metricas_controle()
         for k in ("milagres_total", "enviados_jira", "em_esteira", "concluidos", "falhou",
-                  "nota_odisseu_media", "aprovados_odisseu_pct", "concluidos_esteira_pct", "conversas_total"):
+                  "nota_odisseu_media", "aprovados_odisseu_pct", "concluidos_esteira_pct", "conversas_total",
+                  "incidentes_total", "autocuras", "autocura_pct", "delegacoes_n2", "delegacao_n2_pct", "solucao_n2_pct"):
             if ms.get(k) is not None:
                 linhas.append(f'semideuses_{k} {ms[k]}')
     except Exception:

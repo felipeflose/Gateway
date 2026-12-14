@@ -458,12 +458,12 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
   </div>`}).join("")}
  </div>
  <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 7 pares · rotina diária 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
- ${dels.map(x=>{const p=mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"};const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
+ ${dels.map(x=>{const p=x.origem==="semideus"?{icone:"⚔️",nome:"Semideus ("+(x.app||"?")+")",n2_icone:"⚖️",n2_nome:"N2"}:(mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"});const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
 async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semideuses||[];const mg=d.metricas_globais||{};
  if(!lista.length){v.innerHTML='<div class="card"><h3>⚔️ Semideuses</h3><p class="muted">Nenhum projeto com bloco <code>sdlc</code> cadastrado ainda.</p></div>';return}
  if(!window._semiApp||!lista.some(s=>s.app===window._semiApp))window._semiApp=lista[0].app;
  const det=await api("/v1/admin/semideuses/"+encodeURIComponent(window._semiApp));
- const s=det.semideus||lista[0];const hist=det.historico||[];const mils=det.milagres||[];const av=det.ao_vivo||{};
+ const s=det.semideus||lista[0];const hist=det.historico||[];const mils=det.milagres||[];const av=det.ao_vivo||{};const sd=det.saude||s.saude||{};const ach=sd.achados||[];const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
  const corSt={enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"};
  const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
@@ -490,10 +490,14 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
  </div>
  <div class="card" style="margin-bottom:12px;border-left:4px solid ${esc(s.cor)}">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span></h3>
+   <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span> <span class="chip" style="color:${corSaude}">Saúde: ${esc(sd.status||"ok")}${ach.length?" ("+ach.length+" erro(s))":""}</span></h3>
    <div class="muted small">${esc(s.dominio)} · Épico <a href="https://feelipflose.atlassian.net/browse/${esc(s.jira_epic)}" target="_blank" rel="noopener">${esc(s.jira_epic||"-")}</a> · Testes: <code>${esc(s.testes||"-")}</code></div></div>
-   <button class="small danger" onclick="act('Limpar chat de ${esc(s.nome)}',()=>post('/v1/admin/semideuses/${esc(s.app)}/limpar-chat'),'Apagar o histórico do chat com ${esc(s.nome)}?')">🗑 Limpar chat</button>
+   <div class="row" style="margin-top:0">
+    <button class="primary small" onclick="act('Diagnosticar ${esc(s.nome)}',()=>post('/v1/admin/semideuses/${esc(s.app)}/diagnosticar'))">🩺 Diagnosticar &amp; Tratar</button>
+    <button class="small danger" onclick="act('Limpar chat de ${esc(s.nome)}',()=>post('/v1/admin/semideuses/${esc(s.app)}/limpar-chat'),'Apagar o histórico do chat com ${esc(s.nome)}?')">🗑 Limpar chat</button>
+   </div>
   </div>
+  ${ach.length?`<div class="alert" style="margin-top:8px;border-color:${corSaude};color:var(--fg)"><b style="color:${corSaude}">⚠️ Erros ativos detectados (${ach.length}):</b>${ach.map(a=>`<div class="small" style="margin-top:3px"><b>[${esc(a.severidade)}] ${esc(a.titulo)}</b> — <span class="muted">${esc(a.detalhe)}</span></div>`).join("")}</div>`:""}
   <details style="margin-top:6px"><summary class="muted small" style="cursor:pointer">📜 Mitologia, filiação &amp; cena para animação</summary>
    <div class="small muted" style="margin-top:4px"><b>Filiação:</b> ${esc(s.filiacao||"-")}<br>${esc(s.historia)}<br><b>Cena (animação):</b> ${esc(s.visual_animacao)}<br><b>Pasta:</b> <code>${esc(s.pasta||"-")}</code></div>
   </details>
