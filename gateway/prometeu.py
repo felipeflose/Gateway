@@ -920,6 +920,74 @@ def provocar_arma(
     }
 
 
+def responder_socrates_modelo(
+    kpi: dict[str, Any],
+    pergunta: str,
+    *,
+    instalar_fn: Callable[..., dict] | None = None,
+    avaliar_fn: Callable[[str], Any] | None = None,
+) -> dict[str, Any]:
+    """🔥 Prometeu responde aos questionamentos de 🗣️ Sócrates sobre modelos disponíveis, notas baixas e histórico antigo."""
+    from . import arena_prometeu, cerbero
+
+    tipo = str(kpi.get("tipo_modelo_kpi") or "")
+    mod = str(kpi.get("modelo_alvo") or "")
+    fn = str(kpi.get("funcao_alvo") or "")
+    if not mod:
+        partes = str(kpi.get("kpi_id") or "").split(":")
+        mod = ":".join(partes[2:4]) if len(partes) >= 4 else (partes[-1] if partes else "modelo")
+
+    resp_ol = f"👑 Olimpo repassou a cobrança de 🗣️ Sócrates sobre o modelo `{mod}` ao 🔥 Prometeu."
+    acao = ""
+    st = "resolvido_n1"
+
+    if tipo == "modelo_sem_prova":
+        if avaliar_fn is not None:
+            avaliar_fn(mod)
+            acao = f"🔥 Prometeu iniciou Arena (P5) em `{mod}` para completar todas as 6 funções."
+        else:
+            auto = garantir_arsenal_autonomo()
+            acao = f"🔥 Prometeu enfileirou avaliação na Arena para `{mod}` (arsenal={auto.get('status')})."
+    elif tipo == "arma_nota_baixa":
+        auto = garantir_arsenal_autonomo(instalar_fn=instalar_fn, avaliar_fn=avaliar_fn)
+        acao = (
+            f"🔥 Prometeu diagnosticou nota baixa de `{mod}` em `{fn}` ({kpi.get('valor')}): "
+            f"não promove arma < 75% e acionou busca/calibração de substituta ({auto.get('status')})."
+        )
+        st = "em_ajuste"
+    elif tipo == "modelo_historico":
+        auto = garantir_arsenal_autonomo(instalar_fn=instalar_fn, avaliar_fn=avaliar_fn)
+        acao = (
+            f"🔥 Prometeu auditou histórico 7d vs 30d de `{mod}` ({kpi.get('valor')}): "
+            f"modelos < 50% entram em quarentena e arsenal busca substituta ({auto.get('status')})."
+        )
+        st = "em_ajuste"
+    else:  # modelo_nao_arma
+        fn_inst = instalar_fn or cerbero.preparar_e_instalar_arma
+        r_inst = fn_inst(mod, solicitante=f"prometeu:socrates:{fn or 'catalogo'}", sincrono=False)
+        acao = f"🔥 Prometeu acionou 🐺 Cérbero → 🏺 Héstia para equipar `{mod}` ({r_inst.get('status')})."
+        st = "resolvido_n1" if r_inst.get("ok") else "em_ajuste"
+
+    panteao.registrar_acao(
+        agente=AGENTE,
+        tipo=f"socrates_{tipo or 'modelo'}",
+        alvo=mod[:100],
+        severidade="baixa",
+        detalhe=pergunta[:260],
+        acao_tomada=acao[:360],
+        modelo=mod if mod else None,
+        status="autocura",
+        bucket_min=15,
+    )
+    return {
+        "resposta_olimpo": resp_ol,
+        "acao_n1": acao,
+        "cobranca_n2": "",
+        "delegacao_id": None,
+        "status": st,
+    }
+
+
 def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     panteao.marcar_passo(AGENTE, "fila_ia", "modelos", "Consultando LLM local (P4) para calibração dos modelos...")
     saude = coletar_saude()

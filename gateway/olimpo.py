@@ -529,6 +529,11 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str, *, jira=None) -> dict
             "status": "cobrado_n2" if pend > 10 else "resolvido_n1",
         }
 
+    # Caso 1B: Sócrates questionou o 🔥 Prometeu sobre modelos disponíveis, notas baixas ou histórico antigo
+    kpi_id_str = str(kpi.get("kpi_id") or "")
+    if alvo == "prometeu" and kpi_id_str.startswith(("prometeu:modelo_", "prometeu:arma_")):
+        return prometeu.responder_socrates_modelo(kpi, pergunta)
+
     # Caso 2: KPI pertence a um Semideus (projeto local)
     if alvo == "semideus" and app:
         info_s = semideuses.info_semideus(app)

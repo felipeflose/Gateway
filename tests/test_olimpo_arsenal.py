@@ -734,3 +734,51 @@ def test_rede_viva_agentes_na_arquitetura_e_provocacao_prometeu():
     assert "Rede de Agentes" in html
     assert html.count("\nstart();\n") == 1
     assert html.rstrip().endswith("</html>")
+
+
+def test_socrates_questiona_modelos_disponiveis_notas_baixas_e_historico_prometeu():
+    import time
+    from gateway import prometeu, socrates
+
+    now = time.time()
+    # 1. Modelo instalado com nota baixa (50%) em triagem_json e faltando provas nas demais funções
+    db.garantir_modelo("phi4:14b")
+    db.execute(
+        "INSERT OR REPLACE INTO prometeu_provas(model, funcao, nota_pct, acertos, total, latencia_s, json_ok_pct, medido_em) "
+        "VALUES('phi4:14b', 'triagem_json', 50.0, 1, 2, 18.0, 100.0, ?)",
+        (now,),
+    )
+    # 2. Histórico antigo de falhas em ai_tasks (6 tarefas: apenas 2 completed -> 33.3%)
+    for i in range(6):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, kind, model, status, priority, created_at, finished_at) "
+            "VALUES(?, 'admin', 'atlas', 'generate', 'phi4:14b', ?, 2, ?, ?)",
+            (f"hist_soc_{i}", "completed" if i < 2 else "failed", now - 3600 * (i + 1), now - 3500 * (i + 1)),
+        )
+    # 3. Modelo disponível no catálogo que ainda não virou arma instalada
+    db.garantir_modelo("gemma4:e4b")
+    db.execute(
+        "INSERT OR REPLACE INTO model_cards(model, card, aptidao, versao_bateria, medido_em) VALUES('gemma4:e4b', '{}', 'liberado', 1, ?)",
+        (now,),
+    )
+
+    kpis_mod = socrates.coletar_kpis_modelos_arsenal(instalados_override=["phi4:14b"], agora=now)
+    tipos = {k["tipo_modelo_kpi"] for k in kpis_mod}
+    assert "modelo_sem_prova" in tipos
+    assert "arma_nota_baixa" in tipos
+    assert "modelo_historico" in tipos
+    assert "modelo_nao_arma" in tipos
+
+    # Prometeu responde autonomamente às cobranças de Sócrates (sem erro e sem precisar abrir card de código)
+    avaliados = []
+    instalados_req = []
+    for k in kpis_mod:
+        r = prometeu.responder_socrates_modelo(
+            k,
+            k["pergunta_custom"],
+            avaliar_fn=lambda m: avaliados.append(m),
+            instalar_fn=lambda m, **kw: (instalados_req.append(m) or {"ok": True, "status": "instalando"}),
+        )
+        assert r["acao_n1"] and r["delegacao_id"] is None
+    assert "phi4:14b" in avaliados
+    assert any(m in instalados_req for m in ("qwen2.5:0.5b", "gemma4:e4b"))

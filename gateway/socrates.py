@@ -39,8 +39,160 @@ _lock = threading.Lock()
 _worker: threading.Thread | None = None
 
 
+def coletar_kpis_modelos_arsenal(
+    *,
+    instalados_override: list[str] | None = None,
+    agora: float | None = None,
+) -> list[dict[str, Any]]:
+    """Sócrates inspeciona TODOS os modelos disponíveis (instalados, catálogo, Arena e histórico antigo) e questiona o 🔥 Prometeu."""
+    from . import arena_prometeu, prometeu
+
+    now = time.time() if agora is None else float(agora)
+    kpis: list[dict[str, Any]] = []
+    instalados = list(instalados_override) if instalados_override is not None else atlas._modelos_instalados_fila()
+    inst_set = set(instalados)
+    total_fns = len(arena_prometeu.FUNCOES)
+
+    # Mapa de provas na Arena por modelo
+    provas_rows = db.query("SELECT model, funcao, nota_pct, latencia_s, medido_em FROM prometeu_provas")
+    provas_por_mod: dict[str, dict[str, dict]] = {}
+    for r in provas_rows:
+        provas_por_mod.setdefault(str(r["model"]), {})[str(r["funcao"])] = dict(r)
+
+    # 1. Modelos instalados que ainda NÃO viraram armas completamente testadas na Arena
+    for mod in instalados:
+        if "embed" in mod.lower():
+            continue
+        p_mod = provas_por_mod.get(mod) or {}
+        faltam = [fn for fn in arena_prometeu.FUNCOES if fn not in p_mod]
+        if faltam:
+            n_ok = total_fns - len(faltam)
+            kpis.append({
+                "kpi_id": f"prometeu:modelo_sem_prova:{mod}",
+                "kpi_nome": f"🔥 Prometeu · Modelo sem Arena ({mod})",
+                "alvo_agente": "prometeu",
+                "app": None,
+                "modelo_alvo": mod,
+                "tipo_modelo_kpi": "modelo_sem_prova",
+                "valor": f"{n_ok}/{total_fns} funções",
+                "meta": f"{total_fns}/{total_fns} funções",
+                "detalhe": f"Faltam provas na Arena em: {', '.join(faltam)}",
+                "pergunta_custom": (
+                    f"🔥 Prometeu, por que o modelo `{mod}` está instalado mas só tem {n_ok}/{total_fns} provas na Arena "
+                    f"(faltando {', '.join(faltam)})? Por que essa LLM ainda não virou uma arma medida?"
+                ),
+                "ok": False,
+                "severidade": "atencao",
+                "veredito_obj": "ATENCAO",
+            })
+
+        # 2. Armas com nota BAIXA (< 75%) na Arena em alguma função
+        for fn, pr in p_mod.items():
+            nota = float(pr.get("nota_pct") or 0.0)
+            if nota < arena_prometeu.NOTA_MINIMA_ARMA_BOA:
+                kpis.append({
+                    "kpi_id": f"prometeu:arma_nota_baixa:{mod}:{fn}",
+                    "kpi_nome": f"🔥 Prometeu · Nota baixa {mod} em {fn}",
+                    "alvo_agente": "prometeu",
+                    "app": None,
+                    "modelo_alvo": mod,
+                    "funcao_alvo": fn,
+                    "tipo_modelo_kpi": "arma_nota_baixa",
+                    "valor": f"{nota:.0f}%",
+                    "meta": f">= {arena_prometeu.NOTA_MINIMA_ARMA_BOA:.0f}%",
+                    "detalhe": f"latência={pr.get('latencia_s', '?')}s na Arena",
+                    "pergunta_custom": (
+                        f"🔥 Prometeu, por que a arma `{mod}` tirou só {nota:.0f}% na Arena em `{fn}` (meta >= 75%)? "
+                        f"Falta melhorar o `.md`, ajustar contexto ou substituir por outra arma?"
+                    ),
+                    "ok": False,
+                    "severidade": "critica" if nota < 50.0 else "atencao",
+                    "veredito_obj": "RUIM" if nota < 50.0 else "ATENCAO",
+                })
+
+    # 3. Resultados antigos e regressões históricas em ai_tasks (7d vs 30d)
+    desde_30d = now - 30 * 86400
+    desde_7d = now - 7 * 86400
+    hist_rows = db.query(
+        "SELECT model, "
+        "COUNT(*) AS tot30, "
+        "SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS ok30, "
+        "SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS tot7, "
+        "SUM(CASE WHEN created_at >= ? AND status='completed' THEN 1 ELSE 0 END) AS ok7 "
+        "FROM ai_tasks WHERE created_at >= ? AND COALESCE(model, '') != '' AND status IN ('completed', 'failed', 'error', 'cancelled') "
+        "GROUP BY model HAVING COUNT(*) >= 5",
+        (desde_7d, desde_7d, desde_30d),
+    )
+    for r in hist_rows:
+        mod = str(r["model"])
+        if "whisper" in mod.lower() or "embed" in mod.lower():
+            continue
+        tot30, ok30 = int(r["tot30"] or 0), int(r["ok30"] or 0)
+        tot7, ok7 = int(r["tot7"] or 0), int(r["ok7"] or 0)
+        taxa30 = round(ok30 / max(1, tot30) * 100.0, 1)
+        taxa7 = round(ok7 / max(1, tot7) * 100.0, 1) if tot7 >= 3 else taxa30
+        queda = round(taxa30 - taxa7, 1)
+        if taxa7 < 70.0 or taxa30 < 70.0 or queda >= 15.0:
+            kpis.append({
+                "kpi_id": f"prometeu:modelo_historico:{mod}",
+                "kpi_nome": f"🔥 Prometeu · Histórico antigo de {mod}",
+                "alvo_agente": "prometeu",
+                "app": None,
+                "modelo_alvo": mod,
+                "tipo_modelo_kpi": "modelo_historico",
+                "valor": f"{taxa7}% (7d) vs {taxa30}% (30d)",
+                "meta": ">= 75% estável",
+                "detalhe": f"{ok30}/{tot30} OK em 30d · {ok7}/{tot7} OK em 7d",
+                "pergunta_custom": (
+                    f"🔥 Prometeu, olhando os resultados antigos de `{mod}` ({taxa7}% em 7d vs {taxa30}% em 30d em {tot30} execuções), "
+                    f"por que essa LLM tem taxa baixa ou perdeu rendimento? Deve entrar em quarentena ou trocar de função?"
+                ),
+                "ok": False,
+                "severidade": "critica" if taxa7 < 50.0 else "atencao",
+                "veredito_obj": "RUIM" if taxa7 < 50.0 else "ATENCAO",
+            })
+
+    # 4. Modelos disponíveis no catálogo/arsenal essencial que ainda NÃO foram equipados como arma
+    desejados: list[tuple[str, str]] = [(m, f) for m, f, _ in prometeu.ARSENAL_ESSENCIAL]
+    vistos_d = {m for m, _ in desejados}
+    try:
+        for r in db.query("SELECT model FROM model_cards WHERE COALESCE(aptidao, '') != 'barrado' LIMIT 20"):
+            m = str(r["model"] or "").strip()
+            if m and m not in vistos_d and "embed" not in m.lower() and "whisper" not in m.lower():
+                desejados.append((m, "catalogo"))
+                vistos_d.add(m)
+    except Exception:
+        pass
+    for mod, fn in desejados:
+        if mod in inst_set:
+            continue
+        pr_ant = provas_por_mod.get(mod) or {}
+        if pr_ant and max(float(v.get("nota_pct") or 0) for v in pr_ant.values()) < 50.0:
+            continue  # já foi testado antes e reprovado (< 50%), não precisa cobrar virar arma
+        kpis.append({
+            "kpi_id": f"prometeu:modelo_nao_arma:{mod}",
+            "kpi_nome": f"🔥 Prometeu · LLM fora do Arsenal ({mod})",
+            "alvo_agente": "prometeu",
+            "app": None,
+            "modelo_alvo": mod,
+            "funcao_alvo": fn,
+            "tipo_modelo_kpi": "modelo_nao_arma",
+            "valor": "não equipada",
+            "meta": "equipada e medida",
+            "detalhe": f"Disponível no catálogo/arsenal ({fn}), ainda não instalada no volume de modelos",
+            "pergunta_custom": (
+                f"🔥 Prometeu, por que a LLM `{mod}` (candidata para `{fn}`) ainda não virou uma arma equipada e testada na Arena?"
+            ),
+            "ok": False,
+            "severidade": "atencao" if fn == "catalogo" else "critica",
+            "veredito_obj": "ATENCAO" if fn == "catalogo" else "RUIM",
+        })
+
+    return kpis
+
+
 def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Lê TODAS as métricas (SLOs) dos Guardiões, Semideuses, Arquitetura e Fila N2 numa lista unificada."""
+    """Lê TODAS as métricas (SLOs) dos Guardiões, Semideuses, Modelos/Arsenal, Arquitetura e Fila N2 numa lista unificada."""
     snap = pan if pan is not None else panteao.estado_completo_panteao()
     kpis: list[dict[str, Any]] = []
 
@@ -102,6 +254,12 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
         "veredito_obj": "BOM" if pend_n2 <= 10 else ("RUIM" if pend_n2 > 25 else "ATENCAO"),
     })
 
+    # Também audita TODOS os modelos disponíveis, notas baixas na Arena e histórico antigo contra o 🔥 Prometeu!
+    try:
+        kpis.extend(coletar_kpis_modelos_arsenal())
+    except Exception as e:
+        log.debug("Sócrates erro ao coletar KPIs de modelos/arsenal: %s", e)
+
     tot = len(kpis)
     bons = sum(1 for k in kpis if k["veredito_obj"] == "BOM")
     atencao = sum(1 for k in kpis if k["veredito_obj"] == "ATENCAO")
@@ -125,7 +283,7 @@ def julgar_kpi(
 ) -> dict[str, Any]:
     """Julga se o KPI está BOM | ATENCAO | RUIM usando a LLM pequena (`juiz_kpi`) ou fallback determinístico instantâneo."""
     veredito = str(kpi.get("veredito_obj") or ("BOM" if kpi.get("ok") else "RUIM"))
-    pergunta_padrao = (
+    pergunta_padrao = str(kpi.get("pergunta_custom") or "").strip() or (
         f"👑 Olimpo, por que '{kpi['kpi_nome']}' está em {kpi['valor']} (meta {kpi['meta']})? "
         f"Cobre {kpi['alvo_agente']} agora para ajustar em N1 — e se falhar, que o N1 cobre o N2!"
     )
