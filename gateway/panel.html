@@ -362,6 +362,8 @@ async cerbero(v){const d=await api("/v1/admin/cerbero");const est=d.estado||{};c
   <div class="card kpi"><div class="muted small">Zumbis &amp; Destraves</div><div class="v">${(mc.zumbis_processos_mortos??0)+(mc.zumbis_tarefas_limpas??0)} <span class="muted small">zumbis</span></div><div class="small muted">${mc.zumbis_processos_mortos??0} procs · ${mc.zumbis_tarefas_limpas??0} tarefas · ${mc.travamentos_destravados??0} destraves</div></div>
   <div class="card kpi"><div class="muted small">RAM liberada</div><div class="v" style="color:var(--ok)">${(mc.ram_liberada_total_gb??0).toFixed(1)} GB</div><div class="small muted">acumulado pelo Cérbero</div></div>
  </div>
+ ${(d.slos||[]).length?`<div class="card" style="margin-bottom:12px"><h3>🎯 6 Métricas da Fila de IA (SLOs sob guarda do Cérbero) <span class="chip" style="color:${corPct(d.nota_slos_pct,80,50)}">Nota: ${d.nota_slos_pct??100}% · ${mc.throughput_por_hora??0} tarefas/h</span></h3>
+  <div class="kpis" style="margin:8px 0 0">${(d.slos||[]).map(s=>{const cs=s.ok?"var(--ok)":s.severidade==="critica"?"var(--bad)":"var(--warn)";return `<div class="card kpi" style="border-top:3px solid ${cs}"><div class="muted small">${esc(s.nome)}</div><div class="v" style="color:${cs}">${esc(s.valor)}${esc(s.unidade)}</div><div class="small muted">Meta: <b>${esc(s.meta)}</b> · ${s.ok?"✓ OK":"⚠ agir"}</div><div class="small muted">${esc(s.detalhe||"")}</div></div>`}).join("")}</div></div>`:""}
  ${(d.top_ram||[]).length?`<div class="card" style="margin-bottom:12px"><h3>🧠 Maiores consumidores de RAM agora (${(d.top_ram||[]).length}) <span class="muted small">Mac ${(mem.total_gb??16).toFixed(0)} GB · anti-2-modelos ativo · ejeção preventiva &lt;4.5 GB ou swap ≥2.0 GB</span></h3><div class="row" style="margin-top:6px">${(d.top_ram||[]).map(x=>`<span class="chip"><b>${esc(x.nome)}</b>: ${x.ram_gb.toFixed(2)} GB <span class="muted">(${x.processos} proc)</span></span>`).join("")}</div></div>`:""}
  ${diag.diagnostico?`<div class="card" style="margin-bottom:12px"><h3>💡 Último diagnóstico IA (P0) <span class="muted small">${esc(diag.modelo||"")} · há ${ago(diag.quando)}</span></h3><div>${esc(diag.diagnostico)}</div>${(diag.acoes_imediatas||[]).length?`<ul class="small" style="margin:6px 0 0 18px">${diag.acoes_imediatas.map(a=>`<li>${esc(a)}</li>`).join("")}</ul>`:""}</div>`:""}
  <div class="card" style="margin-bottom:12px"><h3>📋 Delegações do Cérbero → Agente N2 (${(d.delegacoes||[]).length}) <span class="muted small">atendidas na rotina diária das 08:00</span></h3><div class="tbl" style="max-height:36vh"><table><tr><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação pedida / Resolução N2</th><th>Quando</th></tr>
@@ -437,6 +439,7 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
    <div class="muted small">Todos usam automação segura + LLM local pela fila de IA e delegam casos estruturais para seu N2 (rotina diária 08:00) · ao vivo (2s)</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??7} ativos</span>
+    <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
     <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
     <span class="chip">N2 resolvido: ${rg.solucao_n2_global_pct==null?"-":rg.solucao_n2_global_pct+"%"}</span>
    </div>
@@ -450,10 +453,12 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
    <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${esc(a.detalhe_atual||a.resumo_curto)}</div>
    ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:4px;color:${esc(a.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
    <div class="row" style="margin-top:8px;justify-content:space-between;font-size:12px">
+    <span>🎯 Metas: <b style="color:${corPct(a.nota_slos_pct,80,55)}">${a.nota_slos_pct==null?"-":a.nota_slos_pct+"%"}</b></span>
     <span>Solução N1: <b style="color:${corPct(m.solucao_pct,60,30)}">${m.solucao_pct==null?"-":m.solucao_pct+"%"}</b></span>
     <span>Deleg. N2: <b style="color:var(--accent)">${m.delegacao_n2_pct==null?"-":m.delegacao_n2_pct+"%"}</b></span>
     <span>Sol. N2: <b style="color:${corPct(m.solucao_n2_pct,70,40)}">${m.solucao_n2_pct==null?"-":m.solucao_n2_pct+"%"}</b></span>
    </div>
+   ${(a.slos||[]).length?`<div style="margin-top:6px">${(a.slos||[]).map(s=>{const cs=s.ok?"var(--ok)":s.severidade==="critica"?"var(--bad)":"var(--warn)";return `<span class="chip" style="color:${cs}" title="${esc(s.nome)} · Meta ${esc(s.meta)} · ${esc(s.detalhe||"")}">${s.ok?"✓":"⚠"} ${esc(s.nome.replace(/^\d+\.\s*/,""))}: ${esc(s.valor)}${esc(s.unidade)}</span>`}).join("")}</div>`:""}
    <details style="margin-top:6px"><summary class="muted small" style="cursor:pointer">📜 Contexto histórico &amp; parceria com ${a.n2_icone} ${esc(a.n2_nome)}</summary>
     <div class="small muted" style="margin-top:4px">${esc(a.historia)}<br><b>N2:</b> ${esc(a.relacao_n2)}<br><b>Cena (animação):</b> ${esc(a.visual_animacao)}</div>
    </details>

@@ -168,3 +168,21 @@ def test_prometeu_rebaixa_14b_com_timeouts_e_promove_7b_para_atlas(monkeypatch):
     monkeypatch.delenv("ATLAS_MODEL", raising=False)
     monkeypatch.setattr(atlas, "_modelos_instalados_fila", lambda: ["qwen2.5-coder:14b", "qwen2.5-coder:7b"])
     assert atlas.modelo_preferido() == "qwen2.5-coder:7b"
+
+
+def test_todos_os_7_guardioes_tem_slos_e_prometheus():
+    est = panteao.estado_completo_panteao()
+    assert len(est["agentes"]) == 7
+    assert est["resumo_global"]["nota_slos_global_pct"] is not None
+    for a in est["agentes"]:
+        assert len(a["slos"]) >= 4, f"{a['id']} precisa de >= 4 SLOs"
+        assert a["nota_slos_pct"] is not None
+    cerb = next(a for a in est["agentes"] if a["id"] == "cerbero")
+    assert len(cerb["slos"]) == 6
+
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "cerbero_nota_slos_pct " in prom
+    assert "cerbero_taxa_timeout_24h_pct " in prom
+    assert "cerbero_espera_p95_s " in prom
+    assert "atlas_nota_slos_pct " in prom
+    assert "prometeu_nota_slos_pct " in prom

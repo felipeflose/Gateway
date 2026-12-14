@@ -1267,6 +1267,28 @@ def metricas_controle(app: str | None = None) -> dict[str, Any]:
     }
 
 
+def slos_semideus(saude: dict[str, Any], met: dict[str, Any]) -> dict[str, Any]:
+    """4 métricas (SLOs) que cada Semideus acompanha e protege para a sua app."""
+    erros = int((saude or {}).get("erros_ativos") or 0)
+    nota_od = met.get("nota_odisseu_media")
+    auto_pct = met.get("autocura_pct")
+    ent_pct = met.get("concluidos_esteira_pct")
+    slos = [
+        panteao.slo("erros_ativos", "Erros Ativos na App", erros, "", "= 0",
+                    erros == 0, critica=(erros >= 2), detalhe=f"status={(saude or {}).get('status', 'ok')}"),
+        panteao.slo("nota_odisseu", "Qualidade SDD (Odisseu)", nota_od if nota_od is not None else 100.0, "/100", ">= 80",
+                    nota_od is None or nota_od >= 80.0, critica=(nota_od is not None and nota_od < 60.0),
+                    detalhe=f"{met.get('milagres_total', 0)} milagres"),
+        panteao.slo("autocura_n1", "Autocura N1", auto_pct if auto_pct is not None else 100.0, "%", ">= 50%",
+                    auto_pct is None or auto_pct >= 50.0, critica=False,
+                    detalhe=f"{met.get('autocuras', 0)}/{met.get('incidentes_total', 0)} resolvidos"),
+        panteao.slo("entrega_esteira", "Entrega na Esteira", ent_pct if ent_pct is not None else 100.0, "%", ">= 70%",
+                    ent_pct is None or ent_pct >= 70.0, critica=False,
+                    detalhe=f"{met.get('concluidos', 0)}/{met.get('milagres_total', 0)} concluídos"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def listar_semideuses() -> list[dict[str, Any]]:
     """Retorna todos os projetos SDLC como Semideuses, com lore, contexto, saúde e métricas."""
     _sincronizar_status_milagres()
@@ -1286,6 +1308,8 @@ def listar_semideuses() -> list[dict[str, Any]]:
             (app,),
         )
         saude_cache = db.kv_get(f"semideus_saude_{app}") or {"status": "ok", "erros_ativos": 0, "achados": []}
+        met_app = metricas_controle(app)
+        av_slos = slos_semideus(saude_cache, met_app)
         out.append({
             **info,
             "jira_epic": str(manifest.get("jira_epic") or ""),
@@ -1293,7 +1317,9 @@ def listar_semideuses() -> list[dict[str, Any]]:
             "pasta_existe": bool(pasta and Path(pasta).is_dir()),
             "testes": str(sdlc_cfg.get("testes") or ""),
             "prioridade": PRIORIDADE,
-            "metricas": metricas_controle(app),
+            "metricas": met_app,
+            "slos": av_slos["slos"],
+            "nota_slos_pct": av_slos["nota_slos_pct"],
             "saude": {
                 "status": saude_cache.get("status", "ok"),
                 "erros_ativos": int(saude_cache.get("erros_ativos") or 0),

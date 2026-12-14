@@ -261,7 +261,8 @@ def exportar_prometheus() -> str:
     try:
         from . import cerbero
         mc = cerbero.metricas_controle()
-        for k in ("saude_fila_pct", "taxa_sucesso_fila_24h_pct", "espera_media_fila_s",
+        for k in ("saude_fila_pct", "nota_slos_pct", "taxa_sucesso_fila_24h_pct", "taxa_timeout_24h_pct",
+                  "espera_media_fila_s", "espera_p95_s", "latencia_media_s", "throughput_por_hora",
                   "autocura_cerbero_pct", "delegacao_n2_pct", "solucao_n2_pct",
                   "zumbis_processos_mortos", "zumbis_tarefas_limpas", "travamentos_destravados",
                   "ram_liberada_total_gb"):
@@ -285,6 +286,10 @@ def exportar_prometheus() -> str:
     # Métricas de controle do restante do Panteão (Héstia, Égide, Hermes, Prometeu)
     try:
         from . import panteao
+        est_pan = panteao.estado_completo_panteao()
+        for a in est_pan.get("agentes") or []:
+            if a.get("nota_slos_pct") is not None:
+                linhas.append(f'{a["id"]}_nota_slos_pct {a["nota_slos_pct"]}')
         for ag in ("hestia", "egide", "hermes", "prometeu"):
             mp = panteao.metricas_agente(ag)
             for k in ("total_incidentes", "resolvidos_sozinho", "solucao_pct",

@@ -1032,6 +1032,38 @@ def metricas_eficiencia() -> dict:
     }
 
 
+def slos_agente(ef: dict | None = None, erros_aguardando: int | None = None) -> dict:
+    """5 métricas (SLOs DORA + Esteira) sob responsabilidade do Atlas."""
+    from . import panteao, sdlc_metricas
+    m_ef = ef or metricas_eficiencia()
+    dora = sdlc_metricas.metricas_dora(janela_dias=7)
+    execs = db.kv_get("sdlc_execucoes") or []
+    aprov = sum(1 for e in execs if e.get("status") in ("aprovado", "aplicado"))
+    aprov_pct = round(aprov / len(execs) * 100, 1) if execs else 100.0
+    aguard = len(coletar_erros()) if erros_aguardando is None else int(erros_aguardando)
+    cfr = float(dora.get("change_fail_rate_pct") or 0.0)
+    lt = float(dora.get("change_lead_time_s") or 0.0)
+    sol = m_ef.get("solucao_atlas_pct")
+    slos = [
+        panteao.slo("dora_cfr", "Change Fail Rate (7d)", cfr, "%", "<= 20%",
+                    cfr <= 20.0 or int(dora.get("amostra") or 0) < 3,
+                    critica=(int(dora.get("amostra") or 0) >= 3 and cfr > 40.0),
+                    detalhe=f"amostra={dora.get('amostra', 0)} deploys"),
+        panteao.slo("cards_aprovados", "Aprovação Esteira", aprov_pct, "%", ">= 70%",
+                    aprov_pct >= 70.0 or len(execs) < 3,
+                    critica=(len(execs) >= 5 and aprov_pct < 50.0),
+                    detalhe=f"{aprov}/{len(execs)} execuções"),
+        panteao.slo("dora_lead_time", "Change Lead Time", round(lt, 0), "s", "<= 900s",
+                    lt <= 900.0, critica=(lt > 2400.0), detalhe="card → merge"),
+        panteao.slo("erros_aguardando", "Erros Aguardando", aguard, "", "<= 2",
+                    aguard <= 2, critica=(aguard >= 6), detalhe="ocorrências sem tratamento"),
+        panteao.slo("solucao_atlas", "Solução Autônoma N1", sol if sol is not None else 100.0, "%", ">= 50%",
+                    sol is None or sol >= 50.0, critica=(sol is not None and sol < 25.0),
+                    detalhe=f"{m_ef['atlas_resolveu_sozinho']}/{m_ef['total_ocorrencias']} ocorrências"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
     """Snapshot completo para `/v1/atlas`, `/v1/admin/atlas` e o HTML do Gateway."""
     est = db.kv_get(KV_ESTADO) or {}
@@ -1062,9 +1094,12 @@ def estado_completo() -> dict:
     novos_agora = [e for e in erros_ativos if e["erro_id"] not in tratados_ids]
     delegacoes = listar_delegacoes(limit=40)
     ef = metricas_eficiencia()
+    av = slos_agente(ef=ef, erros_aguardando=len(novos_agora))
 
     return {
         "estado": est,
+        "slos": av["slos"],
+        "nota_slos_pct": av["nota_slos_pct"],
         "resumo": {
             "erros_ativos": len(erros_ativos),
             "erros_aguardando": len(novos_agora),

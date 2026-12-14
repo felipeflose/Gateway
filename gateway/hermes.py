@@ -171,8 +171,32 @@ def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     return {"ok": True, **diag}
 
 
+def slos_agente(saude: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade de Hermes (Apps, WhatsApp e Webhooks)."""
+    s = saude or coletar_saude()
+    tot = int(s.get("apps_total") or 0)
+    on = int(s.get("apps_online") or 0)
+    disp = round(on / tot * 100, 1) if tot else 100.0
+    mortos = int(s.get("wa_mortos") or 0)
+    pend = int(s.get("wa_pendentes") or 0)
+    wh_f = int(s.get("wh_falhos") or 0)
+    slos = [
+        panteao.slo("apps_disponiveis", "Apps Online", disp, "%", "= 100%",
+                    disp >= 100.0, critica=(tot > 0 and disp < 50.0), detalhe=f"{on}/{tot} rodando"),
+        panteao.slo("wa_mortos", "WhatsApp Mortos", mortos, "", "= 0",
+                    mortos == 0, critica=(mortos > 0), detalhe="wa_outbox status=morto"),
+        panteao.slo("wa_pendentes", "Outbox Pendente", pend, "", "<= 5",
+                    pend <= 5, critica=(pend > 20), detalhe="fila de saída WA"),
+        panteao.slo("wh_falhos", "Webhooks Falhos", wh_f, "", "= 0",
+                    wh_f == 0, critica=(wh_f >= 3), detalhe="webhook_queue failed/dead"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+    s = coletar_saude()
+    av = slos_agente(s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

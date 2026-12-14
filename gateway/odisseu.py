@@ -708,6 +708,31 @@ def metricas_controle() -> dict:
     }
 
 
+def slos_agente(mc: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade do Odisseu (qualidade de entrada Jira → Esteira)."""
+    from . import panteao
+    m = mc or metricas_controle()
+    cards = db.query("SELECT nota_depois, status FROM odisseu_cards")
+    notas = [int(c.get("nota_depois") or 0) for c in cards if c.get("nota_depois") is not None]
+    nota_med = round(sum(notas) / len(notas), 1) if notas else 100.0
+    erros_aud = sum(1 for c in cards if c.get("status") == "erro")
+    pront = m.get("prontidao_geral_pct")
+    sol = m.get("solucao_odisseu_pct")
+    slos = [
+        panteao.slo("prontidao_cards", "Prontidão dos Cards", pront if pront is not None else 100.0, "%", ">= 80%",
+                    pront is None or pront >= 80.0, critica=(pront is not None and pront < 50.0),
+                    detalhe=f"{m['cards_inspecionados']} inspecionados"),
+        panteao.slo("ajuste_n1", "Ajuste Sozinho (N1)", sol if sol is not None else 100.0, "%", ">= 60%",
+                    sol is None or sol >= 60.0, critica=(sol is not None and sol < 30.0),
+                    detalhe=f"{m['ajustados_sozinho']}/{m['precisaram_ajuste']} ajustados"),
+        panteao.slo("nota_media_pos", "Nota Média Pós-Auditoria", nota_med, "/100", ">= 85",
+                    nota_med >= 85.0, critica=(nota_med < 70.0), detalhe=f"amostra={len(notas)}"),
+        panteao.slo("erros_auditoria", "Erros de Auditoria", erros_aud, "", "= 0",
+                    erros_aud == 0, critica=(erros_aud >= 3), detalhe="cards com falha ao auditar"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
     est = db.kv_get(KV_ESTADO) or {}
     est.setdefault("etapa", "ocioso")
@@ -723,9 +748,13 @@ def estado_completo() -> dict:
         "FROM ai_tasks WHERE category = ? ORDER BY created_at DESC LIMIT 20",
         (CATEGORIA,),
     )
+    mc = metricas_controle()
+    av = slos_agente(mc)
     return {
         "estado": est,
-        "metricas": metricas_controle(),
+        "metricas": mc,
+        "slos": av["slos"],
+        "nota_slos_pct": av["nota_slos_pct"],
         "cards": cards,
         "delegacoes": delegacoes,
         "tarefas_fila": tarefas_fila,

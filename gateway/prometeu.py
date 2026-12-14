@@ -345,8 +345,33 @@ def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     return {"ok": True, **diag}
 
 
+def slos_agente(saude: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade de Prometeu (Qualidade e estabilidade dos modelos locais)."""
+    s = saude or coletar_saude()
+    cands = list(s.get("candidatos_guardiao") or [])
+    titular_nome = (s.get("escolha_atual") or {}).get("modelo_guardioes") or s.get("recomendado_guardiao")
+    tit = next((c for c in cands if c.get("model") == titular_nome), cands[0] if cands else None)
+    acerto_tit = float(tit.get("taxa_ok_pct") if tit else 100.0)
+    to_tit = int(tit.get("timeouts_24h") if tit else 0)
+    quar = int(s.get("modelos_quarentena") or 0)
+    fracos = int(s.get("modelos_fracos") or 0)
+    slos = [
+        panteao.slo("acerto_titular", "Acerto do Titular (7d)", acerto_tit, "%", ">= 85%",
+                    acerto_tit >= 85.0, critica=(acerto_tit < 65.0), detalhe=f"titular={titular_nome or '-'}"),
+        panteao.slo("timeouts_titular", "Timeouts do Titular (24h)", to_tit, "", "= 0",
+                    to_tit == 0, critica=(to_tit >= TIMEOUTS_QUARENTENA_24H), detalhe="swap/llama-server"),
+        panteao.slo("modelos_quarentena", "Modelos em Quarentena", quar, "", "<= 1",
+                    quar <= 1, critica=(quar >= 3), detalhe="rebaixados por timeout"),
+        panteao.slo("modelos_fracos", "Modelos < 50%", fracos, "", "= 0",
+                    fracos == 0, critica=(fracos >= 2), detalhe="abaixo do mínimo SDLC"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+    s = coletar_saude()
+    av = slos_agente(s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

@@ -194,8 +194,30 @@ def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     return {"ok": True, **diag}
 
 
+def slos_agente(saude: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade de Égide (DevSecOps contínuo)."""
+    s = saude or coletar_saude()
+    post = float(s.get("postura_pct") if s.get("postura_pct") is not None else 100.0)
+    portas = int(s.get("portas_publicas") or 0)
+    vuln = int(s.get("criticas_altas") or 0) + int(s.get("segredos_ativos") or 0)
+    sboms = int(s.get("sboms_gerados") or 0)
+    slos = [
+        panteao.slo("postura_seg", "Postura DevSecOps", post, "%", ">= 90%",
+                    post >= 90.0, critica=(post < 70.0), detalhe="score de segurança"),
+        panteao.slo("portas_publicas", "Portas Públicas", portas, "", "= 0",
+                    portas == 0, critica=(portas > 0), detalhe="bind 0.0.0.0 indevido"),
+        panteao.slo("criticas_segredos", "Críticas & Segredos", vuln, "", "= 0",
+                    vuln == 0, critica=(vuln > 0), detalhe="bandit + detect-secrets"),
+        panteao.slo("sboms_gerados", "SBOMs CycloneDX", sboms, "", ">= 1",
+                    sboms >= 1 or not s.get("ultima_varredura"), critica=False, detalhe="inventário atualizado"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+    s = coletar_saude()
+    av = slos_agente(s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

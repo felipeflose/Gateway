@@ -340,6 +340,120 @@ def fila_ao_vivo(agente: str) -> dict:
     return {"status": "livre", "mensagem": "Sem tarefa ativa na fila"}
 
 
+def slo(
+    sid: str,
+    nome: str,
+    valor: float | int | str | None,
+    unidade: str,
+    meta: str,
+    ok: bool,
+    *,
+    critica: bool = False,
+    detalhe: str = "",
+) -> dict[str, Any]:
+    """Cria um indicador de SLO padronizado para qualquer agente do Panteão."""
+    sev = "ok" if ok else ("critica" if critica else "atencao")
+    return {
+        "id": sid,
+        "nome": nome,
+        "valor": valor,
+        "unidade": unidade,
+        "meta": meta,
+        "ok": bool(ok),
+        "severidade": sev,
+        "detalhe": detalhe[:180],
+    }
+
+
+def avaliar_slos(lista: list[dict[str, Any]]) -> dict[str, Any]:
+    """Consolida o placar de metas (0–100%) de um agente a partir da sua lista de SLOs."""
+    total = len(lista)
+    ok_n = sum(1 for x in lista if x.get("ok"))
+    violados = [x for x in lista if not x.get("ok")]
+    criticos = [x for x in violados if x.get("severidade") == "critica"]
+    return {
+        "slos": lista,
+        "ok_count": ok_n,
+        "total": total,
+        "nota_slos_pct": round(ok_n / total * 100, 1) if total else 100.0,
+        "violados": violados,
+        "criticos": criticos,
+    }
+
+
+def cuidar_slos(
+    agente: str,
+    slos: list[dict[str, Any]],
+    *,
+    acoes_n1: dict[str, Any] | None = None,
+    reavaliar_fn: Any = None,
+    arquivos_sugeridos: str = "",
+    delegar_criticos: bool = True,
+) -> dict[str, Any]:
+    """Laço fechado de controle: analisa metas → tenta corrigir em N1 → reavalia → só delega se crítico persistir."""
+    av_antes = avaliar_slos(slos)
+    acoes_tomadas: list[dict[str, Any]] = []
+    delegacoes: list[dict[str, Any]] = []
+    tentativas: dict[str, str] = {}
+
+    if av_antes["violados"] and acoes_n1:
+        for item in av_antes["violados"]:
+            fn = acoes_n1.get(item["id"])
+            if not fn:
+                continue
+            try:
+                res_txt = str(fn(item) or "autocura executada")
+                tentativas[item["id"]] = res_txt
+                acoes_tomadas.append(registrar_acao(
+                    agente=agente,
+                    tipo=f"slo_{item['id']}",
+                    alvo=f"{agente}:{item['id']}",
+                    severidade="media" if item["severidade"] != "critica" else "alta",
+                    detalhe=f"SLO '{item['nome']}' fora da meta ({item['valor']}{item['unidade']} vs {item['meta']})",
+                    acao_tomada=f"Autocura N1 para recuperar meta: {res_txt[:220]}",
+                    status="autocura",
+                ))
+            except Exception as e:
+                tentativas[item["id"]] = f"falhou: {str(e)[:120]}"
+
+    av_depois = avaliar_slos(reavaliar_fn()) if (reavaliar_fn and tentativas) else av_antes
+
+    if delegar_criticos and av_depois["criticos"]:
+        for item in av_depois["criticos"]:
+            tent = tentativas.get(item["id"]) or "monitoramento sem remediação automática aplicável"
+            d = atlas.criar_delegacao(
+                alvo=f"{agente}:slo:{item['id']}",
+                titulo=f"[{PANTEAO.get(agente, {}).get('nome', agente)}] SLO '{item['nome']}' crítico ({item['valor']}{item['unidade']} vs {item['meta']})",
+                acao_pedida=(
+                    f"Meta '{item['nome']}' violada: atual={item['valor']}{item['unidade']} (meta {item['meta']}). "
+                    f"O que o guardião já tentou em N1: {tent}. Detalhe: {item.get('detalhe', '')}"
+                ),
+                contexto=json.dumps(item, ensure_ascii=False),
+                prioridade="alta",
+                arquivos_sugeridos=arquivos_sugeridos,
+                origem=agente,
+            )
+            delegacoes.append(d)
+            if not d.get("duplicada"):
+                acoes_tomadas.append(registrar_acao(
+                    agente=agente,
+                    tipo=f"slo_critico_{item['id']}",
+                    alvo=f"{agente}:{item['id']}",
+                    severidade="alta",
+                    detalhe=f"Após N1 ({tent[:100]}), SLO continuou em {item['valor']}{item['unidade']} (meta {item['meta']})",
+                    acao_tomada=f"Delegado ao N2 ({d['delegacao_id']})",
+                    delegacao_id=d["delegacao_id"],
+                    status="delegado",
+                ))
+
+    return {
+        "avaliacao": av_depois,
+        "tentativas": tentativas,
+        "acoes": acoes_tomadas,
+        "delegacoes": delegacoes,
+    }
+
+
 def metricas_agente(agente: str) -> dict:
     """Mesmas 3 métricas de controle para qualquer agente em `panteao_acoes` + delegações N2."""
     acoes = db.query("SELECT status, delegacao_id FROM panteao_acoes WHERE agente = ?", (agente,))
@@ -414,6 +528,8 @@ def estado_completo_panteao() -> dict:
             "atualizado_em": est.get("atualizado_em") or est.get("ultima_rodada") or est.get("ultima_ronda"),
             "ao_vivo": av,
             "passos": (raw.get("passos") or [])[:6],
+            "slos": raw.get("slos") or [],
+            "nota_slos_pct": raw.get("nota_slos_pct", 100.0),
             "metricas": {
                 "solucao_pct": sol,
                 "delegacao_n2_pct": del_pct,
@@ -473,6 +589,7 @@ def estado_completo_panteao() -> dict:
         "resumo_global": {
             "total_agentes": len(agentes),
             "total_semideuses": len(semideuses_lista),
+            "nota_slos_global_pct": round(sum(float(a.get("nota_slos_pct") or 0) for a in agentes) / max(1, len(agentes)), 1),
             "milagres_total": semideuses_met["milagres_total"],
             "ativos": sum(1 for a in agentes if not a["pausado"]),
             "delegacoes_pendentes": tot_n2_pend,

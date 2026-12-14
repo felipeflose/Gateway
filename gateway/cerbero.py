@@ -766,7 +766,155 @@ def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     return {"ok": True, **diag}
 
 
-# ==================== 5. MÉTRICAS DE CONTROLE & ESTADO ====================
+# ==================== 5. MÉTRICAS DA FILA DE IA (6 SLOs) & CONTROLE ====================
+
+def _percentil(valores: list[float], p: float) -> float:
+    if not valores:
+        return 0.0
+    ord_v = sorted(valores)
+    idx = min(len(ord_v) - 1, max(0, int(round((p / 100.0) * (len(ord_v) - 1)))))
+    return round(float(ord_v[idx]), 1)
+
+
+def metricas_fila_ia(agora: float | None = None) -> dict:
+    """Calcula as 6 métricas oficiais (SLOs) da Fila de IA + throughput 24h."""
+    from . import panteao
+    now = time.time() if agora is None else float(agora)
+    desde = now - 86400
+
+    rows = db.query(
+        "SELECT status, duration_s, created_at, started_at, error "
+        "FROM ai_tasks WHERE created_at >= ?",
+        (desde,),
+    )
+    ok_n = 0
+    falha_n = 0
+    timeout_n = 0
+    esperas: list[float] = []
+    latencias_ok: list[float] = []
+    for r in rows:
+        st = str(r.get("status") or "")
+        if st == "completed":
+            ok_n += 1
+            if r.get("duration_s") is not None:
+                latencias_ok.append(max(0.0, float(r["duration_s"])))
+        elif st == "failed":
+            falha_n += 1
+            err = str(r.get("error") or "").lower()
+            if "timed out" in err or "timeout" in err or "llama-server" in err:
+                timeout_n += 1
+        if r.get("started_at") is not None and r.get("created_at") is not None:
+            w = float(r["started_at"]) - float(r["created_at"])
+            if 0.0 <= w <= 86400.0:
+                esperas.append(w)
+
+    tot = ok_n + falha_n
+    sucesso_pct = round(ok_n / tot * 100, 1) if tot else 100.0
+    timeout_pct = round(timeout_n / tot * 100, 1) if tot else 0.0
+    espera_p95 = _percentil(esperas, 95.0)
+    lat_media = round(sum(latencias_ok) / len(latencias_ok), 1) if latencias_ok else 0.0
+    throughput_h = round(ok_n / 24.0, 1)
+
+    profundidade = 0
+    bloqueadas = 0
+    try:
+        q = ai_queue.get_queue()
+        with q._lock:
+            profundidade = len(q._heap)
+            bloqueadas = sum(1 for t in q._heap if getattr(t, "blocked_reason", None) == "waiting_memory")
+    except Exception:
+        pass
+
+    mem = macmem.estado()
+    livre_gb = round(float(mem.get("livre_gb") or 0), 2)
+    swap_gb = round(float(mem.get("swap_gb") or 0), 2)
+    nivel = int(mem.get("nivel") or 0)
+
+    slos = [
+        panteao.slo(
+            "taxa_sucesso_24h", "1. Taxa de Sucesso 24h", sucesso_pct, "%", ">= 85%",
+            sucesso_pct >= 85.0 or tot < 5,
+            critica=(tot >= 10 and sucesso_pct < 70.0),
+            detalhe=f"{ok_n} ok / {falha_n} falhas em 24h",
+        ),
+        panteao.slo(
+            "taxa_timeout_24h", "2. Taxa de Timeout 24h", timeout_pct, "%", "<= 10%",
+            timeout_pct <= 10.0 or tot < 5,
+            critica=(tot >= 10 and timeout_pct > 15.0),
+            detalhe=f"{timeout_n} timeouts/llama-server de {tot} tarefas",
+        ),
+        panteao.slo(
+            "espera_p95_s", "3. Espera p95 na Fila", espera_p95, "s", "<= 180s",
+            espera_p95 <= 180.0,
+            critica=(espera_p95 > 360.0),
+            detalhe=f"amostra de {len(esperas)} tarefas iniciadas",
+        ),
+        panteao.slo(
+            "latencia_media_s", "4. Latência Média LLM", lat_media, "s", "<= 90s",
+            lat_media <= 90.0 or not latencias_ok,
+            critica=(lat_media > 150.0),
+            detalhe=f"média de {len(latencias_ok)} concluídas · {throughput_h}/h",
+        ),
+        panteao.slo(
+            "fila_profundidade", "5. Profundidade & Bloqueios", profundidade, " na fila", "<= 6 e 0 RAM",
+            profundidade <= 6 and bloqueadas == 0,
+            critica=(profundidade > 12 or bloqueadas >= 3),
+            detalhe=f"{profundidade} esperando · {bloqueadas} bloqueadas por RAM",
+        ),
+        panteao.slo(
+            "margem_memoria_16gb", "6. Margem RAM & Swap (16 GB)", livre_gb, " GB", ">= 4.5 GB · Swap <= 2.0",
+            livre_gb >= RAM_MIN_LIVRE_GB and swap_gb <= SWAP_PRESSAO_GB and nivel < macmem.AVISO,
+            critica=(livre_gb < RAM_CRITICA_GB or swap_gb >= SWAP_ALERTA_GB or nivel >= macmem.CRITICO),
+            detalhe=f"livre={livre_gb:.1f} GB · swap={swap_gb:.1f} GB · pressão={mem.get('nome')}",
+        ),
+    ]
+    av = panteao.avaliar_slos(slos)
+    return {
+        **av,
+        "taxa_sucesso_24h_pct": sucesso_pct,
+        "taxa_timeout_24h_pct": timeout_pct,
+        "timeouts_24h": timeout_n,
+        "espera_p95_s": espera_p95,
+        "latencia_media_s": lat_media,
+        "throughput_por_hora": throughput_h,
+        "profundidade_fila": profundidade,
+        "bloqueadas_ram": bloqueadas,
+    }
+
+
+def cuidar_das_metricas(agora: float | None = None, *, prometeu_fn: Callable[[], dict] | None = None) -> dict:
+    """Cérbero analisa as 6 métricas da fila de IA, age em N1 para trazê-las ao verde e só delega se crítico persistir."""
+    from . import panteao
+    mf = metricas_fila_ia(agora=agora)
+    if not mf["violados"]:
+        return {"avaliacao": mf, "acoes": [], "delegacoes": [], "tentativas": {}}
+
+    def _chamar_prometeu(_item):
+        if prometeu_fn:
+            r = prometeu_fn()
+        else:
+            from . import prometeu
+            r = prometeu.rodar_ciclo()
+        cal = (r or {}).get("calibracao") or {}
+        return f"Prometeu recalibrou modelos (titular={cal.get('novo') or 'mantido'})"
+
+    acoes_n1 = {
+        "taxa_sucesso_24h": _chamar_prometeu,
+        "taxa_timeout_24h": _chamar_prometeu,
+        "espera_p95_s": lambda _i: f"Destravou fila e limpou zumbis ({len(destravar_fila()) + len(limpar_zumbis_fila())} ações)",
+        "fila_profundidade": lambda _i: f"Destravou fila e limpou reservas ({len(destravar_fila()) + len(liberar_reservas_expiradas())} ações)",
+        "latencia_media_s": lambda _i: f"Forçou limpeza de RAM/anti-2-modelos ({len(gerir_memoria_ram(forcar=True))} ações)",
+        "margem_memoria_16gb": lambda _i: f"Forçou liberação preventiva de RAM ({len(gerir_memoria_ram(forcar=True))} ações)",
+    }
+    return panteao.cuidar_slos(
+        "cerbero",
+        mf["slos"],
+        acoes_n1=acoes_n1,
+        reavaliar_fn=lambda: metricas_fila_ia(agora=agora)["slos"],
+        arquivos_sugeridos="gateway/ai_queue.py, gateway/cerbero.py, gateway/macmem.py",
+        delegar_criticos=True,
+    )
+
 
 def metricas_controle(agora: float | None = None) -> dict:
     """Métricas de controle completas do Cérbero: saúde da fila, autocura, delegação e solução N2."""
@@ -823,10 +971,16 @@ def metricas_controle(agora: float | None = None) -> dict:
     penalidade_bloq = min(25, bloqueadas * 5)
     saude_fila_pct = round(max(0.0, min(100.0, 100.0 - penalidade_ram - penalidade_falha - penalidade_bloq)), 1)
 
+    mf = metricas_fila_ia(agora=now)
     return {
         "saude_fila_pct": saude_fila_pct,
+        "nota_slos_pct": mf["nota_slos_pct"],
         "taxa_sucesso_fila_24h_pct": sucesso_24h_pct,
+        "taxa_timeout_24h_pct": mf["taxa_timeout_24h_pct"],
         "espera_media_fila_s": espera_media_s,
+        "espera_p95_s": mf["espera_p95_s"],
+        "latencia_media_s": mf["latencia_media_s"],
+        "throughput_por_hora": mf["throughput_por_hora"],
         "tarefas_ok_24h": ok_24h,
         "tarefas_falha_24h": falha_24h,
         "bloqueadas_ram_agora": bloqueadas,
@@ -842,6 +996,7 @@ def metricas_controle(agora: float | None = None) -> dict:
         "zumbis_tarefas_limpas": zumbis_tar,
         "travamentos_destravados": destravados,
         "ram_liberada_total_gb": ram_liberada_total,
+        "slos": mf["slos"],
     }
 
 
@@ -859,6 +1014,8 @@ def rodar_ciclo(*, forcar_ram: bool = False) -> dict:
         acoes += gerir_memoria_ram(forcar=forcar_ram)
         acoes += cacar_processos_zumbis()
         acoes += verificar_saude_e_delegar_n2()
+        res_slos = cuidar_das_metricas()
+        acoes += res_slos.get("acoes") or []
 
         fim = time.time()
         resumo_fim = (
@@ -905,12 +1062,15 @@ def estado_completo() -> dict:
     delegacoes = atlas.listar_delegacoes(limit=30, origem="cerbero")
     diag = db.kv_get(KV_DIAGNOSTICO) or {}
 
+    mc = metricas_controle()
     return {
         "estado": est,
         "memoria": mem,
         "top_ram": top_consumidores_ram(limit=8),
         "fila": fila_info,
-        "metricas": metricas_controle(),
+        "metricas": mc,
+        "slos": mc["slos"],
+        "nota_slos_pct": mc["nota_slos_pct"],
         "acoes": acoes,
         "delegacoes": delegacoes,
         "diagnostico_ia": diag,

@@ -223,3 +223,37 @@ def test_cerbero_anti_dois_modelos_runner_orfao_e_so_delega_se_persistir_critico
     ps_top = "PID RSS COMMAND\n10 1048576 /Applications/Google Chrome.app/Helper\n11 524288 /opt/homebrew/bin/ollama serve\n"
     top = cerbero.top_consumidores_ram(limit=5, ps_stdout=ps_top)
     assert top[0]["nome"] == "Google Chrome" and top[0]["ram_gb"] == 1.0
+
+
+def test_cerbero_6_metricas_fila_ia_e_cuidar_das_metricas(monkeypatch):
+    from gateway import atlas, macmem
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    db.garantir_modelo("qwen2.5-coder:14b")
+    now = time.time()
+    # 4 ok + 8 timed out (taxa_sucesso=33.3%, taxa_timeout=66.7%, espera alta)
+    for i in range(4):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, started_at, duration_s) "
+            "VALUES(?, 'admin', 'sdlc', 'ok', 'qwen2.5-coder:14b', 'generate', 5, 'completed', ?, ?, 180.0)",
+            (f"m_ok_{i}", now - 600, now - 400),
+        )
+    for i in range(8):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, started_at, duration_s, error) "
+            "VALUES(?, 'admin', 'atlas', 'to', 'qwen2.5-coder:14b', 'generate', 0, 'failed', ?, ?, 360.1, 'timed out')",
+            (f"m_to_{i}", now - 500, now - 100),
+        )
+
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "normal", "total_gb": 16.0, "livre_gb": 6.0, "wired_gb": 4.0, "swap_gb": 1.0})
+    mf = cerbero.metricas_fila_ia(agora=now)
+    assert len(mf["slos"]) == 6
+    ids = {s["id"] for s in mf["slos"]}
+    assert ids == {"taxa_sucesso_24h", "taxa_timeout_24h", "espera_p95_s", "latencia_media_s", "fila_profundidade", "margem_memoria_16gb"}
+    assert mf["taxa_timeout_24h_pct"] == 66.7
+    assert mf["espera_p95_s"] == 400.0
+    assert mf["nota_slos_pct"] < 50.0
+
+    chamou_prometeu = []
+    res = cerbero.cuidar_das_metricas(agora=now, prometeu_fn=lambda: (chamou_prometeu.append(1) or {"calibracao": {"novo": "qwen2.5-coder:7b"}}))
+    assert len(chamou_prometeu) >= 1
+    assert any(d["origem"] == "cerbero" and "slo:" in d["alvo"] for d in atlas.listar_delegacoes(origem="cerbero"))

@@ -196,8 +196,35 @@ def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     return {"ok": True, **diag}
 
 
+def slos_agente(saude: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade de Héstia (SSD, PostgreSQL e Backup)."""
+    s = saude or coletar_saude()
+    livre = float(s.get("ssd_livre_gb") or 0)
+    uso = float(s.get("ssd_uso_pct") or 0)
+    pg_mb = float(s.get("pg_total_mb") or 0)
+    ult = s.get("ultimo_backup") or {}
+    idade_bkp_h = round((time.time() - float(ult["ts"])) / 3600, 1) if ult.get("ts") else None
+    bkp_ok = (idade_bkp_h is None) or (idade_bkp_h <= 36.0 and ult.get("status") != "erro")
+    slos = [
+        panteao.slo("ssd_livre_gb", "SSD Livre", livre, " GB", ">= 20 GB",
+                    livre >= SSD_ALERTA_GB, critica=(livre < SSD_CRITICO_GB),
+                    detalhe=f"uso {uso}%"),
+        panteao.slo("ssd_uso_pct", "Uso do SSD", uso, "%", "<= 85%",
+                    uso <= 85.0, critica=(uso > 92.0), detalhe=f"{livre:.1f} GB livres"),
+        panteao.slo("pg_total_mb", "Tamanho PostgreSQL", pg_mb, " MB", f"<= {PG_ALERTA_MB:.0f} MB",
+                    pg_mb <= PG_ALERTA_MB, critica=(pg_mb > PG_ALERTA_MB * 1.5),
+                    detalhe=f"{len(s.get('bancos') or [])} bancos"),
+        panteao.slo("backup_idade_h", "Backup no Drive", idade_bkp_h if idade_bkp_h is not None else 0.0, "h", "<= 36h",
+                    bkp_ok, critica=(idade_bkp_h is not None and idade_bkp_h > 72.0),
+                    detalhe=f"status={ult.get('status', 'sem registro')}"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
 def estado_completo() -> dict:
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": coletar_saude()})
+    s = coletar_saude()
+    av = slos_agente(s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
