@@ -679,3 +679,37 @@ def test_prometeu_entrega_armas_boas_por_tarefa_e_rejeita_50pct():
     cl = TestClient(main.app)
     resp = cl.get("/v1/prometeu/arma-para-tarefa?funcao=sdd_spec")
     assert resp.status_code == 200 and resp.json()["funcao"] == "sdd_spec" and resp.json()["model"]
+
+
+def test_rede_viva_agentes_na_arquitetura_e_provocacao_prometeu():
+    from gateway import arquimedes, prometeu, socrates
+
+    # 1. Sócrates incansável: >= 8 cobranças/ciclo e intervalo <= 180s
+    assert socrates.MAX_COBRANCAS_POR_CICLO >= 8
+    assert socrates.INTERVALO_PADRAO <= 180
+
+    # 2. Odisseu provoca Prometeu quando precisa de arma melhor -> dispara cadeia Prometeu -> Cérbero -> Héstia
+    pedidos = []
+    r_prov = prometeu.provocar_arma(
+        "odisseu",
+        "falha ao refinar card KAN-999",
+        forcar=True,
+        instalar_fn=lambda mod, **kw: (pedidos.append(mod) or {"ok": True, "status": "instalando", "cadeia": ["Opa ok"]}),
+    )
+    assert r_prov["ok"] is True and r_prov["agente"] == "odisseu" and r_prov["funcao"] == "sdd_spec"
+
+    # 3. /v1/arquitetura entrega rede_agentes completa (16 nós e 14 ligações) e panel.html renderiza a Rede Viva
+    cl = TestClient(main.app)
+    r_arq = cl.get("/v1/arquitetura")
+    assert r_arq.status_code == 200
+    rede = r_arq.json().get("rede_agentes") or {}
+    assert rede.get("total_nos") == 16 and rede.get("total_ligacoes") == 14
+    pares = {(l["de"], l["para"]) for l in rede.get("ligacoes") or []}
+    for par in (("socrates", "olimpo"), ("olimpo", "semideuses"), ("semideuses", "odisseu"), ("odisseu", "prometeu"), ("prometeu", "cerbero"), ("cerbero", "hestia"), ("atlas", "conselho_n2")):
+        assert par in pares
+
+    html = Path(main.PANEL).read_text(encoding="utf-8")
+    assert "Rede Viva dos Agentes" in html
+    assert "Rede de Agentes" in html
+    assert html.count("\nstart();\n") == 1
+    assert html.rstrip().endswith("</html>")

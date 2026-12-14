@@ -376,7 +376,7 @@ _ARQUIVO_GUARDIAO = {
     "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
 }
 _KV_SOCRATES_CARDS = "socrates_cards_esteira"
-_MAX_CARDS_DIA = 3
+_MAX_CARDS_DIA = 6
 # KPIs puramente de hardware/disco/esquema externo que um diff de código no Gateway não corrige
 _KPIS_INFRA_DIRETO_N2 = {
     "hestia:ssd_livre_gb",

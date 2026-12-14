@@ -28,8 +28,8 @@ from . import ai_queue, atlas, db, panteao
 log = logging.getLogger("gateway.socrates")
 
 AGENTE = "socrates"
-INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "300"))  # 5 min — incansável!
-MAX_COBRANCAS_POR_CICLO = int(os.environ.get("SOCRATES_MAX_COBRANCAS", "3"))
+INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "180"))  # 3 min — incansável!
+MAX_COBRANCAS_POR_CICLO = int(os.environ.get("SOCRATES_MAX_COBRANCAS", "8"))
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
@@ -161,6 +161,12 @@ def julgar_kpi(
                     p_llm = str(d.get("pergunta") or "").strip()
                     if len(p_llm) >= 12:
                         pergunta_padrao = p_llm[:240]
+            elif pedir is None:
+                try:
+                    from . import prometeu
+                    prometeu.provocar_arma(AGENTE, f"juiz_kpi falhou: {resp.get('error', 'erro')}", modelo_atual=resp.get("model"))
+                except Exception:
+                    pass
         except Exception as e:
             log.debug("Sócrates fallback determinístico no KPI %s: %s", kpi["kpi_id"], e)
 

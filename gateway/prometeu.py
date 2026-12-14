@@ -865,6 +865,60 @@ def garantir_arsenal_autonomo(
     return {"ok": True, "status": "arsenal_completo", "acao": None}
 
 
+_COOLDOWN_PROVOCACAO: dict[str, float] = {}
+_COOLDOWN_PROVOCACAO_S = 900.0  # 15 min por agente para evitar tempestade
+
+
+def provocar_arma(
+    agente: str,
+    motivo: str,
+    *,
+    modelo_atual: str | None = None,
+    forcar: bool = False,
+    instalar_fn: Callable[..., dict] | None = None,
+    avaliar_fn: Callable[[str], Any] | None = None,
+) -> dict:
+    """Qualquer agente (Odisseu, Sócrates, Atlas, Semideus...) provoca o 🔥 Prometeu quando sua arma falhou ou está fraca.
+
+    Cadeia disparada: Agente → 🔥 Prometeu → 🐺 Cérbero → 🏺 Héstia (SSD / /Volumes/Opa) → Fila de IA / Arena P5.
+    """
+    ag = (agente or "").strip().lower()
+    if ag not in PERFIS_ARMAS_AGENTE:
+        ag = "atlas"
+    now = time.time()
+    if not forcar and instalar_fn is None and avaliar_fn is None:
+        ult = _COOLDOWN_PROVOCACAO.get(ag, 0.0)
+        if ult and (now - ult) < _COOLDOWN_PROVOCACAO_S:
+            return {"ok": True, "status": "cooldown", "agente": ag}
+        _COOLDOWN_PROVOCACAO[ag] = now
+
+    perfil = PERFIS_ARMAS_AGENTE[ag]
+    funcao = perfil.get("funcao", "triagem_json")
+    ficha = arma_para_agente(ag)
+    panteao.marcar_passo(AGENTE, "provocado", ag, f"{ag} provocou Prometeu ({funcao}): {motivo[:120]}")
+    auto = garantir_arsenal_autonomo(instalar_fn=instalar_fn, avaliar_fn=avaliar_fn)
+    panteao.registrar_acao(
+        agente=AGENTE,
+        tipo="provocacao_arma",
+        alvo=ag,
+        severidade="media",
+        detalhe=f"Motivo ({funcao}): {motivo[:220]} | arma atual={modelo_atual or ficha.get('modelo')}",
+        acao_tomada=f"🔥 Prometeu respondeu a {ag}: arma={ficha.get('modelo')} · arsenal={auto.get('status')}",
+        modelo=ficha.get("modelo"),
+        status="autocura",
+    )
+    from . import audit
+    audit.record("prometeu", "provocacao_arma", target=ag, kind=funcao, status="ok")
+    return {
+        "ok": True,
+        "status": auto.get("status") or "atendida",
+        "agente": ag,
+        "funcao": funcao,
+        "arma_recomendada": ficha.get("modelo"),
+        "arsenal": auto,
+    }
+
+
 def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
     panteao.marcar_passo(AGENTE, "fila_ia", "modelos", "Consultando LLM local (P4) para calibração dos modelos...")
     saude = coletar_saude()

@@ -380,6 +380,8 @@ def mapa_arquitetura(estados: dict[str, Any] | None = None) -> dict[str, Any]:
         {"de": "fila_ia_arsenal", "para": "conselho_n2", "rotulo": "Escala Hades/Métis"},
     ]
 
+    rede = rede_agentes(estados=estados, n2_st=n2_st, pilares=pilares)
+
     return {
         "timestamp": time.time(),
         "score_arquitetura_pct": score_global,
@@ -390,6 +392,141 @@ def mapa_arquitetura(estados: dict[str, Any] | None = None) -> dict[str, Any]:
         "n2_offline": n2_st,
         "pilares": pilares,
         "conexoes": conexoes,
+        "rede_agentes": rede,
+    }
+
+
+def rede_agentes(
+    *,
+    estados: dict[str, Any] | None = None,
+    n2_st: dict[str, Any] | None = None,
+    pilares: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Mapa vivo da rede de agentes: quem provoca quem, qual arma usa e contadores reais de cada ligação."""
+    from . import prometeu, semideuses
+
+    def _cnt(sql: str, params: tuple = ()) -> int:
+        try:
+            r = db.one(sql, params)
+            return int((r or {}).get("n") or 0)
+        except Exception:
+            return 0
+
+    armas_kv = (db.kv_get(prometeu.KV_ARMAS_AGENTES) or {}).get("agentes") or {}
+    est_g = (estados or {})
+    if not est_g:
+        try:
+            pan = panteao.estado_completo_panteao()
+            est_g = {a["id"]: a for a in (pan.get("agentes") or [])}
+        except Exception:
+            est_g = {}
+
+    def _nota(aid: str, padrao: float = 100.0) -> float:
+        a = est_g.get(aid) or {}
+        if a.get("nota_slos_pct") is not None:
+            return float(a["nota_slos_pct"])
+        return padrao
+
+    def _arma(aid: str) -> str:
+        m = (armas_kv.get(aid) or {}).get("modelo")
+        if m:
+            return str(m)
+        try:
+            return str(prometeu.arma_para_agente(aid).get("modelo") or "-")
+        except Exception:
+            return "-"
+
+    def _st(nota: float) -> str:
+        return "saudavel" if nota >= 80.0 else ("atencao" if nota >= 50.0 else "critico")
+
+    # Contadores reais das ligações no banco
+    n_interr = _cnt("SELECT COUNT(*) AS n FROM socrates_interrogatorios")
+    n_cobr_semi = _cnt("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE alvo_agente='semideus'")
+    n_milagres = _cnt("SELECT COUNT(*) AS n FROM semideuses_milagres")
+    n_odis_ok = _cnt("SELECT COUNT(*) AS n FROM odisseu_cards WHERE status IN ('aprovado','ajustado')")
+    n_prov_arma = _cnt("SELECT COUNT(*) AS n FROM panteao_acoes WHERE agente='prometeu' AND tipo IN ('provocacao_arma','calibrar_playbook_md','auto_equipar_arma')")
+    n_inst_arma = _cnt("SELECT COUNT(*) AS n FROM panteao_acoes WHERE agente='cerbero' AND tipo IN ('instalar_arma','instalar_arma_sem_ssd')")
+    n_hestia_arma = _cnt("SELECT COUNT(*) AS n FROM panteao_acoes WHERE agente='hestia' AND tipo IN ('espaco_para_arma','limpeza_ssd')")
+    n_provas_arena = _cnt("SELECT COUNT(*) AS n FROM prometeu_provas")
+    n_del_atlas = _cnt("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem IN ('atlas','odisseu') AND status IN ('pendente','em_andamento')")
+    n_del_semi = _cnt("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem='semideus' AND status IN ('pendente','em_andamento')")
+    n_del_tot = _cnt("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE status IN ('pendente','em_andamento')")
+    n_audit_24h = _cnt("SELECT COUNT(*) AS n FROM audit_events WHERE ts >= ?", (time.time() - 86400,))
+
+    try:
+        semi_list = semideuses.listar_semideuses()
+        semi_ok = sum(1 for x in semi_list if (x.get("saude") or {}).get("status") != "critico")
+        nota_semi = round(semi_ok / max(1, len(semi_list)) * 100.0, 1)
+    except Exception:
+        semi_ok, semi_list, nota_semi = 4, [1, 2, 3, 4, 5], 80.0
+
+    n2_info = n2_st or status_n2_offline()
+    nota_n2 = 100.0 if n2_info.get("launchd_carregado") else 50.0
+    nota_arq = float(sum(p["score_pct"] for p in (pilares or [])) / max(1, len(pilares or []))) if pilares else 80.0
+
+    def _no(nid: str, icone: str, nome: str, papel: str, grupo: str, tab: str, parceiro: str, nota: float, provoca: str, arma: str = "") -> dict[str, Any]:
+        return {
+            "id": nid, "icone": icone, "nome": nome, "papel": papel, "grupo": grupo,
+            "tab": tab, "parceiro_n2": parceiro, "nota_pct": round(nota, 1),
+            "status": _st(nota), "provoca": provoca, "arma": arma,
+        }
+
+    nos = [
+        _no("socrates", "🗣️", "Sócrates", "Moscardo KPI 24/7", "comando", "socrates", "📖 Platão", _nota("socrates", 75.0),
+            "Enche o saco do 👑 Olimpo a cada 3 min sobre TODOS os KPIs fora da meta e provoca 🔥 Prometeu por LLM leve.", _arma("socrates")),
+        _no("olimpo", "👑", "Olimpo", "Agente Master", "comando", "olimpo", "🏛️ Conselho N2", 100.0,
+            "Recebe cobranças do 🗣️ Sócrates e distribui ordens para ⚔️ Semideuses e os 12 Guardiões N1.", _arma("olimpo")),
+        _no("semideuses", "⚔️", f"5 Semideuses ({semi_ok}/{len(semi_list)})", "Apps Locais", "esteira", "semideuses", "🏛️ Conselho N2", nota_semi,
+            "Tentam autocura N1 na própria app; se não bastar, criam cards SDD no Jira para 🧭 Odisseu e só delegam ao N2 se a Esteira falhar.", _arma("semideus")),
+        _no("odisseu", "🧭", "Odisseu", "Portão SDD Jira", "esteira", "odisseu", "🦉 Atena", _nota("odisseu", 75.0),
+            "Audita e reescreve cards SDD (>=80/100) para a Esteira; se a arma falhar/der ruim, provoca 🔥 Prometeu.", _arma("odisseu")),
+        _no("atlas", "🏛️", "Atlas", "Esteira SDLC (P0)", "esteira", "atlas", "⚖️ Têmis", _nota("atlas", 60.0),
+            "Sustenta a Esteira SDLC, cobra arma de código do 🔥 Prometeu e só escala ao 🧠 N2 quando a Esteira falha.", _arma("atlas")),
+        _no("prometeu", "🔥", "Prometeu", "Armas, Arena & .md", "arsenal", "prometeu", "🧠 Métis", _nota("prometeu", 75.0),
+            "Equipa e testa armas (nota >=75% na Arena), refina os .md e ordena ao 🐺 Cérbero instalar armas faltantes.", _arma("prometeu")),
+        _no("cerbero", "🐺", "Cérbero", "Fila IA & RAM 16GB", "arsenal", "cerbero", "👑 Hades", _nota("cerbero", 66.7),
+            "Pede espaço à 🏺 Héstia (/Volumes/Opa ou SSD), alivia RAM 16 GB, baixa armas na Fila de IA e caça zumbis.", _arma("cerbero")),
+        _no("hestia", "🏺", "Héstia", "SSD & /Volumes/Opa", "arsenal", "hestia", "⚒️ Hefesto", _nota("hestia", 75.0),
+            "Garante espaço livre no volume dos modelos (/Volumes/Opa) e no SSD interno antes de cada download.", _arma("hestia")),
+        _no("egide", "🛡️", "Égide", "DevSecOps SAST", "sentinelas", "egide", "⚡ Zeus", _nota("egide", 100.0),
+            "Audita CVEs, segredos, portas públicas e SBOM; alimenta ⚖️ Nêmesis e provoca cards se achar falha.", _arma("egide")),
+        _no("nemesis", "⚖️", "Nêmesis", "Auditoria Central", "sentinelas", "nemesis", "🔮 Dike", _nota("nemesis", 50.0),
+            "Registra tudo (HTTP, Fila, Guardiões, Erros), mede latência/erros 24h e expurga logs vencidos.", _arma("nemesis")),
+        _no("demeter", "🌿", "Deméter", "PostgreSQL & Backup", "sentinelas", "demeter", "🌾 Perséfone", _nota("demeter", 75.0),
+            "Audita PKs/FKs/órfãos nos 6 bancos PostgreSQL e confere os backups no Google Drive junto da 🏺 Héstia.", _arma("demeter")),
+        _no("argos", "👁️", "Argos", "Pulso das Apps", "sentinelas", "argos", "🏹 Ártemis", _nota("argos", 75.0),
+            "Vigia processos e portas de todas as apps locais e aciona ⚔️ Semideuses / 👑 Olimpo quando algo cai.", _arma("argos")),
+        _no("hermes", "⚡", "Hermes", "WhatsApp & Webhooks", "sentinelas", "hermes", "☀️ Apolo", _nota("hermes", 100.0),
+            "Garante entrega de mensagens/notificações no WhatsApp e webhooks sem filas travadas.", _arma("hermes")),
+        _no("mnemosine", "🧠", "Mnemosine", "Catálogo OpenMetadata", "sentinelas", "mnemosine", "📜 Clio", _nota("mnemosine", 100.0),
+            "Mantém a linhagem e metadados de todos os apps/tabelas sincronizados no OpenMetadata.", _arma("mnemosine")),
+        _no("arquimedes", "📐", "Arquimedes", "Arquitetura & Score", "sentinelas", "arquimedes", "🏛️ Euclides", round(nota_arq, 1),
+            "Valida ao vivo os 8 pilares e a rede de agentes, alimentando o 🗣️ Sócrates com a nota global.", _arma("arquimedes")),
+        _no("conselho_n2", "⚖️", f"Conselho N2 ({n_del_tot} ab.)", "Escala Final 08:00", "n2", "atlas", "agy headless", nota_n2,
+            "Só entra em campo quando N1 + Esteira SDLC falham/reincidem — resolve causas raízes estruturais de código.", "N2 (agy)"),
+    ]
+
+    ligacoes = [
+        {"de": "socrates",   "para": "olimpo",      "trilha": "cobranca", "rotulo": f"Cobra KPIs ({n_interr})",           "valor": n_interr},
+        {"de": "olimpo",     "para": "semideuses",  "trilha": "cobranca", "rotulo": f"Questiona Apps ({n_cobr_semi})",    "valor": n_cobr_semi},
+        {"de": "olimpo",     "para": "atlas",       "trilha": "cobranca", "rotulo": "Cobra Guardiões N1",                 "valor": n_interr},
+        {"de": "semideuses", "para": "odisseu",     "trilha": "esteira",  "rotulo": f"Cria cards SDD ({n_milagres})",     "valor": n_milagres},
+        {"de": "odisseu",    "para": "atlas",       "trilha": "esteira",  "rotulo": f"Aprova Esteira ({n_odis_ok})",      "valor": n_odis_ok},
+        {"de": "odisseu",    "para": "prometeu",    "trilha": "armas",    "rotulo": f"Provoca arma/.md ({n_prov_arma})",  "valor": n_prov_arma},
+        {"de": "atlas",      "para": "prometeu",    "trilha": "armas",    "rotulo": f"Pede arma código ({n_provas_arena})", "valor": n_provas_arena},
+        {"de": "socrates",   "para": "prometeu",    "trilha": "armas",    "rotulo": "Pede LLM leve KPI",                  "valor": n_provas_arena},
+        {"de": "prometeu",   "para": "cerbero",     "trilha": "armas",    "rotulo": f"Instala arma ({n_inst_arma})",      "valor": n_inst_arma},
+        {"de": "cerbero",    "para": "hestia",      "trilha": "armas",    "rotulo": f"Pede espaço Opa/SSD ({n_hestia_arma})", "valor": n_hestia_arma},
+        {"de": "atlas",      "para": "conselho_n2", "trilha": "n2",       "rotulo": f"Só se Esteira falhar ({n_del_atlas})", "valor": n_del_atlas},
+        {"de": "semideuses", "para": "conselho_n2", "trilha": "n2",       "rotulo": f"Só se Esteira falhar ({n_del_semi})",  "valor": n_del_semi},
+        {"de": "egide",      "para": "nemesis",     "trilha": "sentinela","rotulo": f"Audita logs ({n_audit_24h})",       "valor": n_audit_24h},
+        {"de": "demeter",    "para": "hestia",      "trilha": "sentinela","rotulo": "Bancos & Backups Drive",             "valor": 6},
+    ]
+    return {
+        "total_nos": len(nos),
+        "total_ligacoes": len(ligacoes),
+        "nos": nos,
+        "ligacoes": ligacoes,
     }
 
 

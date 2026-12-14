@@ -524,6 +524,11 @@ def processar_card(
 
     if not resp.get("ok"):
         motivo = f"Fila de IA falhou ao refinar {key}: {resp.get('error', '?')}"
+        try:
+            from . import prometeu
+            prometeu.provocar_arma("odisseu", f"falha ao refinar {key}: {resp.get('error', '?')}", modelo_atual=resp.get("model"))
+        except Exception:
+            pass
         d = atlas.criar_delegacao(
             alvo=key,
             titulo=f"Refinar card {key} para a esteira",

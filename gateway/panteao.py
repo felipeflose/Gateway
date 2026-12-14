@@ -430,14 +430,21 @@ def pedir_llm(
             res = task.future.result(timeout=timeout)
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
-                return {"ok": False, "error": getattr(task, "error", None) or "resposta vazia", "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
+                err_txt = getattr(task, "error", None) or "resposta vazia"
+                if agente != "prometeu":
+                    try:
+                        from . import prometeu
+                        prometeu.provocar_arma(agente, f"falha na fila ({err_txt})", modelo_atual=m)
+                    except Exception:
+                        pass
+                return {"ok": False, "error": err_txt, "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
             return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority, "playbook_versao": combate.get("playbook_versao")}
     except Exception as e:
         log.warning("Panteão %s submit in-process falhou, tentando HTTP: %s", agente, e)
 
     url = f"http://{config.HOST}:{config.PORT}/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
-    corpo = {"model": m, "prompt": prompt, "category": agente, "title": titulo_completo, "priority": prio, "wait": True, "options": payload["options"]}
+    corpo = {"model": m, "prompt": prompt_final, "category": agente, "title": titulo_completo, "priority": prio, "wait": True, "options": payload["options"]}
     try:
         req = urllib.request.Request(url, headers=headers, data=json.dumps(corpo).encode("utf-8"))
         with urllib.request.urlopen(req, timeout=timeout) as r:
