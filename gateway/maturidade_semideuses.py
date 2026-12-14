@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -301,15 +302,24 @@ def calcular_maturidade_app(
 
     p_snap = snap_procs
     if p_snap is None:
-        try:
-            p_snap = procs.snapshot()
-        except Exception:
-            p_snap = {}
-    proc_apps = {a.get("name"): a for a in (p_snap.get("apps") or []) if isinstance(a, dict)}
-    p_app = proc_apps.get(app) or {}
-    p_lista = p_app.get("processes") or []
-    procs_total = len(procs_cfg) or len(p_lista)
-    procs_online = sum(1 for p in p_lista if p.get("running") or p.get("port_open"))
+        p_snap = _snapshot_processos_rapido()
+    if "apps" in p_snap:
+        proc_apps = {a.get("name"): a for a in (p_snap.get("apps") or []) if isinstance(a, dict)}
+        p_app = proc_apps.get(app) or {}
+        p_lista = p_app.get("processes") or []
+        procs_total = len(procs_cfg) or len(p_lista)
+        procs_online = sum(1 for p in p_lista if p.get("running") or p.get("port_open"))
+    else:
+        jobs_map = {j["label"]: j for j in (p_snap.get("jobs") or []) if isinstance(j, dict) and j.get("label")}
+        procs_total = len(procs_cfg)
+        procs_online = 0
+        for pc in procs_cfg:
+            if not isinstance(pc, dict):
+                continue
+            p_ab = bool(pc.get("port") and _porta_aberta(int(pc["port"])))
+            j_ok = bool(pc.get("label") and (jobs_map.get(pc["label"]) or {}).get("pid"))
+            if p_ab or j_ok:
+                procs_online += 1
     if app == "gateway":
         procs_total = max(1, procs_total)
         procs_online = max(1, procs_online)
@@ -871,11 +881,25 @@ def obter_maturidade_resumo(
     return {k: v for k, v in cheio.items() if k != "metricas"}
 
 
-def _snapshots_compartilhados() -> tuple[dict, dict]:
+def _porta_aberta(porta: int) -> bool:
     try:
-        p_snap = procs.snapshot()
+        with socket.create_connection(("127.0.0.1", int(porta)), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def _snapshot_processos_rapido() -> dict[str, Any]:
+    """Lê apenas `launchctl list` (~20ms, sem `lsof`) para checar labels/PIDs vivos."""
+    try:
+        jobs = procs.launchd_jobs()
     except Exception:
-        p_snap = {}
+        jobs = []
+    return {"jobs": jobs}
+
+
+def _snapshots_compartilhados() -> tuple[dict, dict]:
+    p_snap = _snapshot_processos_rapido()
     try:
         dem_s = demeter.coletar_saude()
     except Exception:

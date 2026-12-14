@@ -153,6 +153,7 @@ def test_exatamente_100_metricas_10x10_e_diferenciacao_real(tmp_path):
 def test_rotas_http_semideuses_maturidade(tmp_path, monkeypatch):
     _criar_app_teste(tmp_path, "falador", rica=True)
     _criar_app_teste(tmp_path, "investigador", rica=False)
+    monkeypatch.setattr(maturidade_semideuses.procs, "launchd_jobs", lambda: [])
     monkeypatch.setattr(
         maturidade_semideuses.procs,
         "snapshot",
