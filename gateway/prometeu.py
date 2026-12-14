@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from . import atlas, db, panteao, sdlc_perfil
+from . import arsenal, atlas, db, panteao, playbooks, sdlc_perfil
 
 log = logging.getLogger("gateway.prometeu")
 
@@ -24,6 +24,30 @@ INTERVALO_PADRAO = int(os.environ.get("PROMETEU_INTERVALO", "3600"))  # 1h
 MIN_AMOSTRA = 5
 TIMEOUTS_QUARENTENA_24H = int(os.environ.get("PROMETEU_TIMEOUTS_QUARENTENA", "3"))
 KV_ESCOLHA = "prometeu_escolha"
+KV_ARMAS_AGENTES = "prometeu_armas_agentes"
+KV_ARMAS_OVERRIDES = "prometeu_armas_overrides"
+
+# Perfil tático de Arma ideal por Agente (12 Guardiões + Olimpo + Semideuses) no Mac Mini de 16 GB
+_PREF_RAPIDA = ("qwen2.5-coder:7b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:3b", "phi4:14b", "qwen2.5-coder:14b")
+_PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
+_PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
+
+PERFIS_ARMAS_AGENTE: dict[str, dict] = {
+    "cerbero":    {"missao": "Triagem rápida de fila/RAM",      "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Precisa responder em segundos sem pressionar a RAM que protege."},
+    "odisseu":    {"missao": "Auditoria e reescrita SDD",       "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Precisa escrever especificações SDD rigorosas e nomes exatos de arquivos."},
+    "atlas":      {"missao": "Diagnóstico de falhas de código", "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Lê tracebacks e código da esteira SDLC para achar causa raiz cirúrgica."},
+    "hestia":     {"missao": "Análise de SSD e armazenamento",  "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Decisões objetivas de limpeza segura e espaço livre."},
+    "egide":      {"missao": "Análise DevSecOps / SAST",        "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.1,  "por_que": "Precisa distinguir falso positivo de risco real de segurança."},
+    "hermes":     {"missao": "Diagnóstico WhatsApp / Webhooks", "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Análise enxuta de filas de entrega e códigos HTTP."},
+    "prometeu":   {"missao": "Calibração de armas e .md",       "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Avalia métricas de modelos e refina playbooks em Markdown."},
+    "argos":      {"missao": "Pulso e quedas de apps",          "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Triagem leve de logs e processos launchd."},
+    "mnemosine":  {"missao": "Catálogo OpenMetadata e FKs",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Mapeamento estruturado de metadados e linhagem."},
+    "nemesis":    {"missao": "Anomalias no Log Central",        "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Sintetiza padrões de erro e acessos negados nas últimas 24h."},
+    "arquimedes": {"missao": "Revisão dos 8 pilares",           "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Cruza indicadores de arquitetura para priorizar correções."},
+    "demeter":    {"missao": "SQL, PKs, FKs e PostgreSQL",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.1,  "por_que": "Exige precisão de esquema relacional e integridade de chaves."},
+    "olimpo":     {"missao": "Roteamento Master / OpenBot",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Interativo com o Felipe — precisa responder rápido em JSON enxuto."},
+    "semideus":   {"missao": "Chat de produto e card SDD",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.2,  "por_que": "Traduz ideias vagas em cards SDD claros e analisa erros das apps."},
+}
 
 # Modelos adequados para raciocínio/código estruturado dos Guardiões e Semideuses no Mac 16 GB
 _EXCLUIR_GUARDIAO = ("embed", "vl", "whisper", "135m", "0.5b", "1.3b", "1.7b", "2b")
@@ -173,6 +197,271 @@ def modelo_recomendado(instalados: list[str] | None = None) -> str | None:
     return m
 
 
+def _stats_por_agente_modelo(agora: float | None = None) -> dict[tuple[str, str], dict]:
+    """Desempenho real (7d) de cada par (agente/categoria, modelo) em `ai_tasks`."""
+    now = time.time() if agora is None else float(agora)
+    rows = db.query(
+        "SELECT category, model, count(*) total, "
+        "sum(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) ok, "
+        "sum(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) falhas, "
+        "avg(CASE WHEN status = 'completed' THEN duration_s END) dur_s "
+        "FROM ai_tasks WHERE created_at >= ? GROUP BY category, model",
+        (now - 7 * 86400,),
+    )
+    out: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        cat = str(r.get("category") or "").lower()
+        mod = str(r.get("model") or "")
+        ok = int(r.get("ok") or 0)
+        fal = int(r.get("falhas") or 0)
+        den = ok + fal
+        out[(cat, mod)] = {
+            "total": int(r.get("total") or 0),
+            "ok": ok,
+            "falhas": fal,
+            "taxa_ok_pct": round(ok / den * 100, 1) if den else 100.0,
+            "dur_s": round(float(r.get("dur_s") or 0), 1),
+        }
+    return out
+
+
+def definir_arma_agente(agente: str, modelo: str | None) -> dict:
+    """Fixa manualmente uma arma (modelo) para um agente ou limpa (`None`/`""`) para voltar ao modo automático."""
+    ag = (agente or "").strip().lower()
+    if ag not in PERFIS_ARMAS_AGENTE:
+        raise ValueError(f"agente '{agente}' não existe na matriz do Prometeu")
+    ov = db.kv_get(KV_ARMAS_OVERRIDES) or {}
+    m = (modelo or "").strip()
+    if not m:
+        ov.pop(ag, None)
+    else:
+        ov[ag] = m
+    db.kv_set(KV_ARMAS_OVERRIDES, ov)
+    panteao.registrar_acao(
+        agente=AGENTE, tipo="override_arma_agente", alvo=ag, severidade="baixa",
+        detalhe=f"Arma de {ag} definida como {m or 'automático (Prometeu)'}",
+        acao_tomada=f"Override salvo para {ag}: {m or 'automático'}",
+        modelo=m or None, status="tratado",
+    )
+    return arma_para_agente(ag)
+
+
+def arma_para_agente(
+    agente: str,
+    *,
+    instalados: list[str] | None = None,
+    saude: dict | None = None,
+    stats_ag: dict | None = None,
+) -> dict:
+    """Prometeu escolhe a melhor Arma específica para o agente (respeitando perfil, RAM 16 GB, quarentena e override)."""
+    ag = (agente or "").strip().lower()
+    perfil = PERFIS_ARMAS_AGENTE.get(ag) or PERFIS_ARMAS_AGENTE["atlas"]
+    s = saude or coletar_saude(instalados_override=instalados)
+    cands = list(s.get("candidatos_guardiao") or [])
+    por_m = {c["model"]: c for c in cands}
+    nomes_inst = [c["model"] for c in cands]
+    st_map = stats_ag if stats_ag is not None else _stats_por_agente_modelo()
+
+    ov = (db.kv_get(KV_ARMAS_OVERRIDES) or {}).get(ag)
+    escolhido = None
+    motivo = ""
+    override_manual = False
+
+    if ov and (not nomes_inst or ov in nomes_inst):
+        escolhido = ov
+        override_manual = True
+        motivo = "Override manual do operador"
+    else:
+        # 1. Tenta seguir a ordem de preferência do perfil pegando o primeiro instalado que NÃO esteja em quarentena
+        #    e que não tenha taxa < 50% especificamente nesse agente (com amostra >= 3)
+        saudaveis_pref = []
+        fallback_pref = []
+        for pref in perfil["preferencia"]:
+            match = next((m for m in nomes_inst if m == pref or m.startswith(pref)), None)
+            if not match:
+                continue
+            info_m = por_m.get(match) or {}
+            st_a = st_map.get((ag, match))
+            ruim_no_agente = bool(st_a and (st_a["ok"] + st_a["falhas"]) >= 3 and st_a["taxa_ok_pct"] < 50.0)
+            if not info_m.get("em_quarentena") and not ruim_no_agente:
+                saudaveis_pref.append((match, info_m, st_a))
+            else:
+                fallback_pref.append((match, info_m, st_a))
+        if saudaveis_pref:
+            escolhido, info_m, _ = saudaveis_pref[0]
+            motivo = f"Perfil {perfil['faixa_ideal']} saudável (score 16GB={info_m.get('score_16gb', '-')})"
+        elif cands:
+            # Pega o melhor candidato global não-quarentenado, ou o de maior score disponível
+            nao_q = [c for c in cands if not c.get("em_quarentena")]
+            top = nao_q[0] if nao_q else cands[0]
+            escolhido = top["model"]
+            motivo = (
+                f"Fallback global 16GB (score={top.get('score_16gb', '-')})"
+                if nao_q
+                else f"Todos em quarentena — usando melhor disponível ({top.get('score_16gb', '-')})"
+            )
+        else:
+            escolhido = modelo_recomendado() or atlas.modelo_preferido()
+            motivo = "Fallback titular padrão"
+
+    info_esc = por_m.get(escolhido) or {}
+    st_ag_esc = st_map.get((ag, escolhido)) or {"total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": None, "dur_s": 0.0}
+    pb = playbooks.ler_playbook(ag) if ag in playbooks.AGENTES_PLAYBOOK else {"versao_hash": None, "licoes_count": 0, "tamanho_chars": 0}
+    return {
+        "agente": ag,
+        "missao": perfil["missao"],
+        "faixa_ideal": perfil["faixa_ideal"],
+        "por_que": perfil["por_que"],
+        "modelo": escolhido,
+        "arma": arsenal.descrever_arma(escolhido),
+        "num_ctx": perfil["num_ctx"],
+        "temperature": perfil["temperature"],
+        "em_quarentena": bool(info_esc.get("em_quarentena")),
+        "score_16gb": info_esc.get("score_16gb"),
+        "ia_agente_7d": st_ag_esc,
+        "override_manual": override_manual,
+        "motivo": motivo,
+        "playbook_versao": pb.get("versao_hash"),
+        "playbook_licoes": pb.get("licoes_count", 0),
+        "playbook_chars": pb.get("tamanho_chars", 0),
+    }
+
+
+def preparar_combate(agente: str, prompt: str, *, modelo_override: str | None = None) -> tuple[str, str, dict, dict]:
+    """Prepara uma chamada de IA de qualquer agente: escolhe sua Arma no Prometeu + injeta o Manual `.md` + options ideais."""
+    ag = (agente or "").strip().lower()
+    perfil = PERFIS_ARMAS_AGENTE.get(ag) or PERFIS_ARMAS_AGENTE["atlas"]
+    if modelo_override:
+        mod = modelo_override
+        ficha = {"agente": ag, "modelo": mod, "num_ctx": perfil["num_ctx"], "temperature": perfil["temperature"]}
+    else:
+        # Usa mapa salvo pelo Prometeu se fresco (<30 min) para manter custo zero na chamada
+        cache = db.kv_get(KV_ARMAS_AGENTES) or {}
+        item_c = (cache.get("agentes") or {}).get(ag)
+        ov = (db.kv_get(KV_ARMAS_OVERRIDES) or {}).get(ag)
+        if ov:
+            mod = ov
+            ficha = {"agente": ag, "modelo": mod, "num_ctx": perfil["num_ctx"], "temperature": perfil["temperature"]}
+        elif item_c and item_c.get("modelo") and (time.time() - float(cache.get("atualizado_em") or 0)) < 1800:
+            mod = item_c["modelo"]
+            ficha = item_c
+        else:
+            ficha = arma_para_agente(ag)
+            mod = ficha["modelo"]
+    prompt_final, pb_meta = playbooks.aplicar_playbook(ag, prompt)
+    options = {
+        "temperature": float(ficha.get("temperature", perfil["temperature"])),
+        "num_ctx": int(ficha.get("num_ctx", perfil["num_ctx"])),
+        "num_predict": 1200,
+    }
+    meta = {
+        "agente": ag,
+        "modelo": mod,
+        "playbook_versao": pb_meta.get("versao_hash"),
+        "playbook_injetado": bool(pb_meta.get("injetado")),
+    }
+    return mod, prompt_final, options, meta
+
+
+def matriz_armas_agentes(*, instalados_override: list[str] | None = None, saude: dict | None = None) -> dict:
+    """Visão completa Agente × Arma × Manual `.md` × Eficiência N1/N2 + diagnóstico ('ok' | 'melhorar_md' | 'trocar_arma')."""
+    playbooks.garantir_playbooks()
+    s = saude or coletar_saude(instalados_override=instalados_override)
+    st_map = _stats_por_agente_modelo()
+    linhas: list[dict] = []
+    precisam_md = 0
+    precisam_arma = 0
+
+    for ag in playbooks.AGENTES_PLAYBOOK:
+        ficha = arma_para_agente(ag, instalados=instalados_override, saude=s, stats_ag=st_map)
+        if ag in panteao.PANTEAO:
+            met = panteao.metricas_agente(ag)
+            sol_n1 = met.get("solucao_pct")
+            del_n2 = met.get("delegacao_n2_pct")
+            n2_pend = met.get("n2_pendentes", 0)
+        elif ag == "semideus":
+            from . import semideuses
+            ms = semideuses.metricas_controle()
+            sol_n1 = ms.get("autocura_pct")
+            del_n2 = ms.get("delegacao_n2_pct")
+            n2_pend = ms.get("n2_pendentes", 0)
+        else:
+            sol_n1, del_n2, n2_pend = None, None, 0
+
+        ia7 = ficha["ia_agente_7d"]
+        ia_taxa = ia7.get("taxa_ok_pct")
+        ia_tot = ia7.get("total", 0)
+
+        # Diagnóstico inteligente do Prometeu:
+        # - Se o modelo está em quarentena ou taxa IA do agente < 60% -> trocar_arma
+        # - Se a arma está saudável, mas o agente delega >= 40% para N2 ou resolve < 50% em N1 -> melhorar_md!
+        if ficha["em_quarentena"] or (ia_tot >= 3 and ia_taxa is not None and ia_taxa < 60.0):
+            diag_tipo = "trocar_arma"
+            diag_texto = f"Arma instável ({ficha['modelo']}): trocar/instalar arma {ficha['faixa_ideal']} mais leve"
+            precisam_arma += 1
+        elif (del_n2 is not None and del_n2 >= 40.0) or (sol_n1 is not None and sol_n1 < 50.0):
+            diag_tipo = "melhorar_md"
+            diag_texto = f"Arma ok, mas delegação N2 em {del_n2 or 0}% / N1 em {sol_n1 or 0}% → refinar {ag}.md!"
+            precisam_md += 1
+        else:
+            diag_tipo = "ok"
+            diag_texto = "Arma e Manual .md calibrados"
+
+        linhas.append({
+            **ficha,
+            "solucao_n1_pct": sol_n1,
+            "delegacao_n2_pct": del_n2,
+            "n2_pendentes": n2_pend,
+            "diagnostico_tipo": diag_tipo,
+            "diagnostico_texto": diag_texto,
+        })
+
+    return {
+        "timestamp": time.time(),
+        "total_agentes": len(linhas),
+        "precisam_melhorar_md": precisam_md,
+        "precisam_trocar_arma": precisam_arma,
+        "armas_disponiveis": [c["model"] for c in (s.get("candidatos_guardiao") or [])],
+        "agentes": linhas,
+    }
+
+
+def refinar_playbook_com_ia(agente: str, *, pedir: Callable[..., dict] | None = None) -> dict:
+    """Prometeu usa a fila de IA para melhorar o `.md` de um agente com base nas delegações N2 e falhas reais dele."""
+    ag = (agente or "").strip().lower()
+    if ag not in PERFIS_ARMAS_AGENTE:
+        raise ValueError(f"agente '{agente}' desconhecido")
+    pb_atual = playbooks.ler_playbook(ag)
+    dels = atlas.listar_delegacoes(limit=10, origem=ag)
+    resumo_dels = [{"titulo": d.get("titulo"), "acao": str(d.get("acao_pedida") or "")[:160]} for d in dels[:6]]
+    prompt = (
+        f"Você é 🔥 Prometeu, especialista em otimizar Manuais Operacionais (.md) para LLMs locais (7B–14B).\n"
+        f"Analise o manual atual do agente `{ag}` e as delegações N2 recentes dele.\n"
+        "Seu objetivo é MELHORAR o manual `.md` com regras mais claras e exemplos práticos para que o modelo local "
+        "resolva mais casos sozinho em N1 (sem delegar cedo demais para N2 e sem errar JSON).\n"
+        "Mantenha o manual ENXUTO (máximo 2200 caracteres) e em Português do Brasil.\n"
+        'Responda SOMENTE JSON válido: {"resumo_melhoria": "...", "novo_markdown": "# ...\\n..."}\n\n'
+        f"MANUAL ATUAL ({ag}.md):\n{pb_atual['conteudo']}\n\n"
+        f"DELEGAÇÕES N2 RECENTES DO AGENTE:\n{json.dumps(resumo_dels, ensure_ascii=False)}\n"
+    )
+    fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t))
+    resp = fn(prompt, f"refinar playbook {ag}.md")
+    if not resp.get("ok"):
+        return {"ok": False, "error": resp.get("error") or "falha na fila de IA"}
+    dados = atlas._extrair_json(str(resp.get("response") or ""))
+    novo_md = str((dados or {}).get("novo_markdown") or "").strip() if isinstance(dados, dict) else ""
+    resumo = str((dados or {}).get("resumo_melhoria") or "Manual refinado pelo Prometeu")[:240]
+    if len(novo_md) < 80:
+        return {"ok": False, "error": "LLM não retornou um Markdown válido suficientemente completo"}
+    salvo = playbooks.salvar_playbook(ag, novo_md, autor="prometeu_ia")
+    panteao.registrar_acao(
+        agente=AGENTE, tipo="refinar_playbook_ia", alvo=f"{ag}.md", severidade="baixa",
+        detalhe=resumo, acao_tomada=f"Manual {ag}.md atualizado para v{salvo['versao_hash']} ({salvo['tamanho_chars']} chars)",
+        modelo=resp.get("model"), task_id=resp.get("task_id"), status="autocura",
+    )
+    return {"ok": True, "agente": ag, "resumo_melhoria": resumo, "playbook": salvo}
+
+
 def calibrar_modelo_titular(saude: dict, now: float) -> dict | None:
     """Prometeu promove o melhor modelo estável para os 16 GB e coloca modelos com timeout recorrente em quarentena."""
     cands = list(saude.get("candidatos_guardiao") or [])
@@ -297,11 +586,32 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                     delegacao_id=d["delegacao_id"], status="delegado",
                 ))
 
+        # 5. Calibração por agente: atribui Arma específica a cada um dos 14 agentes e reforça `.md` se delegar demais!
+        mat = matriz_armas_agentes(instalados_override=instalados_override, saude=saude)
+        db.kv_set(KV_ARMAS_AGENTES, {
+            "atualizado_em": now,
+            "agentes": {a["agente"]: {"modelo": a["modelo"], "num_ctx": a["num_ctx"], "temperature": a["temperature"], "faixa_ideal": a["faixa_ideal"], "playbook_versao": a["playbook_versao"]} for a in mat["agentes"]},
+        })
+        for ag_item in mat["agentes"]:
+            if ag_item["diagnostico_tipo"] == "melhorar_md":
+                lic = (
+                    f"Delegação N2 atingiu {ag_item.get('delegacao_n2_pct') or 0}% com arma estável ({ag_item['modelo']}): "
+                    f"esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito."
+                )
+                r_lic = playbooks.anexar_licao(ag_item["agente"], lic, chave=f"anti_n2_{int(now // 86400)}")
+                if r_lic.get("adicionada"):
+                    acoes.append(panteao.registrar_acao(
+                        agente=AGENTE, tipo="calibrar_playbook_md", alvo=f"{ag_item['agente']}.md", severidade="media",
+                        detalhe=ag_item["diagnostico_texto"],
+                        acao_tomada=f"Prometeu reforçou docs/playbooks/{ag_item['agente']}.md (v{r_lic['playbook']['versao_hash']}) para reduzir delegação N2",
+                        modelo=ag_item["modelo"], status="autocura",
+                    ))
+
         fim = time.time()
         titular = (cal or {}).get("novo") or saude.get("recomendado_guardiao") or "-"
-        resumo = f"Titular: {titular} · {saude['modelos_ativos_7d']} modelos · {saude['modelos_quarentena']} quarentena · {saude['modelos_fracos']} <50%"
+        resumo = f"Titular: {titular} · {saude['modelos_ativos_7d']} modelos · {mat['precisam_melhorar_md']} .md a melhorar · {saude['modelos_quarentena']} quarentena"
         panteao.marcar_passo(AGENTE, "vigiando", titular, resumo)
-        return {"ok": True, "saude": saude, "calibracao": cal, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
+        return {"ok": True, "saude": saude, "calibracao": cal, "matriz_agentes": mat, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
     finally:
         _lock.release()
 
@@ -371,7 +681,8 @@ def slos_agente(saude: dict | None = None) -> dict:
 def estado_completo() -> dict:
     s = coletar_saude()
     av = slos_agente(s)
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
+    mat = matriz_armas_agentes(saude=s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "matriz_agentes": mat, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

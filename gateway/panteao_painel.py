@@ -4,10 +4,10 @@ from __future__ import annotations
 import re
 import threading
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
 
-from . import argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
+from . import argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu
 
 router = APIRouter()
 
@@ -91,6 +91,57 @@ def bancos_diagrama_svg(banco: str, _: str = Depends(auth.require_admin)):
     if not str(arq).startswith(str(raiz) + "/") or not arq.is_file():
         raise HTTPException(404, f"diagrama SVG ainda não gerado para '{banco}'")
     return Response(content=arq.read_text(encoding="utf-8"), media_type="image/svg+xml")
+
+
+# ======================= Prometeu: Armas por Agente & Manuais .md =======================
+
+@router.get("/v1/prometeu/matriz")
+def prometeu_matriz_publico():
+    return prometeu.matriz_armas_agentes()
+
+
+@router.get("/v1/admin/prometeu/matriz")
+def prometeu_matriz_admin(_: str = Depends(auth.require_admin)):
+    return prometeu.matriz_armas_agentes()
+
+
+@router.get("/v1/admin/prometeu/playbooks")
+def prometeu_listar_playbooks(_: str = Depends(auth.require_admin)):
+    return {"playbooks": playbooks.listar_playbooks()}
+
+
+@router.get("/v1/admin/prometeu/playbooks/{agente}")
+def prometeu_ler_playbook(agente: str, _: str = Depends(auth.require_admin)):
+    try:
+        return playbooks.ler_playbook(agente)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.put("/v1/admin/prometeu/playbooks/{agente}")
+def prometeu_salvar_playbook(agente: str, body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    try:
+        return playbooks.salvar_playbook(agente, str(body.get("conteudo") or ""), autor="operador")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.post("/v1/admin/prometeu/playbooks/{agente}/refinar")
+def prometeu_refinar_playbook(agente: str, sync: bool = Query(default=False), _: str = Depends(auth.require_admin)):
+    if agente not in prometeu.PERFIS_ARMAS_AGENTE:
+        raise HTTPException(404, f"agente '{agente}' não existe na matriz do Prometeu")
+    if sync:
+        return prometeu.refinar_playbook_com_ia(agente)
+    threading.Thread(target=prometeu.refinar_playbook_com_ia, args=(agente,), name=f"prometeu-md-{agente}", daemon=True).start()
+    return {"ok": True, "agente": agente, "status": "refinando_md"}
+
+
+@router.post("/v1/admin/prometeu/armas/{agente}")
+def prometeu_definir_arma(agente: str, body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    try:
+        return prometeu.definir_arma_agente(agente, body.get("modelo"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.get("/v1/panteao/{agente}")

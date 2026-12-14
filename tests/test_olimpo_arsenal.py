@@ -279,3 +279,58 @@ def test_log_central_middleware_http_filtros_e_post_audit_log():
     assert sn["middleware_http_ativo"] is True
     assert len(sn["por_modulo"]) >= 2
     assert len(sn["ultimos_erros"]) >= 1
+
+
+def test_prometeu_armas_por_agente_e_manuais_md(tmp_path, monkeypatch):
+    from gateway import playbooks, prometeu
+
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "playbooks")
+    criados = playbooks.garantir_playbooks()
+    assert len(criados) == 14
+    assert (tmp_path / "playbooks" / "cerbero.md").is_file()
+
+    # 1. Escolha de arma por perfil: cerbero prefere modelo leve/rápido (3b) e atlas prefere código (14b) quando 7b não está instalado
+    f_cerb = prometeu.arma_para_agente("cerbero", instalados=["qwen2.5-coder:3b", "qwen2.5-coder:14b"])
+    f_atlas = prometeu.arma_para_agente("atlas", instalados=["qwen2.5-coder:3b", "qwen2.5-coder:14b"])
+    assert f_cerb["modelo"] == "qwen2.5-coder:3b" and f_cerb["num_ctx"] == 4096
+    assert f_atlas["modelo"] == "qwen2.5-coder:14b" and f_atlas["num_ctx"] == 8192
+
+    # 2. preparar_combate injeta o Manual .md sem duplicar e respeita num_ctx do perfil
+    mod, p_enr, opts, meta = prometeu.preparar_combate("cerbero", "Analise a fila", modelo_override="qwen2.5-coder:3b")
+    assert mod == "qwen2.5-coder:3b" and opts["num_ctx"] == 4096
+    assert "[MANUAL OPERACIONAL DO AGENTE (cerbero.md" in p_enr and meta["playbook_injetado"] is True
+    _, p_dup, _, meta2 = prometeu.preparar_combate("cerbero", p_enr, modelo_override="qwen2.5-coder:3b")
+    assert p_dup == p_enr and meta2["playbook_injetado"] is False
+
+    # 3. Se arma está saudável mas agente delega >= 40% para N2 -> Prometeu diagnostica 'melhorar_md' e reforça o .md!
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    for i in range(3):
+        atlas.criar_delegacao(alvo=f"hermes:t{i}", titulo=f"Del {i}", acao_pedida="x", origem="hermes")
+    mat = prometeu.matriz_armas_agentes(instalados_override=["qwen2.5-coder:7b"])
+    hm_row = next(a for a in mat["agentes"] if a["agente"] == "hermes")
+    assert hm_row["diagnostico_tipo"] == "melhorar_md"
+
+    rc = prometeu.rodar_ciclo(instalados_override=["qwen2.5-coder:7b"])
+    assert rc["ok"] is True
+    assert any(a["tipo"] == "calibrar_playbook_md" and a["alvo"] == "hermes.md" for a in rc["acoes"])
+    assert playbooks.ler_playbook("hermes")["licoes_count"] == 1
+
+    # 4. Refinar .md via IA mockada e rotas HTTP
+    r_ref = prometeu.refinar_playbook_com_ia(
+        "hermes",
+        pedir=lambda p, t: {
+            "ok": True, "model": "qwen2.5-coder:7b", "task_id": "t_ref",
+            "response": json.dumps({"resumo_melhoria": "Regras mais claras", "novo_markdown": "# Hermes Melhorado\n\n## Missão\nResolver outbox em N1 sempre que possível.\n\n## Anti-N2\nNunca delegar atraso simples."}),
+        },
+    )
+    assert r_ref["ok"] is True and "Hermes Melhorado" in playbooks.ler_playbook("hermes")["conteudo"]
+
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/prometeu/matriz").status_code == 200
+    assert cl.get("/v1/admin/prometeu/playbooks/cerbero", headers=hdr).status_code == 200
+    assert cl.put("/v1/admin/prometeu/playbooks/cerbero", headers=hdr, json={"conteudo": "# Cerbero v2\n\n## Missão\nProteger os 16 GB com firmeza e precisão em N1."}).status_code == 200
+    assert "Cerbero v2" in playbooks.ler_playbook("cerbero")["conteudo"]
+    monkeypatch.setattr(prometeu, "_instalados_ollama", lambda: ["qwen2.5-coder:7b", "qwen2.5-coder:14b"])
+    r_ov = cl.post("/v1/admin/prometeu/armas/cerbero", headers=hdr, json={"modelo": "qwen2.5-coder:7b"})
+    assert r_ov.status_code == 200 and r_ov.json()["override_manual"] is True

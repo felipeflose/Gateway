@@ -371,11 +371,18 @@ def pedir_llm(
     prioridade: int | None = None,
     timeout: int = 600,
 ) -> dict:
-    """Chama a LLM local exclusivamente pela fila oficial de IA do Gateway."""
+    """Chama a LLM local exclusivamente pela fila oficial de IA do Gateway (arma + manual .md via Prometeu)."""
     meta = PANTEAO.get(agente, {})
     prio = meta.get("prioridade", 3) if prioridade is None else int(prioridade)
-    m = modelo or atlas.modelo_preferido()
-    payload = {"prompt": prompt, "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}}
+    try:
+        from . import prometeu
+        m, prompt_final, opts, combate = prometeu.preparar_combate(agente, prompt, modelo_override=modelo)
+    except Exception:
+        m = modelo or atlas.modelo_preferido()
+        prompt_final = prompt
+        opts = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
+        combate = {"playbook_versao": None}
+    payload = {"prompt": prompt_final, "options": opts}
     titulo_completo = f"{meta.get('nome', agente)}: {titulo[:80]}"
 
     try:
@@ -402,7 +409,7 @@ def pedir_llm(
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
                 return {"ok": False, "error": getattr(task, "error", None) or "resposta vazia", "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
-            return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority}
+            return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority, "playbook_versao": combate.get("playbook_versao")}
     except Exception as e:
         log.warning("Panteão %s submit in-process falhou, tentando HTTP: %s", agente, e)
 
@@ -631,13 +638,15 @@ def estado_completo_panteao() -> dict:
         "demeter": dm_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
     })
     modelo_titular = atlas.modelo_preferido()
+    armas_por_ag = {x["agente"]: x for x in ((p_st.get("matriz_agentes") or {}).get("agentes") or [])}
 
     def _pack(aid: str, raw: dict, sol: float | None, del_pct: float | None, n2_sol: float | None,
               n2_pend: int, n2_tot: int, n2_ok: int, resumo_curto: str) -> dict:
         meta = PANTEAO[aid]
         est = raw.get("estado") or {}
         av = raw.get("ao_vivo") or {}
-        mod_atual = av.get("model") or est.get("modelo") or modelo_titular
+        ficha_p = armas_por_ag.get(aid) or {}
+        mod_atual = av.get("model") or ficha_p.get("modelo") or est.get("modelo") or modelo_titular
         return {
             **meta,
             "etapa": est.get("etapa", "vigiando"),
@@ -648,6 +657,9 @@ def estado_completo_panteao() -> dict:
             "atualizado_em": est.get("atualizado_em") or est.get("ultima_rodada") or est.get("ultima_ronda"),
             "ao_vivo": av,
             "arma_atual": arsenal.descrever_arma(mod_atual),
+            "playbook_versao": ficha_p.get("playbook_versao"),
+            "playbook_licoes": ficha_p.get("playbook_licoes", 0),
+            "diagnostico_arma_md": ficha_p.get("diagnostico_tipo", "ok"),
             "passos": (raw.get("passos") or [])[:6],
             "slos": raw.get("slos") or [],
             "nota_slos_pct": raw.get("nota_slos_pct", 100.0),

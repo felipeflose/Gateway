@@ -37,9 +37,11 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
      **(1) Medir SLOs → (2) Executar autocura N1 → (3) Reavaliar SLOs → (4) Só delegar ao N2 se crítico persistir.**
    - **Cérbero vigia 6 SLOs oficiais da Fila de IA:** Taxa de Sucesso 24h (`>= 85%`), Taxa de Timeout 24h (`<= 10%`), Espera p95 (`<= 180s`), Latência Média (`<= 90s`), Profundidade & Bloqueios RAM (`<= 6` e `0`), Margem RAM & Swap 16 GB (`>= 4.5 GB` e Swap `<= 2.0 GB`).
    - **Gestão de Memória 16 GB (`macmem.py` + `cerbero.py`):** `macmem.cabe()` penaliza swap ≥ 2 GB e bloqueia modelos > 5 GB com swap ≥ 4.5 GB; Cérbero executa anti-2-modelos, ejeção preventiva e kill seguro de `ollama runner` / `llama-server` órfãos.
-4. **Escolha Dinâmica de Armas / LLMs (`gateway/arsenal.py` + `gateway/prometeu.py`):**
-   - Prometeu calcula `score_16gb` (taxa de acerto 7d − penalidade por timeouts 24h − latência), coloca modelos com ≥ 3 timeouts/24h em quarentena e grava o modelo titular em `kv["prometeu_escolha"]`.
-   - `atlas.modelo_preferido()` consulta `prometeu.modelo_recomendado()` automaticamente.
+4. **Escolha Dinâmica de Armas por Agente & Manuais `.md` (`gateway/arsenal.py` + `gateway/prometeu.py` + `gateway/playbooks.py`):**
+   - Cada um dos 14 agentes (12 Guardiões + Olimpo + Semideuses) tem perfil tático próprio (`PERFIS_ARMAS_AGENTE`: faixa ideal, `num_ctx`, `temperature`, preferência de armas) e um Manual Operacional versionado em `docs/playbooks/<agente>.md`.
+   - Toda chamada em `panteao.pedir_llm()` passa por `prometeu.preparar_combate(agente, prompt)`, que escolhe a melhor arma saudável para aquele agente e injeta automaticamente seu `.md` (com checklist, regras anti-delegação N2 e contrato JSON estrito).
+   - Quando a arma está saudável mas o agente delega `>= 40%` para N2, o Prometeu diagnostica `melhorar_md` e reforça o `.md` automaticamente (ou via `POST /v1/admin/prometeu/playbooks/{agente}/refinar`) antes de culpar o modelo.
+   - Rotas de gestão: `GET /v1/prometeu/matriz`, `GET/PUT /v1/admin/prometeu/playbooks/{agente}`, `POST /v1/admin/prometeu/playbooks/{agente}/refinar` e `POST /v1/admin/prometeu/armas/{agente}`.
 
 ## 3. Semideuses embutidos nos Endpoints Existentes das Apps
 - Gateway expõe `/v1/meu-semideus`, `/chat`, `/milagre`, `/diagnosticar`, `/html`, `/widget.js` autenticados via `Bearer <GATEWAY_TOKEN>` de cada app (nunca `ADMIN_TOKEN`).

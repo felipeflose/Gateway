@@ -814,6 +814,18 @@ async audit(v){const f=window._af||{since_h:"24",limit:"200"};
  ${d.events.map(e=>`<tr><td class="small" title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td><span class="chip">${esc(e.module)}</span></td><td class="small">${esc(e.app||"")}</td><td class="small"><b>${esc(e.action)}</b>${e.kind?` <span class="muted">(${esc(e.kind)})</span>`:""}</td><td class="cmd small" title="${esc(e.target||"")}">${esc(e.target||"")}</td>
  <td style="color:${corSt(e.status)};font-weight:600">${esc(e.status)}</td><td class="small" style="color:${e.error?"var(--bad)":"var(--muted)"};max-width:340px;word-break:break-word">${esc(e.error||"")}</td><td class="small">${e.latency_ms??""}</td></tr>`).join("")||'<tr><td colspan="8" class="muted">Nenhum evento encontrado para este filtro.</td></tr>'}</table></div>`}
 };
+async function abrirEditorPlaybook(ag){
+ window._busy=true;window._pbEditAg=ag;
+ const box=document.getElementById("pbEditorBox"),nm=document.getElementById("pbEditorNome"),ta=document.getElementById("pbEditorTxt");
+ if(box)box.style.display="block";if(nm)nm.textContent="docs/playbooks/"+ag+".md";if(ta)ta.value="Carregando…";
+ try{const d=await api("/v1/admin/prometeu/playbooks/"+encodeURIComponent(ag));if(ta)ta.value=d.conteudo||"";if(box)box.scrollIntoView({behavior:"smooth",block:"nearest"})}
+ catch(e){toast("Playbook: "+e.message);fecharEditorPlaybook()}}
+function fecharEditorPlaybook(){window._busy=false;window._pbEditAg=null;const box=document.getElementById("pbEditorBox");if(box)box.style.display="none"}
+async function salvarEditorPlaybook(){
+ const ag=window._pbEditAg,ta=document.getElementById("pbEditorTxt");if(!ag||!ta)return;
+ try{const r=await api("/v1/admin/prometeu/playbooks/"+encodeURIComponent(ag),{method:"PUT",body:JSON.stringify({conteudo:ta.value})});
+  toast("Salvo "+ag+".md (v"+r.versao_hash+")!");fecharEditorPlaybook();render(true);
+ }catch(e){toast("Erro ao salvar .md: "+e.message)}}
 async function verDiagramaBanco(banco){
  window._dbDiagBanco=banco;
  const card=document.getElementById("dbDiagCard"),box=document.getElementById("dbDiagBox"),nm=document.getElementById("dbDiagNome");
@@ -874,6 +886,45 @@ async function renderGuardiao(v,id){
   <div class="grid" style="margin-top:8px">
    <div><div class="muted small" style="margin-bottom:4px">Top Módulos (24h):</div><div class="tbl" style="max-height:200px"><table><tr><th>Módulo</th><th>Total</th><th>Erros</th><th>Negados</th></tr>${(dt.saude.por_modulo||[]).map(x=>`<tr style="cursor:pointer" onclick="window._af={module:'${esc(x.module)}',since_h:'24',limit:'200'};go('audit')"><td><b>${esc(x.module)}</b></td><td>${x.n}</td><td style="color:${x.erros?"var(--bad)":"var(--muted)"}">${x.erros||0}</td><td style="color:${x.negados?"var(--warn)":"var(--muted)"}">${x.negados||0}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">sem dados</td></tr>'}</table></div></div>
    <div><div class="muted small" style="margin-bottom:4px">Últimos Erros / Negados (24h):</div><div class="tbl" style="max-height:200px"><table><tr><th>Quando</th><th>Módulo</th><th>Ação</th><th>Erro</th></tr>${(dt.saude.ultimos_erros||[]).map(x=>`<tr><td class="small">${ago(x.ts)}</td><td class="small"><b>${esc(x.module)}</b></td><td class="small">${esc(x.action)}</td><td class="small" style="color:var(--bad)">${esc(x.error||x.status)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">✅ nenhum erro nas últimas 24h</td></tr>'}</table></div></div>
+  </div>
+ </div>`:""}
+ ${id==="prometeu"&&dt.matriz_agentes?`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">⚔️ Forja de Armas &amp; Manuais <code>.md</code> por Agente (${dt.matriz_agentes.total_agentes})</h3>
+   <div class="muted small">Cada agente consulta o 🔥 Prometeu para escolher sua arma e injeta automaticamente seu <code>docs/playbooks/&lt;agente&gt;.md</code> antes de chamar a fila de IA — reduzindo delegações ao N2.</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:${dt.matriz_agentes.precisam_melhorar_md?"var(--warn)":"var(--ok)"}">📝 ${dt.matriz_agentes.precisam_melhorar_md} .md a melhorar</span>
+    <span class="chip" style="color:${dt.matriz_agentes.precisam_trocar_arma?"var(--bad)":"var(--ok)"}">⚔️ ${dt.matriz_agentes.precisam_trocar_arma} armas instáveis</span>
+   </div>
+  </div>
+  <div class="tbl" style="max-height:46vh;margin-top:8px"><table><tr><th>Agente &amp; Missão</th><th>Arma Atual (Prometeu)</th><th>N1 / N2</th><th>Diagnóstico</th><th>Manual <code>.md</code></th><th>Ações</th></tr>
+   ${(dt.matriz_agentes.agentes||[]).map(x=>{const corD=x.diagnostico_tipo==="ok"?"var(--ok)":x.diagnostico_tipo==="melhorar_md"?"var(--warn)":"var(--bad)";const modsOpts=(dt.matriz_agentes.armas_disponiveis||[]);
+    return `<tr>
+     <td class="small"><b>${esc(x.agente)}</b><div class="muted">${esc(x.missao)} · ideal ${esc(x.faixa_ideal)}</div></td>
+     <td class="small">${x.arma?`${x.arma.icone} <b>${esc(x.arma.nome)}</b>`:""}<div><code>${esc(x.modelo)}</code> · ctx ${x.num_ctx}</div>
+      <select class="small" style="margin-top:4px;padding:2px 4px" onchange="act('Arma de ${esc(x.agente)}',()=>post('/v1/admin/prometeu/armas/${esc(x.agente)}',{modelo:this.value}))">
+       <option value="" ${!x.override_manual?"selected":""}>auto (${esc(x.modelo)})</option>
+       ${modsOpts.map(mo=>`<option value="${esc(mo)}" ${x.override_manual&&x.modelo===mo?"selected":""}>fixar: ${esc(mo)}</option>`).join("")}
+      </select>
+     </td>
+     <td class="small">N1: <b>${x.solucao_n1_pct==null?"-":x.solucao_n1_pct+"%"}</b><br>N2: <b>${x.delegacao_n2_pct==null?"-":x.delegacao_n2_pct+"%"}</b></td>
+     <td class="small"><span class="chip" style="color:${corD}">${esc(x.diagnostico_tipo)}</span><div class="muted">${esc(x.diagnostico_texto)}</div></td>
+     <td class="small"><code>${esc(x.agente)}.md</code><div class="muted">v${esc(x.playbook_versao||"-")} · ${x.playbook_licoes} lição(ões) · ${x.playbook_chars}c</div></td>
+     <td class="small">
+      <button class="small" onclick="abrirEditorPlaybook('${esc(x.agente)}')">📝 Editar .md</button>
+      <button class="small primary" onclick="act('Refinar ${esc(x.agente)}.md',()=>post('/v1/admin/prometeu/playbooks/${esc(x.agente)}/refinar'))">✨ Refinar IA</button>
+     </td>
+    </tr>`}).join("")}
+  </table></div>
+  <div id="pbEditorBox" style="display:none;margin-top:10px;padding:10px;background:var(--bg);border:1px solid var(--accent);border-radius:10px">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <b>📝 Editando <code id="pbEditorNome"></code></b>
+    <div class="row" style="margin-top:0">
+     <button class="primary small" onclick="salvarEditorPlaybook()">💾 Salvar .md</button>
+     <button class="small" onclick="fecharEditorPlaybook()">Fechar</button>
+    </div>
+   </div>
+   <textarea id="pbEditorTxt" rows="12" style="width:100%;margin-top:8px;font-family:ui-monospace,Menlo,monospace;font-size:12px"></textarea>
   </div>
  </div>`:""}
  <div class="grid">
