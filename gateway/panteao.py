@@ -16,7 +16,7 @@ import time
 import urllib.request
 from typing import Any
 
-from . import ai_queue, atlas, audit, config, db
+from . import ai_queue, arsenal, atlas, audit, config, db
 
 log = logging.getLogger("gateway.panteao")
 
@@ -163,9 +163,72 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Tocha flamejante vermelha alimentando cristais de modelos (3B, 7B, 14B) numa balança de precisão sob a constelação pensante de Métis.",
     },
+    "argos": {
+        "id": "argos",
+        "nome": "Argos",
+        "icone": "👁️",
+        "epiteto": "O Gigante de Cem Olhos das Apps",
+        "dominio": "Pulso, Disponibilidade e Saúde das Aplicações Registradas",
+        "prioridade": 3,
+        "cor": "#10b981",
+        "menu_item": "apps",
+        "n2_id": "artemis",
+        "n2_nome": "Ártemis",
+        "n2_icone": "🏹",
+        "n2_epiteto": "Caçadora Precisa de Quedas Recorrentes",
+        "relacao_n2": "Argos Panoptes mantém cem olhos abertos sobre cada aplicação; quando uma app cai repetidamente e precisa ser rastreada até a causa raiz, Ártemis entra na caçada.",
+        "historia": (
+            "Na mitologia grega, Argos Panoptes ('o que tudo vê') possuía cem olhos que se revezavam dormindo "
+            "para jamais baixar a guarda. No Gateway, ele fica ao lado da aba Apps vigiando continuamente o pulso "
+            "de Falador, Investigador, Obsidian Graph, Pílulas e todos os serviços registrados."
+        ),
+        "visual_animacao": "Cem olhos esmeralda orbitando painéis de pulso das apps; flecha prateada de Ártemis acende quando uma queda recorrente é delegada.",
+    },
+    "mnemosine": {
+        "id": "mnemosine",
+        "nome": "Mnemosine",
+        "icone": "📜",
+        "epiteto": "Titânide da Memória e do Catálogo",
+        "dominio": "Catálogo OpenMetadata, Linhagem de Dados e Integridade das FKs",
+        "prioridade": 3,
+        "cor": "#8b5cf6",
+        "menu_item": "catalog",
+        "n2_id": "clio",
+        "n2_nome": "Clio",
+        "n2_icone": "📚",
+        "n2_epiteto": "Musa da História e da Linhagem",
+        "relacao_n2": "Mnemosine é a Titânide da Memória e mãe das nove Musas; ela mantém o catálogo sincronizado dia e noite, e recorre à sua filha Clio quando a história dos metadados precisa ser restaurada.",
+        "historia": (
+            "Guardiã da memória cósmica antes mesmo da escrita, Mnemosine impedia que o conhecimento se perdesse "
+            "no esquecimento. Ao lado da aba Catálogo, ela vigia o OpenMetadata (8585), re-sincroniza apps "
+            "automaticamente e protege todas as chaves estrangeiras do PostgreSQL."
+        ),
+        "visual_animacao": "Pergaminhos violeta ligados por fios de linhagem ao templo do OpenMetadata; o livro dourado de Clio abre quando há delegação N2.",
+    },
+    "nemesis": {
+        "id": "nemesis",
+        "nome": "Nêmesis",
+        "icone": "⚖️",
+        "epiteto": "Deusa do Equilíbrio e da Auditoria",
+        "dominio": "Auditoria de Eventos, Acessos Negados, Latência e Retenção",
+        "prioridade": 3,
+        "cor": "#ec4899",
+        "menu_item": "audit",
+        "n2_id": "dike",
+        "n2_nome": "Dike",
+        "n2_icone": "🔮",
+        "n2_epiteto": "Deusa da Justiça e Conformidade",
+        "relacao_n2": "Nêmesis vigia o equilíbrio diário dos registros e expurga excessos; quando uma anomalia de segurança ou taxa crítica de erros quebra o equilíbrio, Dike assume o julgamento estrutural.",
+        "historia": (
+            "Personificação do equilíbrio implacável e da medida justa na Grécia antiga, Nêmesis observava cada "
+            "ação para que nenhum excesso passasse despercebido. Ao lado da aba Auditoria, ela mede erros 24h, "
+            "bloqueios de autenticação, latências e mantém a retenção de 30 dias limpa."
+        ),
+        "visual_animacao": "Balança magenta de luz pesando eventos de auditoria em fluxo contínuo; o cristal de Dike brilha quando anomalias são delegadas.",
+    },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis")
 
 
 def ativo() -> bool:
@@ -502,8 +565,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 7 Guardiões N1 + 7 Parceiros N2 (para o painel e a grande animação)."""
-    from . import cerbero, egide, hermes, hestia, odisseu, prometeu, semideuses
+    """Snapshot unificado de TODOS os 10 Guardiões N1 + 10 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -512,12 +575,17 @@ def estado_completo_panteao() -> dict:
     e_st = egide.estado_completo()
     hm_st = hermes.estado_completo()
     p_st = prometeu.estado_completo()
+    ar_st = argos.estado_completo()
+    mn_st = mnemosine.estado_completo()
+    ne_st = nemesis.estado_completo()
+    modelo_titular = atlas.modelo_preferido()
 
     def _pack(aid: str, raw: dict, sol: float | None, del_pct: float | None, n2_sol: float | None,
               n2_pend: int, n2_tot: int, n2_ok: int, resumo_curto: str) -> dict:
         meta = PANTEAO[aid]
         est = raw.get("estado") or {}
         av = raw.get("ao_vivo") or {}
+        mod_atual = av.get("model") or est.get("modelo") or modelo_titular
         return {
             **meta,
             "etapa": est.get("etapa", "vigiando"),
@@ -527,6 +595,7 @@ def estado_completo_panteao() -> dict:
             "worker_ativo": bool(est.get("worker_ativo")),
             "atualizado_em": est.get("atualizado_em") or est.get("ultima_rodada") or est.get("ultima_ronda"),
             "ao_vivo": av,
+            "arma_atual": arsenal.descrever_arma(mod_atual),
             "passos": (raw.get("passos") or [])[:6],
             "slos": raw.get("slos") or [],
             "nota_slos_pct": raw.get("nota_slos_pct", 100.0),
@@ -548,6 +617,9 @@ def estado_completo_panteao() -> dict:
     em = e_st["metricas"]
     hrm = hm_st["metricas"]
     pm = p_st["metricas"]
+    arm = ar_st["metricas"]
+    mnm = mn_st["metricas"]
+    nem = ne_st["metricas"]
 
     agentes = [
         _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
@@ -570,7 +642,16 @@ def estado_completo_panteao() -> dict:
               f"Outbox {hm_st['saude'].get('wa_pendentes', 0)} pend · {hm_st['saude'].get('apps_online', 0)}/{hm_st['saude'].get('apps_total', 0)} apps"),
         _pack("prometeu", p_st, pm["solucao_pct"], pm["delegacao_n2_pct"], pm["solucao_n2_pct"],
               pm["n2_pendentes"], pm["n2_total"], pm["n2_concluidas"],
-              f"Titular: {(p_st['saude'].get('escolha_atual') or {}).get('modelo_guardioes') or p_st['saude'].get('recomendado_guardiao') or '-'} · {p_st['saude'].get('modelos_quarentena', 0)} quarentena · {p_st['saude'].get('modelos_fracos', 0)} <50%"),
+              f"Titular: {(p_st['saude'].get('escolha_atual') or {}).get('modelo_guardioes') or p_st['saude'].get('recomendado_guardiao') or '-'} · {p_st['saude'].get('modelos_quarentena', 0)} quarentena"),
+        _pack("argos", ar_st, arm["solucao_pct"], arm["delegacao_n2_pct"], arm["solucao_n2_pct"],
+              arm["n2_pendentes"], arm["n2_total"], arm["n2_concluidas"],
+              f"{ar_st['saude'].get('apps_online', 0)}/{ar_st['saude'].get('apps_monitoradas', 0)} apps online · {len(ar_st['saude'].get('apps_paradas') or [])} paradas"),
+        _pack("mnemosine", mn_st, mnm["solucao_pct"], mnm["delegacao_n2_pct"], mnm["solucao_n2_pct"],
+              mnm["n2_pendentes"], mnm["n2_total"], mnm["n2_concluidas"],
+              f"OM {'online' if mn_st['saude'].get('om_online') else 'offline'} · {mn_st['saude'].get('apps_sincronizadas', 0)}/{mn_st['saude'].get('apps_total', 0)} sync"),
+        _pack("nemesis", ne_st, nem["solucao_pct"], nem["delegacao_n2_pct"], nem["solucao_n2_pct"],
+              nem["n2_pendentes"], nem["n2_total"], nem["n2_concluidas"],
+              f"{ne_st['saude'].get('total_24h', 0)} eventos 24h · erro {ne_st['saude'].get('taxa_erro_24h_pct', 0)}%"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)
@@ -585,6 +666,7 @@ def estado_completo_panteao() -> dict:
         "timestamp": time.time(),
         "agentes": agentes,
         "semideuses": semideuses_lista,
+        "arsenal": arsenal.inventario_arsenal(),
         "delegacoes": todas_del,
         "resumo_global": {
             "total_agentes": len(agentes),

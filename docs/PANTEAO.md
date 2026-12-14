@@ -1,8 +1,8 @@
-# ⚡ Panteão do Gateway — Os 7 Guardiões N1 e seus 7 Parceiros N2
+# ⚡ Panteão do Gateway — 👑 Olimpo, 10 Guardiões N1 ↔ 10 Parceiros N2, 5 Semideuses e Arsenal
 
-> Arquitetura viva de agentes autônomos do Mac Mini (16 GB): cada **Guardião N1** opera 24/7 com automação determinística segura + **LLM local pela fila oficial de IA**, e quando encontra um desafio estrutural delega para seu **Parceiro N2** na fila diária unificada (`atlas_delegacoes`).
+> Documentação completa em duas camadas: **[MITOLOGIA.md](MITOLOGIA.md)** (história, simbolismo, armas e animação) e **[ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md)** (contratos, SLOs, PostgreSQL, APIs e OpenBot).
 
-## Mapa Completo do Panteão
+## Mapa Completo do Panteão (10 Pares — 1 Guardião ao lado de cada item do menu)
 
 | Guardião N1 (Local 24/7) | Domínio | Prio IA | Parceiro N2 (Diário 08:00) | Ligação Mitológica | Cor |
 |---|---|---|---|---|---|
@@ -12,7 +12,10 @@
 | **🏺 Héstia** | Disco (SSD), PostgreSQL & Backups | P3 | **⚒️ Hefesto** | Héstia mantém a chama sagrada do lar; Hefesto reforja as fundações físicas quando racham. | `#f59e0b` |
 | **🛡️ Égide** | Segurança DevSecOps, SBOM & Portas | P3 | **⚡ Zeus** | A Égide é o escudo invencível de Zeus; ela apara os golpes diários e Zeus responde com o raio corretivo. | `#a855f7` |
 | **⚡ Hermes** | WhatsApp, Webhooks & Saúde das Apps | P3 | **☀️ Apolo** | Irmãos olímpicos: Hermes leva as mensagens; quando o canal cala, Apolo traz clareza e restaura o sinal. | `#06b6d4` |
-| **🔥 Prometeu** | Modelos Locais, Escada & Benchmarks | P4 | **🧠 Métis** | Prometeu trouxe o fogo técnico; Métis (a prudência estratégica) calibra o fogo nos 16 GB. | `#ef4444` |
+| **🔥 Prometeu** | Modelos Locais, Armas & Benchmarks | P4 | **🧠 Métis** | Prometeu trouxe o fogo técnico; Métis (a prudência estratégica) calibra o fogo nos 16 GB. | `#ef4444` |
+| **👁️ Argos** | Pulso e Saúde das Apps (`Apps`) | P3 | **🏹 Ártemis** | Argos vigia cem olhos sobre as apps; Ártemis rastreia quedas recorrentes até a raiz. | `#10b981` |
+| **📜 Mnemosine** | Catálogo OpenMetadata & FKs (`Catálogo`) | P3 | **📚 Clio** | Titânide da Memória e mãe das Musas; Clio restaura a história dos metadados em N2. | `#8b5cf6` |
+| **⚖️ Nêmesis** | Auditoria, Erros & Retenção (`Auditoria`) | P3 | **🔮 Dike** | Nêmesis mantém o equilíbrio diário dos registros; Dike julga anomalias estruturais. | `#ec4899` |
 
 ## Roteiro Visual para a Grande Animação do Panteão
 O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login para leitura) o estado, etapa, streaming da fila, métricas (`solucao_pct`, `delegacao_n2_pct`, `solucao_n2_pct`), cor temática e descrição de cena de todos os 7 pares:
@@ -28,8 +31,9 @@ O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login pa
 ## Os 5 Semideuses (Projetos Locais)
 Os projetos do Mac (**🎵 Orfeu** / `falador`, **🔭 Perseu** / `investigador`, **🪽 Pégaso** / `pilulas`, **🕸️ Dédalo** / `obsidian-graph` e **🏹 Quíron** / `gateway`) atuam como **Semideuses**: cada um tem um assistente de chat na aba **⚔️ Semideuses** que usa a fila de IA (P1), pré-audita o rascunho no 🧭 Odisseu e cria o card real (**Milagre**) no Jira. Detalhes completos em [SEMIDEUSES.md](SEMIDEUSES.md).
 
-## Documentos Individuais
-- [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
+## Documentos Individuais e Guias Principais
+- **Guias centrais:** [MITOLOGIA.md](MITOLOGIA.md) · [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md) · [ARSENAL.md](ARSENAL.md) · [OLIMPO.md](OLIMPO.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
+- **Os 10 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md)
 
 ## Endpoints Unificados (`gateway/panteao_painel.py`)
 - `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 7 pares + 5 Semideuses + delegações globais.

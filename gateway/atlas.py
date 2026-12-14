@@ -170,22 +170,29 @@ def _app_valida_fk(app: str | None) -> str | None:
     return row["name"] if row else None
 
 
-def _modelos_instalados_fila() -> list[str]:
-    """Consulta os modelos locais conhecidos pela fila do Gateway."""
+_MODELOS_CACHE: dict = {"ts": 0.0, "val": None}
+
+
+def _modelos_instalados_fila(max_age_s: float = 60.0) -> list[str]:
+    """Consulta os modelos locais conhecidos pela fila do Gateway (cache 60s para não travar polling)."""
+    if _MODELOS_CACHE["val"] is not None and (time.time() - _MODELOS_CACHE["ts"]) < max_age_s:
+        return list(_MODELOS_CACHE["val"])
+    out: list[str] = []
     try:
         q = ai_queue.get_queue()
-        instalados = [m["name"] for m in q.installed_models() if m.get("name")]
-        if instalados:
-            return instalados
+        out = [m["name"] for m in q.installed_models() if m.get("name")]
     except Exception:
         pass
-    try:
-        url = f"http://{config.HOST}:{config.PORT}/v1/ai/models"
-        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return [m["name"] for m in json.load(r).get("models", []) if m.get("name")]
-    except Exception:
-        return []
+    if not out:
+        try:
+            url = f"http://{config.HOST}:{config.PORT}/v1/ai/models"
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}"})
+            with urllib.request.urlopen(req, timeout=3) as r:
+                out = [m["name"] for m in json.load(r).get("models", []) if m.get("name")]
+        except Exception:
+            out = []
+    _MODELOS_CACHE.update(ts=time.time(), val=list(out))
+    return out
 
 
 def modelo_preferido() -> str:
@@ -825,7 +832,7 @@ def criar_delegacao(
 ) -> dict:
     """Cria (idempotente) uma tarefa delegada pelo Atlas ou Cérbero para a fila diária do agente N2."""
     prio = prioridade if prioridade in ("critica", "alta", "media", "baixa") else "media"
-    origens_ok = ("atlas", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "semideus")
+    origens_ok = ("atlas", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "olimpo", "semideus")
     org = origem if origem in origens_ok else "atlas"
     did = _delegacao_id(alvo, titulo)
     existente = db.one("SELECT delegacao_id, status FROM atlas_delegacoes WHERE delegacao_id=?", (did,))

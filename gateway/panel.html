@@ -13,7 +13,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2;flex-wrap:wrap}
 header b{font-size:16px}nav{display:flex;gap:4px;flex-wrap:wrap}
-nav a{padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;cursor:pointer}nav a.on{background:var(--chip);color:var(--fg);font-weight:600}
+nav a{padding:5px 8px;border-radius:8px;color:var(--muted);text-decoration:none;cursor:pointer;font-size:13px}nav a.on{background:var(--chip);color:var(--fg);font-weight:600}nav a.ag{border:1px dashed var(--line);margin-right:4px}
 .app-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center;width:100%;padding-top:6px;border-top:1px dashed var(--line);font-size:12px}
 .app-links a{padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--fg);text-decoration:none;border:1px solid var(--line)}
 .app-links a:hover{border-color:var(--accent);color:var(--accent)}
@@ -58,7 +58,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["disco","Disco"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"]];
+const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["olimpo","semideuses","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -73,10 +74,10 @@ async function act(label,fn,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))retu
 function login(){TOKEN=$("#tok").value.trim();try{localStorage.setItem("gw_admin",TOKEN)}catch(e){}start()}
 function logout(){TOKEN="";try{localStorage.removeItem("gw_admin")}catch(e){}$("#app").style.display="none";$("#login").style.display="block"}
 function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("#app").style.display="block";
- $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" onclick="go('${k}')">${v}</a>`).join("");
+ $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao")?2000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
@@ -435,8 +436,8 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
  }
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">⚡ Panteão do Gateway — 7 Guardiões N1 ↔ 7 Parceiros N2</h3>
-   <div class="muted small">Todos usam automação segura + LLM local pela fila de IA e delegam casos estruturais para seu N2 (rotina diária 08:00) · ao vivo (2s)</div></div>
+   <div><h3 style="margin:0">⚡ Panteão do Gateway — 10 Guardiões N1 ↔ 10 Parceiros N2</h3>
+   <div class="muted small">Cada item do menu tem seu Guardião ao lado · LLMs são Armas calibradas pelo 🔥 Prometeu · rotina N2 diária 08:00 · ao vivo</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??7} ativos</span>
     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
@@ -450,7 +451,7 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
   ${ags.map(a=>{const m=a.metricas||{};const av=a.ao_vivo||{};const trab=!a.pausado&&(a.etapa&&!["ocioso","vigiando","pausado"].includes(a.etapa)||av.status==="gerando_llm");const abaDed=["cerbero","atlas","odisseu"].includes(a.id);return `<div class="card" style="border-top:3px solid ${esc(a.cor)}">
    <h3><span><span class="dot ${trab?"ok pulse":a.pausado?"bad":"ok"}"></span>${a.icone} ${esc(a.nome)}</span><span><span class="chip">P${a.prioridade}</span> <span class="chip" title="${esc(a.n2_epiteto)}">N2: ${a.n2_icone} ${esc(a.n2_nome)}</span></span></h3>
    <div class="muted small">${esc(a.epiteto)} · ${esc(a.dominio)}</div>
-   <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${esc(a.detalhe_atual||a.resumo_curto)}</div>
+   <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${a.arma_atual?`<span class="chip" title="${esc(a.arma_atual.lore||"")}">${a.arma_atual.icone} ${esc(a.arma_atual.nome)} (${esc(a.arma_atual.modelo)})</span>`:""} ${esc(a.detalhe_atual||a.resumo_curto)}</div>
    ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:4px;color:${esc(a.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
    <div class="row" style="margin-top:8px;justify-content:space-between;font-size:12px">
     <span>🎯 Metas: <b style="color:${corPct(a.nota_slos_pct,80,55)}">${a.nota_slos_pct==null?"-":a.nota_slos_pct+"%"}</b></span>
@@ -466,11 +467,12 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
     <button class="primary small" onclick="act('Rodar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/rodar'))">▶ Rodar</button>
     ${a.id!=="odisseu"?`<button class="small" onclick="act('IA ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/diagnosticar'))">💡 IA</button>`:""}
     ${a.pausado?`<button class="small" onclick="act('Retomar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/retomar'))">▶ Retomar</button>`:`<button class="small danger" onclick="act('Pausar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/pausar'))">⏸</button>`}
-    ${abaDed?`<button class="small" onclick="go('${esc(a.id)}')">Abrir aba →</button>`:`<button class="small" onclick="window._panteaoSel='${esc(a.id)}';render()">Ver detalhes</button>`}
+    <button class="small" onclick="go('${esc(a.id)}')">Abrir aba →</button>
    </div>
   </div>`}).join("")}
  </div>
- <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 7 pares · rotina diária 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
+ ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":w.em_quarentena?"⛔ Quarentena":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
+ <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 10 pares · rotina diária 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
  ${dels.map(x=>{const p=x.origem==="semideus"?{icone:"⚔️",nome:"Semideus ("+(x.app||"?")+")",n2_icone:"⚖️",n2_nome:"N2"}:(mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"});const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
 async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semideuses||[];const mg=d.metricas_globais||{};
  if(!lista.length){v.innerHTML='<div class="card"><h3>⚔️ Semideuses</h3><p class="muted">Nenhum projeto com bloco <code>sdlc</code> cadastrado ainda.</p></div>';return}
@@ -542,14 +544,92 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
   ${mils.map(m=>`<tr><td><a href="${esc(m.url_jira)}" target="_blank" rel="noopener"><b>${esc(m.card_key)}</b></a></td><td class="small">${esc(m.titulo)}</td><td><span class="chip" style="color:${corNota(m.nota_odisseu||0)}">${m.nota_odisseu??0}/100</span></td><td><span class="chip" style="color:${corSt[m.status]||"var(--muted)"}">${esc(m.status)}</span></td><td class="small">${ago(m.atualizado_em)}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhum milagre pedido para este projeto ainda.</td></tr>'}
   </table></div></div>`;
  const box=document.getElementById("semiChatBox");if(box)box.scrollTop=box.scrollHeight},
+async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};const hist=d.historico||[];const rg=st.resumo_global||{};const armas=st.arsenal||{};const tit=armas.titular;
+ const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">👑 Olimpo — Agente Master Orquestrador <span class="chip">OpenBot + Painel</span></h3>
+   <div class="muted small">Vê todo o Panteão (10 Guardiões, 5 Semideuses, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct??"-"}%</span>
+    ${tit?`<span class="chip">${tit.icone} ${esc(tit.nome)} (${esc(tit.modelo)})</span>`:""}
+    <button class="small" onclick="render()">↻ Atualizar</button>
+    <button class="small danger" onclick="act('Limpar chat do Olimpo',()=>post('/v1/admin/olimpo/limpar-chat'),'Limpar histórico do Olimpo?')">🗑 Limpar</button>
+   </div>
+  </div>
+  <pre style="margin:10px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif">${esc(st.resumo_texto||"")}</pre>
+  <div class="row" style="margin-top:8px"><span class="muted small">Comandos rápidos:</span>
+   ${["O que está acontecendo agora?","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
+  </div>
+  <div id="olimpoChat" style="margin-top:10px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px">
+   ${hist.length?hist.map(m=>{const eu=m.papel==="user";return `<div style="align-self:${eu?"flex-end":"flex-start"};max-width:92%;background:var(--card);border:1px solid ${eu?"var(--accent)":"#eab308"};border-radius:10px;padding:8px 10px">
+    <div class="small muted" style="margin-bottom:4px"><b>${eu?"👤 Felipe ("+esc(m.canal||"painel")+")":"👑 Olimpo"}</b> · ${ago(m.criado_em)}${m.acao_executada?` · <span class="chip">${esc(m.acao_executada)} → ${esc(m.destino||"")}</span>`:""}</div>
+    <div style="white-space:pre-wrap">${esc(m.conteudo)}</div>
+   </div>`}).join(""):'<div class="muted small">Pergunte o que está acontecendo ou peça qualquer ação — o Olimpo entende e aciona o Guardião ou Semideus certo (também acessível direto pelo OpenBot via <code>olimpo_cli.py</code>).</div>'}
+  </div>
+  <div class="row" style="margin-top:10px;align-items:flex-end">
+   <textarea id="olimpoMsg" rows="2" style="flex:1;min-width:240px" placeholder="Fale com o 👑 Olimpo… (ex.: 'libera memória', 'vê os erros do investigador', 'quero um card no falador') · Ctrl+Enter" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();olimpoEnviar()}"></textarea>
+   <button id="olimpoBtn" class="primary" onclick="olimpoEnviar()">Comandar →</button>
+  </div>
+  <div id="olimpoSt" class="small muted" style="margin-top:4px"></div>
+ </div>`;
+ const box=document.getElementById("olimpoChat");if(box)box.scrollTop=box.scrollHeight},
+async argos(v){await renderGuardiao(v,"argos")},
+async egide(v){await renderGuardiao(v,"egide")},
+async prometeu(v){await renderGuardiao(v,"prometeu")},
+async hestia(v){await renderGuardiao(v,"hestia")},
+async hermes(v){await renderGuardiao(v,"hermes")},
+async mnemosine(v){await renderGuardiao(v,"mnemosine")},
+async nemesis(v){await renderGuardiao(v,"nemesis")},
 async audit(v){const f=window._af||{};const qs=new URLSearchParams({limit:200,...(f.app?{app_name:f.app}:{}),...(f.module?{module:f.module}:{})});const d=await api("/v1/audit?"+qs);
  v.innerHTML=`<div class="row" style="margin-bottom:10px"><input placeholder="app" value="${esc(f.app||"")}" onchange="window._af={...(window._af||{}),app:this.value};render()">
- <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+ <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
  <span class="muted small">Só metadados — nenhum texto, prompt ou mídia é gravado.</span></div>
  <div class="tbl"><table><tr><th>Quando</th><th>Módulo</th><th>App</th><th>Ação</th><th>Alvo</th><th>Tipo</th><th>Status</th><th>ms</th></tr>
  ${d.events.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.module)}</td><td>${esc(e.app||"")}</td><td>${esc(e.action)}</td><td class="cmd" title="${esc(e.target||"")}">${esc(e.target||"")}</td><td>${esc(e.kind||"")}</td>
  <td style="color:${e.status==="ok"?"var(--ok)":e.status==="denied"?"var(--warn)":"var(--bad)"}">${esc(e.status)}${e.error?` <span class="small" title="${esc(e.error)}">ⓘ</span>`:""}</td><td>${e.latency_ms??""}</td></tr>`).join("")}</table></div>`}
 };
+async function olimpoEnviar(){
+ const inp=document.getElementById("olimpoMsg"),btn=document.getElementById("olimpoBtn"),st=document.getElementById("olimpoSt");
+ const txt=(inp&&inp.value||"").trim();if(!txt){toast("Escreva seu pedido.");return}
+ if(btn)btn.disabled=true;if(inp)inp.disabled=true;if(st)st.textContent="👑 Olimpo analisando e acionando o agente certo…";
+ try{const r=await post("/v1/admin/olimpo/comando",{mensagem:txt,canal:"painel"});
+  toast("👑 Olimpo: "+r.acao+" → "+r.destino);await render(true);
+ }catch(e){toast("Olimpo: "+e.message);if(btn)btn.disabled=false;if(inp)inp.disabled=false;if(st)st.textContent="Erro: "+e.message}}
+async function renderGuardiao(v,id){
+ const [dt,pan]=await Promise.all([api("/v1/admin/panteao/"+encodeURIComponent(id)),api("/v1/admin/panteao")]);
+ const meta=(pan.agentes||[]).find(a=>a.id===id)||dt.meta||{};
+ const est=dt.estado||{},m=dt.metricas||{},slos=dt.slos||[],ps=dt.passos||[],acs=dt.acoes||[],dels=dt.delegacoes||[],diag=dt.diagnostico_ia||{};
+ const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid ${esc(meta.cor||"var(--accent)")}">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">${meta.icone||"⚡"} ${esc(meta.nome||id)} ↔ ${meta.n2_icone||"⚖️"} ${esc(meta.n2_nome||"N2")} <span class="chip">P${meta.prioridade??3}</span> ${meta.arma_atual?`<span class="chip">${meta.arma_atual.icone} ${esc(meta.arma_atual.nome)} (${esc(meta.arma_atual.modelo)})</span>`:""}</h3>
+   <div class="muted small">${esc(meta.epiteto||"")} · ${esc(meta.dominio||"")}</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary small" onclick="act('Rodar ${esc(meta.nome||id)}',()=>post('/v1/admin/panteao/${esc(id)}/rodar'))">▶ Rodar agora</button>
+    <button class="small" onclick="act('IA ${esc(meta.nome||id)}',()=>post('/v1/admin/panteao/${esc(id)}/diagnosticar'))">💡 Diagnóstico IA</button>
+    ${est.pausado?`<button class="small" onclick="act('Retomar',()=>post('/v1/admin/panteao/${esc(id)}/retomar'))">▶ Retomar</button>`:`<button class="small danger" onclick="act('Pausar',()=>post('/v1/admin/panteao/${esc(id)}/pausar'))">⏸ Pausar</button>`}
+    <button class="small" onclick="go('panteao')">⚡ Panteão</button>
+   </div>
+  </div>
+  <details style="margin-top:8px"><summary class="muted small" style="cursor:pointer">📜 Mitologia, parceria com ${meta.n2_icone||""} ${esc(meta.n2_nome||"N2")} &amp; cena para animação</summary>
+   <div class="small muted" style="margin-top:4px">${esc(meta.historia||"")}<br><b>N2:</b> ${esc(meta.relacao_n2||"")}<br><b>Cena:</b> ${esc(meta.visual_animacao||"")}</div>
+  </details>
+ </div>
+ <div class="card" style="margin-bottom:12px"><h3>🎯 Metas (SLOs) de ${esc(meta.nome||id)} <span class="chip" style="color:${corPct(dt.nota_slos_pct,80,55)}">Nota: ${dt.nota_slos_pct??100}%</span></h3>
+  <div class="kpis" style="margin:8px 0 0">${slos.map(s=>{const cs=s.ok?"var(--ok)":s.severidade==="critica"?"var(--bad)":"var(--warn)";return `<div class="card kpi" style="border-top:3px solid ${cs}"><div class="muted small">${esc(s.nome)}</div><div class="v" style="color:${cs}">${esc(s.valor)}${esc(s.unidade)}</div><div class="small muted">Meta: <b>${esc(s.meta)}</b> · ${s.ok?"✓ OK":"⚠ agir"}</div><div class="small muted">${esc(s.detalhe||"")}</div></div>`}).join("")}</div>
+ </div>
+ <div class="kpis">
+  <div class="card kpi"><div class="muted small">Solução N1</div><div class="v" style="color:${corPct(m.solucao_pct,60,30)}">${m.solucao_pct==null?"-":m.solucao_pct+"%"}</div><div class="small muted">${m.resolvidos_sozinho??0}/${m.total_incidentes??0}</div></div>
+  <div class="card kpi"><div class="muted small">Delegação N2</div><div class="v" style="color:var(--accent)">${m.delegacao_n2_pct==null?"-":m.delegacao_n2_pct+"%"}</div><div class="small muted">${m.n2_pendentes??0} pend · ${m.n2_total??0} total</div></div>
+  <div class="card kpi"><div class="muted small">Solução N2 (${esc(meta.n2_nome||"N2")})</div><div class="v" style="color:${corPct(m.solucao_n2_pct,70,40)}">${m.solucao_n2_pct==null?"-":m.solucao_n2_pct+"%"}</div><div class="small muted">${m.n2_concluidas??0}/${m.n2_total??0}</div></div>
+ </div>
+ ${diag.diagnostico?`<div class="card" style="margin-bottom:12px"><h3>💡 Último diagnóstico IA <span class="muted small">${esc(diag.modelo||"")} · há ${ago(diag.quando)}</span></h3><div>${esc(diag.diagnostico)}</div></div>`:""}
+ <div class="grid">
+  <div class="card"><h3>Atividade ao vivo</h3><div style="max-height:240px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${ps.slice(0,14).map(p=>`<div style="padding:2px 0"><span class="muted">${p.ts?new Date(p.ts*1000).toLocaleTimeString("pt-BR"):"-"}</span> <span class="chip">${esc(p.etapa)}</span> ${esc(p.detalhe)}</div>`).join("")||'<span class="muted">vigiando…</span>'}</div></div>
+  <div class="card"><h3>Últimas ações (${acs.length})</h3><div class="tbl" style="max-height:240px"><table><tr><th>Alvo</th><th>Status</th><th>Ação</th></tr>${acs.slice(0,15).map(x=>`<tr><td class="small">${esc(x.alvo||"-")}</td><td><span class="chip">${esc(x.status)}</span></td><td class="small">${esc(x.acao_tomada||"-")}</td></tr>`).join("")||'<tr><td colspan="3" class="muted">nenhuma ação ainda</td></tr>'}</table></div></div>
+ </div>
+ <div class="card" style="margin-top:12px"><h3>📋 Delegações para ${meta.n2_icone||"⚖️"} ${esc(meta.n2_nome||"N2")} (${dels.length})</h3><div class="tbl" style="max-height:30vh"><table><tr><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução</th></tr>${dels.map(x=>`<tr><td><span class="chip">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">nenhuma delegação</td></tr>'}</table></div></div>`}
 async function semideusEnviarChat(app){
  const inp=document.getElementById("semiMsg");const btn=document.getElementById("semiSendBtn");const st=document.getElementById("semiStatus");
  const msg=(inp&&inp.value||"").trim();if(!msg){toast("Escreva sua ideia primeiro.");return}

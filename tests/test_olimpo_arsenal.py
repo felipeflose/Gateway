@@ -1,0 +1,123 @@
+"""Testes do Arsenal de Armas (LLMs), 3 novos guardiões (Argos, Mnemosine, Nêmesis), 👑 Olimpo Master e Menu 1-para-1."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gateway import argos, arsenal, atlas, db, main, mnemosine, nemesis, olimpo
+
+
+def test_arsenal_classifica_armas_por_parametros_e_funcao():
+    assert arsenal.descrever_arma("qwen2.5:0.5b")["classe"] == "adaga_relampago"
+    assert arsenal.descrever_arma("smollm2:135m")["classe"] == "adaga_relampago"
+    assert arsenal.descrever_arma("qwen2.5-coder:3b")["classe"] == "arco_bronze"
+    assert arsenal.descrever_arma("qwen2.5-coder:7b")["classe"] == "espada_celeste"
+    assert arsenal.descrever_arma("qwen2.5vl:7b")["classe"] == "lanca_espelho"
+    assert arsenal.descrever_arma("qwen2.5-coder:14b")["classe"] == "martelo_tita"
+    assert arsenal.descrever_arma("qwen2.5-coder:32b")["classe"] == "catapulta_tartaro"
+    assert arsenal.descrever_arma("nomic-embed-text:latest")["classe"] == "bussola_runica"
+    assert arsenal.descrever_arma("whisper-large-v3-turbo")["classe"] == "trombeta_eco"
+    assert arsenal.descrever_arma("n2")["classe"] == "raio_olimpo_n2"
+
+    inv = arsenal.inventario_arsenal(
+        instalados=["qwen2.5-coder:7b", "qwen2.5-coder:14b"],
+        titular="qwen2.5-coder:7b",
+        quarentena=["qwen2.5-coder:14b"],
+    )
+    assert inv["titular"]["modelo"] == "qwen2.5-coder:7b"
+    assert inv["armas_instaladas"][0]["eh_titular"] is True
+    assert inv["armas_instaladas"][1]["em_quarentena"] is True
+
+
+def test_argos_autocura_e_delegacao_artemis():
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('falador', '{}', 'active', 0, 0)")
+    apps_fake = [{"name": "falador", "status": "active", "running": False, "processes": [{"running": False}]}]
+
+    # Com restart habilitado e sucesso -> autocura (não delega)
+    r1 = argos.rodar_ciclo(apps_override=apps_fake, religar_fn=lambda n: (True, "ok"), permitir_restart=True)
+    assert r1["ok"] is True and r1["acoes"][0]["status"] == "autocura"
+    assert atlas.listar_delegacoes(origem="argos") == []
+
+    # Quando falha ao religar -> delega para 🏹 Ártemis
+    r2 = argos.rodar_ciclo(apps_override=apps_fake, religar_fn=lambda n: (False, "erro"), permitir_restart=True)
+    assert r2["acoes"][0]["status"] == "delegado"
+    assert len(atlas.listar_delegacoes(origem="argos")) == 1
+
+
+def test_mnemosine_resync_autocura_e_delegacao_clio():
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, catalog_synced, catalog_error, created_at, updated_at) "
+        "VALUES('falador', '{}', 'active', 0, 'pendente', 0, 0)"
+    )
+    r1 = mnemosine.rodar_ciclo(om_override=(True, "1.5.0"), sync_fn=lambda a: (True, ""))
+    assert r1["ok"] is True and any(a["tipo"] == "resync_catalogo" and a["status"] == "autocura" for a in r1["acoes"])
+    assert atlas.listar_delegacoes(origem="mnemosine") == []
+
+    # OpenMetadata offline -> delega para 📚 Clio
+    r2 = mnemosine.rodar_ciclo(om_override=(False, "connection refused"))
+    assert any(a["tipo"] == "openmetadata_offline" and a["status"] == "delegado" for a in r2["acoes"])
+    assert len(atlas.listar_delegacoes(origem="mnemosine")) == 1
+
+
+def test_nemesis_expurgo_autocura_e_delegacao_dike():
+    now = time.time()
+    # 1 evento expirado (>30d) + 30 negados em 24h
+    db.execute("INSERT INTO audit_events(ts, module, action, status) VALUES(?, 'core', 'old', 'ok')", (now - (nemesis.RETENCAO_DIAS + 10) * 86400,))
+    for _ in range(28):
+        db.execute("INSERT INTO audit_events(ts, module, action, status) VALUES(?, 'core', 'auth', 'denied')", (now - 60,))
+
+    expurgou = []
+    r = nemesis.rodar_ciclo(agora=now, purge_fn=lambda: expurgou.append(1))
+    assert r["ok"] is True and len(expurgou) == 1
+    tipos = {a["tipo"]: a["status"] for a in r["acoes"]}
+    assert tipos["expurgo_auditoria"] == "autocura"
+    assert tipos["pico_negados"] == "delegado"
+    assert len(atlas.listar_delegacoes(origem="nemesis")) == 1
+
+
+def test_olimpo_master_roteamento_api_e_menu_pareado():
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+
+    # Públicos para OpenBot / dashboards
+    r_st = cl.get("/v1/olimpo/status")
+    assert r_st.status_code == 200
+    assert "Panorama ao vivo do Olimpo" in r_st.json()["resumo_texto"]
+    assert len(r_st.json()["agentes"]) == 10
+
+    r_ar = cl.get("/v1/arsenal")
+    assert r_ar.status_code == 200 and len(r_ar.json()["classes"]) >= 8
+
+    # Admin exigido para comandos
+    assert cl.post("/v1/admin/olimpo/comando", json={"mensagem": "status"}).status_code == 401
+
+    # Comando de status geral
+    r_rel = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "o que está acontecendo agora?", "canal": "openbot"})
+    assert r_rel.status_code == 200 and r_rel.json()["acao"] == "relatorio"
+
+    # Comando direcionado a um guardião (Nêmesis)
+    r_nem = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "checar auditoria", "canal": "openbot"})
+    assert r_nem.status_code == 200 and r_nem.json()["acao"] == "rodar_guardiao" and r_nem.json()["destino"] == "nemesis"
+
+    # Menu 1-para-1 no panel.html: cada item tem seu guardião imediatamente ao lado
+    html = Path(main.PANEL).read_text(encoding="utf-8")
+    pares_menu = [
+        '["overview","Visão geral"],["olimpo","👑 Olimpo"]',
+        '["apps","Apps"],["argos","👁️ Argos"]',
+        '["procs","Processos"],["egide","🛡️ Égide"]',
+        '["ai","Fila de IA"],["cerbero","🐺 Cérbero"]',
+        '["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"]',
+        '["modelos","Modelos"],["prometeu","🔥 Prometeu"]',
+        '["disco","Disco"],["hestia","🏺 Héstia"]',
+        '["whatsapp","WhatsApp"],["hermes","⚡ Hermes"]',
+        '["catalog","Catálogo"],["mnemosine","📜 Mnemosine"]',
+        '["jira","Jira"],["odisseu","🧭 Odisseu"]',
+        '["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]',
+    ]
+    for par in pares_menu:
+        assert par in html, f"Par ausente no menu: {par}"
+    assert "Arsenal do Olimpo" in html
+    assert "async olimpo(v){" in html

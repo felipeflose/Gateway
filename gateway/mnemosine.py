@@ -1,0 +1,229 @@
+"""Mnemosine — Titânide da Memória e Guardiã do Catálogo OpenMetadata (parceira N2: 📚 Clio).
+
+Autonomia:
+  - Vigia a saúde do OpenMetadata (8585), a cobertura de sincronização das apps (`catalog_synced`) e as FKs do PostgreSQL.
+  - Cuida de 4 SLOs: OpenMetadata Online, Cobertura do Catálogo, Apps com Erro de Sync e Integridade das FKs.
+  - Autocura N1: quando OpenMetadata está online e há apps dessincronizadas, re-sincroniza automaticamente via `catalog.sync_app()`.
+  - Só delega para 📚 Clio (N2) se o OpenMetadata estiver fora do ar ou se o sync continuar falhando após tentativa.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from collections.abc import Callable
+
+from . import atlas, catalog, db, panteao, registry
+
+log = logging.getLogger("gateway.mnemosine")
+
+AGENTE = "mnemosine"
+INTERVALO_PADRAO = int(os.environ.get("MNEMOSINE_INTERVALO", "900"))  # 15 min
+
+_lock = threading.Lock()
+_worker: threading.Thread | None = None
+_om_cache: dict = {"ts": 0.0, "val": None}
+
+
+def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: float = 60.0) -> dict:
+    """Coleta saúde do OpenMetadata (com cache de 60s para não travar polling do painel) e sync das apps."""
+    if om_override is not None:
+        om_ok, om_ver = om_override
+    elif _om_cache["val"] is not None and (time.time() - _om_cache["ts"]) < max_age_s:
+        om_ok, om_ver = _om_cache["val"]
+    else:
+        try:
+            om_ok, om_ver = catalog.om().healthy()
+        except Exception as e:
+            om_ok, om_ver = False, str(e)[:120]
+        _om_cache.update(ts=time.time(), val=(bool(om_ok), str(om_ver or "")))
+
+    apps = registry.all_apps()
+    ativas = [a for a in apps if a.get("status") != "removida"]
+    sincronizadas = [a["name"] for a in ativas if a.get("catalog_synced")]
+    pendentes = [{"name": a["name"], "error": a.get("catalog_error") or "pendente"} for a in ativas if not a.get("catalog_synced")]
+
+    fks_declaradas = len(db.FKS)
+    fks_ok = fks_declaradas
+    if db.usando_postgres():
+        try:
+            row = db.one("SELECT COUNT(*) AS n FROM pg_constraint WHERE contype = 'f' AND conname LIKE 'fk_%'")
+            fks_ok = int((row or {}).get("n") or 0)
+        except Exception:
+            pass
+
+    return {
+        "om_online": bool(om_ok),
+        "om_version": str(om_ver or ""),
+        "apps_total": len(ativas),
+        "apps_sincronizadas": len(sincronizadas),
+        "apps_pendentes": pendentes,
+        "fks_ok": fks_ok,
+        "fks_declaradas": fks_declaradas,
+        "quando": time.time(),
+    }
+
+
+def slos_agente(saude: dict | None = None) -> dict:
+    """4 métricas (SLOs) sob responsabilidade de Mnemosine (Catálogo & Metadados)."""
+    s = saude or coletar_saude()
+    om_ok = bool(s.get("om_online"))
+    tot = int(s.get("apps_total") or 0)
+    sinc = int(s.get("apps_sincronizadas") or 0)
+    cob = round(sinc / tot * 100, 1) if tot else 100.0
+    pend = list(s.get("apps_pendentes") or [])
+    fks_decl = int(s.get("fks_declaradas") or 1)
+    fks_pct = round(min(fks_decl, int(s.get("fks_ok") or 0)) / fks_decl * 100, 1)
+    slos = [
+        panteao.slo("om_online", "OpenMetadata Online", 100 if om_ok else 0, "%", "= 100%",
+                    om_ok, critica=(not om_ok), detalhe=f"versão={s.get('om_version') or '-'}"),
+        panteao.slo("cobertura_catalogo", "Cobertura Catálogo", cob, "%", "= 100%",
+                    cob >= 100.0, critica=(tot > 0 and cob < 70.0), detalhe=f"{sinc}/{tot} sincronizadas"),
+        panteao.slo("apps_erro_sync", "Pendentes de Sync", len(pend), "", "= 0",
+                    len(pend) == 0, critica=(len(pend) >= 3),
+                    detalhe=", ".join(x["name"] for x in pend[:4]) or "todas ok"),
+        panteao.slo("integridade_fks", "Integridade FKs PG", fks_pct, "%", "= 100%",
+                    fks_pct >= 100.0, critica=(fks_pct < 90.0),
+                    detalhe=f"{s.get('fks_ok', 0)}/{fks_decl} FKs"),
+    ]
+    return panteao.avaliar_slos(slos)
+
+
+def rodar_ciclo(
+    *,
+    om_override: tuple[bool, str] | None = None,
+    sync_fn: Callable[[dict], tuple[bool, str]] | None = None,
+) -> dict:
+    """Patrulha OpenMetadata + sincronização de apps; tenta resync automático em N1 e só delega a 📚 Clio se falhar."""
+    if not _lock.acquire(blocking=False):
+        return {"ok": False, "motivo": "mnemosine já está em ronda"}
+    inicio = time.time()
+    try:
+        panteao.marcar_passo(AGENTE, "varrendo", "catalogo", "Inspecionando OpenMetadata, sincronizações e FKs...")
+        saude = coletar_saude(om_override=om_override)
+        acoes: list[dict] = []
+
+        if not saude["om_online"]:
+            d = atlas.criar_delegacao(
+                alvo="mnemosine:openmetadata",
+                titulo="OpenMetadata fora do ar (catálogo inacessível)",
+                acao_pedida=f"Verificar serviço com.flose.openmetadata (8585) e OpenSearch (9200). Detalhe: {saude['om_version']}",
+                contexto=json.dumps(saude, ensure_ascii=False)[:1400],
+                prioridade="alta",
+                arquivos_sugeridos="gateway/catalog.py",
+                origem=AGENTE,
+            )
+            if not d.get("duplicada"):
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="openmetadata_offline", alvo="openmetadata", severidade="alta",
+                    detalhe=saude["om_version"] or "sem resposta",
+                    acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
+                    delegacao_id=d["delegacao_id"], status="delegado",
+                ))
+        elif saude["apps_pendentes"]:
+            sync = sync_fn or catalog.sync_app
+            for p in saude["apps_pendentes"][:5]:
+                a = registry.get(p["name"])
+                if not a:
+                    continue
+                ok_s, err_s = sync(a)
+                if ok_s:
+                    acoes.append(panteao.registrar_acao(
+                        agente=AGENTE, tipo="resync_catalogo", alvo=p["name"], severidade="media",
+                        detalhe=f"App '{p['name']}' estava fora de sincronia ({p['error']})",
+                        acao_tomada=f"Autocura N1: re-sincronizou '{p['name']}' no OpenMetadata",
+                        app=p["name"], status="autocura",
+                    ))
+                else:
+                    d = atlas.criar_delegacao(
+                        alvo=f"mnemosine:sync:{p['name']}",
+                        titulo=f"Falha ao sincronizar '{p['name']}' no OpenMetadata",
+                        acao_pedida=f"Mnemosine tentou re-sincronizar em N1 mas falhou: {err_s}. Verificar manifesto/entidades.",
+                        contexto=json.dumps(p, ensure_ascii=False),
+                        prioridade="media", app=p["name"],
+                        arquivos_sugeridos="gateway/catalog.py", origem=AGENTE,
+                    )
+                    if not d.get("duplicada"):
+                        acoes.append(panteao.registrar_acao(
+                            agente=AGENTE, tipo="sync_falhou", alvo=p["name"], severidade="media",
+                            detalhe=str(err_s)[:300], acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
+                            app=p["name"], delegacao_id=d["delegacao_id"], status="delegado",
+                        ))
+
+        saude_pos = coletar_saude(om_override=om_override)
+        av = slos_agente(saude_pos)
+        fim = time.time()
+        resumo = f"OM {'online' if saude_pos['om_online'] else 'offline'} · {saude_pos['apps_sincronizadas']}/{saude_pos['apps_total']} sync · metas {av['nota_slos_pct']}%"
+        panteao.marcar_passo(AGENTE, "vigiando", "", resumo)
+        return {"ok": True, "saude": saude_pos, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"], "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
+    finally:
+        _lock.release()
+
+
+def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
+    panteao.marcar_passo(AGENTE, "fila_ia", "catalogo", "Consultando LLM local (P3) sobre o catálogo de metadados...")
+    saude = coletar_saude()
+    prompt = (
+        "Você é Mnemosine, Titânide da Memória e guardiã do catálogo OpenMetadata no Gateway. Sua parceira N2 é Clio.\n"
+        "Analise o estado do catálogo abaixo e responda SOMENTE em JSON válido (pt-BR):\n"
+        '{"diagnostico":"...", "acoes_imediatas":["..."], "delegar_n2":false, "tarefa_n2_titulo":"", "tarefa_n2_acao":""}\n\n'
+        f"CATÁLOGO:\n{json.dumps(saude, ensure_ascii=False)}\n"
+    )
+    fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t))
+    resp = fn(prompt, "saúde do catálogo")
+    if not resp.get("ok"):
+        panteao.marcar_passo(AGENTE, "vigiando", "", f"Falha IA: {resp.get('error', '?')}")
+        return {"ok": False, "error": resp.get("error")}
+    dados = atlas._extrair_json(resp.get("response", ""))
+    if not isinstance(dados, dict):
+        dados = {"diagnostico": str(resp.get("response", ""))[:400], "acoes_imediatas": []}
+    diag = {"quando": time.time(), "modelo": resp.get("model"), "task_id": resp.get("task_id"),
+            "diagnostico": str(dados.get("diagnostico") or "")[:400],
+            "acoes_imediatas": [str(x)[:200] for x in (dados.get("acoes_imediatas") or [])[:5]]}
+    db.kv_set(f"{AGENTE}_diagnostico", diag)
+    did = None
+    if dados.get("delegar_n2") and dados.get("tarefa_n2_titulo"):
+        d = atlas.criar_delegacao(
+            alvo="mnemosine:catalogo", titulo=str(dados["tarefa_n2_titulo"]),
+            acao_pedida=str(dados.get("tarefa_n2_acao") or diag["diagnostico"]),
+            contexto=diag["diagnostico"], prioridade="media", origem=AGENTE,
+        )
+        did = d["delegacao_id"]
+    panteao.registrar_acao(
+        agente=AGENTE, tipo="diagnostico_ia", alvo="catalogo", severidade="baixa",
+        detalhe=diag["diagnostico"][:300], acao_tomada="Diagnóstico do catálogo gerado via LLM",
+        modelo=resp.get("model"), task_id=resp.get("task_id"), delegacao_id=did,
+        status="delegado" if did else "tratado",
+    )
+    panteao.marcar_passo(AGENTE, "vigiando", "", "Diagnóstico de catálogo concluído")
+    return {"ok": True, **diag}
+
+
+def estado_completo() -> dict:
+    s = coletar_saude()
+    av = slos_agente(s)
+    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
+
+
+def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
+    global _worker
+    if not panteao.ativo():
+        return None
+    if _worker is not None and _worker.is_alive():
+        return _worker
+
+    def _laco():
+        time.sleep(65)
+        while True:
+            try:
+                if not panteao.pausado(AGENTE):
+                    rodar_ciclo()
+            except Exception as e:
+                log.warning("Mnemosine erro na ronda: %s", e, exc_info=True)
+            time.sleep(max(120, int(intervalo)))
+
+    _worker = threading.Thread(target=_laco, name="mnemosine-agente", daemon=True)
+    _worker.start()
+    return _worker

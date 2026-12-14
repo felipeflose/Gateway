@@ -1,0 +1,340 @@
+"""Olimpo — Agente Master Orquestrador do Panteão, Semideuses e Arsenal (integração direta com OpenBot).
+
+Papel:
+  - Enxerga TUDO o que acontece no Mac Mini em tempo real (10 Guardiões N1, 10 Parceiros N2, 5 Semideuses,
+    6 SLOs da Fila de IA, RAM/Swap, DORA e Arsenal de Armas/LLMs).
+  - Recebe pedidos em linguagem natural pelo OpenBot ou pelo painel do Gateway (`👑 Olimpo`).
+  - Entende a intenção e delega imediatamente para o agente certo (Guardião, Semideus ou fila N2),
+    devolvendo um relato claro em Português do Brasil.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from typing import Any
+
+from . import (
+    argos,
+    arsenal,
+    atlas,
+    audit,
+    cerbero,
+    db,
+    egide,
+    hermes,
+    hestia,
+    mnemosine,
+    nemesis,
+    odisseu,
+    panteao,
+    prometeu,
+    sdlc_metricas,
+    semideuses,
+)
+
+log = logging.getLogger("gateway.olimpo")
+
+CATEGORIA = "olimpo"
+PRIORIDADE = 1  # P1: interativo com o operador/OpenBot
+
+_GUARDIOES_MOD = {
+    "cerbero": cerbero,
+    "odisseu": odisseu,
+    "atlas": atlas,
+    "hestia": hestia,
+    "egide": egide,
+    "hermes": hermes,
+    "prometeu": prometeu,
+    "argos": argos,
+    "mnemosine": mnemosine,
+    "nemesis": nemesis,
+}
+
+_ALIASES_APPS = {
+    "falador": ("falador", "orfeu", "video", "vídeo", "short", "copa", "remotion"),
+    "investigador": ("investigador", "perseu", "reel", "reels", "instagram video"),
+    "pilulas": ("pilulas", "pílulas", "pegaso", "pégaso", "instagram", "bncc"),
+    "obsidian-graph": ("obsidian", "dedalo", "dédalo", "grafo", "notas"),
+    "gateway": ("gateway", "quiron", "quíron"),
+}
+
+
+def resumo_executivo() -> dict[str, Any]:
+    """Snapshot completo do ecossistema inteiro + texto executivo pronto para o OpenBot ou painel."""
+    pan = panteao.estado_completo_panteao()
+    cerb = cerbero.estado_completo()
+    dora = sdlc_metricas.metricas_dora(janela_dias=7)
+    armas = pan.get("arsenal") or arsenal.inventario_arsenal()
+    rg = pan.get("resumo_global") or {}
+
+    agentes = pan.get("agentes") or []
+    semis = pan.get("semideuses") or []
+    dels_pend = [d for d in (pan.get("delegacoes") or []) if d.get("status") in ("pendente", "em_andamento")]
+    mem = cerb.get("memoria") or {}
+    fila = cerb.get("fila") or {}
+    slos_fila = cerb.get("slos") or []
+
+    linhas = [
+        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 10)} guardiões ativos)",
+        f"🧠 **Memória & Fila de IA:** RAM livre {mem.get('livre_gb', 0):.1f}/{mem.get('total_gb', 16):.0f} GB · Swap {mem.get('swap_gb', 0):.1f} GB · Fila: {'1 rodando (' + str((fila.get('ativa') or {}).get('model', '')) + ')' if fila.get('ativa') else 'livre'} · {fila.get('na_fila', 0)} esperando",
+    ]
+    tit = armas.get("titular")
+    if tit:
+        linhas.append(f"⚔️ **Arma Titular (Prometeu):** {tit['icone']} {tit['nome']} (`{tit['modelo']}` · {tit['faixa']})")
+
+    violados_fila = [s for s in slos_fila if not s.get("ok")]
+    if violados_fila:
+        linhas.append("⚠️ **SLOs da Fila fora da meta:** " + " · ".join(f"{s['nome']}={s['valor']}{s['unidade']} (meta {s['meta']})" for s in violados_fila))
+    else:
+        linhas.append("✅ **Fila de IA:** todas as 6 métricas dentro da meta!")
+
+    linhas.append(
+        f"🏛️ **Esteira & DORA (7d):** {dora.get('deployment_frequency', 0)} deploys · CFR {dora.get('change_fail_rate_pct', 0)}% · Lead Time {dora.get('change_lead_time_s', 0)}s"
+    )
+
+    alertas_guard = [a for a in agentes if float(a.get("nota_slos_pct") or 100) < 100.0]
+    if alertas_guard:
+        linhas.append("🛡️ **Guardiões com metas em atenção:** " + " · ".join(f"{a['icone']} {a['nome']} ({a['nota_slos_pct']}%)" for a in alertas_guard))
+
+    semis_err = [s for s in semis if int((s.get("saude") or {}).get("erros_ativos") or 0) > 0]
+    if semis_err:
+        linhas.append("⚔️ **Semideuses com erros ativos:** " + " · ".join(f"{s['icone']} {s['nome']} ({s['app']}: {s['saude']['erros_ativos']} erro(s))" for s in semis_err))
+    else:
+        linhas.append("⚔️ **Semideuses:** todos os projetos sem alertas críticos recentes.")
+
+    linhas.append(f"📋 **Delegações N2 pendentes:** {len(dels_pend)} (rotina diária 08:00)")
+
+    return {
+        "timestamp": time.time(),
+        "resumo_texto": "\n".join(linhas),
+        "resumo_global": rg,
+        "memoria": mem,
+        "fila": fila,
+        "slos_fila": slos_fila,
+        "dora_7d": dora,
+        "arsenal": armas,
+        "agentes": [
+            {
+                "id": a["id"], "nome": a["nome"], "icone": a["icone"], "n2_nome": a["n2_nome"],
+                "etapa": a["etapa"], "nota_slos_pct": a["nota_slos_pct"], "resumo_curto": a["resumo_curto"],
+                "arma": (a.get("arma_atual") or {}).get("nome"), "modelo": (a.get("arma_atual") or {}).get("modelo"),
+            }
+            for a in agentes
+        ],
+        "semideuses": [
+            {
+                "app": s["app"], "nome": s["nome"], "icone": s["icone"], "jira_epic": s["jira_epic"],
+                "erros_ativos": (s.get("saude") or {}).get("erros_ativos", 0),
+                "nota_slos_pct": s.get("nota_slos_pct", 100.0),
+            }
+            for s in semis
+        ],
+        "delegacoes_pendentes": dels_pend[:15],
+    }
+
+
+def historico(limit: int = 30) -> list[dict[str, Any]]:
+    rows = db.query("SELECT * FROM olimpo_conversas ORDER BY id DESC LIMIT ?", (limit,))
+    return list(reversed(rows))
+
+
+def limpar_chat() -> dict[str, Any]:
+    db.execute("DELETE FROM olimpo_conversas")
+    audit.record("olimpo", "limpar_chat", status="ok")
+    return {"ok": True}
+
+
+def _detectar_app(msg_low: str) -> str | None:
+    for app, aliases in _ALIASES_APPS.items():
+        if any(re.search(rf"\b{re.escape(al)}\b", msg_low) for al in aliases):
+            return app
+    return None
+
+
+def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
+    """Roteador determinístico rápido para comandos diretos — funciona mesmo se a fila de IA estiver ocupada."""
+    low = (mensagem or "").strip().lower()
+    if not low:
+        return {"acao": "relatorio", "alvo": "olimpo", "motivo": "pedido vazio -> status geral"}
+
+    # 1. Pedido de status geral / o que está acontecendo
+    if any(k in low for k in ("o que está acontecendo", "o que esta acontecendo", "status geral", "como está tudo", "como esta tudo", "resumo", "panorama", "relatório", "relatorio")):
+        if not any(k in low for k in ("criar card", "feature", "corrigir", "liberar ram", "limpar disco", "rodar")):
+            return {"acao": "relatorio", "alvo": "olimpo", "motivo": "consulta de panorama ao vivo"}
+
+    # 2. Pedido direcionado a um Semideus (projeto específico)
+    app = _detectar_app(low)
+    if app:
+        if any(k in low for k in ("erro", "erros", "quebrou", "falha", "diagnosticar", "tratar", "travou", "consertar")):
+            return {"acao": "diagnosticar_semideus", "alvo": app, "motivo": f"diagnóstico/autocura do Semideus de {app}"}
+        if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
+            return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
+
+    # 3. Comandos diretos para os 10 Guardiões
+    regras_guardioes = (
+        ("cerbero", ("cérbero", "cerbero", "memória", "memoria", "ram", "swap", "zumbi", "fila de ia", "destravar fila", "liberar ram")),
+        ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular")),
+        ("odisseu", ("odisseu", "jira", "auditar card", "cards mal escritos")),
+        ("atlas", ("atlas", "esteira", "sdlc", "dora")),
+        ("hestia", ("héstia", "hestia", "disco", "ssd", "postgres", "backup", "limpar disco")),
+        ("egide", ("égide", "egide", "segurança", "seguranca", "sbom", "porta pública", "portas", "bandit", "segredo")),
+        ("hermes", ("hermes", "whatsapp", "outbox", "webhook")),
+        ("argos", ("argos", "apps paradas", "status das apps", "checar apps", "pulso das apps")),
+        ("mnemosine", ("mnemosine", "catálogo", "catalogo", "openmetadata", "sincronizar", "metadados")),
+        ("nemesis", ("nêmesis", "nemesis", "auditoria", "expurgar", "acessos negados")),
+    )
+    for gid, palavras in regras_guardioes:
+        if any(p in low for p in palavras):
+            return {"acao": "rodar_guardiao", "alvo": gid, "motivo": f"comando mapeado para o guardião {gid}"}
+
+    # 4. Pedido explícito de delegação N2
+    if any(k in low for k in ("delegar", "delega para n2", "manda pro n2", "enviar para n2")):
+        return {"acao": "delegar_n2", "alvo": "olimpo:operador", "motivo": "delegação explícita solicitada pelo operador"}
+
+    return None
+
+
+def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[dict[str, Any], str | None, str | None]:
+    """Quando o pedido é aberto/complexo, consulta a LLM local pela fila (P1) para escolher o agente certo."""
+    prompt = (
+        "Você é 👑 Olimpo, o Agente Master do Gateway do Felipe. Seu papel é entender o pedido do operador "
+        "e decidir qual agente acionar.\n\n"
+        "GUARDIÕES DISPONÍVEIS (acao='rodar_guardiao'):\n"
+        "- cerbero (fila de IA, RAM 16GB, swap, zumbis)\n"
+        "- odisseu (cards no Jira, qualidade SDD)\n"
+        "- atlas (esteira SDLC, DORA, erros de execução)\n"
+        "- prometeu (modelos locais / armas LLM, benchmarks, quarentena)\n"
+        "- hestia (SSD, disco, PostgreSQL, backups)\n"
+        "- egide (segurança DevSecOps, portas, SBOM)\n"
+        "- hermes (WhatsApp outbox, webhooks)\n"
+        "- argos (disponibilidade e pulso das apps)\n"
+        "- mnemosine (catálogo OpenMetadata, FKs)\n"
+        "- nemesis (auditoria, erros 24h, retenção)\n\n"
+        "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
+        "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
+        "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"
+        f"ESTADO ATUAL:\n{snap['resumo_texto']}\n\n"
+        f"PEDIDO DO FELIPE:\n{mensagem}\n\n"
+        'Responda APENAS JSON válido: {"acao": "relatorio|rodar_guardiao|diagnosticar_semideus|semideus_chat|delegar_n2", '
+        '"alvo": "id_guardiao_ou_app", "resposta_curta": "explicação amigável em PT-BR"}'
+    )
+    chamar = pedir or panteao.pedir_llm
+    res = chamar(CATEGORIA, prompt, "Olimpo roteamento", prioridade=PRIORIDADE, timeout=120)
+    if not res.get("ok"):
+        return {"acao": "relatorio", "alvo": "olimpo", "resposta_curta": ""}, res.get("model"), res.get("task_id")
+    parsed = atlas._extrair_json(str(res.get("response") or ""))
+    if not isinstance(parsed, dict) or not parsed.get("acao"):
+        return {"acao": "relatorio", "alvo": "olimpo", "resposta_curta": str(res.get("response") or "")[:600]}, res.get("model"), res.get("task_id")
+    return parsed, res.get("model"), res.get("task_id")
+
+
+def executar_pedido(
+    mensagem: str,
+    *,
+    canal: str = "painel",
+    pedir=None,
+    usar_llm: bool = True,
+) -> dict[str, Any]:
+    """Entende o pedido do Felipe (via OpenBot ou painel), aciona o agente correto e devolve resposta clara."""
+    msg = (mensagem or "").strip()
+    if not msg:
+        raise ValueError("mensagem vazia")
+
+    agora = time.time()
+    db.execute(
+        "INSERT INTO olimpo_conversas(canal, papel, conteudo, acao_executada, destino, modelo, task_id, criado_em) "
+        "VALUES(?, 'user', ?, NULL, NULL, NULL, NULL, ?)",
+        (canal[:20], msg, agora),
+    )
+
+    snap = resumo_executivo()
+    decisao = _classificar_pedido_rapido(msg)
+    modelo = None
+    task_id = None
+    if decisao is None and usar_llm:
+        decisao, modelo, task_id = _decidir_com_llm(msg, snap, pedir=pedir)
+    if decisao is None:
+        decisao = {"acao": "relatorio", "alvo": "olimpo", "motivo": "fallback panorama"}
+
+    acao = str(decisao.get("acao") or "relatorio")
+    alvo = str(decisao.get("alvo") or "olimpo")
+    resultado_exec: dict[str, Any] = {}
+    resposta = ""
+
+    if acao == "rodar_guardiao" and alvo in _GUARDIOES_MOD:
+        mod = _GUARDIOES_MOD[alvo]
+        meta = panteao.PANTEAO[alvo]
+        if alvo == "cerbero" and any(k in msg.lower() for k in ("ram", "memória", "memoria", "swap")):
+            resultado_exec = cerbero.rodar_ciclo(forcar_ram=True)
+        else:
+            resultado_exec = mod.rodar_ciclo()
+        n_ac = len(resultado_exec.get("acoes") or [])
+        arma = arsenal.descrever_arma(atlas.modelo_preferido())
+        resposta = (
+            f"{meta['icone']} **{meta['nome']}** acionado pelo 👑 Olimpo (arma titular: {arma['icone']} {arma['nome']} · `{arma['modelo']}`)!\n"
+            f"- Resultado: {'OK' if resultado_exec.get('ok', True) else resultado_exec.get('motivo', 'ocupado')} · {n_ac} ação(ões) executada(s)."
+        )
+        if resultado_exec.get("acoes"):
+            resposta += "\n" + "\n".join(f"  • [{a.get('status')}] {a.get('acao_tomada')}" for a in resultado_exec["acoes"][:5])
+        if alvo == "prometeu" and resultado_exec.get("calibracao"):
+            cal = resultado_exec["calibracao"]
+            resposta += f"\n- 🔥 Arma titular escolhida: `{cal.get('novo')}` ({cal.get('motivo')})"
+
+    elif acao == "diagnosticar_semideus" and alvo in odisseu._apps_com_sdlc():
+        info_s = semideuses.info_semideus(alvo)
+        resultado_exec = semideuses.diagnosticar_e_tratar(alvo, usar_llm=False, publicar_no_chat=True)
+        resposta = (
+            f"{info_s['icone']} **{info_s['nome']} ({alvo})** acionado para diagnosticar e tratar erros!\n"
+            f"- Status: **{resultado_exec.get('status')}** · Erros ativos: {(resultado_exec.get('saude') or {}).get('erros_ativos', 0)}\n"
+            f"- Tentativas N1: {', '.join(resultado_exec.get('tentativas_n1') or ['nenhuma necessária'])}\n"
+            f"- Delegações N2 geradas: {len(resultado_exec.get('delegacoes') or [])}"
+        )
+
+    elif acao == "semideus_chat" and alvo in odisseu._apps_com_sdlc():
+        info_s = semideuses.info_semideus(alvo)
+        resultado_exec = semideuses.conversar(alvo, msg, pedir=pedir)
+        modelo = resultado_exec.get("modelo") or modelo
+        task_id = resultado_exec.get("task_id") or task_id
+        resposta = f"{info_s['icone']} **Encaminhado para {info_s['nome']} ({alvo}):**\n{resultado_exec.get('resposta', '')}"
+        if resultado_exec.get("rascunho"):
+            r = resultado_exec["rascunho"]
+            resposta += f"\n\n📜 Rascunho de Milagre pronto: **{r['titulo']}** (🧭 Odisseu {r['nota_odisseu']}/100) — abra `⚔️ Semideuses` ou o chat da app para confirmar no Jira!"
+
+    elif acao == "delegar_n2":
+        d = atlas.criar_delegacao(
+            alvo=alvo[:100] or "olimpo:pedido",
+            titulo=f"[Olimpo] {msg[:140]}",
+            acao_pedida=msg,
+            contexto=snap["resumo_texto"][:1400],
+            prioridade="alta",
+            origem="olimpo",
+        )
+        resultado_exec = d
+        resposta = f"📋 **Delegado ao N2** pelo 👑 Olimpo (`{d['delegacao_id']}`, status `{d['status']}`). Será atendido na rotina diária das 08:00."
+
+    else:
+        acao = "relatorio"
+        alvo = "olimpo"
+        extra = str(decisao.get("resposta_curta") or "").strip()
+        resposta = (f"{extra}\n\n" if extra else "") + snap["resumo_texto"]
+
+    if modelo:
+        db.garantir_modelo(modelo)
+    db.execute(
+        "INSERT INTO olimpo_conversas(canal, papel, conteudo, acao_executada, destino, modelo, task_id, criado_em) "
+        "VALUES(?, 'assistant', ?, ?, ?, ?, ?, ?)",
+        (canal[:20], resposta, acao, alvo, modelo, task_id, time.time()),
+    )
+    audit.record("olimpo", acao, target=alvo[:100], kind=canal, status="ok")
+    return {
+        "ok": True,
+        "acao": acao,
+        "destino": alvo,
+        "resposta": resposta,
+        "resultado": resultado_exec,
+        "modelo": modelo,
+        "arma": arsenal.descrever_arma(modelo or atlas.modelo_preferido()),
+        "historico": historico(limit=25),
+    }

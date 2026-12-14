@@ -33,6 +33,7 @@ from .cerbero_painel import router as _cerbero_router; app.include_router(_cerbe
 from .odisseu_painel import router as _odisseu_router; app.include_router(_odisseu_router)
 from .panteao_painel import router as _panteao_router; app.include_router(_panteao_router)
 from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
+from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
 STARTED = time.time()
 
 
@@ -1106,7 +1107,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import atlas, cerbero, egide, hermes, hestia, odisseu, prometeu, semideuses
+    from . import argos, atlas, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC
@@ -1114,6 +1115,9 @@ def _startup():
     egide.start_worker()            # agente Égide: escudo DevSecOps contínuo e SBOM (N2: Zeus)
     hermes.start_worker()           # agente Hermes: mensageiro de WhatsApp, webhooks e apps (N2: Apolo)
     prometeu.start_worker()         # agente Prometeu: benchmarks e escada de modelos locais (N2: Métis)
+    argos.start_worker()            # agente Argos: guardião de cem olhos das apps registradas (N2: Ártemis)
+    mnemosine.start_worker()        # agente Mnemosine: guardiã do catálogo OpenMetadata e FKs (N2: Clio)
+    nemesis.start_worker()          # agente Nêmesis: guardiã da auditoria e conformidade (N2: Dike)
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()

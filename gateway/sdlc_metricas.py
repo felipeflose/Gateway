@@ -290,7 +290,7 @@ def exportar_prometheus() -> str:
         for a in est_pan.get("agentes") or []:
             if a.get("nota_slos_pct") is not None:
                 linhas.append(f'{a["id"]}_nota_slos_pct {a["nota_slos_pct"]}')
-        for ag in ("hestia", "egide", "hermes", "prometeu"):
+        for ag in ("hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis"):
             mp = panteao.metricas_agente(ag)
             for k in ("total_incidentes", "resolvidos_sozinho", "solucao_pct",
                       "delegacao_n2_pct", "solucao_n2_pct", "n2_pendentes", "n2_concluidas"):

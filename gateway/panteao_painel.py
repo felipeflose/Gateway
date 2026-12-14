@@ -5,7 +5,7 @@ import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import atlas, auth, cerbero, egide, hermes, hestia, odisseu, panteao, prometeu
+from . import argos, atlas, auth, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
 
 router = APIRouter()
 
@@ -17,6 +17,9 @@ _MODULOS = {
     "egide": egide,
     "hermes": hermes,
     "prometeu": prometeu,
+    "argos": argos,
+    "mnemosine": mnemosine,
+    "nemesis": nemesis,
 }
 
 
