@@ -804,6 +804,50 @@ def _montar_rascunho_correcao(app: str, manifest: dict[str, Any], achados: list[
     return _auditar_rascunho(app, manifest, tit, desc)
 
 
+def _ler_trecho_suspeitos(manifest: dict[str, Any], achados: list[dict[str, Any]], max_chars: int = 2200) -> str:
+    """Lê trechos curtos dos arquivos suspeitos do repo para a LLM local diagnosticar a causa raiz real."""
+    pasta = Path(os.path.expanduser(str((manifest.get("sdlc") or {}).get("pasta") or "")))
+    if not pasta.is_dir():
+        return ""
+    vistos: set[str] = set()
+    partes: list[str] = []
+    usado = 0
+    for a in achados:
+        for arq in str(a.get("arquivos_sugeridos") or "").split(","):
+            arq = arq.strip()
+            if not arq or arq in vistos:
+                continue
+            vistos.add(arq)
+            p = pasta / arq
+            if p.is_file():
+                try:
+                    txt = p.read_text(encoding="utf-8", errors="ignore")[:1200]
+                    bloco = f"[{arq}]\n{txt}"
+                    if usado + len(bloco) <= max_chars:
+                        partes.append(bloco)
+                        usado += len(bloco)
+                except OSError:
+                    pass
+    return "\n\n".join(partes)
+
+
+def _limpar_tarefas_presas_app(app: str, idade_s: int = 1200) -> int:
+    """Autocura segura: cancela tarefas presas/zumbis (>20 min) da própria app na fila de IA."""
+    corte = time.time() - idade_s
+    canceladas = 0
+    try:
+        q = ai_queue.get_queue()
+        if hasattr(q, "_lock") and hasattr(q, "_heap"):
+            with q._lock:
+                presas = [t for t in q._heap if t.app == app and t.status == "queued" and t.created_at < corte]
+            for t in presas:
+                if q.cancel(t.task_id):
+                    canceladas += 1
+    except Exception:
+        pass
+    return canceladas
+
+
 def diagnosticar_e_tratar(
     app: str,
     *,
@@ -811,10 +855,12 @@ def diagnosticar_e_tratar(
     pedir=None,
     chamar_cerbero=None,
     reprocessar_fn=None,
+    jira=None,
     usar_llm: bool = True,
+    auto_criar_card: bool = True,
     publicar_no_chat: bool = True,
 ) -> dict[str, Any]:
-    """Ensina o Semideus a diagnosticar sua própria app, aplicar autocura segura e delegar erros de código ao N2."""
+    """Escada real em 3 passos: (1) Ver erros → (2) Tentar corrigir sozinho (autocura / esteira local) → (3) Só delegar ao N2 se não conseguir."""
     apps = odisseu._apps_com_sdlc()
     if app not in apps:
         raise ValueError(f"app '{app}' não encontrada ou sem bloco sdlc")
@@ -824,69 +870,129 @@ def diagnosticar_e_tratar(
     saude = saude_override if saude_override is not None else inspecionar_saude_app(app)
     achados = list(saude.get("achados") or [])
     if not achados:
+        db.kv_set(f"semideus_tentativas_{app}", {})
         return {
             "ok": True,
             "app": app,
             "semideus": info["nome"],
             "status": "saudavel",
             "saude": saude,
+            "tentativas_n1": [],
             "acoes": [],
             "delegacoes": [],
+            "cards_criados": [],
             "rascunho": None,
         }
 
+    agora = time.time()
+    bucket_6h = int(agora // (6 * 3600))
+    hist_tent = db.kv_get(f"semideus_tentativas_{app}") or {}
+    if hist_tent.get("_bucket") != bucket_6h:
+        hist_tent = {"_bucket": bucket_6h}
+
     acoes: list[dict[str, Any]] = []
     delegacoes: list[dict[str, Any]] = []
-    tipos_presentes = {a["tipo"] for a in achados}
+    cards_criados: list[dict[str, Any]] = []
+    tentativas_n1: list[str] = []
+    nao_resolvidos: list[tuple[dict[str, Any], str]] = []
 
-    # 1. AUTOCURA SEGURA A: acionar Cérbero em caso de timeout/fila acumulada
-    if tipos_presentes & {"timeout_llm_recorrente", "fila_app_acumulada"}:
+    cerbero_ok: bool | None = None
+    cerbero_resumo = ""
+
+    def _rodar_cerbero_uma_vez() -> tuple[bool, str]:
+        nonlocal cerbero_ok, cerbero_resumo
+        if cerbero_ok is not None:
+            return cerbero_ok, cerbero_resumo
         try:
-            fn_cerb = chamar_cerbero or (lambda: cerbero.rodar_ciclo(forcar_ram=False))
+            n_canc = _limpar_tarefas_presas_app(app)
+            fn_cerb = chamar_cerbero or (lambda: cerbero.rodar_ciclo(forcar_ram=True))
             rc = fn_cerb()
             n_ac = len((rc or {}).get("acoes") or [])
+            cerbero_ok = bool((rc or {}).get("ok", True))
+            cerbero_resumo = f"Cérbero acionado ({n_ac} ações, {n_canc} tarefa(s) presa(s) da app limpa(s))"
+            tentativas_n1.append(cerbero_resumo)
             ac = panteao.registrar_acao(
                 agente="semideus",
                 tipo="autocura_fila_cerbero",
                 alvo=f"{app}:fila_ia",
                 severidade="media",
-                detalhe=f"{info['nome']} detectou pressão/timeout na fila de IA da app {app}",
-                acao_tomada=f"Acionou 🐺 Cérbero para destravar fila e aliviar RAM ({n_ac} ação(ões))",
+                detalhe=f"{info['nome']} tentou aliviar fila de IA e RAM antes de escalar",
+                acao_tomada=cerbero_resumo,
                 status="autocura",
                 app=app,
             )
             acoes.append(ac)
         except Exception as e:
-            log.warning("Semideus %s falhou ao acionar Cérbero: %s", app, e)
+            cerbero_ok = False
+            cerbero_resumo = f"Cérbero falhou: {str(e)[:120]}"
+            tentativas_n1.append(cerbero_resumo)
+        return cerbero_ok, cerbero_resumo
 
-    # 2. AUTOCURA SEGURA B: reprocessar até 3 jobs que caíram por 'conexão recusada' (Gateway reiniciando)
-    ach_trans = next((a for a in achados if a["tipo"] == "conexao_gateway_transitoria"), None)
-    if ach_trans and ach_trans.get("jobs_transitorios"):
-        reproc = reprocessar_fn or _reprocessar_job_app
-        reprocessados: list[str] = []
-        for jid in list(ach_trans["jobs_transitorios"])[:3]:
-            ok_r, msg_r = reproc(app, manifest, jid)
-            if ok_r:
-                reprocessados.append(jid)
-        if reprocessados:
-            ac = panteao.registrar_acao(
-                agente="semideus",
-                tipo="reprocessar_transitorio",
-                alvo=f"{app}:{','.join(reprocessados)}",
-                severidade="media",
-                detalhe="Jobs falharam apenas por conexão recusada transitória ao Gateway",
-                acao_tomada=f"Re-enfileirou {len(reprocessados)} job(s) com segurança: {', '.join(reprocessados)}",
-                status="autocura",
-                app=app,
+    # PASSO 2: TENTAR CORRIGIR CADA ACHADO SOZINHO ANTES DE DELEGAR
+    for a in achados:
+        tipo = a["tipo"]
+        n_tent = int(hist_tent.get(tipo) or 0) + 1
+        hist_tent[tipo] = n_tent
+
+        # 2A. Erro transitório de conexão com Gateway -> tenta reprocessar os jobs primeiro
+        if tipo == "conexao_gateway_transitoria":
+            reproc = reprocessar_fn or _reprocessar_job_app
+            jobs = list(a.get("jobs_transitorios") or [])[:3]
+            reprocessados, falhas_rep = [], []
+            for jid in jobs:
+                ok_r, msg_r = reproc(app, manifest, jid)
+                if ok_r:
+                    reprocessados.append(jid)
+                else:
+                    falhas_rep.append(f"{jid}:{msg_r}")
+            tentativas_n1.append(f"Reprocessar transitórios ({len(reprocessados)}/{len(jobs)} ok)")
+            if reprocessados and n_tent == 1:
+                acoes.append(panteao.registrar_acao(
+                    agente="semideus",
+                    tipo="reprocessar_transitorio",
+                    alvo=f"{app}:{','.join(reprocessados)}",
+                    severidade="media",
+                    detalhe="Jobs falharam por conexão recusada transitória ao Gateway",
+                    acao_tomada=f"Resolvido em N1: re-enfileirou {len(reprocessados)} job(s) ({', '.join(reprocessados)})",
+                    status="autocura",
+                    app=app,
+                ))
+                continue  # Resolvido sozinho -> NÃO delega!
+            motivo = (
+                f"Reincidiu na tentativa #{n_tent} após reprocessar jobs (falta retry em PT-BR para 'conexão recusada')"
+                if reprocessados
+                else f"Tentou reprocessar {len(jobs)} job(s) mas falhou ({', '.join(falhas_rep[:3])})"
             )
-            acoes.append(ac)
+            nao_resolvidos.append((a, motivo))
+            continue
 
-    # 3. DIAGNÓSTICO IA (opcional e não-bloqueante) + DELEGAÇÃO AUTOMÁTICA AO N2
-    estruturais = [a for a in achados if a.get("exige_n2")]
+        # 2B. Fila represada / tarefa presa -> tenta destravar com Cérbero + limpar tarefa presa primeiro
+        if tipo == "fila_app_acumulada":
+            ok_c, msg_c = _rodar_cerbero_uma_vez()
+            if ok_c and n_tent == 1:
+                continue  # Tentou autocura na 1ª vez -> aguarda próximo ciclo antes de delegar!
+            motivo = f"Fila continuou represada mesmo após tentativa #{n_tent} ({msg_c})"
+            nao_resolvidos.append((a, motivo))
+            continue
+
+        # 2C. Timeout recorrente na LLM (código/config) -> tenta Cérbero + LLM local/SDD para esteira corrigir
+        if tipo == "timeout_llm_recorrente":
+            _, msg_c = _rodar_cerbero_uma_vez()
+            nao_resolvidos.append((a, f"Timeout recorrente de código/configuração após alívio de fila ({msg_c})"))
+            continue
+
+        # 2D. Erro de ambiente / dependência (No module named, SSD baixo, Drive) -> não dá para instalar pacote no N1
+        tentativas_n1.append(f"Verificado erro de ambiente ({tipo}): requer intervenção N2")
+        nao_resolvidos.append((a, "Erro de dependência/ambiente fora do alcance de autocura N1"))
+
+    # PASSO 2.5: PARA ERROS DE CÓDIGO NÃO RESOLVIDOS OPERACIONALMENTE, TENTA RESOLVER VIA LLM LOCAL + CARD SDD NA ESTEIRA
     analise_ia = ""
     modelo_usado = None
     task_id = None
-    if estruturais and usar_llm:
+    rascunho_ia: dict[str, Any] | None = None
+    ia_pediu_n2 = False
+
+    if nao_resolvidos and usar_llm:
         fila_livre = True
         if pedir is None:
             try:
@@ -896,23 +1002,92 @@ def diagnosticar_e_tratar(
             except Exception:
                 fila_livre = False
         if fila_livre:
+            trecho = _ler_trecho_suspeitos(manifest, [a for a, _ in nao_resolvidos])
+            testes = str((manifest.get("sdlc") or {}).get("testes") or "pytest -q")
             prompt_diag = (
-                f"Você é {info['nome']}, Semideus da app '{app}'. Analise os erros reais abaixo e responda em JSON:\n"
-                f"{saude.get('resumo_texto', '')}\n\n"
-                'Responda APENAS JSON: {"causa_raiz": "1-2 frases", "acao_n2": "o que o N2 deve corrigir no código"}'
+                f"Você é {info['nome']}, Semideus da app '{app}'.\n"
+                f"ERROS REAIS DETECTADOS:\n{saude.get('resumo_texto', '')}\n\n"
+                f"TENTATIVAS N1 JÁ FEITAS:\n" + "\n".join(f"- {t}" for t in tentativas_n1) + "\n\n"
+                + (f"TRECHO DOS ARQUIVOS SUSPEITOS:\n{trecho}\n\n" if trecho else "")
+                + f"Comando de teste: {testes}\n"
+                "Se um modelo local na esteira SDLC conseguir corrigir isso com um card SDD cirúrgico (1-3 arquivos), "
+                "preencha precisa_n2=false e devolva o card SDD completo (Pedido, Spec: card, Nível, Arquivos, Aceite, O QUE, PASSOS, NÃO FAÇA). "
+                "Se exigir decisão arquitetural/ambiente fora da esteira, coloque precisa_n2=true.\n"
+                'Responda APENAS JSON válido: {"causa_raiz": "...", "precisa_n2": false, "motivo_n2": "", "acao_n2": "...", "card": {"titulo": "...", "descricao": "..."}}'
             )
             chamar = pedir or panteao.pedir_llm
-            res_ia = chamar(CATEGORIA, prompt_diag, f"Diagnóstico {info['nome']} ({app})", prioridade=PRIORIDADE, timeout=120)
+            res_ia = chamar(CATEGORIA, prompt_diag, f"Correção {info['nome']} ({app})", prioridade=PRIORIDADE, timeout=120)
             if res_ia.get("ok"):
                 modelo_usado = res_ia.get("model")
                 task_id = res_ia.get("task_id")
                 parsed = atlas._extrair_json(str(res_ia.get("response") or ""))
-                if isinstance(parsed, dict) and (parsed.get("causa_raiz") or parsed.get("acao_n2")):
-                    analise_ia = f"Causa raiz (IA): {parsed.get('causa_raiz', '')} | Ação N2: {parsed.get('acao_n2', '')}".strip()
+                if isinstance(parsed, dict):
+                    cr = str(parsed.get("causa_raiz") or "").strip()
+                    ac_n2 = str(parsed.get("acao_n2") or "").strip()
+                    ia_pediu_n2 = bool(parsed.get("precisa_n2"))
+                    if cr or ac_n2:
+                        analise_ia = f"Causa raiz (IA): {cr}" + (f" | Ação: {ac_n2}" if ac_n2 else "")
+                    card_raw = parsed.get("card")
+                    if isinstance(card_raw, dict) and card_raw.get("titulo") and card_raw.get("descricao"):
+                        rascunho_ia = _auditar_rascunho(app, manifest, str(card_raw["titulo"]), str(card_raw["descricao"]))
+            else:
+                tentativas_n1.append(f"Consulta à LLM local falhou/ocupada: {str(res_ia.get('error') or '')[:80]}")
+        else:
+            tentativas_n1.append("Fila de IA saturada (>=3 tarefas) — seguindo sem bloquear por LLM")
 
-    for a in estruturais:
+    rascunho = rascunho_ia or _montar_rascunho_correcao(app, manifest, [a for a, _ in nao_resolvidos])
+
+    # Se a LLM gerou card SDD pronto no Odisseu (>=80) e NÃO pediu N2, tenta enviar para a Esteira SDLC local corrigir!
+    a_delegar: list[tuple[dict[str, Any], str]] = []
+    if nao_resolvidos:
+        enviou_esteira = False
+        pode_esteira = (
+            auto_criar_card
+            and not ia_pediu_n2
+            and rascunho_ia is not None
+            and rascunho_ia.get("pronto_odisseu")
+            and str(manifest.get("jira_epic") or "").strip()
+            and any(a["tipo"] == "timeout_llm_recorrente" for a, _ in nao_resolvidos)
+        )
+        if pode_esteira:
+            chave_card = f"semideus_autocards_{app}"
+            autocards = db.kv_get(chave_card) or {}
+            dia = int(agora // 86400)
+            if autocards.get("dia") != dia:
+                autocards = {"dia": dia, "tipos": []}
+            if "timeout_llm_recorrente" not in autocards["tipos"]:
+                try:
+                    mil = pedir_milagre(app, rascunho_ia["titulo"], rascunho_ia["descricao"], jira=jira)
+                    autocards["tipos"].append("timeout_llm_recorrente")
+                    db.kv_set(chave_card, autocards)
+                    cards_criados.append(mil)
+                    enviou_esteira = True
+                    tentativas_n1.append(f"Criou card SDD {mil['card_key']} (Odisseu {mil['nota_odisseu']}/100) para a esteira local corrigir")
+                    acoes.append(panteao.registrar_acao(
+                        agente="semideus",
+                        tipo="correcao_esteira_sdd",
+                        alvo=f"{app}:{mil['card_key']}",
+                        severidade="media",
+                        detalhe=analise_ia or "Card SDD de correção gerado pela LLM local",
+                        acao_tomada=f"Resolvido em N1: enviou card {mil['card_key']} (nota Odisseu {mil['nota_odisseu']}) para a esteira corrigir",
+                        status="tratado",
+                        app=app,
+                        modelo=modelo_usado,
+                        task_id=task_id,
+                    ))
+                except Exception as e:
+                    tentativas_n1.append(f"Tentou enviar card SDD à esteira mas Jira falhou: {str(e)[:100]}")
+
+        for a, motivo in nao_resolvidos:
+            if enviou_esteira and a["tipo"] == "timeout_llm_recorrente":
+                continue  # Já foi enviado para a esteira local corrigir -> NÃO delega ao N2!
+            a_delegar.append((a, motivo))
+
+    # PASSO 3: SÓ DELEGA PARA O N2 O QUE O SEMIDEUS REALMENTE NÃO CONSEGUIU CORRIGIR
+    for a, motivo in a_delegar:
         acao_pedida = (
-            f"{a['detalhe']}"
+            f"O que {info['nome']} já tentou antes de delegar: {motivo}.\n"
+            f"Detalhe do erro: {a['detalhe']}"
             + (f"\n{analise_ia}" if analise_ia else "")
             + "\nCorrigir a causa raiz de forma cirúrgica, adicionar teste verificável e validar segurança."
         )
@@ -927,40 +1102,49 @@ def diagnosticar_e_tratar(
             arquivos_sugeridos=str(a.get("arquivos_sugeridos") or ""),
         )
         delegacoes.append(del_res)
-        ac = panteao.registrar_acao(
+        acoes.append(panteao.registrar_acao(
             agente="semideus",
             tipo=a["tipo"],
             alvo=f"{app}:{a['tipo']}",
             severidade=a["severidade"],
-            detalhe=a["detalhe"],
-            acao_tomada=f"Delegado ao N2 ({del_res['delegacao_id']})" + (" [já aberto]" if del_res.get("duplicada") else ""),
+            detalhe=f"{motivo} | {a['detalhe']}",
+            acao_tomada=f"Não conseguiu corrigir em N1 → Delegado ao N2 ({del_res['delegacao_id']})" + (" [já aberto]" if del_res.get("duplicada") else ""),
             status="delegado",
             app=app,
             modelo=modelo_usado,
             task_id=task_id,
             delegacao_id=del_res["delegacao_id"],
-        )
-        acoes.append(ac)
+        ))
 
-    rascunho = _montar_rascunho_correcao(app, manifest, achados)
+    db.kv_set(f"semideus_tentativas_{app}", hist_tent)
 
-    # Publica diagnóstico + rascunho SDD no chat do Semideus (com deduplicação de 30 min para não floodar)
+    if delegacoes:
+        status_final = "delegado"
+    elif cards_criados:
+        status_final = "tratado_esteira"
+    else:
+        status_final = "autocura"
+
+    # Publica diagnóstico + tentativas + eventual rascunho SDD no chat do Semideus
     if publicar_no_chat:
-        slot = int(time.time() // 1800)
+        slot = int(agora // 1800)
         chave_dedup = f"semideus_diag_chat_{app}"
         if db.kv_get(chave_dedup) != slot or usar_llm:
             db.kv_set(chave_dedup, slot)
-            linhas_msg = [f"🩺 **Diagnóstico automático de {info['icone']} {info['nome']} ({app}):**"]
+            linhas_msg = [f"🩺 **Diagnóstico & Ação de {info['icone']} {info['nome']} ({app}):**"]
             for a in achados:
                 linhas_msg.append(f"- [{a['severidade'].upper()}] {a['titulo']}")
-            if any(x["status"] == "autocura" for x in acoes):
-                linhas_msg.append("🔧 **Autocura aplicada:** " + "; ".join(x["acao_tomada"] for x in acoes if x["status"] == "autocura"))
+            if tentativas_n1:
+                linhas_msg.append("🔧 **O que tentei corrigir primeiro:** " + " · ".join(tentativas_n1))
+            if cards_criados:
+                linhas_msg.append("✨ **Enviado para a Esteira local corrigir:** " + ", ".join(c["card_key"] for c in cards_criados))
             if delegacoes:
                 linhas_msg.append(
-                    "📋 **Delegado ao N2 (rotina 08:00):** "
+                    "📋 **Não consegui corrigir sozinho → Delegado ao N2 (rotina 08:00):** "
                     + ", ".join(d["delegacao_id"] for d in delegacoes)
-                    + ". Se quiser mandar direto para a Esteira SDLC agora, clique em **✨ Pedir Milagre** abaixo."
                 )
+            elif not cards_criados:
+                linhas_msg.append("✅ **Resolvido em N1 sem precisar delegar ao N2!**")
             if analise_ia:
                 linhas_msg.append(f"💡 {analise_ia}")
             if modelo_usado:
@@ -972,7 +1156,7 @@ def diagnosticar_e_tratar(
                     app,
                     info["nome"],
                     "\n".join(linhas_msg),
-                    json.dumps(rascunho, ensure_ascii=False) if rascunho else None,
+                    json.dumps(rascunho, ensure_ascii=False) if (rascunho and not cards_criados) else None,
                     modelo_usado,
                     task_id,
                     time.time(),
@@ -983,9 +1167,11 @@ def diagnosticar_e_tratar(
         "ok": True,
         "app": app,
         "semideus": info["nome"],
-        "status": "delegado" if delegacoes else "autocura",
+        "status": status_final,
         "saude": saude,
+        "tentativas_n1": tentativas_n1,
         "acoes": acoes,
+        "cards_criados": cards_criados,
         "delegacoes": delegacoes,
         "rascunho": rascunho,
     }

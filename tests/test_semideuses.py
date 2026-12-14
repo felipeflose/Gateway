@@ -288,27 +288,114 @@ def test_perseu_detecta_erros_reais_aplica_autocura_e_delega_para_n2(tmp_path):
         reprocessar_fn=lambda app, m, jid: (reprocessados.append(jid) or True, "HTTP 200"),
         pedir=lambda *a, **kw: {
             "ok": True, "model": "qwen2.5-coder:14b", "task_id": "t_diag",
-            "response": json.dumps({"causa_raiz": "num_ctx 16384 estoura RAM no qwen2.5vl:7b", "acao_n2": "reduzir num_ctx para 4096 e fazer fallback em timed out"}),
+            "response": json.dumps({
+                "causa_raiz": "num_ctx 16384 estoura RAM no qwen2.5vl:7b",
+                "precisa_n2": True,
+                "acao_n2": "reduzir num_ctx para 4096 e fazer fallback em timed out",
+            }),
         },
         usar_llm=True,
         publicar_no_chat=True,
     )
     assert res["ok"] is True
+    # Na 1ª tentativa: transitórios e fila foram resolvidos em autocura N1; só timeout_llm_recorrente (precisa_n2=True) escalou!
     assert res["status"] == "delegado"
     assert len(cerbero_chamado) == 1
     assert reprocessados == ["abf1040b85ea", "c62f1bdeaf9e"]
-    assert len(res["delegacoes"]) >= 2
+    assert len(res["delegacoes"]) == 1
+    assert len(res["tentativas_n1"]) >= 2
 
     dels = atlas.listar_delegacoes(origem="semideus")
-    assert any(d["app"] == "investigador" and "timeout_llm_recorrente" in d["alvo"] for d in dels)
+    assert any(d["app"] == "investigador" and "timeout_llm_recorrente" in d["alvo"] and "já tentou antes de delegar" in d["acao_pedida"] for d in dels)
     assert res["rascunho"] is not None and res["rascunho"]["nota_odisseu"] >= 80
 
     hist = semideuses.historico_chat("investigador")
-    assert len(hist) == 1 and "Diagnóstico automático" in hist[0]["conteudo"]
+    assert len(hist) == 1 and "O que tentei corrigir primeiro" in hist[0]["conteudo"]
 
     met = semideuses.metricas_controle("investigador")
     assert met["autocuras"] >= 2
-    assert met["delegacoes_n2"] >= 2
+    assert met["delegacoes_n2"] == 1
     prom = sdlc_metricas.exportar_prometheus()
     assert "semideuses_delegacoes_n2 " in prom
     assert "semideuses_autocuras " in prom
+
+
+def test_semideus_tenta_corrigir_sozinho_sem_delegar_e_so_delega_se_falhar(tmp_path):
+    from gateway import atlas
+    repo = tmp_path / "investigador"
+    repo.mkdir()
+    (repo / "app").mkdir()
+    (repo / "app" / "analyzer.py").write_text("num_ctx = 16384\n", encoding="utf-8")
+    manifest = {
+        "name": "investigador",
+        "description": "Investigador",
+        "owner": "felipe",
+        "jira_epic": "KAN-24",
+        "processes": [{"label": "com.flose.investigador", "port": 8020}],
+        "sdlc": {"pasta": str(repo), "testes": "pytest -q"},
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', ?, 'active', 0, 0)",
+        (json.dumps(manifest),),
+    )
+
+    # Caso 1: Erro transitório resolvido por autocura -> NÃO delega ao N2!
+    saude_trans = {
+        "app": "investigador", "status": "atencao", "erros_ativos": 1, "resumo_texto": "conexão recusada",
+        "achados": [{
+            "tipo": "conexao_gateway_transitoria", "severidade": "media", "autocura_possivel": True, "exige_n2": False,
+            "titulo": "2 jobs caíram por conexão recusada", "detalhe": "Gateway reiniciou",
+            "jobs_transitorios": ["job1", "job2"],
+        }],
+    }
+    r1 = semideuses.diagnosticar_e_tratar(
+        "investigador", saude_override=saude_trans,
+        reprocessar_fn=lambda app, m, jid: (True, "HTTP 200"),
+        usar_llm=False, publicar_no_chat=False,
+    )
+    assert r1["status"] == "autocura"
+    assert r1["delegacoes"] == []
+
+    # Caso 2: Mesmo erro reincide na 2ª rodada -> agora SIM delega ao N2!
+    r2 = semideuses.diagnosticar_e_tratar(
+        "investigador", saude_override=saude_trans,
+        reprocessar_fn=lambda app, m, jid: (True, "HTTP 200"),
+        usar_llm=False, publicar_no_chat=False,
+    )
+    assert r2["status"] == "delegado"
+    assert len(r2["delegacoes"]) == 1
+
+    # Caso 3: Timeout de código resolvido via card SDD na esteira local (LLM + Odisseu >=80) -> NÃO delega ao N2!
+    class JiraFake:
+        def criar(self, epico, tit, desc, labels):
+            return "KAN-777"
+
+    card_ok = (
+        "Pedido: Baixar num_ctx no analyzer\nSpec: card\nNível: 1\nArquivos: app/analyzer.py\nAceite: pytest -q\n\n"
+        "O QUE:\nReduzir num_ctx de 16384 para 4096.\n\nPASSOS:\n1. Ajustar app/analyzer.py\n\nNÃO FAÇA:\n- Não mexer fora"
+    )
+    saude_to = {
+        "app": "investigador", "status": "critico", "erros_ativos": 1, "resumo_texto": "4 timeouts",
+        "achados": [{
+            "tipo": "timeout_llm_recorrente", "severidade": "alta", "autocura_possivel": True, "exige_n2": True,
+            "titulo": "4 timeouts em qwen2.5vl:7b", "detalhe": "num_ctx alto", "arquivos_sugeridos": "app/analyzer.py",
+        }],
+    }
+    r3 = semideuses.diagnosticar_e_tratar(
+        "investigador", saude_override=saude_to,
+        chamar_cerbero=lambda: {"ok": True, "acoes": []},
+        pedir=lambda *a, **kw: {
+            "ok": True, "model": "qwen2.5-coder:14b", "task_id": "t3",
+            "response": json.dumps({
+                "causa_raiz": "num_ctx 16384 causa swap",
+                "precisa_n2": False,
+                "card": {"titulo": "Reduzir num_ctx no analyzer", "descricao": card_ok},
+            }),
+        },
+        jira=JiraFake(),
+        usar_llm=True, auto_criar_card=True, publicar_no_chat=False,
+    )
+    assert r3["status"] == "tratado_esteira"
+    assert r3["delegacoes"] == []
+    assert len(r3["cards_criados"]) == 1 and r3["cards_criados"][0]["card_key"] == "KAN-777"
+    assert len(atlas.listar_delegacoes(origem="semideus")) == 1  # só a reincidência do Caso 2!
