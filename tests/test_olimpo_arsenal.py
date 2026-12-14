@@ -574,3 +574,31 @@ def test_dedup_delegacoes_backup_vazio_e_latencia_audit(tmp_path, monkeypatch):
     res = audit.resumo_janela(horas=1)
     assert res["latencia_media_ms"] < 500.0
     assert res["latencia_ai_ms"] >= 30000.0
+
+
+def test_hestia_volume_externo_modelos_ollama(tmp_path):
+    from gateway import hestia
+
+    # 1. Volume externo montado com 53 GB livres libera arma leve/média sem travar pelo SSD interno
+    r_ok = hestia.garantir_espaco_para_arma(
+        "qwen2.5-coder:7b",
+        4.7,
+        volume_override={"caminho": "/Volumes/Opa/ollama_models", "externo": True, "montado": True, "livre_gb": 53.0, "total_gb": 57.0},
+    )
+    assert r_ok["ok"] is True and r_ok["externo"] is True and "/Volumes/Opa" in r_ok["detalhe"]
+
+    # 2. Volume externo quase cheio bloqueia com mensagem clara
+    r_cheio = hestia.garantir_espaco_para_arma(
+        "qwen2.5-coder:7b",
+        4.7,
+        volume_override={"caminho": "/Volumes/Opa/ollama_models", "externo": True, "montado": True, "livre_gb": 2.0, "total_gb": 57.0},
+    )
+    assert r_cheio["ok"] is False and r_cheio["externo"] is True
+
+    # 3. Symlink quebrado (pen-drive desconectado) é detectado com segurança
+    link = tmp_path / "models_link"
+    link.symlink_to(tmp_path / "nao_existe_pendrive")
+    info = hestia.espaco_modelos_ollama(link)
+    assert info["externo"] is True and info["montado"] is False
+    r_desm = hestia.garantir_espaco_para_arma("qwen2.5-coder:1.5b", 1.0, volume_override=info)
+    assert r_desm["ok"] is False and "não está montado" in r_desm["detalhe"]

@@ -15,6 +15,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from . import atlas, db, disco, panteao
 
@@ -30,12 +31,53 @@ _lock = threading.Lock()
 _worker: threading.Thread | None = None
 
 
+def espaco_modelos_ollama(caminho_override: str | Path | None = None) -> dict:
+    """Mede o volume REAL onde os modelos do Ollama ficam (ex.: pen-drive /Volumes/Opa via symlink ou OLLAMA_MODELS)."""
+    bruto = str(caminho_override) if caminho_override is not None else (os.environ.get("OLLAMA_MODELS") or os.path.expanduser("~/.ollama/models"))
+    p = Path(bruto).expanduser()
+    try:
+        symlink_quebrado = p.is_symlink() and not p.exists()
+        if symlink_quebrado:
+            alvo = os.readlink(p)
+            return {
+                "caminho": str(alvo),
+                "externo": True,
+                "montado": False,
+                "livre_gb": 0.0,
+                "total_gb": 0.0,
+                "uso_pct": 100.0,
+            }
+        real = p.resolve()
+        alvo_du = real if real.exists() else (real.parent if real.parent.exists() else Path("/"))
+        du = shutil.disk_usage(alvo_du)
+        externo = os.stat(alvo_du).st_dev != os.stat("/").st_dev
+        return {
+            "caminho": str(real),
+            "externo": externo,
+            "montado": True,
+            "livre_gb": round(du.free / (1024**3), 2),
+            "total_gb": round(du.total / (1024**3), 1),
+            "uso_pct": round(du.used / max(1, du.total) * 100, 1),
+        }
+    except Exception:
+        du = shutil.disk_usage("/")
+        return {
+            "caminho": "/",
+            "externo": False,
+            "montado": True,
+            "livre_gb": round(du.free / (1024**3), 2),
+            "total_gb": round(du.total / (1024**3), 1),
+            "uso_pct": round(du.used / max(1, du.total) * 100, 1),
+        }
+
+
 def coletar_saude() -> dict:
     """Lê estado real do SSD, PostgreSQL e últimos backups."""
     du = shutil.disk_usage("/")
     ssd_livre_gb = round(du.free / (1024**3), 2)
     ssd_total_gb = round(du.total / (1024**3), 1)
     ssd_uso_pct = round(du.used / max(1, du.total) * 100, 1)
+    vol_modelos = espaco_modelos_ollama()
 
     pg_total_mb = 0.0
     bancos: list[dict] = []
@@ -54,6 +96,7 @@ def coletar_saude() -> dict:
         "ssd_livre_gb": ssd_livre_gb,
         "ssd_total_gb": ssd_total_gb,
         "ssd_uso_pct": ssd_uso_pct,
+        "modelos_volume": vol_modelos,
         "pg_total_mb": pg_total_mb,
         "bancos": bancos,
         "ultimo_backup": ult_backup,
@@ -235,9 +278,35 @@ def garantir_espaco_para_arma(
     margem_gb: float = 6.0,
     livre_override: float | None = None,
     limpar_fn: Callable[[float], float] | None = None,
+    volume_override: dict | None = None,
 ) -> dict:
-    """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o SSD e limpa caches seguros se faltar espaço."""
+    """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o volume REAL dos modelos (SSD ou pen-drive externo)."""
     from . import ai_queue
+
+    # Quando os modelos moram em volume externo (ex.: /Volumes/Opa), valida o espaço NO volume externo!
+    vol = volume_override if volume_override is not None else (None if livre_override is not None else espaco_modelos_ollama())
+    if vol and vol.get("externo"):
+        if not vol.get("montado", True):
+            det = f"🏺 Héstia: volume externo dos modelos ({vol.get('caminho')}) não está montado — conecte o pen-drive antes de baixar {modelo}"
+            return {
+                "ok": False, "limpou": False, "externo": True, "caminho": vol.get("caminho"),
+                "precisa_gb": round(float(tamanho_gb or 3.0) + 2.0, 1),
+                "livre_antes_gb": 0.0, "livre_depois_gb": 0.0, "detalhe": det,
+            }
+        precisa_ext = round(max(2.0, float(tamanho_gb or 3.0) + 2.0), 1)
+        livre_ext = float(vol.get("livre_gb") or 0.0)
+        ok_ext = livre_ext >= precisa_ext
+        det = (
+            f"🏺 Héstia liberou o volume externo ({vol['caminho']}): {livre_ext:.1f} GB livres (>= {precisa_ext:.1f} GB para {modelo})"
+            if ok_ext
+            else f"🏺 Héstia: volume externo ({vol['caminho']}) com {livre_ext:.1f} GB livres (< {precisa_ext:.1f} GB para {modelo})"
+        )
+        return {
+            "ok": ok_ext, "limpou": False, "externo": True, "caminho": vol["caminho"],
+            "precisa_gb": precisa_ext, "livre_antes_gb": livre_ext, "livre_depois_gb": livre_ext,
+            "detalhe": det,
+        }
+
     min_pull = float(getattr(ai_queue, "MIN_FREE_DISK_GB", 15.0))
     precisa = round(max(min_pull, float(tamanho_gb or 3.0) + float(margem_gb)), 1)
     livre_antes = float(livre_override) if livre_override is not None else round(disco.livre_gb(), 2)

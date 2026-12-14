@@ -738,15 +738,25 @@ class AIQueue:
         if recusa:
             # antes de chamar a faxina do SSD: a falha é certa e a faxina tiraria modelos à toa
             return False, f"'{model}' não roda neste Mac: {recusa['motivo']}"
-        # o processo não para por disco: antes de baixar, o faxineiro abre espaço (caches, Drive, modelos parados)
-        from . import disco
-        resultado = disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
-        free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
-        if not resultado.get("ok"):
-            feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
-            return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {MIN_FREE_DISK_GB} GB)"
-        if free_gb < MIN_FREE_DISK_GB:
-            return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
+        # o processo não para por disco: antes de baixar, checa o volume REAL onde os modelos do Ollama ficam
+        # (se ~/.ollama/models apontar para pen-drive/volume externo como /Volumes/Opa, mede o espaço nele!)
+        from . import disco, hestia
+        vol_mod = hestia.espaco_modelos_ollama()
+        if vol_mod.get("externo"):
+            if not vol_mod.get("montado", True):
+                return False, f"volume externo dos modelos não está montado ({vol_mod.get('caminho')})"
+            precisa_ext = round(max(2.0, disco.estimar_gb(model) + 2.0), 1)
+            livre_ext = float(vol_mod.get("livre_gb") or 0.0)
+            if livre_ext < precisa_ext:
+                return False, f"volume externo ({vol_mod.get('caminho')}) com {livre_ext:.1f} GB livres (precisa {precisa_ext:.1f} GB)"
+        else:
+            resultado = disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
+            free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
+            if not resultado.get("ok"):
+                feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
+                return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {MIN_FREE_DISK_GB} GB)"
+            if free_gb < MIN_FREE_DISK_GB:
+                return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
         self._pulling = True
         # cada download tem o seu progresso (03/12/2026: dois pulls ao mesmo tempo — um terminava, zerava o campo
         # e o outro quebrava com "'NoneType' object has no attribute 'update'")
