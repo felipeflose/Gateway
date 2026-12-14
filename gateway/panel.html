@@ -473,14 +473,15 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
    </div>
   </div>`}).join("")}
  </div>
+ ${(d.feed_autonomo&&d.feed_autonomo.length)?`<div class="card" style="margin-bottom:12px"><h3>🤖 Trabalho Autônomo ao Vivo — Últimas Ações dos 12 Guardiões &amp; 5 Semideuses (${d.feed_autonomo.length})</h3><div class="tbl" style="max-height:32vh"><table><tr><th>Quando</th><th>Agente</th><th>Tipo</th><th>Alvo</th><th>Status</th><th>Ação tomada automaticamente</th></tr>${d.feed_autonomo.map(f=>{const metaA=mapaPares[f.agente]||(f.agente==="semideus"?{icone:"⚔️",nome:"Semideus"+(f.app?" ("+f.app+")":"")}:{icone:"⚡",nome:f.agente});const cSt=f.status==="autocura"||f.status==="tratado"?"var(--ok)":f.status==="delegado"?"var(--accent)":"var(--warn)";return `<tr><td class="small">há ${ago(f.atualizado_em)}</td><td class="small">${metaA.icone} <b>${esc(metaA.nome)}</b></td><td class="small"><code>${esc(f.tipo)}</code></td><td class="small">${esc(f.alvo||f.app||"-")}</td><td><span class="chip" style="color:${cSt}">${esc(f.status)}</span></td><td class="small">${esc(f.acao_tomada||f.detalhe||"-")}</td></tr>`}).join("")}</table></div></div>`:""}
  ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":w.em_quarentena?"⛔ Quarentena":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
- <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 10 pares · rotina diária 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
+ <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 12 pares · launchd diário 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
  ${dels.map(x=>{const p=x.origem==="semideus"?{icone:"⚔️",nome:"Semideus ("+(x.app||"?")+")",n2_icone:"⚖️",n2_nome:"N2"}:(mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"});const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
 async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semideuses||[];const mg=d.metricas_globais||{};
  if(!lista.length){v.innerHTML='<div class="card"><h3>⚔️ Semideuses</h3><p class="muted">Nenhum projeto com bloco <code>sdlc</code> cadastrado ainda.</p></div>';return}
  if(!window._semiApp||!lista.some(s=>s.app===window._semiApp))window._semiApp=lista[0].app;
  const det=await api("/v1/admin/semideuses/"+encodeURIComponent(window._semiApp));
- const s=det.semideus||lista[0];const hist=det.historico||[];const mils=det.milagres||[];const av=det.ao_vivo||{};const sd=det.saude||s.saude||{};const ach=sd.achados||[];const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
+ const s=det.semideus||lista[0];const hist=det.historico||[];const mils=det.milagres||[];const av=det.ao_vivo||{};const sd=det.saude||s.saude||{};const ach=sd.achados||[];const acs=det.acoes||[];const dels=det.delegacoes||[];const vig=det.vigilancia||{};const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
  const corSt={enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"};
  const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
@@ -507,7 +508,7 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
  </div>
  <div class="card" style="margin-bottom:12px;border-left:4px solid ${esc(s.cor)}">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span> <span class="chip" style="color:${corSaude}">Saúde: ${esc(sd.status||"ok")}${ach.length?" ("+ach.length+" erro(s))":""}</span></h3>
+   <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span> <span class="chip" style="color:${corSaude}">Saúde: ${esc(sd.status||"ok")}${ach.length?" ("+ach.length+" erro(s))":""}</span> <span class="chip" style="color:${vig.worker_ativo?"var(--ok)":"var(--warn)"}">🤖 Vigília 24/7: ${vig.worker_ativo?"ativa":"parada"}${vig.ultima_rodada?" · há "+ago(vig.ultima_rodada):""}</span></h3>
    <div class="muted small">${esc(s.dominio)} · Épico <a href="https://feelipflose.atlassian.net/browse/${esc(s.jira_epic)}" target="_blank" rel="noopener">${esc(s.jira_epic||"-")}</a> · Testes: <code>${esc(s.testes||"-")}</code></div></div>
    <div class="row" style="margin-top:0">
     ${(()=>{const lk=APP_LINKS.find(x=>x[0]===s.app);return lk?`<a href="${lk[2]}" target="_blank" rel="noopener"><button class="small">Abrir app ↗</button></a>`:""})()}
@@ -522,24 +523,34 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
   ${(s.exemplos_prece||[]).length?`<div class="row" style="margin-top:8px"><span class="muted small">Sugestões:</span>${s.exemplos_prece.map(ex=>`<button class="small" onclick="document.getElementById('semiMsg').value=${esc(JSON.stringify(ex))};document.getElementById('semiMsg').focus()">${esc(ex.slice(0,68))}${ex.length>68?"…":""}</button>`).join("")}</div>`:""}
   ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:${esc(s.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
   <div id="semiChatBox" style="margin-top:10px;max-height:48vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px">
-   ${hist.length?hist.map((m,idx)=>{const eu=m.papel==="user";const r=m.rascunho;return `<div style="align-self:${eu?"flex-end":"flex-start"};max-width:92%;background:var(--card);border:1px solid ${eu?"var(--accent)":"var(--line)"};border-radius:10px;padding:8px 10px">
-    <div class="small muted" style="margin-bottom:4px"><b>${eu?"👤 Felipe":s.icone+" "+esc(s.nome)}</b> · ${ago(m.criado_em)}${m.modelo?` · <span class="chip">${esc(m.modelo)}</span>`:""}</div>
+   ${hist.length?hist.map((m,idx)=>{const eu=m.papel==="user";const r=m.rascunho;const ehUlt=(idx===hist.length-1);return `<div style="align-self:${eu?"flex-end":"flex-start"};max-width:92%;background:var(--card);border:1px solid ${eu?"var(--accent)":"var(--line)"};border-radius:10px;padding:8px 10px">
+    <div class="small muted" style="margin-bottom:4px"><b>${eu?"👤 Felipe":s.icone+" "+esc(s.nome)}</b> · há ${ago(m.criado_em)}${m.repeticoes?` · <span class="chip">${m.repeticoes}x vigílias</span>`:""}${m.modelo?` · <span class="chip">${esc(m.modelo)}</span>`:""}</div>
     <div style="white-space:pre-wrap">${esc(m.conteudo)}</div>
-    ${r?`<div style="margin-top:8px;padding:8px;border:1px dashed ${esc(s.cor)};border-radius:8px;background:var(--bg)">
-     <div class="row" style="justify-content:space-between;margin-top:0"><b>📜 Rascunho de Milagre (Card SDD)</b>
-     <span class="chip" style="color:${corNota(r.nota_odisseu||0)}">🧭 Odisseu: ${r.nota_odisseu??0}/100 ${r.pronto_odisseu?"✓ pronto":"⚠ ajustar"}</span></div>
+    ${r?`<details ${ehUlt?"open":""} style="margin-top:8px;padding:8px;border:1px dashed ${esc(s.cor)};border-radius:8px;background:var(--bg)"><summary style="cursor:pointer;font-weight:600">📜 Rascunho de Milagre: ${esc(r.titulo)} <span class="chip" style="color:${corNota(r.nota_odisseu||0)}">🧭 Odisseu: ${r.nota_odisseu??0}/100</span></summary>
      ${(r.problemas||[]).length?`<div class="small" style="color:var(--warn);margin:4px 0">Avisos: ${r.problemas.map(esc).join(" · ")}</div>`:""}
      <div style="margin-top:6px"><label class="small muted">Título</label><input id="semiTit_${idx}" style="width:100%;margin-top:2px" value="${esc(r.titulo)}"></div>
-     <div style="margin-top:6px"><label class="small muted">Descrição SDD</label><textarea id="semiDesc_${idx}" rows="9" style="width:100%;margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:12px">${esc(r.descricao)}</textarea></div>
+     <div style="margin-top:6px"><label class="small muted">Descrição SDD</label><textarea id="semiDesc_${idx}" rows="7" style="width:100%;margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:12px">${esc(r.descricao)}</textarea></div>
      <div class="row"><button class="primary" onclick="semideusEnviarMilagre('${esc(s.app)}',${idx})">✨ Pedir Milagre (Criar Card no Jira)</button></div>
-    </div>`:""}
-   </div>`}).join(""):`<div class="muted small">Nenhuma mensagem ainda com ${esc(s.nome)}. Conte sua ideia abaixo — mesmo vaga — que ele transforma em um card SDD pronto para o Odisseu e a esteira.</div>`}
+    </details>`:""}
+   </div>`}).join(""):`<div class="muted small">Nenhuma mensagem ainda com ${esc(s.nome)}. Conte sua ideia abaixo — mesmo vaga — ou pergunte pelos erros ativos.</div>`}
   </div>
   <div class="row" style="margin-top:10px;align-items:flex-end">
-   <textarea id="semiMsg" rows="2" style="flex:1;min-width:240px" placeholder="Descreva sua ideia para ${esc(s.nome)} (${esc(s.app)})… (Ctrl+Enter para enviar)" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();semideusEnviarChat('${esc(s.app)}')}"></textarea>
-   <button id="semiSendBtn" class="primary" onclick="semideusEnviarChat('${esc(s.app)}')">Enviar prece →</button>
+   <textarea id="semiMsg" rows="2" style="flex:1;min-width:240px" placeholder="Converse com ${esc(s.nome)} (${esc(s.app)})… (Enter envia · Shift+Enter quebra linha)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();semideusEnviarChat('${esc(s.app)}')}"></textarea>
+   <button id="semiSendBtn" class="primary" type="button" onclick="semideusEnviarChat('${esc(s.app)}')">Enviar →</button>
   </div>
   <div id="semiStatus" class="small muted" style="margin-top:4px"></div>
+ </div>
+ <div class="grid" style="margin-bottom:12px">
+  <div class="card"><h3>🔧 Ações Autônomas de ${esc(s.nome)} (${acs.length})</h3>
+   <div class="tbl" style="max-height:30vh"><table><tr><th>Quando</th><th>Tipo</th><th>Status</th><th>Ação executada</th></tr>
+   ${acs.slice(0,15).map(a=>`<tr><td class="small">há ${ago(a.atualizado_em)}</td><td class="small"><code>${esc(a.tipo)}</code></td><td><span class="chip">${esc(a.status)}</span></td><td class="small">${esc(a.acao_tomada||a.detalhe||"-")}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nenhuma ação autônoma ainda.</td></tr>'}
+   </table></div>
+  </div>
+  <div class="card"><h3>📋 Delegações N2 de ${esc(s.nome)} (${dels.length})</h3>
+   <div class="tbl" style="max-height:30vh"><table><tr><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
+   ${dels.slice(0,15).map(x=>`<tr><td><span class="chip" style="color:${x.status==="concluida"?"var(--ok)":"var(--warn)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">há ${ago(x.atualizado_em)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nenhuma delegação N2 aberta.</td></tr>'}
+   </table></div>
+  </div>
  </div>
  <div class="card"><h3>✨ Milagres de ${s.icone} ${esc(s.nome)} (${mils.length}) <span class="muted small">status sincronizado com a Esteira SDLC</span></h3>
   <div class="tbl" style="max-height:36vh"><table><tr><th>Card</th><th>Título</th><th>Nota Odisseu</th><th>Status</th><th>Atualizado</th></tr>
@@ -871,13 +882,19 @@ async function renderGuardiao(v,id){
  </div>
  <div class="card" style="margin-top:12px"><h3>📋 Delegações para ${meta.n2_icone||"⚖️"} ${esc(meta.n2_nome||"N2")} (${dels.length})</h3><div class="tbl" style="max-height:30vh"><table><tr><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução</th></tr>${dels.map(x=>`<tr><td><span class="chip">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">nenhuma delegação</td></tr>'}</table></div></div>`}
 async function semideusEnviarChat(app){
- const inp=document.getElementById("semiMsg");const btn=document.getElementById("semiSendBtn");const st=document.getElementById("semiStatus");
- const msg=(inp&&inp.value||"").trim();if(!msg){toast("Escreva sua ideia primeiro.");return}
- if(btn)btn.disabled=true;if(inp)inp.disabled=true;if(st)st.textContent="⚡ Consultando LLM local pela fila de IA (prioridade P1)…";
+ if(window._semiEnviando)return;
+ const inp=document.getElementById("semiMsg");const btn=document.getElementById("semiSendBtn");const st=document.getElementById("semiStatus");const box=document.getElementById("semiChatBox");
+ const msg=(inp&&inp.value||"").trim();if(!msg){toast("Escreva sua mensagem primeiro.");return}
+ window._semiEnviando=true;
+ if(btn)btn.disabled=true;if(inp){inp.disabled=true;inp.value=""}
+ if(box){const b=document.createElement("div");b.style.cssText="align-self:flex-end;max-width:92%;background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:8px 10px";b.innerHTML=`<div class="small muted" style="margin-bottom:4px"><b>👤 Felipe</b> · agora</div><div style="white-space:pre-wrap">${esc(msg)}</div>`;box.appendChild(b);box.scrollTop=box.scrollHeight}
+ let seg=0;const t0=setInterval(()=>{seg++;if(st)st.textContent="⚡ Processando sua mensagem… ("+seg+"s)"},1000);
+ if(st)st.textContent="⚡ Enviando para o Semideus…";
  try{const r=await post("/v1/admin/semideuses/"+encodeURIComponent(app)+"/chat",{mensagem:msg});
   toast(r.ok?(r.rascunho?"Rascunho de card pronto!":"Resposta recebida"):"Erro: "+(r.error||"falhou"));
   await render(true);
- }catch(e){toast("Chat: "+e.message);if(btn)btn.disabled=false;if(inp)inp.disabled=false;if(st)st.textContent="Erro: "+e.message}}
+ }catch(e){toast("Chat: "+e.message);if(st)st.textContent="Erro: "+e.message}
+ finally{clearInterval(t0);window._semiEnviando=false;const i2=document.getElementById("semiMsg"),b2=document.getElementById("semiSendBtn");if(b2)b2.disabled=false;if(i2){i2.disabled=false;i2.focus()}}}
 async function semideusEnviarMilagre(app,idx){
  const tit=(document.getElementById("semiTit_"+idx)?.value||"").trim();
  const desc=(document.getElementById("semiDesc_"+idx)?.value||"").trim();

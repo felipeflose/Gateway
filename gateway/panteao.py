@@ -722,12 +722,27 @@ def estado_completo_panteao() -> dict:
     semideuses_met = semideuses.metricas_controle()
     mapa_arq = aq_st.get("mapa") or {}
 
+    feed_raw = db.query(
+        "SELECT agente, tipo, app, alvo, severidade, detalhe, acao_tomada, status, atualizado_em "
+        "FROM panteao_acoes ORDER BY atualizado_em DESC LIMIT 20"
+    )
+    cerb_raw = db.query(
+        "SELECT 'cerbero' AS agente, tipo, app, alvo, severidade, detalhe, acao_tomada, status, criado_em AS atualizado_em "
+        "FROM cerbero_acoes ORDER BY criado_em DESC LIMIT 10"
+    )
+    feed_autonomo = sorted(
+        list(feed_raw) + list(cerb_raw),
+        key=lambda x: float(x.get("atualizado_em") or 0),
+        reverse=True,
+    )[:25]
+
     return {
         "timestamp": time.time(),
         "agentes": agentes,
         "semideuses": semideuses_lista,
         "arsenal": armas_inv,
         "n2_offline": mapa_arq.get("n2_offline") or arquimedes.status_n2_offline(),
+        "feed_autonomo": feed_autonomo,
         "delegacoes": todas_del,
         "resumo_global": {
             "total_agentes": len(agentes),

@@ -13,6 +13,7 @@ Leis respeitadas:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -299,7 +300,7 @@ def historico_chat(app: str, limit: int = 30) -> list[dict[str, Any]]:
     rows = db.query(
         "SELECT id, app, semideus, papel, conteudo, rascunho_json, modelo, task_id, criado_em "
         "FROM semideuses_chat WHERE app = ? ORDER BY id DESC LIMIT ?",
-        (app, limit),
+        (app, max(limit * 3, 60)),
     )
     out: list[dict[str, Any]] = []
     for r in reversed(rows):
@@ -309,18 +310,30 @@ def historico_chat(app: str, limit: int = 30) -> list[dict[str, Any]]:
                 rasc = json.loads(r["rascunho_json"])
             except Exception:
                 rasc = None
+        conteudo = str(r.get("conteudo") or "")
+        # Colapsa relatórios automáticos idênticos consecutivos para não poluir o chat
+        if (
+            out
+            and r["papel"] == "assistant"
+            and out[-1]["papel"] == "assistant"
+            and conteudo.startswith("🩺")
+            and out[-1]["conteudo"] == conteudo
+        ):
+            out[-1]["criado_em"] = r["criado_em"]
+            out[-1]["repeticoes"] = int(out[-1].get("repeticoes") or 1) + 1
+            continue
         out.append({
             "id": r["id"],
             "app": r["app"],
             "semideus": r["semideus"],
             "papel": r["papel"],
-            "conteudo": r["conteudo"],
+            "conteudo": conteudo,
             "rascunho": rasc,
             "modelo": r.get("modelo"),
             "task_id": r.get("task_id"),
             "criado_em": r["criado_em"],
         })
-    return out
+    return out[-limit:]
 
 
 def limpar_chat(app: str) -> dict[str, Any]:
@@ -351,6 +364,51 @@ def conversar(app: str, mensagem: str, *, pedir=None) -> dict[str, Any]:
         "VALUES(?, ?, 'user', ?, NULL, NULL, NULL, ?)",
         (app, info["nome"], msg, agora),
     )
+
+    # Atalho instantâneo: se o operador perguntar sobre erros, status ou pedir para tratar erros agora
+    low = msg.lower()
+    pede_diag = (
+        pedir is None
+        and any(k in low for k in ("erro", "erros", "status", "o que está acontecendo", "o que esta acontecendo", "o que você está fazendo", "o que voce esta fazendo", "trata", "tratar", "corrigir", "diagnóstico", "diagnostico", "saúde", "saude"))
+        and not any(k in low for k in ("criar card", "novo card", "milagre", "quero adicionar", "quero uma tela", "nova funcionalidade"))
+    )
+    if pede_diag:
+        diag = diagnosticar_e_tratar(app, usar_llm=False, publicar_no_chat=False)
+        sd = diag.get("saude") or {}
+        achs = sd.get("achados") or []
+        dels_app = [d for d in atlas.listar_delegacoes(limit=10, origem="semideus") if d.get("app") == app and d.get("status") in ("pendente", "em_andamento")]
+        mils_app = listar_milagres(app=app, limit=5)
+        linhas = [f"🩺 **Relatório ao vivo de {info['icone']} {info['nome']} ({app})** — status: **{sd.get('status', 'ok')}**"]
+        if achs:
+            linhas.append(f"⚠️ **Erros ativos ({len(achs)}):**")
+            for a in achs:
+                linhas.append(f"- [{a['severidade'].upper()}] {a['titulo']} — {str(a.get('detalhe') or '')[:180]}")
+            if diag.get("tentativas_n1"):
+                linhas.append("🔧 **Autocura N1 executada agora:** " + " · ".join(diag["tentativas_n1"]))
+        else:
+            linhas.append("✅ Nenhum erro crítico ativo encontrado agora!")
+        if mils_app:
+            linhas.append("✨ **Cards na Esteira SDLC:** " + ", ".join(f"{m['card_key']} ({m['status']})" for m in mils_app[:4]))
+        if dels_app:
+            linhas.append("📋 **Delegações abertas no Conselho N2 (08:00 / botão Chamar N2):** " + ", ".join(f"{d['delegacao_id']} ({d['titulo'][:55]})" for d in dels_app[:4]))
+        texto_diag = "\n".join(linhas)
+        rasc_diag = diag.get("rascunho") if achs else None
+        db.execute(
+            "INSERT INTO semideuses_chat(app, semideus, papel, conteudo, rascunho_json, modelo, task_id, criado_em) "
+            "VALUES(?, ?, 'assistant', ?, ?, NULL, NULL, ?)",
+            (app, info["nome"], texto_diag, json.dumps(rasc_diag, ensure_ascii=False) if rasc_diag else None, time.time()),
+        )
+        audit.record("semideus", "chat_diagnostico", app=app, target=info["nome"], kind=diag.get("status"), status="ok")
+        return {
+            "ok": True,
+            "app": app,
+            "semideus": info["nome"],
+            "resposta": texto_diag,
+            "rascunho": rasc_diag,
+            "modelo": None,
+            "task_id": None,
+            "historico": historico_chat(app),
+        }
 
     ctx = _contexto_projeto(app, manifest, msg)
     prompt = _montar_prompt(info, ctx, hist_anterior, msg)
@@ -981,7 +1039,25 @@ def diagnosticar_e_tratar(
             nao_resolvidos.append((a, f"Timeout recorrente de código/configuração após alívio de fila ({msg_c})"))
             continue
 
-        # 2D. Erro de ambiente / dependência (No module named, SSD baixo, Drive) -> não dá para instalar pacote no N1
+        # 2D. Erro de ambiente / dependência (SSD baixo -> aciona Héstia em N1 antes de delegar!)
+        det_low = str(a.get("detalhe") or "").lower()
+        if any(k in det_low for k in ("ssd", "espaço suficiente", "espaco suficiente", "disco")):
+            try:
+                from . import hestia
+                rh = hestia.rodar_ciclo()
+                n_h = len((rh or {}).get("acoes") or [])
+                tentativas_n1.append(f"🏺 Héstia acionada para liberar SSD ({n_h} ação(ões))")
+                acoes.append(panteao.registrar_acao(
+                    agente="semideus", tipo="autocura_ssd_hestia", alvo=f"{app}:ssd", severidade="alta",
+                    detalhe=str(a.get("detalhe") or "")[:300],
+                    acao_tomada=f"Semideus acionou 🏺 Héstia para faxina de SSD ({n_h} ação(ões))",
+                    status="autocura", app=app,
+                ))
+            except Exception as e:
+                tentativas_n1.append(f"Tentou acionar Héstia: {str(e)[:80]}")
+            nao_resolvidos.append((a, "SSD abaixo do mínimo exigido para baixar modelo — Héstia acionada, requer liberação adicional ou N2"))
+            continue
+
         tentativas_n1.append(f"Verificado erro de ambiente ({tipo}): requer intervenção N2")
         nao_resolvidos.append((a, "Erro de dependência/ambiente fora do alcance de autocura N1"))
 
@@ -1125,12 +1201,23 @@ def diagnosticar_e_tratar(
     else:
         status_final = "autocura"
 
-    # Publica diagnóstico + tentativas + eventual rascunho SDD no chat do Semideus
+    # Publica diagnóstico + tentativas + eventual rascunho SDD no chat do Semideus (somente quando algo mudou ou manual!)
     if publicar_no_chat:
-        slot = int(agora // 1800)
-        chave_dedup = f"semideus_diag_chat_{app}"
-        if db.kv_get(chave_dedup) != slot or usar_llm:
-            db.kv_set(chave_dedup, slot)
+        assinatura = hashlib.sha256(
+            json.dumps(
+                {
+                    "status": status_final,
+                    "achados": sorted(a["titulo"] for a in achados),
+                    "dels": sorted(d["delegacao_id"] for d in delegacoes),
+                    "cards": sorted(c["card_key"] for c in cards_criados),
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()[:16]
+        chave_dedup = f"semideus_diag_chat_sig_{app}"
+        if db.kv_get(chave_dedup) != assinatura or usar_llm:
+            db.kv_set(chave_dedup, assinatura)
             linhas_msg = [f"🩺 **Diagnóstico & Ação de {info['icone']} {info['nome']} ({app}):**"]
             for a in achados:
                 linhas_msg.append(f"- [{a['severidade'].upper()}] {a['titulo']}")
@@ -1191,6 +1278,7 @@ def rodar_vigilancia_semideuses() -> dict[str, Any]:
             except Exception as e:
                 log.warning("Vigilância Semideus %s falhou: %s", app, e)
                 resultados[app] = {"status": "erro", "erro": str(e)[:120]}
+        db.kv_set("semideuses_ultima_vigilia", {"quando": time.time(), "resultados": resultados})
         return {"ok": True, "resultados": resultados}
     finally:
         _vigia_lock.release()
@@ -1350,11 +1438,23 @@ def detalhe_semideus(app: str) -> dict[str, Any]:
     saude = inspecionar_saude_app(app)
     lista = listar_semideuses()
     item = next((s for s in lista if s["app"] == app), None)
-    dels = [d for d in atlas.listar_delegacoes(limit=20, origem="semideus") if d.get("app") == app]
+    dels = [d for d in atlas.listar_delegacoes(limit=25, origem="semideus") if d.get("app") == app]
+    acoes = db.query(
+        "SELECT acao_id, tipo, alvo, severidade, detalhe, acao_tomada, delegacao_id, status, atualizado_em "
+        "FROM panteao_acoes WHERE agente = 'semideus' AND app = ? ORDER BY atualizado_em DESC LIMIT 25",
+        (app,),
+    )
+    vig = db.kv_get("semideuses_ultima_vigilia") or {}
     return {
         "semideus": item,
         "saude": saude,
+        "acoes": acoes,
         "delegacoes": dels,
+        "vigilancia": {
+            "worker_ativo": bool(_worker is not None and _worker.is_alive()),
+            "intervalo_s": INTERVALO_VIGIA,
+            "ultima_rodada": vig.get("quando"),
+        },
         "historico": historico_chat(app, limit=40),
         "milagres": listar_milagres(app=app, limit=25),
         "ao_vivo": panteao.fila_ao_vivo(CATEGORIA),
@@ -1406,79 +1506,116 @@ async function req(path,opt={{}}){{
  if(!r.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));
  return d;
 }}
-async function carregar(){{
+async function carregar(silent){{
  const root=document.getElementById("root");
+ const prevMsg=(document.getElementById("msg")||{{}}).value||"";
+ const tinhaFoco=document.activeElement&&document.activeElement.id==="msg";
  try{{
   const d=await req("");
   const s=d.semideus||{{}};const hist=d.historico||[];const mils=d.milagres||[];const av=d.ao_vivo||{{}};
-  const sd=d.saude||s.saude||{{}};const ach=sd.achados||[];const dels=d.delegacoes||[];
-  const m=s.metricas||{{}};
+  const sd=d.saude||s.saude||{{}};const ach=sd.achados||[];const dels=d.delegacoes||[];const acs=d.acoes||[];
+  const vig=d.vigilancia||{{}};const m=s.metricas||{{}};
   const corSt={{enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"}};
+  const corAc={{autocura:"var(--ok)",tratado:"var(--ok)",delegado:"var(--accent)",erro:"var(--bad)"}};
   const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
   const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
+  const delsPend=dels.filter(x=>x.status==="pendente"||x.status==="em_andamento");
   root.innerHTML=`<div class="card" style="border-top:4px solid ${{esc(s.cor||'var(--accent)')}}">
    <div class="row" style="justify-content:space-between">
     <div>
-     <h2 style="margin:0">${{s.icone||"⚔️"}} ${{esc(s.nome||"Semideus")}} <span class="chip">${{esc(s.app||"")}}</span> <span class="chip" style="color:${{corSaude}}">Saúde: ${{esc(sd.status||"ok")}}${{ach.length?" ("+ach.length+" erro(s))":""}}</span></h2>
+     <h2 style="margin:0">${{s.icone||"⚔️"}} ${{esc(s.nome||"Semideus")}} <span class="chip">${{esc(s.app||"")}}</span> <span class="chip" style="color:${{corSaude}}">Saúde: ${{esc(sd.status||"ok")}}${{ach.length?" ("+ach.length+" erro(s))":""}}</span> <span class="chip" style="color:${{vig.worker_ativo?"var(--ok)":"var(--warn)"}}">🤖 Vigília 24/7: ${{vig.worker_ativo?"ativa":"parada"}}${{vig.ultima_rodada?" · há "+ago(vig.ultima_rodada):""}}</span></h2>
      <div class="muted small">${{esc(s.epiteto||"")}} · ${{esc(s.dominio||"")}}</div>
-     <div class="small muted" style="margin-top:4px">Épico: <a href="https://feelipflose.atlassian.net/browse/${{esc(s.jira_epic||"")}}" target="_blank" rel="noopener"><b>${{esc(s.jira_epic||"-")}}</b></a> · Testes: <code>${{esc(s.testes||"-")}}</code> · ✨ ${{m.milagres_total??0}} milagres · 🔧 Autocura: ${{m.autocura_pct==null?"-":m.autocura_pct+"%"}} · 📋 N2: ${{m.delegacoes_n2??0}}</div>
+     <div class="small muted" style="margin-top:4px">Épico: <a href="https://feelipflose.atlassian.net/browse/${{esc(s.jira_epic||"")}}" target="_blank" rel="noopener"><b>${{esc(s.jira_epic||"-")}}</b></a> · ✨ ${{m.milagres_total??0}} milagres · 🔧 Autocura: ${{m.autocura_pct==null?"-":m.autocura_pct+"%"}} · 📋 N2 pendentes: ${{delsPend.length}}/${{dels.length}}</div>
     </div>
     <div class="row">
-     <button class="primary" onclick="diagnosticar()">🩺 Diagnosticar &amp; Tratar</button>
+     <button id="diagBtn" class="primary" onclick="diagnosticar()">🩺 Diagnosticar &amp; Tratar agora</button>
      <a href="http://127.0.0.1:3050/#panteao" target="_blank" rel="noopener"><button>⚡ Panteão</button></a>
      <button onclick="carregar()">↻ Atualizar</button>
      <button class="danger" onclick="limparChat()">🗑 Limpar chat</button>
     </div>
    </div>
    ${{ach.length?`<div style="margin-top:8px;padding:8px 10px;border:1px solid ${{corSaude}};border-radius:8px;background:var(--bg)">
-    <div class="small" style="font-weight:600;color:${{corSaude}}">⚠️ Erros detectados ao vivo (${{ach.length}}):</div>
+    <div class="row" style="justify-content:space-between;margin-bottom:4px">
+     <div class="small" style="font-weight:600;color:${{corSaude}}">⚠️ Erros detectados ao vivo (${{ach.length}}):</div>
+     <div class="small muted">${{mils.length?`✨ ${{mils.length}} card(s) na Esteira · `:""}}${{delsPend.length?`📋 ${{delsPend.length}} delegação(ões) abertas no N2`:""}}</div>
+    </div>
     ${{ach.map(a=>`<div class="small" style="margin-top:4px"><b>[${{esc(a.severidade)}}] ${{esc(a.titulo)}}</b> — <span class="muted">${{esc(a.detalhe)}}</span></div>`).join("")}}
-   </div>`:""}}
+   </div>`:`<div style="margin-top:8px;padding:6px 10px;border:1px solid var(--ok);border-radius:8px;background:var(--bg)" class="small">✅ Nenhum erro crítico ativo detectado na vigília autônoma.</div>`}}
    <details style="margin-top:8px"><summary class="muted small" style="cursor:pointer">📜 Mitologia, filiação &amp; cena na animação</summary>
     <div class="small muted" style="margin-top:4px"><b>Filiação:</b> ${{esc(s.filiacao||"-")}}<br>${{esc(s.historia||"")}}<br><b>Cena (animação):</b> ${{esc(s.visual_animacao||"")}}</div>
    </details>
-   ${{(s.exemplos_prece||[]).length?`<div class="row" style="margin-top:8px"><span class="muted small">Ideias rápidas:</span>${{s.exemplos_prece.map(ex=>`<button class="small" onclick="document.getElementById('msg').value=${{esc(JSON.stringify(ex))}};document.getElementById('msg').focus()">${{esc(ex.slice(0,66))}}${{ex.length>66?"…":""}}</button>`).join("")}}</div>`:""}}
+   ${{(s.exemplos_prece||[]).length?`<div class="row" style="margin-top:8px"><span class="muted small">Perguntas / ideias rápidas:</span><button class="small" onclick="enviarRapido('Quais erros estão acontecendo agora e o que você já fez?')">🩺 Ver erros &amp; ações</button>${{s.exemplos_prece.map(ex=>`<button class="small" onclick="document.getElementById('msg').value=${{esc(JSON.stringify(ex))}};document.getElementById('msg').focus()">${{esc(ex.slice(0,58))}}${{ex.length>58?"…":""}}</button>`).join("")}}</div>`:""}}
    ${{av.status&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:var(--accent)">⚡ ${{esc(av.mensagem)}}</div>`:""}}
    <div id="chatBox">
-    ${{hist.length?hist.map((item,idx)=>{{const eu=item.papel==="user";const r=item.rascunho;return `<div style="align-self:${{eu?"flex-end":"flex-start"}};max-width:92%;background:var(--card);border:1px solid ${{eu?"var(--accent)":"var(--line)"}};border-radius:10px;padding:8px 10px">
-     <div class="small muted" style="margin-bottom:4px"><b>${{eu?"👤 Felipe":(s.icone||"⚔️")+" "+esc(s.nome||"Semideus")}}</b> · ${{ago(item.criado_em)}}${{item.modelo?` · <span class="chip">${{esc(item.modelo)}}</span>`:""}}</div>
+    ${{hist.length?hist.map((item,idx)=>{{const eu=item.papel==="user";const r=item.rascunho;const ehUlt=(idx===hist.length-1);return `<div style="align-self:${{eu?"flex-end":"flex-start"}};max-width:92%;background:var(--card);border:1px solid ${{eu?"var(--accent)":"var(--line)"}};border-radius:10px;padding:8px 10px">
+     <div class="small muted" style="margin-bottom:4px"><b>${{eu?"👤 Felipe":(s.icone||"⚔️")+" "+esc(s.nome||"Semideus")}}</b> · há ${{ago(item.criado_em)}}${{item.repeticoes?` · <span class="chip">${{item.repeticoes}}x vigílias</span>`:""}}${{item.modelo?` · <span class="chip">${{esc(item.modelo)}}</span>`:""}}</div>
      <div style="white-space:pre-wrap">${{esc(item.conteudo)}}</div>
-     ${{r?`<div style="margin-top:8px;padding:8px;border:1px dashed var(--accent);border-radius:8px;background:var(--bg)">
-      <div class="row" style="justify-content:space-between"><b>📜 Rascunho de Milagre (Card SDD)</b>
-      <span class="chip" style="color:${{corNota(r.nota_odisseu||0)}}">🧭 Odisseu: ${{r.nota_odisseu??0}}/100 ${{r.pronto_odisseu?"✓ pronto":"⚠ ajustar"}}</span></div>
+     ${{r?`<details ${{ehUlt?"open":""}} style="margin-top:8px;padding:8px;border:1px dashed var(--accent);border-radius:8px;background:var(--bg)"><summary style="cursor:pointer;font-weight:600">📜 Rascunho de Milagre: ${{esc(r.titulo)}} <span class="chip" style="color:${{corNota(r.nota_odisseu||0)}}">🧭 Odisseu: ${{r.nota_odisseu??0}}/100</span></summary>
       ${{(r.problemas||[]).length?`<div class="small" style="color:var(--warn);margin:4px 0">Avisos: ${{r.problemas.map(esc).join(" · ")}}</div>`:""}}
       <div style="margin-top:6px"><label class="small muted">Título</label><input id="tit_${{idx}}" style="width:100%;margin-top:2px" value="${{esc(r.titulo)}}"></div>
-      <div style="margin-top:6px"><label class="small muted">Descrição SDD</label><textarea id="desc_${{idx}}" rows="9" style="width:100%;margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:12px">${{esc(r.descricao)}}</textarea></div>
+      <div style="margin-top:6px"><label class="small muted">Descrição SDD</label><textarea id="desc_${{idx}}" rows="7" style="width:100%;margin-top:2px;font-family:ui-monospace,Menlo,monospace;font-size:12px">${{esc(r.descricao)}}</textarea></div>
       <div class="row" style="margin-top:8px"><button class="primary" onclick="pedirMilagre(${{idx}})">✨ Pedir Milagre (Criar Card no Jira)</button></div>
-     </div>`:""}}
-    </div>`}}).join(""):`<div class="muted small">Conte sua ideia abaixo — mesmo vaga — que ${{esc(s.nome||"o Semideus")}} transforma em um card SDD pronto para o 🧭 Odisseu e a Esteira SDLC.</div>`}}
+     </details>`:""}}
+    </div>`}}).join(""):`<div class="muted small">Converse abaixo sobre erros, melhorias ou ideias — ${{esc(s.nome||"o Semideus")}} diagnostica na hora ou monta o card SDD para a Esteira.</div>`}}
    </div>
    <div class="row" style="margin-top:10px;align-items:flex-end">
-    <textarea id="msg" rows="2" style="flex:1;min-width:240px" placeholder="Descreva o que você quer melhorar aqui… (Ctrl+Enter para enviar)" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){{event.preventDefault();enviarChat()}}"></textarea>
-    <button id="sendBtn" class="primary" onclick="enviarChat()">Enviar prece →</button>
+    <textarea id="msg" rows="2" style="flex:1;min-width:240px" placeholder="Converse com ${{esc(s.nome||'o Semideus')}}… (Enter envia · Shift+Enter quebra linha)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){{event.preventDefault();enviarChat()}}"></textarea>
+    <button id="sendBtn" class="primary" type="button" onclick="enviarChat()">Enviar →</button>
    </div>
    <div id="st" class="small muted" style="margin-top:4px"></div>
   </div>
   <div class="card">
-   <h3 style="margin:0 0 8px">✨ Milagres Pedidos (${{mils.length}}) <span class="muted small">sincronizado com a Esteira SDLC</span></h3>
+   <h3 style="margin:0 0 8px">🔧 Trabalho Autônomo — Últimas Ações de ${{esc(s.nome||"Semideus")}} (${{acs.length}}) <span class="muted small">vigília automática a cada ${{Math.round((vig.intervalo_s||900)/60)}} min</span></h3>
+   <table><tr><th>Quando</th><th>Tipo</th><th>Status</th><th>O que o agente fez</th></tr>
+   ${{acs.slice(0,12).map(a=>`<tr><td class="small">há ${{ago(a.atualizado_em)}}</td><td class="small"><code>${{esc(a.tipo)}}</code></td><td><span class="chip" style="color:${{corAc[a.status]||"var(--muted)"}}">${{esc(a.status)}}</span></td><td class="small">${{esc(a.acao_tomada||a.detalhe||"-")}}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nenhuma ação autônoma registrada ainda (app saudável ou aguardando primeira ronda).</td></tr>'}}
+   </table>
+  </div>
+  <div class="card">
+   <h3 style="margin:0 0 8px">📋 Delegações ao Conselho N2 (${{dels.length}}) <span class="muted small">rotina autônoma 08:00 (launchd) ou botão Chamar N2 no Gateway</span></h3>
+   <table><tr><th>Prioridade</th><th>Status</th><th>Tarefa</th><th>Ação pedida / Resolução N2</th><th>Quando</th></tr>
+   ${{dels.slice(0,12).map(x=>`<tr><td><span class="chip">${{esc(x.prioridade)}}</span></td><td><span class="chip" style="color:${{x.status==="concluida"?"var(--ok)":"var(--warn)"}}">${{esc(x.status)}}</span></td><td class="small"><b>${{esc(x.titulo)}}</b></td><td class="small">${{esc(x.acao_pedida)}}${{x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>N2:</b> ${{esc(x.resolucao)}}</div>`:""}}</td><td class="small">há ${{ago(x.atualizado_em)}}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhuma delegação N2 aberta para esta app.</td></tr>'}}
+   </table>
+  </div>
+  <div class="card">
+   <h3 style="margin:0 0 8px">✨ Milagres Pedidos na Esteira SDLC (${{mils.length}})</h3>
    <table><tr><th>Card</th><th>Título</th><th>Odisseu</th><th>Status</th><th>Atualizado</th></tr>
-   ${{mils.map(x=>`<tr><td><a href="${{esc(x.url_jira)}}" target="_blank" rel="noopener"><b>${{esc(x.card_key)}}</b></a></td><td class="small">${{esc(x.titulo)}}</td><td><span class="chip" style="color:${{corNota(x.nota_odisseu||0)}}">${{x.nota_odisseu??0}}/100</span></td><td><span class="chip" style="color:${{corSt[x.status]||"var(--muted)"}}">${{esc(x.status)}}</span></td><td class="small">${{ago(x.atualizado_em)}}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhum milagre criado ainda.</td></tr>'}}
+   ${{mils.map(x=>`<tr><td><a href="${{esc(x.url_jira)}}" target="_blank" rel="noopener"><b>${{esc(x.card_key)}}</b></a></td><td class="small">${{esc(x.titulo)}}</td><td><span class="chip" style="color:${{corNota(x.nota_odisseu||0)}}">${{x.nota_odisseu??0}}/100</span></td><td><span class="chip" style="color:${{corSt[x.status]||"var(--muted)"}}">${{esc(x.status)}}</span></td><td class="small">há ${{ago(x.atualizado_em)}}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhum milagre criado ainda.</td></tr>'}}
    </table>
   </div>`;
-  const box=document.getElementById("chatBox");if(box)box.scrollTop=box.scrollHeight;
+  const inp=document.getElementById("msg");
+  if(inp&&prevMsg&&!window._enviando){{inp.value=prevMsg;if(tinhaFoco)inp.focus()}}
+  const box=document.getElementById("chatBox");if(box&&!silent)box.scrollTop=box.scrollHeight;
  }}catch(e){{
-  root.innerHTML=`<div class="card"><h3 style="margin:0 0 6px">⚠️ Não foi possível conectar ao Semideus</h3><p class="small" style="color:var(--bad)">${{esc(e.message)}}</p><button onclick="carregar()">Tentar novamente</button></div>`;
+  if(!silent)root.innerHTML=`<div class="card"><h3 style="margin:0 0 6px">⚠️ Não foi possível conectar ao Semideus</h3><p class="small" style="color:var(--bad)">${{esc(e.message)}}</p><button onclick="carregar()">Tentar novamente</button></div>`;
  }}
 }}
+function enviarRapido(txt){{const inp=document.getElementById("msg");if(inp){{inp.value=txt;enviarChat()}}}}
 async function enviarChat(){{
- const inp=document.getElementById("msg"),btn=document.getElementById("sendBtn"),st=document.getElementById("st");
- const txt=(inp&&inp.value||"").trim();if(!txt){{toast("Escreva sua ideia primeiro.");return}}
- btn.disabled=true;inp.disabled=true;st.textContent="⚡ Consultando LLM local pela fila de IA do Gateway (prioridade P1)…";
+ if(window._enviando)return;
+ const inp=document.getElementById("msg"),btn=document.getElementById("sendBtn"),st=document.getElementById("st"),box=document.getElementById("chatBox");
+ const txt=(inp&&inp.value||"").trim();if(!txt){{toast("Escreva sua mensagem primeiro.");return}}
+ window._enviando=true;
+ if(btn)btn.disabled=true;if(inp){{inp.disabled=true;inp.value=""}}
+ if(box){{
+  const bolha=document.createElement("div");
+  bolha.style.cssText="align-self:flex-end;max-width:92%;background:var(--card);border:1px solid var(--accent);border-radius:10px;padding:8px 10px";
+  bolha.innerHTML=`<div class="small muted" style="margin-bottom:4px"><b>👤 Felipe</b> · agora</div><div style="white-space:pre-wrap">${{esc(txt)}}</div>`;
+  box.appendChild(bolha);box.scrollTop=box.scrollHeight;
+ }}
+ let seg=0;const t0=setInterval(()=>{{seg++;if(st)st.textContent="⚡ Processando sua mensagem… ("+seg+"s)"}},1000);
+ if(st)st.textContent="⚡ Enviando para o Semideus…";
  try{{
   const r=await req("/chat",{{method:"POST",body:JSON.stringify({{mensagem:txt}})}});
   toast(r.ok?(r.rascunho?"Rascunho de card pronto!":"Resposta recebida"):"Erro: "+(r.error||"falhou"));
-  await carregar();
- }}catch(e){{toast("Erro: "+e.message);btn.disabled=false;inp.disabled=false;st.textContent="Erro: "+e.message}}
+  await carregar(false);
+ }}catch(e){{
+  toast("Erro: "+e.message);
+  if(st)st.textContent="Erro: "+e.message;
+ }}finally{{
+  clearInterval(t0);window._enviando=false;
+  const i2=document.getElementById("msg"),b2=document.getElementById("sendBtn");
+  if(b2)b2.disabled=false;if(i2){{i2.disabled=false;i2.focus()}}
+ }}
 }}
 async function pedirMilagre(idx){{
  const tit=(document.getElementById("tit_"+idx)?.value||"").trim();
@@ -1488,22 +1625,31 @@ async function pedirMilagre(idx){{
  try{{
   const r=await req("/milagre",{{method:"POST",body:JSON.stringify({{titulo:tit,descricao:desc}})}});
   toast("✨ Milagre criado: "+r.card_key+" (Odisseu "+r.nota_odisseu+"/100)");
-  await carregar();
+  await carregar(false);
  }}catch(e){{toast("Falhou: "+e.message)}}
 }}
 async function diagnosticar(){{
- const st=document.getElementById("st");if(st)st.textContent="🩺 Inspecionando erros, aplicando autocura segura e delegando ao N2 se necessário…";
+ if(window._enviando)return;
+ window._enviando=true;
+ const st=document.getElementById("st"),dbtn=document.getElementById("diagBtn");
+ if(dbtn)dbtn.disabled=true;
+ if(st)st.textContent="🩺 Inspecionando erros, aplicando autocura segura e delegando ao N2 se necessário…";
  try{{
   const r=await req("/diagnosticar",{{method:"POST"}});
   toast("🩺 Diagnóstico: "+r.status+" ("+(r.acoes||[]).length+" ações, "+(r.delegacoes||[]).length+" delegações N2)");
-  await carregar();
+  await carregar(false);
  }}catch(e){{toast("Diagnóstico falhou: "+e.message);if(st)st.textContent="Erro: "+e.message}}
+ finally{{window._enviando=false;const d2=document.getElementById("diagBtn");if(d2)d2.disabled=false}}
 }}
 async function limparChat(){{
  if(!confirm("Apagar o histórico deste chat?"))return;
- try{{await req("/limpar-chat",{{method:"POST"}});toast("Chat limpo");await carregar()}}catch(e){{toast("Erro: "+e.message)}}
+ try{{await req("/limpar-chat",{{method:"POST"}});toast("Chat limpo");await carregar(false)}}catch(e){{toast("Erro: "+e.message)}}
 }}
-carregar();
+carregar(false);
+setInterval(()=>{{
+ const inp=document.getElementById("msg");
+ if(!document.hidden&&!window._enviando&&!(inp&&inp.value.trim()))carregar(true);
+}},10000);
 </script>
 </body>
 </html>"""

@@ -399,3 +399,47 @@ def test_semideus_tenta_corrigir_sozinho_sem_delegar_e_so_delega_se_falhar(tmp_p
     assert r3["delegacoes"] == []
     assert len(r3["cards_criados"]) == 1 and r3["cards_criados"][0]["card_key"] == "KAN-777"
     assert len(atlas.listar_delegacoes(origem="semideus")) == 1  # só a reincidência do Caso 2!
+
+
+def test_semideus_chat_multimensagem_dedup_e_trabalho_autonomo(tmp_path):
+    repo = tmp_path / "inv_chat"
+    repo.mkdir()
+    manifest = {"name": "investigador", "description": "Inv", "owner": "felipe", "jira_epic": "KAN-24", "sdlc": {"pasta": str(repo), "testes": "pytest -q"}}
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', ?, 'active', 0, 0)",
+        (json.dumps(manifest),),
+    )
+
+    # 1. Deduplicação: 3 relatórios automáticos idênticos seguidos colapsam em 1 só no historico_chat()
+    for i in range(3):
+        db.execute(
+            "INSERT INTO semideuses_chat(app, semideus, papel, conteudo, criado_em) VALUES('investigador', 'Perseu', 'assistant', '🩺 Relatório repetido', ?)",
+            (time.time() + i,),
+        )
+    h0 = semideuses.historico_chat("investigador")
+    assert len(h0) == 1 and h0[0].get("repeticoes") == 3
+
+    # 2. Chat multi-mensagem: 2 envios seguidos funcionam sem travar (atalho de erros + conversa LLM)
+    r1 = semideuses.conversar("investigador", "Quais erros estão acontecendo agora?")
+    assert r1["ok"] is True and "Relatório ao vivo" in r1["resposta"]
+
+    r2 = semideuses.conversar(
+        "investigador",
+        "Quero um botão de exportar relatório",
+        pedir=lambda *a, **kw: {"ok": True, "model": "qwen2.5-coder:7b", "task_id": "t2", "response": '{"resposta":"Boa ideia! Em qual formato?","pronto_para_card":false}'},
+    )
+    assert r2["ok"] is True and "Boa ideia" in r2["resposta"]
+    assert len([m for m in semideuses.historico_chat("investigador") if m["papel"] == "user"]) == 2
+
+    # 3. detalhe_semideus traz acoes + vigilancia e HTML da página tem blocos autônomos e finally no envio
+    det = semideuses.detalhe_semideus("investigador")
+    assert "acoes" in det and "vigilancia" in det and "delegacoes" in det
+    pag = semideuses.renderizar_pagina_semideus("investigador")
+    assert "Trabalho Autônomo" in pag
+    assert "Delegações ao Conselho N2" in pag
+    assert "finally{" in pag
+
+    # 4. Panteão retorna feed_autonomo unificado
+    from gateway import panteao
+    pan = panteao.estado_completo_panteao()
+    assert "feed_autonomo" in pan
