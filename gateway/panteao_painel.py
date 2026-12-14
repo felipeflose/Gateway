@@ -1,11 +1,11 @@
-"""Rotas FastAPI unificadas do Panteão (7 Guardiões N1 + 7 Parceiros N2)."""
+"""Rotas FastAPI unificadas do Panteão (11 Guardiões N1 + 11 Parceiros N2) + Arquitetura + N2 Offline."""
 from __future__ import annotations
 
 import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from . import argos, atlas, auth, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
+from . import argos, arquimedes, atlas, auth, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
 
 router = APIRouter()
 
@@ -20,6 +20,7 @@ _MODULOS = {
     "argos": argos,
     "mnemosine": mnemosine,
     "nemesis": nemesis,
+    "arquimedes": arquimedes,
 }
 
 
@@ -38,6 +39,26 @@ def panteao_publico():
 @router.get("/v1/admin/panteao")
 def panteao_admin(_: str = Depends(auth.require_admin)):
     return panteao.estado_completo_panteao()
+
+
+@router.get("/v1/arquitetura")
+def arquitetura_publico():
+    return arquimedes.mapa_arquitetura()
+
+
+@router.get("/v1/admin/arquitetura")
+def arquitetura_admin(_: str = Depends(auth.require_admin)):
+    return arquimedes.mapa_arquitetura()
+
+
+@router.get("/v1/panteao/n2-status")
+def n2_status_publico():
+    return arquimedes.status_n2_offline()
+
+
+@router.post("/v1/admin/panteao/chamar-n2")
+def chamar_n2_admin(forcar: bool = Query(default=False), _: str = Depends(auth.require_admin)):
+    return arquimedes.chamar_n2_agora(forcar=forcar)
 
 
 @router.get("/v1/panteao/{agente}")

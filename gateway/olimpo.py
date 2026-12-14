@@ -17,6 +17,7 @@ from typing import Any
 
 from . import (
     argos,
+    arquimedes,
     arsenal,
     atlas,
     audit,
@@ -50,6 +51,7 @@ _GUARDIOES_MOD = {
     "argos": argos,
     "mnemosine": mnemosine,
     "nemesis": nemesis,
+    "arquimedes": arquimedes,
 }
 
 _ALIASES_APPS = {
@@ -76,8 +78,9 @@ def resumo_executivo() -> dict[str, Any]:
     fila = cerb.get("fila") or {}
     slos_fila = cerb.get("slos") or []
 
+    n2_off = pan.get("n2_offline") or {}
     linhas = [
-        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 10)} guardiões ativos)",
+        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 11)} guardiões ativos)",
         f"🧠 **Memória & Fila de IA:** RAM livre {mem.get('livre_gb', 0):.1f}/{mem.get('total_gb', 16):.0f} GB · Swap {mem.get('swap_gb', 0):.1f} GB · Fila: {'1 rodando (' + str((fila.get('ativa') or {}).get('model', '')) + ')' if fila.get('ativa') else 'livre'} · {fila.get('na_fila', 0)} esperando",
     ]
     tit = armas.get("titular")
@@ -104,7 +107,10 @@ def resumo_executivo() -> dict[str, Any]:
     else:
         linhas.append("⚔️ **Semideuses:** todos os projetos sem alertas críticos recentes.")
 
-    linhas.append(f"📋 **Delegações N2 pendentes:** {len(dels_pend)} (rotina diária 08:00)")
+    linhas.append(
+        f"📋 **Delegações N2 pendentes:** {len(dels_pend)} "
+        f"(launchd 08:00 {'ativo ✅' if n2_off.get('launchd_carregado') else 'pendente ⚠️'})"
+    )
 
     return {
         "timestamp": time.time(),
@@ -172,7 +178,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
             return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
 
-    # 3. Comandos diretos para os 10 Guardiões
+    # 3. Comandos diretos para os 11 Guardiões
     regras_guardioes = (
         ("cerbero", ("cérbero", "cerbero", "memória", "memoria", "ram", "swap", "zumbi", "fila de ia", "destravar fila", "liberar ram")),
         ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular")),
@@ -184,6 +190,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         ("argos", ("argos", "apps paradas", "status das apps", "checar apps", "pulso das apps")),
         ("mnemosine", ("mnemosine", "catálogo", "catalogo", "openmetadata", "sincronizar", "metadados")),
         ("nemesis", ("nêmesis", "nemesis", "auditoria", "expurgar", "acessos negados")),
+        ("arquimedes", ("arquimedes", "euclides", "arquitetura", "pilares", "validar arquitetura", "nota da arquitetura")),
     )
     for gid, palavras in regras_guardioes:
         if any(p in low for p in palavras):
@@ -211,7 +218,8 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- hermes (WhatsApp outbox, webhooks)\n"
         "- argos (disponibilidade e pulso das apps)\n"
         "- mnemosine (catálogo OpenMetadata, FKs)\n"
-        "- nemesis (auditoria, erros 24h, retenção)\n\n"
+        "- nemesis (auditoria, erros 24h, retenção)\n"
+        "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n\n"
         "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
         "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
         "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"

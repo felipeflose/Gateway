@@ -58,8 +58,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["olimpo","semideuses","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["olimpo","semideuses","arquimedes","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -77,7 +77,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
@@ -434,15 +434,17 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
     </div></div>`;
   }catch(e){}
  }
- v.innerHTML=`<div class="card" style="margin-bottom:12px">
-  <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">⚡ Panteão do Gateway — 10 Guardiões N1 ↔ 10 Parceiros N2</h3>
-   <div class="muted small">Cada item do menu tem seu Guardião ao lado · LLMs são Armas calibradas pelo 🔥 Prometeu · rotina N2 diária 08:00 · ao vivo</div></div>
-   <div class="row" style="margin-top:0">
-    <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??7} ativos</span>
-    <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
-    <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
-    <span class="chip">N2 resolvido: ${rg.solucao_n2_global_pct==null?"-":rg.solucao_n2_global_pct+"%"}</span>
+  v.innerHTML=`<div class="card" style="margin-bottom:12px">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">⚡ Panteão do Gateway — 11 Guardiões N1 ↔ 11 Parceiros N2</h3>
+    <div class="muted small">Cada item do menu tem seu Guardião ao lado · LLMs são Armas calibradas pelo 🔥 Prometeu · N2 autônomo offline (launchd 08:00) · ao vivo</div></div>
+    <div class="row" style="margin-top:0">
+     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??11} ativos</span>
+     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
+     <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct==null?"-":rg.score_arquitetura_pct+"%"}</span>
+     <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
+     <span class="chip">N2 resolvido: ${rg.solucao_n2_global_pct==null?"-":rg.solucao_n2_global_pct+"%"}</span>
+     <button class="primary small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 offline agora (mesmo runner headless do launchd 08:00)?')">⚡ Chamar N2 agora</button>
    </div>
   </div>
  </div>
@@ -549,17 +551,19 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
  v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">👑 Olimpo — Agente Master Orquestrador <span class="chip">OpenBot + Painel</span></h3>
-   <div class="muted small">Vê todo o Panteão (10 Guardiões, 5 Semideuses, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
+   <div class="muted small">Vê todo o Panteão (11 Guardiões, 5 Semideuses, Arquitetura, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct??"-"}%</span>
+    <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct??"-"}%</span>
     ${tit?`<span class="chip">${tit.icone} ${esc(tit.nome)} (${esc(tit.modelo)})</span>`:""}
+    <button class="primary small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 offline agora?')">⚡ Chamar N2</button>
     <button class="small" onclick="render()">↻ Atualizar</button>
     <button class="small danger" onclick="act('Limpar chat do Olimpo',()=>post('/v1/admin/olimpo/limpar-chat'),'Limpar histórico do Olimpo?')">🗑 Limpar</button>
    </div>
   </div>
   <pre style="margin:10px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif">${esc(st.resumo_texto||"")}</pre>
   <div class="row" style="margin-top:8px"><span class="muted small">Comandos rápidos:</span>
-   ${["O que está acontecendo agora?","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
+   ${["O que está acontecendo agora?","Validar arquitetura","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
   </div>
   <div id="olimpoChat" style="margin-top:10px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px">
    ${hist.length?hist.map(m=>{const eu=m.papel==="user";return `<div style="align-self:${eu?"flex-end":"flex-start"};max-width:92%;background:var(--card);border:1px solid ${eu?"var(--accent)":"#eab308"};border-radius:10px;padding:8px 10px">
@@ -581,9 +585,117 @@ async hestia(v){await renderGuardiao(v,"hestia")},
 async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
+async arquimedes(v){await renderGuardiao(v,"arquimedes")},
+async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.pilares||[];const conns=d.conexoes||[];const n2=d.n2_offline||{};
+ const corScore=s=>s>=80?"#22c55e":s>=50?"#f59e0b":"#ef4444";
+ const corCss=s=>s>=80?"var(--ok)":s>=50?"var(--warn)":"var(--bad)";
+ const pos={
+  comando_olimpo:{x:30,y:24,w:280,h:96,cx:170,cy:72},
+  semideuses_apps:{x:350,y:24,w:280,h:96,cx:490,cy:72},
+  mensageria_apps:{x:670,y:24,w:280,h:96,cx:810,cy:72},
+  defesa_auditoria:{x:30,y:172,w:280,h:96,cx:170,cy:220},
+  esteira_jira:{x:350,y:172,w:280,h:96,cx:490,cy:220},
+  fila_ia_arsenal:{x:670,y:172,w:280,h:96,cx:810,cy:220},
+  dados_catalogo:{x:170,y:322,w:295,h:96,cx:317,cy:370},
+  conselho_n2:{x:515,y:322,w:295,h:96,cx:662,cy:370}
+ };
+ const mapaP=Object.fromEntries(pilares.map(p=>[p.id,p]));
+ const pior=[...pilares].sort((a,b)=>a.score_pct-b.score_pct)[0];
+ const selId=(window._arqSel&&mapaP[window._arqSel])?window._arqSel:(pior?pior.id:(pilares[0]||{}).id);
+ const sel=mapaP[selId]||pilares[0];
+ const linhasSvg=conns.map(c=>{const a=pos[c.de],b=pos[c.para];if(!a||!b)return"";
+  const mx=(a.cx+b.cx)/2,my=(a.cy+b.cy)/2;
+  return `<line x1="${a.cx}" y1="${a.cy}" x2="${b.cx}" y2="${b.cy}" stroke="#475569" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arqArr)"/>`+
+   `<rect x="${mx-68}" y="${my-9}" width="136" height="17" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1"/>`+
+   `<text x="${mx}" y="${my+3}" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-family="-apple-system,sans-serif">${esc(c.rotulo)}</text>`;
+ }).join("");
+ const nosSvg=pilares.map(p=>{const g=pos[p.id];if(!g)return"";const cor=corScore(p.score_pct);const ativo=p.id===selId;
+  const tit=(p.nome||"").length>29?(p.nome.slice(0,28)+"…"):p.nome;const bw=Math.max(4,Math.round((g.w-24)*(p.score_pct/100)));
+  return `<g style="cursor:pointer" onclick="window._arqSel='${esc(p.id)}';render(true)">`+
+   `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="12" fill="${ativo?"#1e293b":"#111827"}" stroke="${ativo?"#38bdf8":cor}" stroke-width="${ativo?3:2}"/>`+
+   `<text x="${g.x+12}" y="${g.y+24}" fill="#f8fafc" font-size="13" font-weight="700" font-family="-apple-system,sans-serif">${p.icone} ${esc(tit)}</text>`+
+   `<text x="${g.x+12}" y="${g.y+42}" fill="#94a3b8" font-size="11" font-family="-apple-system,sans-serif">${esc(p.camada)} · ${p.ok_count}/${p.total_checks} checks ok</text>`+
+   `<rect x="${g.x+g.w-64}" y="${g.y+10}" width="54" height="22" rx="11" fill="${cor}" fill-opacity="0.18" stroke="${cor}" stroke-width="1"/>`+
+   `<text x="${g.x+g.w-37}" y="${g.y+25}" text-anchor="middle" fill="${cor}" font-size="12" font-weight="700" font-family="-apple-system,sans-serif">${p.score_pct}%</text>`+
+   `<rect x="${g.x+12}" y="${g.y+56}" width="${g.w-24}" height="7" rx="3.5" fill="#1e293b"/>`+
+   `<rect x="${g.x+12}" y="${g.y+56}" width="${bw}" height="7" rx="3.5" fill="${cor}"/>`+
+   `<text x="${g.x+12}" y="${g.y+82}" fill="#cbd5e1" font-size="10.5" font-family="-apple-system,sans-serif">${esc((p.donos||[]).slice(0,2).join(" · "))}</text>`+
+   `</g>`;
+ }).join("");
+ const ult=n2.ultima_execucao||{};
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #0ea5e9">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🏛️ Arquitetura Viva do Ecossistema <span class="chip" style="color:${corCss(d.score_arquitetura_pct)}">Nota Global: ${d.score_arquitetura_pct}%</span></h3>
+   <div class="muted small">Mapeada e validada ao vivo por 📐 Arquimedes ↔ 🏛️ Euclides — clique em qualquer bloco do desenho para ver o quê é, por quê existe e cada critério que compõe a %.</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:var(--ok)">${d.saudaveis}/${d.total_pilares} verdes</span>
+    ${d.atencao?`<span class="chip" style="color:var(--warn)">${d.atencao} atenção</span>`:""}
+    ${d.criticos?`<span class="chip" style="color:var(--bad)">${d.criticos} críticos</span>`:""}
+    <span class="chip" style="color:${n2.launchd_carregado?"var(--ok)":"var(--warn)"}">N2 Offline: ${n2.rodando_agora?"rodando agora 🔄":n2.launchd_carregado?"launchd 08:00 ✅":"inativo ⚠️"}</span>
+    <button class="primary small" onclick="act('Validar arquitetura (Arquimedes)',()=>post('/v1/admin/panteao/arquimedes/rodar'))">📐 Validar agora</button>
+    <button class="small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 headless agora (mesmo runner do launchd 08:00)?')">⚡ Chamar N2</button>
+    <button class="small" onclick="go('arquimedes')">📐 Arquimedes</button>
+   </div>
+  </div>
+  <div style="margin-top:12px;overflow-x:auto;background:#090d16;border:1px solid var(--line);border-radius:12px;padding:8px">
+   <svg viewBox="0 0 980 442" style="width:100%;min-width:740px;height:auto;display:block">
+    <defs><marker id="arqArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#64748b"/></marker></defs>
+    ${linhasSvg}
+    ${nosSvg}
+   </svg>
+  </div>
+ </div>
+ ${sel?`<div class="card" style="margin-bottom:12px;border-left:4px solid ${corScore(sel.score_pct)}">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">${sel.icone} ${esc(sel.nome)} <span class="chip">${esc(sel.camada)}</span></h3>
+   <div class="muted small">Donos: ${(sel.donos||[]).map(x=>`<span class="chip">${esc(x)}</span>`).join(" ")}</div></div>
+   <div style="font-size:24px;font-weight:700;color:${corCss(sel.score_pct)}">${sel.score_pct}% <span class="muted small">(${sel.ok_count}/${sel.total_checks} critérios)</span></div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+   <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div style="margin-bottom:6px"><b>O que é:</b> <span class="small">${esc(sel.o_que_e)}</span></div>
+    <div style="margin-bottom:6px"><b>Por que existe:</b> <span class="small">${esc(sel.por_que_existe)}</span></div>
+    <div><b>Como se conecta:</b> <span class="small">${esc(sel.como_conecta)}</span></div>
+   </div>
+   <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div class="muted small" style="margin-bottom:6px"><b>Validação objetiva deste elemento (ao vivo):</b></div>
+    ${(sel.checks||[]).map(c=>`<div class="small" style="padding:3px 0;border-bottom:1px solid var(--line)">${c.ok?'<span style="color:var(--ok)">✅</span>':'<span style="color:var(--bad)">❌</span>'} <b>${esc(c.nome)}</b> <span class="muted">— ${esc(c.detalhe||"")}</span></div>`).join("")}
+   </div>
+  </div>
+ </div>`:""}
+ <div class="card" style="margin-bottom:12px">
+  <h3>📊 Todos os 8 Pilares da Arquitetura (explicação + validação %)</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:8px">
+   ${pilares.map(p=>`<div class="card" style="cursor:pointer;border-color:${p.id===selId?"#38bdf8":corScore(p.score_pct)}" onclick="window._arqSel='${esc(p.id)}';render(true)">
+    <div class="row" style="justify-content:space-between;margin-top:0">
+     <b>${p.icone} ${esc(p.nome)}</b>
+     <span class="chip" style="color:${corCss(p.score_pct)};font-weight:700">${p.score_pct}%</span>
+    </div>
+    <div class="muted small" style="margin:4px 0">${esc(p.o_que_e)}</div>
+    <div class="small" style="margin:4px 0;color:#cbd5e1"><b>Por quê:</b> ${esc(p.por_que_existe)}</div>
+    <div style="height:6px;background:var(--bg);border-radius:4px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${p.score_pct}%;background:${corScore(p.score_pct)}"></div></div>
+    <div class="small muted">${(p.checks||[]).map(c=>(c.ok?"✅ ":"❌ ")+esc(c.nome)).join(" · ")}</div>
+   </div>`).join("")}
+  </div>
+ </div>
+ <div class="card">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">⚖️ Conselho N2 Autônomo (disponível mesmo com agy fechado)</h3>
+   <div class="muted small">Mac LaunchAgent <code>com.flose.panteao-n2</code> · agendado às 08:00 diário · executa <code>scripts/rodar_n2.sh</code> com <code>agy --print</code> headless</div></div>
+   <button class="primary small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 offline agora?')">⚡ Chamar N2 agora</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <span class="chip" style="color:${n2.plist_instalado?"var(--ok)":"var(--bad)"}">${n2.plist_instalado?"✅":"❌"} plist instalado</span>
+   <span class="chip" style="color:${n2.launchd_carregado?"var(--ok)":"var(--bad)"}">${n2.launchd_carregado?"✅":"❌"} launchd carregado</span>
+   <span class="chip" style="color:${n2.script_pronto?"var(--ok)":"var(--bad)"}">${n2.script_pronto?"✅":"❌"} rodar_n2.sh pronto</span>
+   <span class="chip" style="color:${n2.agy_disponivel?"var(--ok)":"var(--bad)"}">${n2.agy_disponivel?"✅":"❌"} CLI agy headless</span>
+   <span class="chip">Delegações pendentes: <b>${n2.delegacoes_pendentes??0}</b> · Concluídas: <b>${n2.delegacoes_concluidas??0}</b></span>
+   ${ult.status?`<span class="chip">Última rodada: ${esc(ult.status)} (${esc(ult.fim||ult.inicio||"-")})</span>`:""}
+  </div>
+ </div>`},
 async audit(v){const f=window._af||{};const qs=new URLSearchParams({limit:200,...(f.app?{app_name:f.app}:{}),...(f.module?{module:f.module}:{})});const d=await api("/v1/audit?"+qs);
  v.innerHTML=`<div class="row" style="margin-bottom:10px"><input placeholder="app" value="${esc(f.app||"")}" onchange="window._af={...(window._af||{}),app:this.value};render()">
- <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+ <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
  <span class="muted small">Só metadados — nenhum texto, prompt ou mídia é gravado.</span></div>
  <div class="tbl"><table><tr><th>Quando</th><th>Módulo</th><th>App</th><th>Ação</th><th>Alvo</th><th>Tipo</th><th>Status</th><th>ms</th></tr>
  ${d.events.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.module)}</td><td>${esc(e.app||"")}</td><td>${esc(e.action)}</td><td class="cmd" title="${esc(e.target||"")}">${esc(e.target||"")}</td><td>${esc(e.kind||"")}</td>

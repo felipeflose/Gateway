@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from gateway import argos, arsenal, atlas, db, main, mnemosine, nemesis, olimpo
+from gateway import argos, arquimedes, arsenal, atlas, db, main, mnemosine, nemesis, olimpo
 
 
 def test_arsenal_classifica_armas_por_parametros_e_funcao():
@@ -86,7 +86,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     r_st = cl.get("/v1/olimpo/status")
     assert r_st.status_code == 200
     assert "Panorama ao vivo do Olimpo" in r_st.json()["resumo_texto"]
-    assert len(r_st.json()["agentes"]) == 10
+    assert len(r_st.json()["agentes"]) == 11
 
     r_ar = cl.get("/v1/arsenal")
     assert r_ar.status_code == 200 and len(r_ar.json()["classes"]) >= 8
@@ -106,6 +106,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     html = Path(main.PANEL).read_text(encoding="utf-8")
     pares_menu = [
         '["overview","Visão geral"],["olimpo","👑 Olimpo"]',
+        '["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"]',
         '["apps","Apps"],["argos","👁️ Argos"]',
         '["procs","Processos"],["egide","🛡️ Égide"]',
         '["ai","Fila de IA"],["cerbero","🐺 Cérbero"]',
@@ -121,3 +122,59 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
         assert par in html, f"Par ausente no menu: {par}"
     assert "Arsenal do Olimpo" in html
     assert "async olimpo(v){" in html
+    assert "async arquitetura(v){" in html
+    assert "async arquimedes(v){" in html
+    assert "/v1/admin/panteao/chamar-n2" in html
+    assert "<svg viewBox=" in html
+
+
+def test_arquimedes_valida_8_pilares_delega_euclides_e_rotas_n2(monkeypatch):
+    mapa = arquimedes.mapa_arquitetura()
+    assert mapa["total_pilares"] == 8
+    assert 0.0 <= mapa["score_arquitetura_pct"] <= 100.0
+    assert len(mapa["conexoes"]) >= 7
+    for p in mapa["pilares"]:
+        assert p["o_que_e"] and p["por_que_existe"] and p["como_conecta"]
+        assert len(p["checks"]) >= 4
+        assert 0.0 <= p["score_pct"] <= 100.0
+
+    # Pilar crítico (< 50%) deve gerar delegação para 🏛️ Euclides
+    mapa_crit = {
+        "score_arquitetura_pct": 40.0,
+        "saudaveis": 0,
+        "atencao": 0,
+        "criticos": 1,
+        "total_pilares": 1,
+        "n2_offline": {"plist_instalado": True, "launchd_carregado": True, "script_pronto": True, "agy_disponivel": True},
+        "pilares": [{
+            "id": "dados_catalogo",
+            "nome": "Fundações de Dados",
+            "score_pct": 25.0,
+            "status": "critico",
+            "checks": [{"nome": "PG ativo", "ok": False, "detalhe": "offline"}],
+        }],
+    }
+    rc = arquimedes.rodar_ciclo(mapa_override=mapa_crit)
+    assert rc["ok"] is True
+    assert any(a["tipo"] == "pilar_critico" and a["status"] == "delegado" for a in rc["acoes"])
+    assert len(atlas.listar_delegacoes(origem="arquimedes")) == 1
+
+    # Rotas HTTP: /v1/arquitetura, /v1/panteao/n2-status, POST /v1/admin/panteao/chamar-n2
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/arquitetura").status_code == 200
+    assert cl.get("/v1/arquitetura").json()["total_pilares"] == 8
+    r_n2s = cl.get("/v1/panteao/n2-status")
+    assert r_n2s.status_code == 200 and "launchd_carregado" in r_n2s.json()
+
+    assert cl.post("/v1/admin/panteao/chamar-n2").status_code == 401
+    chamou = []
+    with monkeypatch.context() as mp:
+        mp.setattr(arquimedes.subprocess, "Popen", lambda *a, **kw: chamou.append((a, kw)))
+        r_run = cl.post("/v1/admin/panteao/chamar-n2?forcar=true", headers=hdr)
+    assert r_run.status_code == 200 and r_run.json()["ok"] is True
+    assert len(chamou) == 1
+
+    # Olimpo roteia pedido de arquitetura para 📐 Arquimedes
+    r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "validar arquitetura", "canal": "openbot"})
+    assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "arquimedes"

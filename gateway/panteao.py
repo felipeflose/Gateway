@@ -1,4 +1,4 @@
-"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 7 Guardiões + 7 N2s.
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 11 Guardiões + 11 N2s.
 
 Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
 Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
@@ -226,9 +226,31 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Balança magenta de luz pesando eventos de auditoria em fluxo contínuo; o cristal de Dike brilha quando anomalias são delegadas.",
     },
+    "arquimedes": {
+        "id": "arquimedes",
+        "nome": "Arquimedes",
+        "icone": "📐",
+        "epiteto": "Geômetra e Guardião da Arquitetura Viva",
+        "dominio": "Mapa Arquitetural, Validação % dos 8 Pilares e Conselho N2 Offline",
+        "prioridade": 3,
+        "cor": "#0ea5e9",
+        "menu_item": "arquitetura",
+        "n2_id": "euclides",
+        "n2_nome": "Euclides",
+        "n2_icone": "🏛️",
+        "n2_epiteto": "Autor dos Elementos e Axiomas Estruturais",
+        "relacao_n2": "Arquimedes mede ao vivo cada pilar e engrenagem do ecossistema com alavancas e testes reais; quando um axioma estrutural se rompe (<50%), recorre a Euclides para reconstruir os fundamentos.",
+        "historia": (
+            "Maior matemático e engenheiro da Antiguidade, Arquimedes de Siracusa unia teoria geométrica à "
+            "prática concreta ('dai-me um ponto de apoio e moverei o mundo'). Ao lado da aba Arquitetura, ele "
+            "desenha todo o sistema ao vivo, valida cada um dos 8 pilares em % com verificações reais e vigia "
+            "o Conselho N2 offline (launchd 08:00), chamando Euclides quando uma base estrutural precisa ser refeita."
+        ),
+        "visual_animacao": "Compasso e planta geométrica azul-celeste ligando os 8 pilares luminosos com porcentagens ao vivo; os pergaminhos axiomáticos de Euclides brilham quando há delegação estrutural.",
+    },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes")
 
 
 def ativo() -> bool:
@@ -565,8 +587,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 10 Guardiões N1 + 10 Parceiros N2 + Semideuses + Arsenal de Armas."""
-    from . import argos, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
+    """Snapshot unificado de TODOS os 11 Guardiões N1 + 11 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, arquimedes, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -578,6 +600,13 @@ def estado_completo_panteao() -> dict:
     ar_st = argos.estado_completo()
     mn_st = mnemosine.estado_completo()
     ne_st = nemesis.estado_completo()
+    semideuses_lista = semideuses.listar_semideuses()
+    armas_inv = arsenal.inventario_arsenal()
+    aq_st = arquimedes.estado_completo(estados={
+        "cerbero": c_st, "odisseu": o_st, "atlas": a_st, "hestia": h_st, "egide": e_st,
+        "hermes": hm_st, "prometeu": p_st, "argos": ar_st, "mnemosine": mn_st, "nemesis": ne_st,
+        "semideuses": semideuses_lista, "arsenal": armas_inv,
+    })
     modelo_titular = atlas.modelo_preferido()
 
     def _pack(aid: str, raw: dict, sol: float | None, del_pct: float | None, n2_sol: float | None,
@@ -620,6 +649,7 @@ def estado_completo_panteao() -> dict:
     arm = ar_st["metricas"]
     mnm = mn_st["metricas"]
     nem = ne_st["metricas"]
+    aqm = aq_st["metricas"]
 
     agentes = [
         _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
@@ -652,6 +682,9 @@ def estado_completo_panteao() -> dict:
         _pack("nemesis", ne_st, nem["solucao_pct"], nem["delegacao_n2_pct"], nem["solucao_n2_pct"],
               nem["n2_pendentes"], nem["n2_total"], nem["n2_concluidas"],
               f"{ne_st['saude'].get('total_24h', 0)} eventos 24h · erro {ne_st['saude'].get('taxa_erro_24h_pct', 0)}%"),
+        _pack("arquimedes", aq_st, aqm["solucao_pct"], aqm["delegacao_n2_pct"], aqm["solucao_n2_pct"],
+              aqm["n2_pendentes"], aqm["n2_total"], aqm["n2_concluidas"],
+              f"Arquitetura {aq_st['saude'].get('score_arquitetura_pct', 0)}% · {aq_st['saude'].get('saudaveis', 0)}/{aq_st['saude'].get('total_pilares', 8)} pilares verdes"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)
@@ -659,19 +692,21 @@ def estado_completo_panteao() -> dict:
     tot_n2_ok = sum(1 for x in todas_del if x.get("status") == "concluida")
     tot_n2_pend = sum(1 for x in todas_del if x.get("status") in ("pendente", "em_andamento"))
 
-    semideuses_lista = semideuses.listar_semideuses()
     semideuses_met = semideuses.metricas_controle()
+    mapa_arq = aq_st.get("mapa") or {}
 
     return {
         "timestamp": time.time(),
         "agentes": agentes,
         "semideuses": semideuses_lista,
-        "arsenal": arsenal.inventario_arsenal(),
+        "arsenal": armas_inv,
+        "n2_offline": mapa_arq.get("n2_offline") or arquimedes.status_n2_offline(),
         "delegacoes": todas_del,
         "resumo_global": {
             "total_agentes": len(agentes),
             "total_semideuses": len(semideuses_lista),
             "nota_slos_global_pct": round(sum(float(a.get("nota_slos_pct") or 0) for a in agentes) / max(1, len(agentes)), 1),
+            "score_arquitetura_pct": mapa_arq.get("score_arquitetura_pct", 0.0),
             "milagres_total": semideuses_met["milagres_total"],
             "ativos": sum(1 for a in agentes if not a["pausado"]),
             "delegacoes_pendentes": tot_n2_pend,

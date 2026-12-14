@@ -1,4 +1,4 @@
-# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 10 Guardiões, os 5 Semideuses e o Arsenal de Armas
+# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 11 Guardiões, os 5 Semideuses e o Arsenal de Armas
 
 > Esta é a documentação narrativa e simbólica de todo o ecossistema do Mac Mini (16 GB). Ela explica **quem é cada entidade, por que carrega esse nome, como os pares N1 ↔ N2 se relacionam, o que são as Armas (LLMs)** e serve de roteiro oficial para a futura **Grande Animação do Panteão**.
 > Para contratos de código, bancos, APIs e SLOs, consulte [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md).
@@ -10,7 +10,7 @@ Acima de todos os templos fica o **👑 Olimpo**: o Conselho Supremo que tudo en
 
 ---
 
-## 2. Os 10 Guardiões N1 (Vigília 24/7) e seus 10 Parceiros N2 (Rotina 08:00)
+## 2. Os 11 Guardiões N1 (Vigília 24/7) e seus 11 Parceiros N2 (Conselho Offline Launchd 08:00)
 
 Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. Todos seguem a mesma lei sagrada: **observar suas metas (SLOs) → tentar curar sozinho em N1 → só invocar o parceiro N2 quando o problema exigir intervenção estrutural**.
 
@@ -26,6 +26,7 @@ Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. To
 | **Catálogo** | **📜 Mnemosine** | **📚 Clio** | Titânide da Memória e mãe das Musas; guarda o OpenMetadata e as FKs, recorrendo à sua filha *Clio* (Musa da História) quando a linhagem precisa ser restaurada. | Pergaminhos violeta ligados ao templo do OpenMetadata; livro dourado de Clio aberto na delegação. |
 | **Jira** | **🧭 Odisseu** | **🦉 Atena** | Rei de Ítaca célebre pela inteligência prática (*métis*); transforma cards nebulosos em planos SDD claros e invoca sua mentora *Atena* nos enigmas ambíguos. | Mesa náutica azul com bússola dourada examinando pergaminhos sob a coruja luminosa de Atena. |
 | **Auditoria** | **⚖️ Nêmesis** | **🔮 Dike** | Deusa do equilíbrio implacável que vigia excessos e expurga registros vencidos; quando uma anomalia rompe a medida justa, *Dike* assume o julgamento. | Balança magenta pesando fluxo de eventos; cristal de Dike brilha diante de anomalias. |
+| **Arquitetura** | **📐 Arquimedes** | **🏛️ Euclides** | *Arquimedes* mede ao vivo cada pilar e engrenagem com provas concretas (%); quando um axioma estrutural se rompe (<50%), invoca *Euclides* (autor de *Os Elementos*) para reconstruir a base. | Compasso e planta azul-celeste ligando os 8 pilares luminosos com % ao vivo; pergaminhos de Euclides brilham na delegação. |
 
 ---
 

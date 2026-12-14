@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.flose.panteao-n2</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/felipeflose/Gateway/scripts/rodar_n2.sh</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/felipeflose/Gateway</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>8</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key>
+        <string>/Users/felipeflose</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/felipeflose/Gateway/logs/panteao_n2_launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/felipeflose/Gateway/logs/panteao_n2_launchd.err.log</string>
+</dict>
+</plist>

@@ -1,8 +1,8 @@
-# ⚡ Panteão do Gateway — 👑 Olimpo, 10 Guardiões N1 ↔ 10 Parceiros N2, 5 Semideuses e Arsenal
+# ⚡ Panteão do Gateway — 👑 Olimpo, 11 Guardiões N1 ↔ 11 Parceiros N2, 5 Semideuses e Arsenal
 
 > Documentação completa em duas camadas: **[MITOLOGIA.md](MITOLOGIA.md)** (história, simbolismo, armas e animação) e **[ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md)** (contratos, SLOs, PostgreSQL, APIs e OpenBot).
 
-## Mapa Completo do Panteão (10 Pares — 1 Guardião ao lado de cada item do menu)
+## Mapa Completo do Panteão (11 Pares — 1 Guardião ao lado de cada item do menu)
 
 | Guardião N1 (Local 24/7) | Domínio | Prio IA | Parceiro N2 (Diário 08:00) | Ligação Mitológica | Cor |
 |---|---|---|---|---|---|
@@ -16,6 +16,7 @@
 | **👁️ Argos** | Pulso e Saúde das Apps (`Apps`) | P3 | **🏹 Ártemis** | Argos vigia cem olhos sobre as apps; Ártemis rastreia quedas recorrentes até a raiz. | `#10b981` |
 | **📜 Mnemosine** | Catálogo OpenMetadata & FKs (`Catálogo`) | P3 | **📚 Clio** | Titânide da Memória e mãe das Musas; Clio restaura a história dos metadados em N2. | `#8b5cf6` |
 | **⚖️ Nêmesis** | Auditoria, Erros & Retenção (`Auditoria`) | P3 | **🔮 Dike** | Nêmesis mantém o equilíbrio diário dos registros; Dike julga anomalias estruturais. | `#ec4899` |
+| **📐 Arquimedes** | Mapa Arquitetural, Nota `%` & N2 Offline (`Arquitetura`) | P3 | **🏛️ Euclides** | Arquimedes valida cada pilar ao vivo com medidas reais; Euclides reconstrói axiomas estruturais em N2. | `#0ea5e9` |
 
 ## Roteiro Visual para a Grande Animação do Panteão
 O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login para leitura) o estado, etapa, streaming da fila, métricas (`solucao_pct`, `delegacao_n2_pct`, `solucao_n2_pct`), cor temática e descrição de cena de todos os 7 pares:
@@ -33,9 +34,11 @@ Os projetos do Mac (**🎵 Orfeu** / `falador`, **🔭 Perseu** / `investigador`
 
 ## Documentos Individuais e Guias Principais
 - **Guias centrais:** [MITOLOGIA.md](MITOLOGIA.md) · [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md) · [ARSENAL.md](ARSENAL.md) · [OLIMPO.md](OLIMPO.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
-- **Os 10 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md)
+- **Os 11 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md) · [ARQUIMEDES.md](ARQUIMEDES.md)
 
 ## Endpoints Unificados (`gateway/panteao_painel.py`)
-- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 7 pares + 5 Semideuses + delegações globais.
+- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 11 pares + 5 Semideuses + N2 offline + delegações globais.
+- `GET /v1/arquitetura` / `GET /v1/admin/arquitetura` — mapa arquitetural + validação `%` dos 8 pilares.
+- `GET /v1/panteao/n2-status` · `POST /v1/admin/panteao/chamar-n2` — status e disparo do Conselho N2 offline (`com.flose.panteao-n2`).
 - `GET /v1/panteao/{agente}` — detalhe completo de um guardião específico.
 - `POST /v1/admin/panteao/{agente}/rodar` | `/diagnosticar` | `/pausar` | `/retomar`.

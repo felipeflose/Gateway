@@ -1107,7 +1107,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, atlas, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
+    from . import argos, arquimedes, atlas, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC
@@ -1118,6 +1118,7 @@ def _startup():
     argos.start_worker()            # agente Argos: guardião de cem olhos das apps registradas (N2: Ártemis)
     mnemosine.start_worker()        # agente Mnemosine: guardiã do catálogo OpenMetadata e FKs (N2: Clio)
     nemesis.start_worker()          # agente Nêmesis: guardiã da auditoria e conformidade (N2: Dike)
+    arquimedes.start_worker()       # agente Arquimedes: valida % dos 8 pilares da arquitetura e N2 offline (N2: Euclides)
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
