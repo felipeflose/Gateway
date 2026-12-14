@@ -78,9 +78,10 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
             try:
                 if limpar_fn:
                     ganho_gb = float(limpar_fn())
-                elif hasattr(disco, "garantir_espaco"):
+                elif hasattr(disco, "garantir"):
+                    from . import ai_queue
                     antes = disco.livre_gb()
-                    disco.garantir_espaco(SSD_ALERTA_GB)
+                    disco.garantir(SSD_ALERTA_GB, ai_queue.get_queue(), pode_apagar_modelo=False, motivo="hestia")
                     ganho_gb = max(0.0, round(disco.livre_gb() - antes, 2))
             except Exception as e:
                 log.warning("Héstia erro ao limpar disco: %s", e)
@@ -225,6 +226,56 @@ def estado_completo() -> dict:
     s = coletar_saude()
     av = slos_agente(s)
     return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
+
+
+def garantir_espaco_para_arma(
+    modelo: str,
+    tamanho_gb: float,
+    *,
+    margem_gb: float = 6.0,
+    livre_override: float | None = None,
+    limpar_fn: Callable[[float], float] | None = None,
+) -> dict:
+    """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o SSD e limpa caches seguros se faltar espaço."""
+    precisa = round(max(10.0, float(tamanho_gb or 3.0) + float(margem_gb)), 1)
+    livre_antes = float(livre_override) if livre_override is not None else round(disco.livre_gb(), 2)
+    if livre_antes >= precisa:
+        return {
+            "ok": True, "limpou": False, "precisa_gb": precisa,
+            "livre_antes_gb": livre_antes, "livre_depois_gb": livre_antes,
+            "detalhe": f"🏺 Héstia liberou o SSD: {livre_antes:.1f} GB livres (>= {precisa:.1f} GB exigidos para {modelo})",
+        }
+
+    panteao.marcar_passo(AGENTE, "limpando_ssd", modelo, f"Cérbero pediu {precisa:.1f} GB para {modelo} (livre: {livre_antes:.1f} GB)...")
+    ganho = 0.0
+    try:
+        if limpar_fn is not None:
+            ganho = float(limpar_fn(precisa))
+        else:
+            from . import ai_queue
+            disco.garantir(precisa, ai_queue.get_queue(), pode_apagar_modelo=False, motivo=f"hestia_arma:{modelo}")
+            ganho = max(0.0, round(disco.livre_gb() - livre_antes, 2))
+    except Exception as e:
+        log.warning("Héstia erro ao liberar espaço para %s: %s", modelo, e)
+
+    livre_depois = round(livre_antes + ganho, 2) if livre_override is not None else round(disco.livre_gb(), 2)
+    ok = livre_depois >= precisa
+    panteao.registrar_acao(
+        agente=AGENTE,
+        tipo="espaco_para_arma",
+        alvo=modelo[:100],
+        severidade="media" if ok else "alta",
+        detalhe=f"Pedido do Cérbero: precisa {precisa:.1f} GB (tinha {livre_antes:.1f} GB, ganhou {ganho:.2f} GB → {livre_depois:.1f} GB)",
+        acao_tomada=(f"🏺 Héstia garantiu {livre_depois:.1f} GB livres para instalar {modelo}" if ok else f"🏺 Héstia limpou {ganho:.2f} GB, mas ainda faltam {precisa - livre_depois:.1f} GB para {modelo}"),
+        modelo=modelo,
+        status="autocura" if ok else "erro",
+    )
+    panteao.marcar_passo(AGENTE, "vigiando", "", f"SSD {livre_depois:.1f} GB após pedido de {modelo}")
+    return {
+        "ok": ok, "limpou": True, "precisa_gb": precisa,
+        "livre_antes_gb": livre_antes, "livre_depois_gb": livre_depois, "ganho_gb": ganho,
+        "detalhe": (f"🏺 Héstia liberou {ganho:.1f} GB → {livre_depois:.1f} GB livres (ok para {modelo})" if ok else f"🏺 Héstia: SSD em {livre_depois:.1f} GB (< {precisa:.1f} GB exigidos para {modelo})"),
+    }
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

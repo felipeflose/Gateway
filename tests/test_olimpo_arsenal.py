@@ -485,3 +485,48 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "sócrates cobrar métricas agora", "canal": "openbot"})
     assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "socrates"
     assert "Armas Instaladas Agora" in Path(main.PANEL).read_text(encoding="utf-8")
+
+
+def test_arsenal_nomes_unicos_e_cadeia_prometeu_cerbero_hestia():
+    from gateway import cerbero, hestia
+
+    # 1. Nomes de armas 100% únicos (ZERO repetição entre modelos diferentes!)
+    modelos = [
+        "phi4:14b", "qwen2.5-coder:14b", "qwen2.5-coder:7b", "qwen2.5-coder:3b",
+        "qwen2.5-coder:1.5b", "yi-coder:9b", "gemma2:9b", "opencoder:8b",
+        "llama3.1:8b", "codegemma:7b", "meu-modelo-alfa:7b", "meu-modelo-beta:7b",
+    ]
+    nomes = [arsenal.descrever_arma(m)["nome"] for m in modelos]
+    assert len(nomes) == len(set(nomes)), f"Nomes repetidos encontrados: {nomes}"
+    assert arsenal.descrever_arma("phi4:14b")["nome"] != arsenal.descrever_arma("qwen2.5-coder:14b")["nome"]
+
+    # 2. Cadeia amarrada com sucesso: Prometeu -> Cérbero -> Héstia libera SSD -> Cérbero libera RAM -> pull na Fila de IA
+    pulled = []
+    aliviou = []
+    r_ok = cerbero.preparar_e_instalar_arma(
+        "qwen2.5-coder:1.5b",
+        solicitante="prometeu:socrates",
+        tamanho_gb=1.0,
+        instalados_override=["phi4:14b"],
+        hestia_fn=lambda mod, tam: hestia.garantir_espaco_para_arma(mod, tam, livre_override=8.0, limpar_fn=lambda p: 5.0),
+        aliviar_fn=lambda: (aliviou.append(1) or 1),
+        pull_fn=lambda mod: (pulled.append(mod) or (True, "ok")),
+        sincrono=True,
+    )
+    assert r_ok["ok"] is True and r_ok["status"] == "instalada"
+    assert pulled == ["qwen2.5-coder:1.5b"] and len(aliviou) == 1
+    assert any("Héstia" in step for step in r_ok["cadeia"])
+
+    # 3. Cadeia bloqueada com segurança quando Héstia não consegue espaço suficiente no SSD
+    pulled2 = []
+    r_no = cerbero.preparar_e_instalar_arma(
+        "qwen2.5-coder:7b",
+        solicitante="prometeu:atlas",
+        tamanho_gb=4.5,
+        instalados_override=["phi4:14b"],
+        hestia_fn=lambda mod, tam: hestia.garantir_espaco_para_arma(mod, tam, livre_override=5.0, limpar_fn=lambda p: 0.5),
+        pull_fn=lambda mod: (pulled2.append(mod) or (True, "ok")),
+        sincrono=True,
+    )
+    assert r_no["ok"] is False and r_no["status"] == "sem_espaco_ssd"
+    assert pulled2 == []

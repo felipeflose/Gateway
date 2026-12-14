@@ -505,6 +505,17 @@ def calibrar_modelo_titular(saude: dict, now: float) -> dict | None:
     }
 
 
+def requisitar_arma(agente: str, *, modelo: str | None = None, sincrono: bool = False) -> dict:
+    """Orquestração completa: Agente → 🔥 Prometeu escolhe arma → 🐺 Cérbero aciona 🏺 Héstia (SSD) e instala na Fila de IA."""
+    from . import cerbero
+    ag = (agente or "").strip().lower()
+    mod = (modelo or "").strip()
+    if not mod:
+        ficha = arma_para_agente(ag)
+        mod = ficha["modelo"]
+    return cerbero.preparar_e_instalar_arma(mod, solicitante=f"prometeu:{ag}", sincrono=sincrono)
+
+
 def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | None = None) -> dict:
     if not _lock.acquire(blocking=False):
         return {"ok": False, "motivo": "prometeu já está em ronda"}
@@ -618,6 +629,26 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                         acao_tomada=f"Prometeu reforçou docs/playbooks/{ag_item['agente']}.md (v{r_lic['playbook']['versao_hash']}) para reduzir delegação N2",
                         modelo=ag_item["modelo"], status="autocura",
                     ))
+
+        # 6. Auto-equipamento leve: se um Campeão Geral leve (<= 2.5 GB, ex.: Adaga de Hermes 1.5B) não está instalado,
+        #    Prometeu pede ao 🐺 Cérbero → 🏺 Héstia para instalar em background na Fila de IA!
+        if instalados_override is None:
+            try:
+                from . import arena_prometeu, cerbero
+                camps = arena_prometeu.campeoes_por_funcao()
+                for fid in ("juiz_kpi", "triagem_json"):
+                    cg = (camps.get(fid) or {}).get("campeao_geral")
+                    if cg and not cg.get("instalado") and float(cg.get("size_gb") or 99) <= 2.5:
+                        r_inst = cerbero.preparar_e_instalar_arma(cg["model"], solicitante=f"prometeu:{fid}", sincrono=False)
+                        acoes.append(panteao.registrar_acao(
+                            agente=AGENTE, tipo="requisitar_arma_campeao", alvo=cg["model"], severidade="baixa",
+                            detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
+                            acao_tomada=f"Prometeu acionou Cérbero→Héstia para instalar campeão {cg['model']} ({r_inst.get('status')})",
+                            status="autocura" if r_inst.get("ok") else "erro",
+                        ))
+                        break
+            except Exception:
+                pass
 
         fim = time.time()
         titular = (cal or {}).get("novo") or saude.get("recomendado_guardiao") or "-"

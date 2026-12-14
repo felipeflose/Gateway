@@ -1079,6 +1079,108 @@ def estado_completo() -> dict:
     }
 
 
+def _estimar_tamanho_gb_arma(modelo: str) -> float:
+    from . import arsenal
+    r = db.one("SELECT tamanho_gb FROM garimpo WHERE model = ?", (modelo,))
+    if r and r.get("tamanho_gb"):
+        return float(r["tamanho_gb"])
+    rc = db.one("SELECT card FROM model_cards WHERE model = ?", (modelo,))
+    if rc and rc.get("card"):
+        try:
+            sz = json.loads(rc["card"]).get("size_gb_installed")
+            if sz:
+                return float(sz)
+        except Exception:
+            pass
+    return float(arsenal.descrever_arma(modelo).get("ram_tipica_gb") or 4.5)
+
+
+def preparar_e_instalar_arma(
+    modelo: str,
+    *,
+    solicitante: str = "prometeu",
+    tamanho_gb: float | None = None,
+    hestia_fn: Callable[..., dict] | None = None,
+    pull_fn: Callable[[str], tuple[bool, str]] | None = None,
+    aliviar_fn: Callable[[], int] | None = None,
+    instalados_override: list[str] | None = None,
+    sincrono: bool = True,
+) -> dict:
+    """Cadeia amarrada: Agente/🔥 Prometeu → 🐺 Cérbero → 🏺 Héstia (SSD) → 🐺 Cérbero (RAM) → Fila de IA (`pull`)."""
+    from . import arsenal, hestia, panteao
+
+    mod = (modelo or "").strip()
+    arma = arsenal.descrever_arma(mod)
+    cadeia: list[str] = [f"🔥 {solicitante} requisitou {arma['icone']} {arma['nome']} (`{mod}`)"]
+
+    # 1. Já está instalada? Cérbero só garante RAM livre e libera para a Fila de IA!
+    instalados = instalados_override if instalados_override is not None else atlas._modelos_instalados_fila()
+    if mod in instalados:
+        cadeia.append(f"🐺 Cérbero confirmou `{mod}` já instalada — pronta na Fila de IA")
+        return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
+
+    # 2. Cérbero aciona 🏺 Héstia para garantir espaço no SSD antes do download!
+    tam_gb = float(tamanho_gb) if tamanho_gb is not None else _estimar_tamanho_gb_arma(mod)
+    _marcar_passo("chamando_hestia", mod, f"Pedindo à 🏺 Héstia {tam_gb:.1f} GB + margem no SSD para {arma['nome']}...")
+    h_fn = hestia_fn or hestia.garantir_espaco_para_arma
+    res_h = h_fn(mod, tam_gb)
+    cadeia.append(str(res_h.get("detalhe") or "🏺 Héstia consultada"))
+
+    if not res_h.get("ok"):
+        _registrar_acao(
+            tipo="instalar_arma_sem_ssd", alvo=mod, severidade="alta",
+            detalhe=str(res_h.get("detalhe") or "SSD insuficiente"),
+            acao_tomada=f"🐺 Cérbero bloqueou download de {arma['nome']} (`{mod}`): Héstia reportou SSD insuficiente",
+            status="erro",
+        )
+        _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD")
+        return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+
+    # 3. Cérbero prepara a RAM (ejeta modelos ociosos da VRAM antes do pull/carregamento)
+    ejetados = 0
+    try:
+        if aliviar_fn is not None:
+            ejetados = int(aliviar_fn())
+        else:
+            ejetados = int(ai_queue.get_queue().aliviar_memoria())
+    except Exception:
+        ejetados = 0
+    cadeia.append(f"🐺 Cérbero preparou a RAM 16 GB ({ejetados} modelo(s) ocioso(s) ejetado(s))")
+
+    # 4. Cérbero instala o modelo na Fila de IA (`q.pull`)
+    def _exec_pull() -> tuple[bool, str]:
+        _marcar_passo("instalando_arma", mod, f"Baixando {arma['icone']} {arma['nome']} ({mod}) pela Fila de IA...")
+        fn_p = pull_fn or ai_queue.get_queue().pull
+        ok_p, why_p = fn_p(mod)
+        if ok_p:
+            db.garantir_modelo(mod)
+            atlas._MODELOS_CACHE["ts"] = 0.0
+        _registrar_acao(
+            tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
+            detalhe=f"Cadeia {solicitante} → Cérbero → Héstia → Fila de IA ({tam_gb:.1f} GB)",
+            acao_tomada=(f"🐺 Cérbero instalou {arma['icone']} {arma['nome']} (`{mod}`) na Fila de IA" if ok_p else f"Falha ao instalar `{mod}`: {why_p}"),
+            status="autocura" if ok_p else "erro",
+        )
+        panteao.registrar_acao(
+            agente="cerbero", tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
+            detalhe=" → ".join(cadeia)[:500],
+            acao_tomada=(f"Instalou {arma['nome']} (`{mod}`) após Héstia liberar SSD" if ok_p else f"Erro pull `{mod}`: {why_p}"),
+            modelo=mod if ok_p else None,
+            status="autocura" if ok_p else "erro",
+        )
+        _marcar_passo("vigiando", "", f"Arma {mod} {'instalada ✅' if ok_p else 'falhou ❌'}")
+        return ok_p, str(why_p or "")
+
+    if sincrono:
+        ok_p, why_p = _exec_pull()
+        cadeia.append(f"🐺 Fila de IA: {'instalada com sucesso ✅' if ok_p else 'falhou (' + why_p + ')'}")
+        return {"ok": ok_p, "status": "instalada" if ok_p else "erro_pull", "model": mod, "arma": arma, "hestia": res_h, "error": None if ok_p else why_p, "cadeia": cadeia}
+
+    threading.Thread(target=_exec_pull, name=f"cerbero-pull-{mod[:24]}", daemon=True).start()
+    cadeia.append(f"🐺 Cérbero iniciou instalação em background de `{mod}` na Fila de IA")
+    return {"ok": True, "status": "instalando", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+
+
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
     """Liga o loop contínuo do Cérbero (idempotente)."""
     global _worker

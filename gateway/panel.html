@@ -930,7 +930,7 @@ async function renderGuardiao(v,id){
   return `<div class="card" style="margin-bottom:12px;border-left:4px solid #ef4444">
    <div class="row" style="justify-content:space-between;margin-top:0">
     <div><h3 style="margin:0">🏟️ Arena de Provas &amp; Garimpo do Ollama (5 Funções na Fila de IA P5)</h3>
-    <div class="muted small">Testa modelos do Ollama 1 por vez pela fila (P5 — nunca trava apps), mede com gabarito real + Manual <code>.md</code>, guarda só os campeões e alimenta automaticamente os 14 agentes.</div></div>
+    <div class="muted small">Cada arma tem nome único · <b>Cadeia amarrada:</b> Agente → 🔥 Prometeu escolhe → 🐺 Cérbero pede SSD à 🏺 Héstia, libera RAM e instala/roda na Fila de IA (P5).</div></div>
     <div class="row" style="margin-top:0">
      <span class="chip" style="color:${ge.ligado?"var(--ok)":"var(--muted)"}">Garimpo: ${ge.ligado?("ativo · "+esc(ge.atual||"buscando")+" ("+esc(ge.fase||"...")+")"):"pausado"}</span>
      ${ea.rodando?`<span class="chip" style="color:var(--accent)">🧪 Arena: ${esc(ea.modelo_atual||"")} · ${esc(ea.funcao_atual||"")} (${ea.concluidos}/${ea.total})</span>`:""}
@@ -952,7 +952,7 @@ async function renderGuardiao(v,id){
      <div class="small muted" style="margin:3px 0">${esc(c.descricao)}</div>
      <div class="small" style="margin-top:6px">🏆 <b>Campeão Geral:</b> ${cg?`<code>${esc(cg.model)}</code> <b style="color:var(--ok)">${cg.nota_pct}%</b> (${cg.latencia_s}s)`:'<span class="muted">ainda sem prova</span>'}</div>
      <div class="small">💻 <b>Instalado agora:</b> ${ci?`<code>${esc(ci.model)}</code> (${ci.nota_pct}%)`:'<span class="muted">nenhum medido</span>'}</div>
-     ${cg&&!cg.instalado?`<div class="row" style="margin-top:6px"><button class="small primary" onclick="act('Instalar campeão ${esc(cg.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(cg.model)}'}),'Baixar o campeão ${esc(cg.model)} pelo Gateway (com checagem de SSD)?')">⬇ Instalar campeão</button></div>`:""}
+     ${cg&&!cg.instalado?`<div class="row" style="margin-top:6px"><button class="small primary" onclick="act('Instalar via Cérbero→Héstia (${esc(cg.model)})',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(cg.model)}'}),'Acionar cadeia Prometeu → Cérbero → Héstia (SSD) → Fila de IA para instalar ${esc(cg.model)}?')">⬇ Instalar (Cérbero→Héstia)</button></div>`:""}
     </div>`}).join("")}
    </div>
    <div style="margin-top:12px">

@@ -191,9 +191,17 @@ def prometeu_instalar_campeao(body: dict = Body(...), _: str = Depends(auth.requ
     modelo = str(body.get("model") or "").strip()
     if not modelo or not re.fullmatch(r"[a-zA-Z0-9._:/-]{2,80}", modelo):
         raise HTTPException(400, "nome de modelo inválido")
-    q = ai_queue.get_queue()
-    threading.Thread(target=q.pull, args=(modelo,), name=f"prometeu-pull-{modelo}", daemon=True).start()
-    return {"ok": True, "status": "baixando", "model": modelo}
+    # Cadeia amarrada: Prometeu → Cérbero → Héstia (SSD) → Cérbero (RAM) → Fila de IA!
+    return cerbero.preparar_e_instalar_arma(modelo, solicitante="prometeu_painel", sincrono=False)
+
+
+@router.post("/v1/admin/cerbero/instalar-arma")
+def cerbero_instalar_arma(body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    modelo = str(body.get("model") or "").strip()
+    if not modelo or not re.fullmatch(r"[a-zA-Z0-9._:/-]{2,80}", modelo):
+        raise HTTPException(400, "nome de modelo inválido")
+    solicitante = str(body.get("solicitante") or "operador")[:40]
+    return cerbero.preparar_e_instalar_arma(modelo, solicitante=solicitante, sincrono=False)
 
 
 # ======================= Sócrates: Interrogatório Incansável de KPIs =======================

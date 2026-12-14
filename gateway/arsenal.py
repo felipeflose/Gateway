@@ -11,6 +11,54 @@ from typing import Any
 
 _PARAM_RE = re.compile(r"[:\-_](\d+(?:\.\d+)?)([bm])\b", re.I)
 
+# Identidade ÚNICA por modelo: nenhum par de modelos distintos divide o mesmo nome de arma!
+ARMAS_UNICAS: dict[str, tuple[str, str]] = {
+    "phi4:14b": ("🔨", "Martelo de Hefesto"),
+    "qwen2.5-coder:14b": ("🪓", "Machado de Cronos"),
+    "qwen2.5-coder:7b": ("⚔️", "Espada de Aço Celeste"),
+    "qwen2.5-coder:3b": ("🏹", "Arco de Bronze"),
+    "qwen2.5-coder:1.5b": ("🗡️", "Adaga de Hermes"),
+    "qwen2.5-coder:0.5b": ("⚡", "Centelha de Apolo"),
+    "qwen2.5:14b": ("🏛️", "Clava de Héracles"),
+    "qwen2.5:7b": ("🗡️", "Lâmina de Prata"),
+    "qwen2.5:3b": ("🏹", "Arco de Ítaca"),
+    "qwen2.5:1.5b": ("🗡️", "Estilete de Calíope"),
+    "qwen2.5:0.5b": ("✨", "Faísca do Olimpo"),
+    "qwen2.5vl:7b": ("🔮", "Escudo-Espelho de Perseu"),
+    "qwen3:14b": ("⚡", "Raio Forjado de Zeus"),
+    "qwen3:8b": ("⚔️", "Lâmina do Olimpo"),
+    "qwen3:4b": ("🏹", "Flecha de Ártemis"),
+    "qwen3:1.7b": ("🗡️", "Adaga de Éos"),
+    "yi-coder:9b": ("🔱", "Tridente de Têmis"),
+    "yi-coder:1.5b": ("🪡", "Agulha de Têmis"),
+    "gemma2:9b": ("🛡️", "Lança de Atena"),
+    "gemma3:12b": ("🛡️", "Égide de Prata"),
+    "gemma3:4b": ("🪶", "Dardo de Íris"),
+    "opencoder:8b": ("⚡", "Alabarda de Apolo"),
+    "llama3.1:8b": ("🗡️", "Gládio de Ares"),
+    "dolphincoder:7b": ("🌊", "Arpão de Poseidon"),
+    "codegemma:7b": ("💎", "Sabre de Cristal"),
+    "codeqwen:7b": ("🔥", "Espada de Prometeu"),
+    "deepseek-coder:1.3b": ("🪡", "Agulha de Atena"),
+    "deepseek-coder-v2:16b": ("⛏️", "Picareta do Tártaro"),
+    "deepseek-r1:8b": ("🔮", "Oráculo de Delfos"),
+    "deepseek-r1:1.5b": ("🕯️", "Lanterna de Diógenes"),
+    "mistral:7b": ("🌪️", "Cimitarra de Zéfiro"),
+    "granite-code:8b": ("🪨", "Maça de Atlas"),
+    "magicoder:7b": ("✨", "Cajado de Circe"),
+    "phi3:3.8b": ("🗡️", "Punhal de Órion"),
+    "starcoder2:3b": ("⭐", "Funda de Estrela"),
+    "smollm2:135m": ("⚡", "Micro-Fagulha"),
+    "nomic-embed-text:latest": ("🧭", "Bússola Rúnica"),
+    "whisper-large-v3-turbo": ("🐚", "Trombeta de Eco"),
+}
+
+
+def _rotulo_curto_modelo(modelo: str) -> str:
+    """Formata um sufixo curto legível a partir do nome do modelo para garantir unicidade absoluta."""
+    limpo = re.sub(r":latest$", "", (modelo or "").strip(), flags=re.I)
+    return limpo.replace(":", " ").replace("-", " ").title()
+
 CLASSES_ARMAS: dict[str, dict[str, Any]] = {
     "bussola_runica": {
         "classe": "bussola_runica",
@@ -129,28 +177,45 @@ def descrever_arma(modelo: str | None) -> dict[str, Any]:
     low = nome_m.lower()
     if not low or low == "n2":
         return {"modelo": nome_m or "N2", "parametros_b": None, **CLASSES_ARMAS["raio_olimpo_n2"]}
+
     if "embed" in low:
-        return {"modelo": nome_m, "parametros_b": estimar_parametros_b(nome_m), **CLASSES_ARMAS["bussola_runica"]}
-    if "whisper" in low:
-        return {"modelo": nome_m, "parametros_b": estimar_parametros_b(nome_m), **CLASSES_ARMAS["trombeta_eco"]}
-    if "vl" in low or "vision" in low or "llava" in low:
-        return {"modelo": nome_m, "parametros_b": estimar_parametros_b(nome_m), **CLASSES_ARMAS["lanca_espelho"]}
-
-    params = estimar_parametros_b(nome_m)
-    if params is None:
-        base = CLASSES_ARMAS["espada_celeste"]
-    elif params <= 0.6:
-        base = CLASSES_ARMAS["adaga_relampago"]
-    elif params <= 3.5:
-        base = CLASSES_ARMAS["arco_bronze"]
-    elif params <= 10.0:
-        base = CLASSES_ARMAS["espada_celeste"]
-    elif params <= 20.0:
-        base = CLASSES_ARMAS["martelo_tita"]
+        base = CLASSES_ARMAS["bussola_runica"]
+    elif "whisper" in low:
+        base = CLASSES_ARMAS["trombeta_eco"]
+    elif "vl" in low or "vision" in low or "llava" in low:
+        base = CLASSES_ARMAS["lanca_espelho"]
     else:
-        base = CLASSES_ARMAS["catapulta_tartaro"]
+        params = estimar_parametros_b(nome_m)
+        if params is None:
+            base = CLASSES_ARMAS["espada_celeste"]
+        elif params <= 0.6:
+            base = CLASSES_ARMAS["adaga_relampago"]
+        elif params <= 3.5:
+            base = CLASSES_ARMAS["arco_bronze"]
+        elif params <= 10.0:
+            base = CLASSES_ARMAS["espada_celeste"]
+        elif params <= 20.0:
+            base = CLASSES_ARMAS["martelo_tita"]
+        else:
+            base = CLASSES_ARMAS["catapulta_tartaro"]
 
-    return {"modelo": nome_m, "parametros_b": params, **base}
+    params_b = estimar_parametros_b(nome_m)
+    # Nome ÚNICO por modelo: consulta tabela de armas lendárias ou gera nome único com sufixo do modelo
+    unica = ARMAS_UNICAS.get(low) or ARMAS_UNICAS.get(f"{low}:latest")
+    if unica:
+        icone_u, nome_u = unica
+    else:
+        icone_u = base["icone"]
+        nome_u = f"{base['nome']} · {_rotulo_curto_modelo(nome_m)}"
+
+    return {
+        **base,
+        "modelo": nome_m,
+        "parametros_b": params_b,
+        "classe_nome": base["nome"],
+        "icone": icone_u,
+        "nome": nome_u,
+    }
 
 
 def inventario_arsenal(instalados: list[str] | None = None, titular: str | None = None, quarentena: list[str] | None = None) -> dict[str, Any]:
