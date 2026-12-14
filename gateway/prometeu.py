@@ -41,11 +41,7 @@ _worker: threading.Thread | None = None
 
 
 def _instalados_ollama() -> list[str]:
-    try:
-        from . import ai_queue
-        return [str(m.get("name") or "") for m in (ai_queue.get_queue().models().get("installed") or []) if m.get("name")]
-    except Exception:
-        return []
+    return atlas._modelos_instalados_fila()
 
 
 def _eh_candidato_guardiao(nome: str) -> bool:
