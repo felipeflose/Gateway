@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -376,7 +377,8 @@ _ARQUIVO_GUARDIAO = {
     "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
 }
 _KV_SOCRATES_CARDS = "socrates_cards_esteira"
-_MAX_CARDS_DIA = 6
+# 0 = sem teto artificial diário (cada KPI já é deduplicado por kpi_id em _KV_SOCRATES_CARDS)
+_MAX_CARDS_DIA = int(os.environ.get("OLIMPO_MAX_CARDS_DIA", "0"))
 # KPIs puramente de hardware/disco/esquema externo que um diff de código no Gateway não corrige
 _KPIS_INFRA_DIRETO_N2 = {
     "hestia:ssd_livre_gb",
@@ -485,7 +487,7 @@ def _tentar_card_esteira(
 
     dia = int(now // 86400)
     hoje_cnt = sum(1 for v in reg.values() if isinstance(v, dict) and int(float(v.get("criado_em") or 0) // 86400) == dia)
-    if hoje_cnt >= _MAX_CARDS_DIA and jira is None:
+    if _MAX_CARDS_DIA > 0 and hoje_cnt >= _MAX_CARDS_DIA and jira is None:
         return "limite_cards_dia", None, f"Limite diário de {_MAX_CARDS_DIA} cards automáticos SDD atingido hoje — escalando ao N2"
 
     arquivos = _ARQUIVO_GUARDIAO.get(alvo) or "gateway/main.py"

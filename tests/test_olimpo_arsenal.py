@@ -684,9 +684,24 @@ def test_prometeu_entrega_armas_boas_por_tarefa_e_rejeita_50pct():
 def test_rede_viva_agentes_na_arquitetura_e_provocacao_prometeu():
     from gateway import arquimedes, prometeu, socrates
 
-    # 1. Sócrates incansável: >= 8 cobranças/ciclo e intervalo <= 180s
-    assert socrates.MAX_COBRANCAS_POR_CICLO >= 8
-    assert socrates.INTERVALO_PADRAO <= 180
+    # 1. Sócrates SEM LIMITE: cobra 100% de todos os KPIs fora da meta num único ciclo (ex.: 15 de 15!)
+    assert socrates.MAX_COBRANCAS_POR_CICLO == 0
+    assert socrates.INTERVALO_PADRAO <= 60
+    kpis_15 = {
+        "total_kpis": 15, "bons": 0, "atencao": 5, "ruins": 10, "nota_kpis_pct": 0.0,
+        "kpis": [
+            {"kpi_id": f"ag{i}:kpi{i}", "kpi_nome": f"KPI #{i}", "alvo_agente": "cerbero", "app": None,
+             "valor": "0%", "meta": ">= 80%", "detalhe": "fora", "ok": False,
+             "severidade": "critica" if i < 10 else "atencao", "veredito_obj": "RUIM" if i < 10 else "ATENCAO"}
+            for i in range(15)
+        ],
+    }
+    cobrados = []
+    rc_all = socrates.rodar_ciclo(
+        kpis_override=kpis_15, usar_llm=False,
+        executar_olimpo=lambda k, p: (cobrados.append(k["kpi_id"]) or {"resposta_olimpo": "ok", "acao_n1": "ok", "cobranca_n2": "", "delegacao_id": None, "status": "em_ajuste"}),
+    )
+    assert rc_all["ok"] is True and len(cobrados) == 15 and len(rc_all["interrogatorios"]) == 15
 
     # 2. Odisseu provoca Prometeu quando precisa de arma melhor -> dispara cadeia Prometeu -> Cérbero -> Héstia
     pedidos = []

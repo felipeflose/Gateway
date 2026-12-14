@@ -28,8 +28,10 @@ from . import ai_queue, atlas, db, panteao
 log = logging.getLogger("gateway.socrates")
 
 AGENTE = "socrates"
-INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "180"))  # 3 min — incansável!
-MAX_COBRANCAS_POR_CICLO = int(os.environ.get("SOCRATES_MAX_COBRANCAS", "8"))
+INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "60"))  # 60s enquanto houver qualquer KPI fora da meta!
+INTERVALO_VERDE = int(os.environ.get("SOCRATES_INTERVALO_VERDE", "180"))  # só desacelera quando 100% verde
+# 0 = ILIMITADO: cobra TODOS os KPIs fora da meta em todo ciclo até zerar as dúvidas!
+MAX_COBRANCAS_POR_CICLO = int(os.environ.get("SOCRATES_MAX_COBRANCAS", "0"))
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
@@ -249,15 +251,18 @@ def rodar_ciclo(
 
         foto = kpis_override if kpis_override is not None else coletar_todos_kpis()
         fora = [k for k in (foto.get("kpis") or []) if not k.get("ok")]
-        # Prioriza RUIM antes de ATENCAO e faz rotação para não esquecer nenhum KPI
+        # Prioriza RUIM antes de ATENCAO; por padrão (max_cobrancas <= 0) SEM LIMITE — cobra TODOS os KPIs fora da meta!
         fora.sort(key=lambda k: (0 if k["veredito_obj"] == "RUIM" else 1, k["kpi_id"]))
-        cursor = int(db.kv_get("socrates_cursor") or 0)
-        if fora:
-            rot = fora[cursor % len(fora):] + fora[:cursor % len(fora)]
-            alvos = rot[:max(1, int(max_cobrancas))]
-            db.kv_set("socrates_cursor", (cursor + len(alvos)) % max(1, len(fora)))
-        else:
+        limite = int(max_cobrancas or 0)
+        if not fora:
             alvos = []
+        elif limite <= 0:
+            alvos = fora
+        else:
+            cursor = int(db.kv_get("socrates_cursor") or 0)
+            rot = fora[cursor % len(fora):] + fora[:cursor % len(fora)]
+            alvos = rot[:limite]
+            db.kv_set("socrates_cursor", (cursor + len(alvos)) % max(1, len(fora)))
 
         from . import olimpo
         responder_fn = executar_olimpo or olimpo.responder_socrates
@@ -388,7 +393,7 @@ def estado_completo(pan: dict[str, Any] | None = None) -> dict[str, Any]:
             "saude": foto,
             "ciclos": int(db.kv_get("socrates_ciclos") or 0),
             "heartbeat": db.kv_get("socrates_heartbeat"),
-            "interrogatorios": listar_interrogatorios(limit=30),
+            "interrogatorios": listar_interrogatorios(limit=80),
             "slos": av["slos"],
             "nota_slos_pct": av["nota_slos_pct"],
         },
@@ -404,14 +409,18 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
         return _worker
 
     def _laco():
-        time.sleep(50)
+        time.sleep(20)
         while True:
+            restantes = 1
             try:
                 if not panteao.pausado(AGENTE):
-                    rodar_ciclo()
+                    res = rodar_ciclo()
+                    sa = (res or {}).get("saude") or {}
+                    restantes = int(sa.get("ruins") or 0) + int(sa.get("atencao") or 0)
             except Exception as e:
                 log.warning("Sócrates erro na ronda (mas não para!): %s", e, exc_info=True)
-            time.sleep(max(60, int(intervalo)))
+            espera = max(30, int(intervalo)) if restantes > 0 else max(60, int(INTERVALO_VERDE))
+            time.sleep(espera)
 
     _worker = threading.Thread(target=_laco, name="socrates-moscardo", daemon=True)
     _worker.start()
