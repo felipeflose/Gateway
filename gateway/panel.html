@@ -93,7 +93,7 @@ async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pul
  v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #22c55e">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">📡 Central em Tempo Real <span class="chip" style="color:${window._aoVivoPausado?"var(--warn)":"var(--ok)"}">${window._aoVivoPausado?"⏸ PAUSADO":"● AO VIVO · 3s"}</span></h3>
-   <div class="muted small">Tudo o que está acontecendo agora no Mac, na Fila de IA, nos 13 Guardiões, nos 5 Semideuses e no `/Volumes/Opa` — com explicação clara de cada métrica.</div></div>
+   <div class="muted small">Tudo o que está acontecendo agora no Mac, na Fila de IA, nos 13 Guardiões, nos 5 Semideuses e no <code>/Volumes/Opa</code> — com explicação clara de cada métrica.</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:var(--ok)">🟢 ${mr.ok||0} verdes</span>
     <span class="chip" style="color:var(--warn)">🟡 ${mr.warn||0} atenção</span>
