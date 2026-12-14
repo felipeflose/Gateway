@@ -40,13 +40,37 @@ class Jira:
         self._req("PUT", f"/rest/api/3/issue/{key}", {"update": {"labels": [{"remove": label}]}})
 
     def buscar(self, jql):
-        """Busca cards com JQL customizada."""
+        """Busca cards com JQL customizada (1ª página)."""
         import urllib.parse
         url = self.base + "/rest/api/3/search/jql"
         params = {"jql": jql, "fields": "summary,labels,description,parent,status"}
         req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())["issues"]
+
+    def buscar_todos(self, jql, max_total: int = 3000):
+        """Busca TODOS os cards de uma JQL paginando `nextPageToken` (sem ficar preso nos primeiros 50)."""
+        import urllib.parse
+        url = self.base + "/rest/api/3/search/jql"
+        todos = []
+        token = None
+        while len(todos) < max_total:
+            params = {
+                "jql": jql,
+                "fields": "summary,labels,description,parent,status",
+                "maxResults": min(100, max_total - len(todos)),
+            }
+            if token:
+                params["nextPageToken"] = token
+            req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = json.loads(r.read())
+            lote = data.get("issues") or []
+            todos.extend(lote)
+            token = data.get("nextPageToken")
+            if data.get("isLast") or not token or not lote:
+                break
+        return todos
 
     def ler(self, key):
         return self._req("GET", f"/rest/api/3/issue/{key}?fields=summary,labels,description,parent,status")

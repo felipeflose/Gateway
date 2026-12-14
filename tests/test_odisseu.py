@@ -272,5 +272,20 @@ def test_odisseu_usa_playbook_e_arma_do_prometeu(tmp_path, monkeypatch):
     assert capturado["payload"]["options"]["num_ctx"] == 6144
     assert "MANUAL OPERACIONAL DO AGENTE" in capturado["payload"]["prompt"]
     assert "Odisseu — Manual de Combate" in capturado["payload"]["prompt"]
-    assert "ORDER BY updated DESC" in odisseu.JQL_ENTRADA
+    assert "project = KAN" in odisseu.JQL_ENTRADA and "ORDER BY created ASC" in odisseu.JQL_ENTRADA
     assert odisseu.MAX_POR_RODADA >= 10
+
+    # 4. Odisseu usa buscar_todos (paginação completa) quando disponível para ver TODOS os cards desde KAN-1
+    class JiraPaginado(JiraFake):
+        def __init__(self):
+            super().__init__([])
+            self.usou_todos = False
+
+        def buscar_todos(self, jql):
+            self.usou_todos = True
+            return [{"key": f"KAN-{i}", "fields": {"summary": f"Card {i}", "labels": [], "description": ""}} for i in range(1, 61)]
+
+    jp = JiraPaginado()
+    rc = odisseu.rodar_ciclo(max_cards=2, jira=jp)
+    assert jp.usou_todos is True and rc["ok"] is True
+    assert rc["estado"]["total_jira"] == 60 and rc["estado"]["pendentes_jira"] == 60

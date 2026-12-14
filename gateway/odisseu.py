@@ -31,7 +31,8 @@ CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
-JQL_ENTRADA = '(labels = "sdlc" OR labels = "pronto-para-ia" OR statusCategory = "To Do") AND statusCategory != Done ORDER BY updated DESC'
+# Começa no primeiro card aberto (KAN-1 em diante) e percorre TODOS os cards abertos (sem limite de 50!)
+JQL_ENTRADA = 'project = KAN AND statusCategory != Done AND issuetype != Epic ORDER BY created ASC'
 
 KV_ESTADO = "odisseu_estado"
 KV_PASSOS = "odisseu_passos"
@@ -635,10 +636,11 @@ def rodar_ciclo(
         return {"ok": False, "motivo": "odisseu já está em execução"}
     inicio = time.time()
     try:
-        _marcar_passo("buscando_jira", "jira", "Consultando cards mais recentes no Jira (ORDER BY updated DESC)...", progresso="0/0")
+        _marcar_passo("buscando_jira", "jira", "Paginando TODOS os cards abertos no Jira (KAN-1 em diante)...", progresso="0/0")
         if jira is None:
             jira = sdlc_agente._jira()
-        issues = jira.buscar(JQL_ENTRADA) or []
+        buscar_fn = getattr(jira, "buscar_todos", None) or jira.buscar
+        issues = buscar_fn(JQL_ENTRADA) or []
 
         ja_processados = {
             r["card_key"]: float(r.get("atualizado_em") or 0)
@@ -646,6 +648,9 @@ def rodar_ciclo(
         }
         pendentes = [it for it in issues if forcar or it.get("key") not in ja_processados]
         lote = pendentes[:max_cards]
+        if issues:
+            faixa = f"{issues[0].get('key', '?')}..{issues[-1].get('key', '?')}"
+            _marcar_passo("buscando_jira", "jira", f"{len(issues)} cards no Jira ({faixa}) · {len(pendentes)} pendentes · lote {len(lote)}", progresso=f"0/{len(lote)}")
 
         resultados = []
         for idx, issue in enumerate(lote, 1):
