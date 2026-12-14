@@ -115,6 +115,9 @@ def resumo_executivo() -> dict[str, Any]:
         f"📋 **Delegações N2 pendentes:** {len(dels_pend)} "
         f"(launchd 08:00 {'ativo ✅' if n2_off.get('launchd_carregado') else 'pendente ⚠️'})"
     )
+    ints_soc = socrates.listar_interrogatorios(limit=20)
+    ciclos_soc = int(db.kv_get("socrates_ciclos") or 0)
+    linhas.append(f"🗣️ **Sócrates (Ciclo #{ciclos_soc}):** {len(ints_soc)} questionário(s) recente(s) cobrando o Olimpo → N1 → N2")
 
     return {
         "timestamp": time.time(),
@@ -125,6 +128,8 @@ def resumo_executivo() -> dict[str, Any]:
         "slos_fila": slos_fila,
         "dora_7d": dora,
         "arsenal": armas,
+        "socrates_ciclos": ciclos_soc,
+        "interrogatorios_socrates": ints_soc,
         "agentes": [
             {
                 "id": a["id"], "nome": a["nome"], "icone": a["icone"], "n2_nome": a["n2_nome"],

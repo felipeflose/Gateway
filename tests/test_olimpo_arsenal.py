@@ -435,10 +435,13 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     assert len(socrates.listar_interrogatorios()) >= 1
     assert any(d["origem"] == "hermes" and "Cobrança Socrática" in d["titulo"] for d in atlas.listar_delegacoes(origem="hermes"))
 
-    # 4. Rotas HTTP de Sócrates e roteamento pelo Olimpo
+    # 4. Rotas HTTP de Sócrates, visibilidade no Olimpo e roteamento pelo Olimpo
     cl = TestClient(main.app)
     hdr = {"Authorization": "Bearer admin-test"}
     assert cl.get("/v1/socrates/interrogatorios").status_code == 200
     assert cl.post("/v1/admin/socrates/interrogar").status_code == 401
+    r_ol_st = cl.get("/v1/olimpo/status")
+    assert r_ol_st.status_code == 200 and len(r_ol_st.json()["interrogatorios_socrates"]) >= 1
+    assert "Questionários do Sócrates" in Path(main.PANEL).read_text(encoding="utf-8")
     r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "sócrates cobrar métricas agora", "canal": "openbot"})
     assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "socrates"
