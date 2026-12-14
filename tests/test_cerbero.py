@@ -154,5 +154,72 @@ def test_rotas_api_cerbero_e_panel_html():
         "Saúde da Fila",
         "Autocura do Cérbero",
         "Delegações do Cérbero → Agente N2",
+        "Maiores consumidores de RAM agora",
     ):
         assert trecho in html
+
+
+def test_macmem_cabe_respeita_swap_pesado(monkeypatch):
+    from gateway import macmem
+    # Com swap 5.0 GB, bloqueia modelo pesado (>5 GB) mesmo com 7 GB de páginas inativas
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "normal", "total_gb": 16.0, "livre_gb": 7.0, "wired_gb": 5.0, "swap_gb": 5.0})
+    ok_pesado, _ = macmem.cabe(8.4)
+    ok_leve, _ = macmem.cabe(2.0)
+    assert ok_pesado is False
+    assert ok_leve is True
+
+
+def test_cerbero_anti_dois_modelos_runner_orfao_e_so_delega_se_persistir_critico(monkeypatch):
+    from gateway import ai_queue, atlas, macmem
+    import threading
+
+    class _TaskFake:
+        model = "qwen2.5-coder:7b"
+
+    class _FilaFake:
+        def __init__(self, ativo, carregados):
+            self._lock = threading.Lock()
+            self._active = ativo
+            self._heap = []
+            self._last_progress = time.time() - 300
+            self._carregados = list(carregados)
+            self.ejetados = []
+            self.evict_all_called = 0
+
+        def loaded_models(self):
+            return list(self._carregados)
+
+        def _evict(self, nome):
+            self.ejetados.append(nome)
+            self._carregados = [m for m in self._carregados if m["name"] != nome]
+
+        def evict_all(self, only_mine=False):
+            self.evict_all_called += 1
+            self._carregados = []
+
+    # 1. Anti-2-modelos: mantém o modelo ativo (7b) e ejeta o excedente (14b) sem delegar
+    q1 = _FilaFake(_TaskFake(), [{"name": "qwen2.5-coder:7b", "size_vram_gb": 4.4}, {"name": "qwen2.5-coder:14b", "size_vram_gb": 8.4}])
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: q1)
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "normal", "total_gb": 16.0, "livre_gb": 4.0, "wired_gb": 6.0, "swap_gb": 2.3})
+
+    ac1 = cerbero.gerir_memoria_ram()
+    assert q1.ejetados == ["qwen2.5-coder:14b"]
+    assert any(a["status"] == "autocura" and "Anti-2-modelos" in a["acao_tomada"] for a in ac1)
+    assert atlas.listar_delegacoes(origem="cerbero") == []
+
+    # 2. Runner Ollama órfão (>1 GB há >2 min) sem tarefa ativa -> kill seguro + se RAM continuar crítica delega a Hades
+    q2 = _FilaFake(None, [])
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: q2)
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {"nivel": 4, "nome": "crítico", "total_gb": 16.0, "livre_gb": 1.8, "wired_gb": 8.0, "swap_gb": 5.2})
+    mortos = []
+    ps_fake = "PID ELAPSED RSS COMMAND\n7777 05:10 4194304 /opt/homebrew/bin/ollama runner --model /tmp/x\n"
+    ac2 = cerbero.gerir_memoria_ram(ps_stdout=ps_fake, matar_fn=lambda pid, sig: mortos.append((pid, sig)))
+    assert mortos and mortos[0][0] == 7777
+    assert any(a["tipo"] == "zumbi_processo" and a["status"] == "autocura" for a in ac2)
+    dels = atlas.listar_delegacoes(origem="cerbero")
+    assert len(dels) == 1 and "já tentou liberar RAM" in dels[0]["acao_pedida"]
+
+    # 3. Top consumidores agrupados corretamente
+    ps_top = "PID RSS COMMAND\n10 1048576 /Applications/Google Chrome.app/Helper\n11 524288 /opt/homebrew/bin/ollama serve\n"
+    top = cerbero.top_consumidores_ram(limit=5, ps_stdout=ps_top)
+    assert top[0]["nome"] == "Google Chrome" and top[0]["ram_gb"] == 1.0

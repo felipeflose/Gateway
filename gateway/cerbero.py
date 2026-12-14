@@ -29,8 +29,11 @@ PRIORIDADE = 0  # P0: prioridade máxima quando aciona LLM
 INTERVALO_PADRAO = int(os.environ.get("CERBERO_INTERVALO", "30"))
 ZUMBI_FILA_S = int(os.environ.get("CERBERO_ZUMBI_FILA_S", "1800"))   # 30 min para tarefa interna sem andar
 STUCK_TASK_S = int(os.environ.get("CERBERO_STUCK_TASK_S", "1200"))   # 20 min ativa sem 1 char em ao_vivo
-RAM_MIN_LIVRE_GB = float(os.environ.get("CERBERO_RAM_MIN_GB", "3.5"))
-SWAP_ALERTA_GB = float(os.environ.get("CERBERO_SWAP_ALERTA_GB", "6.0"))
+RAM_MIN_LIVRE_GB = float(os.environ.get("CERBERO_RAM_MIN_GB", "4.5"))
+RAM_CRITICA_GB = float(os.environ.get("CERBERO_RAM_CRITICA_GB", "2.2"))
+SWAP_PRESSAO_GB = float(os.environ.get("CERBERO_SWAP_PRESSAO_GB", "2.0"))
+SWAP_ALERTA_GB = float(os.environ.get("CERBERO_SWAP_ALERTA_GB", "4.5"))
+MODELO_OCIOSO_S = int(os.environ.get("CERBERO_MODELO_OCIOSO_S", "180"))
 
 KV_ESTADO = "cerbero_estado"
 KV_PASSOS = "cerbero_passos"
@@ -49,6 +52,7 @@ ZUMBIS_SEGUROS = (
     ("worker_duplicado", re.compile(r"scripts/sdlc_autonomo\.py"), 60),
     ("pytest_worktree_preso", re.compile(r"pytest.*\.sdlc/|/\.sdlc/.*pytest"), 1200),
     ("ollama_run_orfao", re.compile(r"\bollama\s+run\b"), 1800),
+    ("midia_presa", re.compile(r"\b(?:ffmpeg|yt-dlp)\b"), 2700),
 )
 
 _lock = threading.Lock()
@@ -317,61 +321,223 @@ def liberar_reservas_expiradas(agora: float | None = None) -> list[dict]:
     )]
 
 
-def gerir_memoria_ram(forcar: bool = False) -> list[dict]:
-    """Monitora RAM/swap do Mac de 16 GB e ejeta modelos ociosos no Ollama quando sob pressão."""
+def top_consumidores_ram(limit: int = 8, ps_stdout: str | None = None) -> list[dict]:
+    """Agrupa os maiores consumidores de RAM do Mac (para diagnóstico real de pressão nos 16 GB)."""
+    if ps_stdout is None:
+        try:
+            r = subprocess.run(["ps", "-eo", "pid,rss,command"], capture_output=True, text=True, timeout=6)
+            ps_stdout = r.stdout if r.returncode == 0 else ""
+        except Exception:
+            return []
+    grupos: dict[str, dict] = {}
+    for linha in ps_stdout.splitlines()[1:]:
+        partes = linha.strip().split(None, 2)
+        if len(partes) < 3:
+            continue
+        try:
+            rss_kb = int(partes[1])
+        except ValueError:
+            continue
+        cmd = partes[2]
+        low = cmd.lower()
+        if "chrome" in low:
+            nome = "Google Chrome"
+        elif "antigravity" in low:
+            nome = "Antigravity IDE"
+        elif "opencode" in low:
+            nome = "OpenCode"
+        elif "ollama" in low or "llama-server" in low:
+            nome = "Ollama / LLM"
+        elif "openjdk" in low or "openmetadata" in low or "opensearch" in low:
+            nome = "OpenMetadata / Java"
+        elif "postgres" in low:
+            nome = "PostgreSQL"
+        elif "webkit" in low or "safari" in low:
+            nome = "Safari / WebKit"
+        else:
+            exe = os.path.basename(cmd.split()[0])
+            nome = exe[:32] or "outro"
+        g = grupos.setdefault(nome, {"nome": nome, "rss_mb": 0.0, "processos": 0})
+        g["rss_mb"] += rss_kb / 1024.0
+        g["processos"] += 1
+    out = [
+        {"nome": v["nome"], "ram_gb": round(v["rss_mb"] / 1024.0, 2), "ram_mb": round(v["rss_mb"]), "processos": v["processos"]}
+        for v in grupos.values()
+        if v["rss_mb"] >= 40
+    ]
+    out.sort(key=lambda x: -x["ram_mb"])
+    return out[:limit]
+
+
+def _cacar_ollama_runner_orfao(
+    *,
+    ps_stdout: str | None = None,
+    matar_fn: Callable[[int, int], None] | None = None,
+) -> list[dict]:
+    """Encerra `ollama runner` / `llama-server` órfão (>1 GB há >2 min) quando não há tarefa nem modelo ativo."""
+    if ps_stdout is None:
+        try:
+            r = subprocess.run(["ps", "-eo", "pid,etime,rss,command"], capture_output=True, text=True, timeout=6)
+            ps_stdout = r.stdout if r.returncode == 0 else ""
+        except Exception:
+            return []
+    rx_runner = re.compile(r"(ollama\s+runner|llama-server)", re.I)
+    killer = matar_fn or os.kill
+    acoes: list[dict] = []
+    for linha in ps_stdout.splitlines()[1:]:
+        partes = linha.strip().split(None, 3)
+        if len(partes) < 4:
+            continue
+        try:
+            pid = int(partes[0])
+            idade_s = _etime_para_segundos(partes[1])
+            rss_gb = int(partes[2]) / (1024 * 1024)
+            cmd = partes[3]
+        except ValueError:
+            continue
+        if PROTEGIDOS_RE.search(cmd) or not rx_runner.search(cmd):
+            continue
+        if rss_gb >= 1.0 and idade_s >= 120 and kill_ativo():
+            try:
+                killer(pid, signal.SIGTERM)
+                msg = f"Encerrou runner Ollama órfão PID {pid} ({rss_gb:.2f} GB, há {idade_s // 60} min)"
+                _marcar_passo("runner_orfao", f"pid:{pid}", msg)
+                acoes.append(_registrar_acao(
+                    tipo="zumbi_processo",
+                    alvo=f"ollama_runner:{pid}",
+                    severidade="alta",
+                    detalhe=f"Runner órfão sem tarefa ativa ({rss_gb:.2f} GB) · {cmd[:140]}",
+                    acao_tomada=msg,
+                    ram_liberada_gb=round(rss_gb, 2),
+                    status="autocura",
+                ))
+            except Exception:
+                pass
+    return acoes
+
+
+def _ejetar_modelo_especifico(q, nome: str) -> bool:
+    """Descarrega um único modelo específico do Ollama (`keep_alive=0`) sem tocar no modelo ativo."""
+    try:
+        if hasattr(q, "_evict"):
+            q._evict(nome)
+            return True
+        if hasattr(q, "_http") and hasattr(q, "ollama_url"):
+            q._http.post(f"{q.ollama_url}/api/generate", json={"model": nome, "keep_alive": 0}, timeout=10)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def gerir_memoria_ram(
+    forcar: bool = False,
+    *,
+    ps_stdout: str | None = None,
+    matar_fn: Callable[[int, int], None] | None = None,
+) -> list[dict]:
+    """Gestão ativa de memória para 16 GB: anti-2-modelos → ejeção ociosa/swap → runner órfão → re-medição → só delega se continuar crítico."""
     acoes: list[dict] = []
     mem_antes = macmem.estado(max_age_s=0)
     livre_antes = float(mem_antes.get("livre_gb") or 0)
-    swap_gb = float(mem_antes.get("swap_gb") or 0)
-    nivel = int(mem_antes.get("nivel") or 0)
+    swap_antes = float(mem_antes.get("swap_gb") or 0)
+    nivel_antes = int(mem_antes.get("nivel") or 0)
 
     try:
         q = ai_queue.get_queue()
         with q._lock:
             ativo_t = q._active
+            ultimo_prog = float(getattr(q, "_last_progress", 0.0) or 0.0)
+            na_fila = list(q._heap)
         carregados = q.loaded_models()
     except Exception:
         return acoes
 
-    precisa_liberar = forcar or nivel >= macmem.AVISO or livre_antes < RAM_MIN_LIVRE_GB
-    if precisa_liberar and carregados and ativo_t is None:
+    # Camada A: NUNCA deixar 2+ modelos simultâneos na RAM de 16 GB
+    if len(carregados) > 1:
+        manter = ativo_t.model if ativo_t else (na_fila[0].model if na_fila else None)
+        extras = [m for m in carregados if m.get("name") != manter]
+        ejetados, vram_est = [], 0.0
+        for m in extras:
+            if _ejetar_modelo_especifico(q, m["name"]):
+                ejetados.append(m["name"])
+                vram_est += float(m.get("size_vram_gb") or 0)
+        if ejetados:
+            msg = f"Anti-2-modelos: ejetou {', '.join(ejetados)} mantendo apenas {manter or 'nenhum'}"
+            _marcar_passo("liberar_ram", ",".join(ejetados), msg)
+            acoes.append(_registrar_acao(
+                tipo="liberar_ram",
+                alvo=",".join(ejetados)[:120],
+                severidade="alta",
+                detalhe=f"{len(carregados)} modelos simultâneos no Ollama (livre={livre_antes:.1f} GB, swap={swap_antes:.1f} GB)",
+                acao_tomada=msg,
+                ram_liberada_gb=round(vram_est, 2),
+                status="autocura",
+            ))
+            carregados = [m for m in carregados if m.get("name") not in ejetados]
+
+    # Camada B: Ejeção preventiva quando sob pressão de RAM/swap OU ocioso há > MODELO_OCIOSO_S
+    ocioso_s = (time.time() - ultimo_prog) if ultimo_prog else 0.0
+    sob_pressao = forcar or nivel_antes >= macmem.AVISO or livre_antes < RAM_MIN_LIVRE_GB or swap_antes >= SWAP_PRESSAO_GB
+    ocioso_demais = bool(carregados and ativo_t is None and not na_fila and ocioso_s >= MODELO_OCIOSO_S)
+    if (sob_pressao or ocioso_demais) and carregados and ativo_t is None:
         nomes = [m["name"] for m in carregados]
         vram_est = sum(float(m.get("size_vram_gb") or 0) for m in carregados)
         q.evict_all(only_mine=False)
-        time.sleep(1)
-        mem_depois = macmem.estado(max_age_s=0)
-        ganho = max(0.0, float(mem_depois.get("livre_gb") or 0) - livre_antes)
+        time.sleep(0.5)
+        mem_pos = macmem.estado(max_age_s=0)
+        ganho = max(0.0, float(mem_pos.get("livre_gb") or 0) - livre_antes)
         ram_lib = round(ganho if ganho > 0.2 else vram_est, 2)
-        msg = f"Ejetou {', '.join(nomes)} do Ollama (RAM {livre_antes:.1f} → {mem_depois.get('livre_gb', 0):.1f} GB)"
+        motivo = "ocioso" if (ocioso_demais and not sob_pressao) else f"pressão/swap ({swap_antes:.1f} GB)"
+        msg = f"Ejetou {', '.join(nomes)} ({motivo}; RAM {livre_antes:.1f} → {mem_pos.get('livre_gb', 0):.1f} GB)"
         _marcar_passo("liberar_ram", ",".join(nomes), msg)
         acoes.append(_registrar_acao(
             tipo="liberar_ram",
             alvo=",".join(nomes)[:120],
-            severidade="alta" if nivel >= macmem.CRITICO else "media",
-            detalhe=f"Pressão={mem_antes.get('nome')}, livre={livre_antes:.1f} GB, swap={swap_gb:.1f} GB",
+            severidade="alta" if nivel_antes >= macmem.CRITICO else "media",
+            detalhe=f"Pressão={mem_antes.get('nome')}, livre={livre_antes:.1f} GB, swap={swap_antes:.1f} GB",
             acao_tomada=msg,
             ram_liberada_gb=ram_lib,
             status="autocura",
         ))
+        carregados = []
 
-    if swap_gb >= SWAP_ALERTA_GB or nivel >= macmem.CRITICO:
-        atlas.criar_delegacao(
+    # Camada C: Se não há tarefa nem modelo carregado, caçar `ollama runner` / `llama-server` órfão segurando >=1 GB
+    if ativo_t is None and not carregados and (sob_pressao or ps_stdout is not None):
+        acoes.extend(_cacar_ollama_runner_orfao(ps_stdout=ps_stdout, matar_fn=matar_fn))
+
+    # Re-medição DEPOIS da autocura: só delega para 👑 Hades (N2) se a pressão continuar crítica!
+    mem_depois = macmem.estado(max_age_s=0)
+    livre_dep = float(mem_depois.get("livre_gb") or 0)
+    swap_dep = float(mem_depois.get("swap_gb") or 0)
+    nivel_dep = int(mem_depois.get("nivel") or 0)
+    ainda_critico = (swap_dep >= SWAP_ALERTA_GB) or (nivel_dep >= macmem.CRITICO) or (livre_dep < RAM_CRITICA_GB)
+
+    if ainda_critico:
+        top = top_consumidores_ram(limit=6)
+        top_txt = ", ".join(f"{x['nome']} {x['ram_gb']}GB" for x in top)
+        tentou = "; ".join(a["acao_tomada"] for a in acoes) or "nenhum modelo carregado no Ollama para ejetar"
+        d = atlas.criar_delegacao(
             alvo="cerbero:memoria",
-            titulo=f"Pressão crítica de RAM/Swap no Mac ({livre_antes:.1f} GB livres · {swap_gb:.1f} GB swap)",
-            acao_pedida="Auditar processos consumidores de RAM e tamanho/concorrência dos modelos 14b na fila.",
-            contexto=json.dumps(mem_antes, ensure_ascii=False),
-            prioridade="critica" if nivel >= macmem.CRITICO else "alta",
-            arquivos_sugeridos="gateway/ai_queue.py, gateway/cerbero.py",
+            titulo=f"Pressão crítica de RAM/Swap no Mac ({livre_dep:.1f} GB livres · {swap_dep:.1f} GB swap)",
+            acao_pedida=(
+                f"Cérbero já tentou liberar RAM ({tentou}), mas a pressão continuou crítica. "
+                f"Maiores consumidores agora: {top_txt or 'n/d'}. Avaliar redução de processos pesados ou limites de num_ctx."
+            ),
+            contexto=json.dumps({"memoria": mem_depois, "top_ram": top}, ensure_ascii=False)[:1400],
+            prioridade="critica" if nivel_dep >= macmem.CRITICO else "alta",
+            arquivos_sugeridos="gateway/ai_queue.py, gateway/cerbero.py, gateway/macmem.py",
             origem="cerbero",
         )
-        acoes.append(_registrar_acao(
-            tipo="liberar_ram",
-            alvo="cerbero:memoria",
-            severidade="critica",
-            detalhe=f"Swap={swap_gb:.1f} GB, livre={livre_antes:.1f} GB",
-            acao_tomada="Delegado ao agente N2 para otimização estrutural de memória",
-            status="delegado",
-        ))
+        if not d.get("duplicada"):
+            acoes.append(_registrar_acao(
+                tipo="liberar_ram",
+                alvo="cerbero:memoria",
+                severidade="critica",
+                detalhe=f"Após autocura: swap={swap_dep:.1f} GB, livre={livre_dep:.1f} GB | Top: {top_txt[:220]}",
+                acao_tomada=f"Pressão persistiu após autocura → Delegado para 👑 Hades ({d['delegacao_id']})",
+                status="delegado",
+            ))
 
     return acoes
 
@@ -512,7 +678,7 @@ def verificar_saude_e_delegar_n2(agora: float | None = None) -> list[dict]:
     total = ok + falhas
     if total >= 10 and (falhas / total) > 0.25:
         top_err = db.query(
-            "SELECT substr(COALESCE(error,'?'), 1, 120) e, count(*) n FROM ai_tasks "
+            "SELECT substr(COALESCE(error,'sem detalhe'), 1, 120) e, count(*) n FROM ai_tasks "
             "WHERE status='failed' AND created_at >= ? GROUP BY e ORDER BY n DESC LIMIT 3",
             (desde,),
         )
@@ -644,6 +810,8 @@ def metricas_controle(agora: float | None = None) -> dict:
     # Score de saúde da fila (0-100%)
     mem = macmem.estado()
     penalidade_ram = 0 if mem.get("nivel", 0) < macmem.AVISO else (15 if mem.get("nivel") == macmem.AVISO else 35)
+    if float(mem.get("swap_gb") or 0) >= SWAP_PRESSAO_GB:
+        penalidade_ram += 10 if float(mem.get("swap_gb") or 0) < SWAP_ALERTA_GB else 20
     penalidade_falha = round((100.0 - sucesso_24h_pct) * 0.5, 1)
     bloqueadas = 0
     try:
@@ -740,6 +908,7 @@ def estado_completo() -> dict:
     return {
         "estado": est,
         "memoria": mem,
+        "top_ram": top_consumidores_ram(limit=8),
         "fila": fila_info,
         "metricas": metricas_controle(),
         "acoes": acoes,

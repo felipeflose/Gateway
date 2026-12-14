@@ -64,5 +64,11 @@ def cabe(precisa_gb: float, ja_carregado_gb: float = 0.0) -> tuple[bool, dict]:
     e = estado(max_age_s=0)
     if e["nivel"] >= CRITICO:
         return False, e
+    swap = float(e.get("swap_gb") or 0.0)
+    # Com swap pesado (>=4.5 GB), barra modelos grandes (>5 GB) para não travar o Mac de 16 GB
+    if swap >= 4.5 and precisa_gb > 5.0:
+        return False, e
     folga = 1.5 if e["nivel"] < AVISO else 2.5  # GB que o sistema precisa respirar
+    if swap >= 2.0:
+        folga += min(2.0, (swap - 1.5) * 0.6)
     return e["livre_gb"] + ja_carregado_gb - folga >= precisa_gb, e
