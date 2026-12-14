@@ -295,6 +295,35 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
                 status="autocura",
             ))
 
+    # D) Proteção de fluxo contra Sócrates (P5): se há tarefa de outra app esperando OU pressão crítica de RAM,
+    #    Cérbero derruba tarefas do Sócrates na fila para nunca travar o fluxo (Sócrates volta sozinho no próximo ciclo!)
+    with q._lock:
+        outras_esperando = [t for t in q._heap if getattr(t, "category", "") != "socrates" and t.status == "queued"]
+        socrates_fila = [t for t in q._heap if getattr(t, "category", "") == "socrates" and t.status == "queued"]
+        socrates_ativo = q._active if (q._active and getattr(q._active, "category", "") == "socrates") else None
+    mem_s = macmem.estado(max_age_s=5)
+    pressao_s = int(mem_s.get("nivel") or 0) >= macmem.CRITICO or float(mem_s.get("swap_gb") or 0) >= SWAP_ALERTA_GB
+    if (outras_esperando or pressao_s) and (socrates_fila or (socrates_ativo and pressao_s)):
+        derrubadas = 0
+        for st in socrates_fila:
+            q.cancel(st.task_id, by_app="cerbero")
+            derrubadas += 1
+        if socrates_ativo and pressao_s:
+            q.cancel(socrates_ativo.task_id, by_app="cerbero")
+            derrubadas += 1
+        if derrubadas:
+            motivo_d = "pressão de RAM/swap" if pressao_s else f"{len(outras_esperando)} tarefa(s) prioritária(s) na fila"
+            msg = f"Derrubou {derrubadas} tarefa(s) P5 do 🗣️ Sócrates ({motivo_d}) — ele volta no próximo ciclo"
+            _marcar_passo("derrubar_socrates", "socrates", msg)
+            acoes.append(_registrar_acao(
+                tipo="derrubar_socrates",
+                alvo="socrates",
+                severidade="baixa",
+                detalhe=motivo_d,
+                acao_tomada=msg,
+                status="autocura",
+            ))
+
     return acoes
 
 

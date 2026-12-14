@@ -29,20 +29,21 @@ KV_ARMAS_OVERRIDES = "prometeu_armas_overrides"
 
 # Perfil tático de Arma ideal por Agente (12 Guardiões + Olimpo + Semideuses) no Mac Mini de 16 GB
 _PREF_RAPIDA = ("qwen2.5-coder:7b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:3b", "phi4:14b", "qwen2.5-coder:14b")
-_PREF_MICRO_KPI = ("qwen2.5-coder:1.5b", "qwen2.5:1.5b", "qwen2.5-coder:3b", "qwen2.5:3b", "qwen2.5:0.5b", "phi3:3.8b", "qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b")
+_PREF_MICRO_KPI = ("qwen2.5:0.5b", "qwen2.5-coder:0.5b", "qwen2.5-coder:1.5b", "qwen2.5:1.5b", "qwen2.5-coder:3b", "qwen2.5:3b", "phi3:3.8b", "qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b")
 _PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 _PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 _PREF_SDD = ("phi4:14b", "gemma4:e4b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen2.5:7b")
 
 # Arsenal-base que o Prometeu mantém instalado de forma 100% autônoma (1 arma por faixa no Mac 16 GB / volume de modelos)
 ARSENAL_ESSENCIAL: tuple[tuple[str, str, float], ...] = (
-    ("qwen2.5-coder:1.5b", "juiz_kpi", 1.0),
+    ("qwen2.5:0.5b", "juiz_kpi", 0.4),
+    ("qwen2.5-coder:1.5b", "triagem_json", 1.0),
     ("qwen2.5-coder:7b", "codigo_patch", 4.7),
     ("phi4:14b", "sdd_spec", 9.1),
 )
 # Candidatos especialistas que o Prometeu testa automaticamente quando uma função ainda não tem arma boa (>= 75% na Arena)
 CANDIDATOS_POR_FUNCAO: dict[str, tuple[tuple[str, float], ...]] = {
-    "juiz_kpi":     (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:3b", 1.9)),
+    "juiz_kpi":     (("qwen2.5:0.5b", 0.4), ("qwen2.5-coder:0.5b", 0.4), ("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:1.5b", 1.0)),
     "triagem_json": (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:7b", 4.7), ("gemma4:e4b", 8.8)),
     "codigo_patch": (("qwen2.5-coder:7b", 4.7), ("phi4:14b", 9.1), ("qwen2.5-coder:14b", 9.0)),
     "sdd_spec":     (("phi4:14b", 9.1), ("gemma4:e4b", 8.8), ("qwen2.5-coder:7b", 4.7)),

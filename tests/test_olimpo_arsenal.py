@@ -607,28 +607,28 @@ def test_hestia_volume_externo_modelos_ollama(tmp_path):
 def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
     from gateway import prometeu
 
-    # 1. Quando falta arma essencial (ex.: 1.5b e 7b), Prometeu instala a 1ª sozinho via Cérbero→Héstia→Fila
+    # 1. Quando falta arma essencial (começando pela menor: 0.5B para Sócrates!), Prometeu instala sozinho via Cérbero→Héstia→Fila
     pedidos = []
     r1 = prometeu.garantir_arsenal_autonomo(
         instalados_override=["phi4:14b"],
         baixando_override=[],
         instalar_fn=lambda mod, **kw: (pedidos.append((mod, kw.get("solicitante"))) or {"ok": True, "status": "instalando", "cadeia": ["Héstia ok"]}),
     )
-    assert r1["ok"] is True and r1["model"] == "qwen2.5-coder:1.5b"
-    assert pedidos == [("qwen2.5-coder:1.5b", "prometeu:autonomo:juiz_kpi")]
+    assert r1["ok"] is True and r1["model"] == "qwen2.5:0.5b"
+    assert pedidos == [("qwen2.5:0.5b", "prometeu:autonomo:juiz_kpi")]
 
     # 2. Se já há download em andamento, NÃO empilha segundo pull
     r2 = prometeu.garantir_arsenal_autonomo(
         instalados_override=["phi4:14b"],
-        baixando_override=["qwen2.5-coder:1.5b"],
+        baixando_override=["qwen2.5:0.5b"],
         instalar_fn=lambda mod, **kw: (_ for _ in ()).throw(AssertionError("não deveria iniciar 2º download")),
     )
     assert r2["status"] == "download_em_andamento"
 
-    # 3. Com 1.5b e 14b instalados, pede sozinho a Espada 7B (qwen2.5-coder:7b)
+    # 3. Com 0.5b, 1.5b e 14b instalados, pede sozinho a Espada 7B (qwen2.5-coder:7b)
     pedidos3 = []
     r3 = prometeu.garantir_arsenal_autonomo(
-        instalados_override=["phi4:14b", "qwen2.5-coder:1.5b"],
+        instalados_override=["phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b"],
         baixando_override=[],
         instalar_fn=lambda mod, **kw: (pedidos3.append(mod) or {"ok": True, "status": "instalando", "cadeia": ["Opa 50GB ok"]}),
     )
@@ -637,7 +637,7 @@ def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
     # 4. Com arsenal essencial completo e fila livre, dispara Arena automaticamente em arma ainda não medida
     avaliados = []
     r4 = prometeu.garantir_arsenal_autonomo(
-        instalados_override=["phi4:14b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"],
+        instalados_override=["phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"],
         baixando_override=[],
         fila_livre_override=True,
         avaliar_fn=lambda mod: avaliados.append(mod),
@@ -702,6 +702,12 @@ def test_rede_viva_agentes_na_arquitetura_e_provocacao_prometeu():
         executar_olimpo=lambda k, p: (cobrados.append(k["kpi_id"]) or {"resposta_olimpo": "ok", "acao_n1": "ok", "cobranca_n2": "", "delegacao_id": None, "status": "em_ajuste"}),
     )
     assert rc_all["ok"] is True and len(cobrados) == 15 and len(rc_all["interrogatorios"]) == 15
+    assert socrates.PRIORIDADE_FILA == 5 and socrates.MAX_MODELO_SOCRATES_GB <= 3.0
+
+    # 1B. Quando 100% dos KPIs estão OK, Sócrates fica em paz (0 cobranças!)
+    kpis_ok = {"total_kpis": 5, "bons": 5, "atencao": 0, "ruins": 0, "nota_kpis_pct": 100.0, "kpis": [{"kpi_id": "a", "ok": True, "veredito_obj": "BOM"}]}
+    rc_ok = socrates.rodar_ciclo(kpis_override=kpis_ok, usar_llm=False)
+    assert rc_ok["ok"] is True and rc_ok["interrogatorios"] == []
 
     # 2. Odisseu provoca Prometeu quando precisa de arma melhor -> dispara cadeia Prometeu -> Cérbero -> Héstia
     pedidos = []

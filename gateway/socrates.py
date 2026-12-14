@@ -28,6 +28,8 @@ from . import ai_queue, atlas, db, panteao
 log = logging.getLogger("gateway.socrates")
 
 AGENTE = "socrates"
+PRIORIDADE_FILA = 5  # P5 = menor prioridade da Fila de IA: NUNCA fura fila de ninguém!
+MAX_MODELO_SOCRATES_GB = 3.0  # Só passa na fila com micro-modelo (0.5B–3B) para não atrapalhar o fluxo
 INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "60"))  # 60s enquanto houver qualquer KPI fora da meta!
 INTERVALO_VERDE = int(os.environ.get("SOCRATES_INTERVALO_VERDE", "180"))  # só desacelera quando 100% verde
 # 0 = ILIMITADO: cobra TODOS os KPIs fora da meta em todo ciclo até zerar as dúvidas!
@@ -131,11 +133,15 @@ def julgar_kpi(
 
     pode_llm = usar_llm
     if pode_llm and pedir is None:
+        # Sócrates SEMPRE passa pela Fila de IA em P5 (sem furar ninguém), mas só usando micro-modelo (<= 3 GB)
+        # para não derrubar o fluxo; se só houver 14B instalado, provoca o Prometeu por 0.5B/1.5B primeiro!
         try:
-            q = ai_queue.get_queue()
-            with q._lock:
-                # Só chama a LLM pequena se a fila estiver leve (<= 1 na fila) para nunca atrasar nada
-                pode_llm = (q._active is None and len(q._heap) == 0)
+            from . import arsenal, prometeu
+            ficha = prometeu.arma_para_agente(AGENTE)
+            ram_arma = float((ficha.get("arma") or arsenal.descrever_arma(ficha.get("modelo") or "")).get("ram_tipica_gb") or 9.0)
+            if ram_arma > MAX_MODELO_SOCRATES_GB:
+                pode_llm = False
+                prometeu.provocar_arma(AGENTE, f"precisa de micro-modelo (<= {MAX_MODELO_SOCRATES_GB} GB, ex.: qwen2.5:0.5b), atual pesa {ram_arma} GB", modelo_atual=ficha.get("modelo"))
         except Exception:
             pode_llm = False
 
@@ -148,7 +154,7 @@ def julgar_kpi(
             f"Detalhe: {kpi.get('detalhe', '')}\n"
             'Julgue com rigor socrático e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
         )
-        fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t, prioridade=4, timeout=45))
+        fn = pedir or (lambda p, t: panteao.pedir_llm(AGENTE, p, t, prioridade=PRIORIDADE_FILA, timeout=45))
         try:
             resp = fn(prompt, f"julgar KPI {kpi['kpi_id']}")
             if resp.get("ok"):
@@ -164,11 +170,15 @@ def julgar_kpi(
                     if len(p_llm) >= 12:
                         pergunta_padrao = p_llm[:240]
             elif pedir is None:
-                try:
-                    from . import prometeu
-                    prometeu.provocar_arma(AGENTE, f"juiz_kpi falhou: {resp.get('error', 'erro')}", modelo_atual=resp.get("model"))
-                except Exception:
-                    pass
+                err_txt = str(resp.get("error") or "erro")
+                if "cancel" in err_txt.lower() or "cérbero" in err_txt.lower():
+                    panteao.marcar_passo(AGENTE, "derrubado_cerbero", kpi["kpi_id"], "Derrubado pelo 🐺 Cérbero na fila P5 — voltando no próximo ciclo!")
+                else:
+                    try:
+                        from . import prometeu
+                        prometeu.provocar_arma(AGENTE, f"juiz_kpi falhou: {err_txt}", modelo_atual=resp.get("model"))
+                    except Exception:
+                        pass
         except Exception as e:
             log.debug("Sócrates fallback determinístico no KPI %s: %s", kpi["kpi_id"], e)
 
@@ -319,8 +329,12 @@ def rodar_ciclo(
         av = slos_agente(foto)
         fim = time.time()
         db.kv_set("socrates_heartbeat", fim)
-        resumo = f"Ciclo #{ciclo}: {foto['bons']}/{foto['total_kpis']} KPIs BOM ({foto['nota_kpis_pct']}%) · {foto['ruins']} RUIM · {len(interrogatorios)} cobrança(s) em cascata"
-        panteao.marcar_passo(AGENTE, "questionando_24x7", "", resumo)
+        resumo = (
+            f"Ciclo #{ciclo}: 100% OK ({foto['bons']}/{foto['total_kpis']} BOM) — Sócrates em paz!"
+            if not fora
+            else f"Ciclo #{ciclo}: {foto['bons']}/{foto['total_kpis']} KPIs BOM ({foto['nota_kpis_pct']}%) · {foto['ruins']} RUIM · {len(interrogatorios)} cobrança(s) P5 em cascata"
+        )
+        panteao.marcar_passo(AGENTE, "em_paz" if not fora else "questionando_24x7", "", resumo)
         return {
             "ok": True,
             "ciclo": ciclo,
