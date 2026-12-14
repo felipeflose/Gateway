@@ -86,6 +86,20 @@ def test_auditar_card_pronto_vs_incompleto_e_comando_perigoso(tmp_path):
     assert any("proibida/perigosa" in p for p in a_ruim["problemas"])
     assert any("não existe" in p for p in a_ruim["problemas"])
 
+    # Bloqueia comando Aceite: com aspas abertas (evita 6 voltas de unexpected EOF)
+    card_aspas = {
+        "key": "KAN-12",
+        "fields": {
+            "summary": "Aspas quebradas",
+            "labels": ["pronto-para-ia", "falador"],
+            "parent": {"key": "KAN-122"},
+            "description": 'Spec: card\nArquivos: calc.py\nAceite: python3 -c "print(1)\nO QUE: testar\nPASSOS: rodar\nNÃO FAÇA: quebrar\n',
+        },
+    }
+    a_asp = odisseu.auditar_card(card_aspas)
+    assert a_asp["pronto"] is False
+    assert any("sintaxe inválida" in p for p in a_asp["problemas"])
+
 
 def test_odisseu_ajusta_card_com_llm_e_delega_quando_ambiguo_ou_alucinado(tmp_path):
     _registrar_app_demo(tmp_path)

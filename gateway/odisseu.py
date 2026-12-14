@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import threading
 import time
 import urllib.request
@@ -221,7 +222,11 @@ def auditar_card(issue: dict) -> dict:
         elif len(ac_limpo) < 4:
             problemas.append("comando em 'Aceite:' é curto demais / não verificável")
         else:
-            nota += 20
+            try:
+                shlex.split(ac_limpo)
+                nota += 20
+            except ValueError as exc:
+                problemas.append(f"sintaxe inválida no comando 'Aceite:' ({exc})")
 
     # 5. Especificação clara (20 pts)
     if spec and spec.strip().lower() != "card" and pasta and (pasta / spec.strip()).is_file():

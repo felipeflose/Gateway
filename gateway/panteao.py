@@ -454,7 +454,7 @@ def estado_completo_panteao() -> dict:
               f"Outbox {hm_st['saude'].get('wa_pendentes', 0)} pend · {hm_st['saude'].get('apps_online', 0)}/{hm_st['saude'].get('apps_total', 0)} apps"),
         _pack("prometeu", p_st, pm["solucao_pct"], pm["delegacao_n2_pct"], pm["solucao_n2_pct"],
               pm["n2_pendentes"], pm["n2_total"], pm["n2_concluidas"],
-              f"{p_st['saude'].get('modelos_ativos_7d', 0)} modelos · {p_st['saude'].get('modelos_fracos', 0)} abaixo de 50%"),
+              f"Titular: {(p_st['saude'].get('escolha_atual') or {}).get('modelo_guardioes') or p_st['saude'].get('recomendado_guardiao') or '-'} · {p_st['saude'].get('modelos_quarentena', 0)} quarentena · {p_st['saude'].get('modelos_fracos', 0)} <50%"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)

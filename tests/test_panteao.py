@@ -135,3 +135,36 @@ def test_rotas_panteao_prometheus_e_panel_html():
     html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
     for txt in ('["panteao","⚡ Panteão"]', "async panteao(v){", "/v1/admin/panteao", "Fila Unificada de Delegações do Panteão"):
         assert txt in html
+
+
+def test_prometeu_rebaixa_14b_com_timeouts_e_promove_7b_para_atlas(monkeypatch):
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    db.garantir_modelo("qwen2.5-coder:14b")
+    db.garantir_modelo("qwen2.5-coder:7b")
+    now = time.time()
+    # 14b com 4 timeouts em 24h -> deve entrar em quarentena
+    for i in range(4):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'admin', 'atlas', 'diag', 'qwen2.5-coder:14b', 'generate', 0, 'failed', ?, 360.1, 'timed out')",
+            (f"t14_{i}", now - 300 - i * 60),
+        )
+    # 7b rápido e 100% ok -> deve virar o titular!
+    for i in range(5):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s) "
+            "VALUES(?, 'admin', 'sdlc', 'prog', 'qwen2.5-coder:7b', 'generate', 5, 'completed', ?, 28.0)",
+            (f"t7_{i}", now - 200 - i * 30),
+        )
+
+    r = prometeu.rodar_ciclo(agora=now, instalados_override=["qwen2.5-coder:14b", "qwen2.5-coder:7b", "qwen2.5vl:7b"])
+    assert r["ok"] is True
+    assert r["calibracao"]["novo"] == "qwen2.5-coder:7b"
+    assert r["saude"]["modelos_quarentena"] == 1
+    assert any(a["tipo"] == "troca_modelo_padrao" and a["status"] == "autocura" for a in r["acoes"])
+    assert any(a["tipo"] == "quarentena_timeout" and a["alvo"] == "qwen2.5-coder:14b" for a in r["acoes"])
+
+    # atlas.modelo_preferido() passa a obedecer automaticamente ao Prometeu!
+    monkeypatch.delenv("ATLAS_MODEL", raising=False)
+    monkeypatch.setattr(atlas, "_modelos_instalados_fila", lambda: ["qwen2.5-coder:14b", "qwen2.5-coder:7b"])
+    assert atlas.modelo_preferido() == "qwen2.5-coder:7b"

@@ -189,9 +189,20 @@ def _modelos_instalados_fila() -> list[str]:
 
 
 def modelo_preferido() -> str:
-    """Escolhe o melhor modelo local disponível (preferindo ATLAS_MODEL e modelos protegidos no SSD)."""
-    desejado = os.environ.get("ATLAS_MODEL", MODELO_PADRAO)
+    """Escolhe o melhor modelo local disponível (respeitando ATLAS_MODEL explícito, depois a escolha dinâmica do Prometeu)."""
+    forcado = os.environ.get("ATLAS_MODEL", "").strip()
     instalados = _modelos_instalados_fila()
+    if forcado:
+        if not instalados or forcado in instalados:
+            return forcado
+    try:
+        from . import prometeu
+        rec = prometeu.modelo_recomendado(instalados if instalados else None)
+        if rec:
+            return rec
+    except Exception:
+        pass
+    desejado = forcado or MODELO_PADRAO
     if not instalados:
         return desejado
     if desejado in instalados:
