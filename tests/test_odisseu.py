@@ -272,3 +272,5 @@ def test_odisseu_usa_playbook_e_arma_do_prometeu(tmp_path, monkeypatch):
     assert capturado["payload"]["options"]["num_ctx"] == 6144
     assert "MANUAL OPERACIONAL DO AGENTE" in capturado["payload"]["prompt"]
     assert "Odisseu — Manual de Combate" in capturado["payload"]["prompt"]
+    assert "ORDER BY updated DESC" in odisseu.JQL_ENTRADA
+    assert odisseu.MAX_POR_RODADA >= 10

@@ -782,3 +782,34 @@ def test_socrates_questiona_modelos_disponiveis_notas_baixas_e_historico_promete
         assert r["acao_n1"] and r["delegacao_id"] is None
     assert "phi4:14b" in avaliados
     assert any(m in instalados_req for m in ("qwen2.5:0.5b", "gemma4:e4b"))
+
+
+def test_pagina_tempo_real_e_todas_metricas_explicadas():
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+
+    # 1. Endpoint público e autenticado + redirect /ao-vivo
+    r_pub = cl.get("/v1/tempo-real?limit=25")
+    assert r_pub.status_code == 200
+    body = r_pub.json()
+    assert "pulso" in body and "agentes_agora" in body and "metricas" in body and "timeline" in body
+    assert len(body["metricas"]) >= 15
+
+    # 2. TODA métrica precisa trazer explicação clara (o_que_e, por_que_importa, quem_age)
+    for m in body["metricas"]:
+        assert len(m.get("o_que_e") or "") >= 15, f"Falta o_que_e em {m['id']}"
+        assert len(m.get("por_que_importa") or "") >= 15, f"Falta por_que_importa em {m['id']}"
+        assert len(m.get("quem_age") or "") >= 10, f"Falta quem_age em {m['id']}"
+
+    assert cl.get("/v1/admin/tempo-real").status_code == 401
+    assert cl.get("/v1/admin/tempo-real", headers=hdr).status_code == 200
+    r_red = cl.get("/ao-vivo", follow_redirects=False)
+    assert r_red.status_code in (302, 307) and "/#aovivo" in r_red.headers.get("location", "")
+
+    # 3. panel.html tem a aba 📡 Ao Vivo e invariantes preservadas
+    html = Path(main.PANEL).read_text(encoding="utf-8")
+    assert '["aovivo","📡 Ao Vivo"]' in html
+    assert "Central em Tempo Real" in html
+    assert "Todas as Métricas Explicadas" in html
+    assert html.count("\nstart();\n") == 1
+    assert html.rstrip().endswith("</html>")

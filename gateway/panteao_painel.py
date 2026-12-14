@@ -5,9 +5,9 @@ import re
 import threading
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates, tempo_real
 
 router = APIRouter()
 
@@ -33,6 +33,21 @@ def _mod(agente: str):
     if not m:
         raise HTTPException(404, f"agente '{agente}' não existe no Panteão")
     return m
+
+
+@router.get("/v1/tempo-real")
+def tempo_real_publico(limit: int = Query(default=40, ge=10, le=100)):
+    return tempo_real.snapshot_tempo_real(limit_timeline=limit)
+
+
+@router.get("/v1/admin/tempo-real")
+def tempo_real_admin(limit: int = Query(default=40, ge=10, le=100), _: str = Depends(auth.require_admin)):
+    return tempo_real.snapshot_tempo_real(limit_timeline=limit)
+
+
+@router.get("/ao-vivo")
+def pagina_ao_vivo_redirect():
+    return RedirectResponse(url="/#aovivo")
 
 
 @router.get("/v1/panteao")

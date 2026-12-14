@@ -29,8 +29,9 @@ log = logging.getLogger("gateway.odisseu")
 
 CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
-INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "300"))
-MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "3"))
+INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
+MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
+JQL_ENTRADA = '(labels = "sdlc" OR labels = "pronto-para-ia" OR statusCategory = "To Do") AND statusCategory != Done ORDER BY updated DESC'
 
 KV_ESTADO = "odisseu_estado"
 KV_PASSOS = "odisseu_passos"
@@ -634,14 +635,14 @@ def rodar_ciclo(
         return {"ok": False, "motivo": "odisseu já está em execução"}
     inicio = time.time()
     try:
-        _marcar_passo("buscando_jira", "jira", "Consultando cards sdlc/pronto-para-ia em A fazer no Jira...", progresso="0/0")
+        _marcar_passo("buscando_jira", "jira", "Consultando cards mais recentes no Jira (ORDER BY updated DESC)...", progresso="0/0")
         if jira is None:
             jira = sdlc_agente._jira()
-        jql = '(labels = "sdlc" OR labels = "pronto-para-ia") AND statusCategory = "To Do" ORDER BY created'
-        issues = jira.buscar(jql) or []
+        issues = jira.buscar(JQL_ENTRADA) or []
 
         ja_processados = {
-            r["card_key"] for r in db.query("SELECT card_key FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado')")
+            r["card_key"]: float(r.get("atualizado_em") or 0)
+            for r in db.query("SELECT card_key, atualizado_em FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado')")
         }
         pendentes = [it for it in issues if forcar or it.get("key") not in ja_processados]
         lote = pendentes[:max_cards]

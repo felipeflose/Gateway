@@ -58,7 +58,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const TABS=[["aovivo","📡 Ao Vivo"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
 const GUARD_TABS=new Set(["olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
@@ -77,12 +77,119 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado))render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
+ const corSt=s=>s==="ok"?"var(--ok)":s==="warn"?"var(--warn)":"var(--bad)";
+ const icoSt=s=>s==="ok"?"🟢":s==="warn"?"🟡":"🔴";
+ const fSt=window._avMetSt||"todas";const fTxt=(window._avMetTxt||"").toLowerCase();const fSrc=window._avTlSrc||"todos";
+ const mets=(d.metricas||[]).filter(m=>(fSt==="todas"||m.status===fSt)&&(!fTxt||(m.nome+" "+m.dono+" "+m.grupo+" "+m.o_que_e).toLowerCase().includes(fTxt)));
+ const tl=(d.timeline||[]).filter(e=>fSrc==="todos"||e.fonte===fSrc);
+ const hora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"-";
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #22c55e">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">📡 Central em Tempo Real <span class="chip" style="color:${window._aoVivoPausado?"var(--warn)":"var(--ok)"}">${window._aoVivoPausado?"⏸ PAUSADO":"● AO VIVO · 3s"}</span></h3>
+   <div class="muted small">Tudo o que está acontecendo agora no Mac, na Fila de IA, nos 13 Guardiões, nos 5 Semideuses e no `/Volumes/Opa` — com explicação clara de cada métrica.</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:var(--ok)">🟢 ${mr.ok||0} verdes</span>
+    <span class="chip" style="color:var(--warn)">🟡 ${mr.warn||0} atenção</span>
+    <span class="chip" style="color:var(--bad)">🔴 ${mr.bad||0} críticas</span>
+    <button class="small ${window._aoVivoPausado?"primary":""}" onclick="window._aoVivoPausado=!window._aoVivoPausado;render(true)">${window._aoVivoPausado?"▶ Retomar ao vivo":"⏸ Pausar"}</button>
+    <button class="small" onclick="render(true)">↻ Atualizar agora</button>
+    <button class="small" onclick="go('arquitetura')">🕸️ Rede de Agentes</button>
+   </div>
+  </div>
+  <div class="kpis" style="margin-top:10px">
+   <div class="card kpi"><div class="muted small">🏛️ Arquitetura</div><div class="v" style="color:${corSt(p.score_arquitetura_pct>=80?"ok":p.score_arquitetura_pct>=50?"warn":"bad")}">${p.score_arquitetura_pct}%</div><div class="muted small">${p.pilares_verdes}/${p.total_pilares} pilares verdes · saúde estrutural geral</div></div>
+   <div class="card kpi"><div class="muted small">🧠 RAM &amp; Swap (16 GB)</div><div class="v" style="color:${corSt(p.swap_gb<=2?"ok":p.swap_gb<=4?"warn":"bad")}">${p.ram_livre_gb} GB · Swap ${p.swap_gb} GB</div><div class="muted small">Memória livre real no Mac (swap &gt; 2 GB deixa LLMs lentas)</div></div>
+   <div class="card kpi"><div class="muted small">💾 SSD Mac vs Armas</div><div class="v" style="color:${corSt(p.ssd_livre_gb>=20?"ok":"warn")}">${p.ssd_livre_gb} GB · ${vol.livre_gb??"-"} GB</div><div class="muted small">SSD interno (/) vs ${vol.externo?"pen-drive /Volumes/Opa":"disco local"} para modelos</div></div>
+   <div class="card kpi"><div class="muted small">⚖️ Delegações N2</div><div class="v" style="color:${corSt(p.delegacoes_pendentes<=10?"ok":p.delegacoes_pendentes<=25?"warn":"bad")}">${p.delegacoes_pendentes}</div><div class="muted small">Problemas que passaram por N1 + Esteira aguardando N2</div></div>
+  </div>
+  <div class="grid" style="margin-top:10px">
+   <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div style="font-weight:700;margin-bottom:6px">🐺 Fila de IA neste segundo <span class="chip">${(f.na_fila||[]).length} na fila</span> <span class="chip">${(f.instalados||[]).length} armas instaladas</span></div>
+    ${f.ativo?`<div class="small" style="padding:6px;border-left:3px solid var(--ok);background:#0f172a;border-radius:6px">
+      <b>▶ Rodando agora:</b> ${esc(f.ativo.title||f.ativo.category)} <span class="chip">P${f.ativo.priority}</span><br>
+      <span class="muted">App:</span> <code>${esc(f.ativo.app)}</code> · <span class="muted">Arma:</span> <code>${esc(f.ativo.model)}</code> · <span class="muted">há ${f.ativo.duracao_s}s</span>
+    </div>`:`<div class="small muted">Fila ociosa agora — pronta para receber chamadas instantaneamente.</div>`}
+    ${(f.na_fila||[]).length?`<div class="small" style="margin-top:6px"><b>Aguardando:</b> ${(f.na_fila||[]).slice(0,5).map(t=>`<span class="chip">P${t.priority} ${esc(t.category||t.app)}: ${esc((t.title||"").slice(0,28))} (${esc(t.model)})</span>`).join(" ")}</div>`:""}
+   </div>
+   <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px">
+    <div style="font-weight:700;margin-bottom:6px">⬇️ Downloads de Armas em andamento (${(f.baixando||[]).length})</div>
+    ${(f.baixando||[]).length?(f.baixando||[]).map(b=>{const pct=Math.max(0,Math.min(100,Number(b.pct||0)));return `<div class="small" style="margin-bottom:6px">
+      <div class="row" style="justify-content:space-between;margin-top:0"><b><code>${esc(b.model)}</code></b><span>${pct.toFixed(1)}% ${b.gb?`(${b.gb} GB)`:""} · <span class="muted">${esc(b.status||"")}</span></span></div>
+      <div style="height:6px;background:#1e293b;border-radius:4px;overflow:hidden;margin-top:3px"><div style="height:6px;width:${pct}%;background:#38bdf8"></div></div>
+    </div>`}).join(""):`<div class="small muted">Nenhum download rodando agora · volume das armas: <code>${esc(vol.caminho||"-")}</code> (${vol.livre_gb??"-"} GB livres).</div>`}
+   </div>
+  </div>
+ </div>
+
+ <div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">⚡ O que cada Agente está fazendo AGORA (${(d.agentes_agora||[]).length})</h3>
+   <div class="muted small">Clique em qualquer cartão para abrir o painel daquele Guardião ou Semideus.</div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin-top:10px">
+   ${(d.agentes_agora||[]).map(a=>`<div onclick="go('${esc(a.tab)}')" style="cursor:pointer;background:var(--bg);border:1px solid var(--line);border-left:4px solid ${corSt(a.status)};border-radius:8px;padding:8px">
+    <div class="row" style="justify-content:space-between;margin-top:0">
+     <b class="small">${a.icone} ${esc(a.nome)}</b>
+     <span class="chip" style="color:${corSt(a.status)}">${a.nota_slos_pct==null?a.etapa:a.nota_slos_pct+"%"}</span>
+    </div>
+    <div class="small" style="margin-top:4px;color:#cbd5e1">${esc((a.detalhe||"").slice(0,95))}</div>
+    <div class="muted small" style="margin-top:4px">⚔️ <code>${esc((a.arma||"-").slice(0,22))}</code> · ${esc(a.etapa)} · há ${ago(a.quando)}</div>
+   </div>`).join("")}
+  </div>
+ </div>
+
+ <div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🕒 Timeline em Tempo Real (${tl.length} eventos recentes)</h3>
+   <div class="muted small">Fluxo contínuo de perguntas do Sócrates, autocuras dos Guardiões, cards dos Semideuses, provas da Arena e erros da Auditoria.</div></div>
+   <div class="row" style="margin-top:0">
+    ${[["todos","Todos"],["socrates","🗣️ Sócrates"],["guardioes","⚡ Guardiões"],["semideuses","⚔️ Semideuses"],["arena","🔥 Arena"],["auditoria","⚖️ Auditoria"]].map(([k,l])=>`<button class="small ${fSrc===k?"primary":""}" onclick="window._avTlSrc='${k}';render(true)">${l}</button>`).join("")}
+   </div>
+  </div>
+  <div class="tbl" style="max-height:38vh;margin-top:8px"><table><tr><th>Hora</th><th>Quem</th><th>Evento</th><th>Detalhe</th><th>Arma</th></tr>
+   ${tl.map(e=>`<tr>
+    <td class="small muted" style="white-space:nowrap">${hora(e.ts)}</td>
+    <td class="small" style="white-space:nowrap">${e.icone} <b>${esc(e.ator)}</b></td>
+    <td class="small"><span class="chip" style="color:${corSt(e.nivel)}">${esc(e.titulo)}</span></td>
+    <td class="small">${esc(e.detalhe)}</td>
+    <td class="small"><code>${esc(e.modelo||"-")}</code></td>
+   </tr>`).join("")||'<tr><td colspan="5" class="muted">Sem eventos recentes para este filtro.</td></tr>'}
+  </table></div>
+ </div>
+
+ <div class="card">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">📖 Todas as Métricas Explicadas (${mets.length}/${(d.metricas||[]).length})</h3>
+   <div class="muted small">Cada indicador do sistema explicado em português simples: <b>o que é</b>, <b>por que importa</b> e <b>quem age se ficar ruim</b>.</div></div>
+   <div class="row" style="margin-top:0">
+    <input placeholder="Filtrar métrica ou agente..." value="${esc(window._avMetTxt||"")}" oninput="window._avMetTxt=this.value;window._busy=true;clearTimeout(window._avT);window._avT=setTimeout(()=>{window._busy=false;render(true)},250)" style="width:210px">
+    ${[["todas","Todas"],["bad","🔴 Críticas"],["warn","🟡 Atenção"],["ok","🟢 Verdes"]].map(([k,l])=>`<button class="small ${fSt===k?"primary":""}" onclick="window._avMetSt='${k}';render(true)">${l}</button>`).join("")}
+   </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;margin-top:10px">
+   ${mets.map(m=>`<div style="background:var(--bg);border:1px solid var(--line);border-left:4px solid ${corSt(m.status)};border-radius:10px;padding:10px">
+    <div class="row" style="justify-content:space-between;margin-top:0">
+     <div class="small">${icoSt(m.status)} <b>${esc(m.nome)}</b> <span class="chip">${esc(m.grupo)}</span></div>
+     <button class="small" onclick="go('${esc(m.tab)}')" title="Ir para ${esc(m.dono)}">${m.icone} ${esc(m.dono)} →</button>
+    </div>
+    <div style="margin:6px 0;font-size:18px;font-weight:700;color:${corSt(m.status)}">${esc(m.valor)} <span class="muted small" style="font-weight:400">· meta: ${esc(m.meta)}</span></div>
+    ${m.detalhe?`<div class="muted small" style="margin-bottom:6px">${esc(m.detalhe)}</div>`:""}
+    <div class="small" style="border-top:1px solid var(--line);padding-top:6px;line-height:1.45">
+     <div><b>💡 O que é:</b> ${esc(m.o_que_e)}</div>
+     <div style="margin-top:3px"><b>🎯 Por que importa:</b> ${esc(m.por_que_importa)}</div>
+     <div style="margin-top:3px"><b>⚙️ Quem age:</b> ${esc(m.quem_age)}</div>
+    </div>
+   </div>`).join("")||'<div class="muted small">Nenhuma métrica encontrada com este filtro.</div>'}
+  </div>
+ </div>`;
+},
 async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
  const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
