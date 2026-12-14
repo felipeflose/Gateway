@@ -621,16 +621,59 @@ def vale_manter_por_funcao(model: str) -> str | None:
     return None
 
 
-def melhor_modelo_para_funcao(funcao: str, *, instalados: list[str] | None = None, excluir: set[str] | None = None) -> dict[str, Any] | None:
-    """Retorna o melhor modelo INSTALADO e não-quarentenado para a função pedida (usado por `prometeu.arma_para_agente`)."""
+NOTA_MINIMA_ARMA_BOA = 75.0
+FUNCOES_LEVES = frozenset({"juiz_kpi", "triagem_json"})
+
+
+def melhor_modelo_para_funcao(
+    funcao: str,
+    *,
+    instalados: list[str] | None = None,
+    excluir: set[str] | None = None,
+    nota_minima: float = NOTA_MINIMA_ARMA_BOA,
+) -> dict[str, Any] | None:
+    """Retorna a melhor arma INSTALADA e comprovada para a função (exigindo nota >= 75% para ser 'boa').
+
+    Em funções leves (`juiz_kpi`, `triagem_json`), prefere armas leves (<= 5 GB) quando já atingem nota boa (>= 75%),
+    evitando carregar modelos 14B de 9 GB para tarefas rápidas num Mac de 16 GB.
+    """
     ex = excluir or set()
-    camps = campeoes_por_funcao(instalados=instalados)
-    info = camps.get(funcao)
-    if not info:
+    placar = _placar_unificado(instalados=instalados)
+    cands: list[dict[str, Any]] = []
+    for item in placar:
+        if not item.get("instalado") or item["model"] in ex or item.get("aptidao") == "barrado":
+            continue
+        f = (item.get("funcoes") or {}).get(funcao)
+        if not f:
+            continue
+        nota = float(f.get("nota_pct") or 0.0)
+        sz = float(item.get("size_gb") or 9.0)
+        lat = float(f.get("latencia_s") or 999.0)
+        cands.append({
+            "model": item["model"],
+            "instalado": True,
+            "size_gb": sz,
+            "nota_pct": nota,
+            "latencia_s": lat,
+            "fonte": f.get("fonte", "arena"),
+            "qualidade": "boa" if nota >= NOTA_MINIMA_ARMA_BOA else ("aceitavel" if nota >= 60.0 else "fraca"),
+        })
+    if not cands:
         return None
-    for c in info.get("top3") or []:
-        if c["instalado"] and c["model"] not in ex and c["nota_pct"] >= 50.0:
-            return c
+
+    boas = [c for c in cands if c["nota_pct"] >= nota_minima]
+    if boas:
+        if funcao in FUNCOES_LEVES:
+            boas.sort(key=lambda c: (0 if c["size_gb"] <= 5.0 else 1, -c["nota_pct"], 0 if c["fonte"] == "arena" else 1, c["latencia_s"]))
+        else:
+            boas.sort(key=lambda c: (-c["nota_pct"], 0 if c["fonte"] == "arena" else 1, c["latencia_s"], c["size_gb"]))
+        return boas[0]
+
+    # Nenhuma atingiu nota_minima: devolve a melhor >= 60% marcada como 'aceitavel' (nunca aprova arma <= 50% como campeã!)
+    aceitaveis = [c for c in cands if c["nota_pct"] >= 60.0]
+    if aceitaveis:
+        aceitaveis.sort(key=lambda c: (-c["nota_pct"], c["latencia_s"]))
+        return aceitaveis[0]
     return None
 
 

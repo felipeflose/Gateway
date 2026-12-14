@@ -40,6 +40,15 @@ ARSENAL_ESSENCIAL: tuple[tuple[str, str, float], ...] = (
     ("qwen2.5-coder:7b", "codigo_patch", 4.7),
     ("phi4:14b", "sdd_spec", 9.1),
 )
+# Candidatos especialistas que o Prometeu testa automaticamente quando uma função ainda não tem arma boa (>= 75% na Arena)
+CANDIDATOS_POR_FUNCAO: dict[str, tuple[tuple[str, float], ...]] = {
+    "juiz_kpi":     (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:3b", 1.9)),
+    "triagem_json": (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:7b", 4.7), ("gemma4:e4b", 8.8)),
+    "codigo_patch": (("qwen2.5-coder:7b", 4.7), ("phi4:14b", 9.1), ("qwen2.5-coder:14b", 9.0)),
+    "sdd_spec":     (("phi4:14b", 9.1), ("gemma4:e4b", 8.8), ("qwen2.5-coder:7b", 4.7)),
+    "sql_dados":    (("qwen2.5-coder:7b", 4.7), ("qwen2.5-coder:14b", 9.0), ("phi4:14b", 9.1)),
+    "devsecops":    (("qwen2.5-coder:7b", 4.7), ("phi4:14b", 9.1), ("qwen2.5-coder:14b", 9.0)),
+}
 MAX_TAMANHO_AUTO_INSTALAR_GB = 9.5
 
 PERFIS_ARMAS_AGENTE: dict[str, dict] = {
@@ -296,7 +305,8 @@ def arma_para_agente(
                 campeao_arena = None
         if campeao_arena and campeao_arena.get("fonte") == "arena":
             escolhido = campeao_arena["model"]
-            motivo = f"Campeão da Arena em {perfil.get('funcao')} ({campeao_arena['nota_pct']}% · {campeao_arena['latencia_s']}s)"
+            selo = "Campeão da Arena" if campeao_arena.get("qualidade") == "boa" else "Melhor disponível na Arena"
+            motivo = f"{selo} em {perfil.get('funcao')} ({campeao_arena['nota_pct']}% · {campeao_arena['latencia_s']}s)"
         else:
             # 1. Tenta seguir a ordem de preferência do perfil pegando o primeiro instalado que NÃO esteja em quarentena
             saudaveis_pref = []
@@ -330,6 +340,7 @@ def arma_para_agente(
     pb = playbooks.ler_playbook(ag) if ag in playbooks.AGENTES_PLAYBOOK else {"versao_hash": None, "licoes_count": 0, "tamanho_chars": 0}
     return {
         "agente": ag,
+        "funcao": perfil.get("funcao", "triagem_json"),
         "missao": perfil["missao"],
         "faixa_ideal": perfil["faixa_ideal"],
         "por_que": perfil["por_que"],
@@ -341,10 +352,74 @@ def arma_para_agente(
         "score_16gb": info_esc.get("score_16gb"),
         "ia_agente_7d": st_ag_esc,
         "override_manual": override_manual,
+        "qualidade_arena": (campeao_arena or {}).get("qualidade") if (not override_manual and campeao_arena) else None,
+        "nota_arena_pct": (campeao_arena or {}).get("nota_pct") if (not override_manual and campeao_arena) else None,
         "motivo": motivo,
         "playbook_versao": pb.get("versao_hash"),
         "playbook_licoes": pb.get("licoes_count", 0),
         "playbook_chars": pb.get("tamanho_chars", 0),
+    }
+
+
+def escolher_arma_para_tarefa(
+    funcao: str | None = None,
+    *,
+    categoria: str | None = None,
+    instalados: list[str] | None = None,
+) -> dict:
+    """Roteador oficial do 🔥 Prometeu: entrega a melhor arma comprovada na Arena para qualquer tipo de tarefa."""
+    from . import arena_prometeu
+
+    mapa_cat = {
+        "sdlc": "codigo_patch", "atlas": "codigo_patch", "codigo": "codigo_patch", "patch": "codigo_patch",
+        "odisseu": "sdd_spec", "spec": "sdd_spec", "jira": "sdd_spec", "semideus": "sdd_spec",
+        "dba": "sql_dados", "demeter": "sql_dados", "sql": "sql_dados", "arquimedes": "sql_dados",
+        "egide": "devsecops", "seguranca": "devsecops", "security": "devsecops",
+        "socrates": "juiz_kpi", "kpi": "juiz_kpi",
+        "cerbero": "triagem_json", "hestia": "triagem_json", "hermes": "triagem_json", "argos": "triagem_json",
+        "nemesis": "triagem_json", "olimpo": "triagem_json", "triagem": "triagem_json",
+    }
+    fn = (funcao or "").strip().lower()
+    if fn not in arena_prometeu.FUNCOES:
+        cat_k = (categoria or "").strip().lower()
+        fn = mapa_cat.get(fn) or mapa_cat.get(cat_k) or "codigo_patch"
+
+    s = coletar_saude(instalados_override=instalados)
+    cands = list(s.get("candidatos_guardiao") or [])
+    nomes_inst = [c["model"] for c in cands]
+    quarentenados = {c["model"] for c in cands if c.get("em_quarentena")}
+
+    melhor = arena_prometeu.melhor_modelo_para_funcao(fn, instalados=nomes_inst, excluir=quarentenados) if nomes_inst else None
+    if melhor:
+        mod = melhor["model"]
+        qual = melhor.get("qualidade", "boa")
+        nota = melhor.get("nota_pct")
+        motivo = f"Prometeu ({qual}): {mod} com {nota}% na Arena em {fn} ({melhor.get('latencia_s')}s)"
+    else:
+        # Fallback ordenado pelos especialistas da função que estejam instalados e fora da quarentena
+        mod = None
+        for cand_m, _ in CANDIDATOS_POR_FUNCAO.get(fn, ()):
+            if cand_m in nomes_inst and cand_m not in quarentenados:
+                mod = cand_m
+                break
+        if not mod:
+            nao_q = [c["model"] for c in cands if not c.get("em_quarentena")]
+            mod = (nao_q[0] if nao_q else (nomes_inst[0] if nomes_inst else (modelo_recomendado() or atlas.modelo_preferido())))
+        qual = "sem_prova"
+        nota = None
+        motivo = f"Fallback especialista para {fn} (aguardando prova na Arena)"
+
+    ctx = 2048 if fn == "juiz_kpi" else (4096 if fn == "triagem_json" else (6144 if fn == "sdd_spec" else 8192))
+    temp = 0.05 if fn == "juiz_kpi" else (0.1 if fn in ("triagem_json", "devsecops", "sql_dados") else 0.15)
+    return {
+        "funcao": fn,
+        "model": mod,
+        "arma": arsenal.descrever_arma(mod),
+        "qualidade": qual,
+        "nota_arena_pct": nota,
+        "num_ctx": ctx,
+        "temperature": temp,
+        "motivo": motivo,
     }
 
 
@@ -682,22 +757,32 @@ def garantir_arsenal_autonomo(
     if em_download:
         return {"ok": True, "status": "download_em_andamento", "baixando": em_download, "acao": None}
 
-    # 1. Monta lista ordenada de armas desejadas: primeiro Arsenal Essencial, depois Campeões Gerais das 6 funções
+    # 1. Monta lista de armas prioritárias: (a) Arsenal Essencial + (b) Campeões Gerais já comprovados (>= 75%)
     desejadas: list[tuple[str, str, float]] = list(ARSENAL_ESSENCIAL)
     vistos = {m for m, _, _ in desejadas}
+    substitutas: list[tuple[str, str, float]] = []
     try:
         camps = arena_prometeu.campeoes_por_funcao(instalados=instalados)
         for fid in ("juiz_kpi", "triagem_json", "codigo_patch", "sdd_spec", "sql_dados", "devsecops"):
             cg = (camps.get(fid) or {}).get("campeao_geral")
             if cg and cg.get("model") and cg["model"] not in vistos:
                 sz = float(cg.get("size_gb") or 99.0)
-                if sz <= MAX_TAMANHO_AUTO_INSTALAR_GB:
+                if sz <= MAX_TAMANHO_AUTO_INSTALAR_GB and float(cg.get("nota_pct") or 0) >= arena_prometeu.NOTA_MINIMA_ARMA_BOA:
                     desejadas.append((cg["model"], fid, sz))
                     vistos.add(cg["model"])
+            # Candidata substituta caso, após medir todas as instaladas, esta função continue sem arma boa (>= 75%)
+            ci = (camps.get(fid) or {}).get("campeao_instalado")
+            tem_boa = bool(ci and float(ci.get("nota_pct") or 0) >= arena_prometeu.NOTA_MINIMA_ARMA_BOA)
+            if not tem_boa:
+                for cand_m, cand_gb in CANDIDATOS_POR_FUNCAO.get(fid, ()):
+                    if cand_m not in instalados and cand_m not in vistos and cand_gb <= MAX_TAMANHO_AUTO_INSTALAR_GB:
+                        substitutas.append((cand_m, fid, cand_gb))
+                        vistos.add(cand_m)
+                        break
     except Exception:
         pass
 
-    # 2. Se falta alguma arma desejada, aciona 🐺 Cérbero → 🏺 Héstia → Fila de IA para instalar a 1ª faltante!
+    # 2. Se falta alguma arma essencial ou campeã comprovada, aciona 🐺 Cérbero → 🏺 Héstia → Fila de IA (1 por vez)
     fn_inst = instalar_fn or cerbero.preparar_e_instalar_arma
     for mod, fid, tam_gb in desejadas:
         if mod in instalados:
@@ -717,7 +802,7 @@ def garantir_arsenal_autonomo(
         )
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
-    # 3. Todas desejadas instaladas: se alguma arma instalada ainda não tem provas completas na Arena e a fila está ociosa, prova em P5!
+    # 3. Antes de baixar extras: mede na Arena (P5) qualquer arma JÁ instalada que ainda não tem todas as 6 provas!
     fila_livre = fila_livre_override
     if fila_livre is None:
         try:
@@ -759,6 +844,23 @@ def garantir_arsenal_autonomo(
                     return {"ok": True, "status": "avaliando_arena", "model": mod, "acao": ac}
         except Exception:
             pass
+
+    # 4. Todas as instaladas já foram medidas e ainda há função sem arma >= 75%? Puxa a próxima candidata especialista!
+    for mod, fid, tam_gb in substitutas:
+        r_inst = fn_inst(mod, solicitante=f"prometeu:substituta:{fid}", tamanho_gb=tam_gb, sincrono=False)
+        st = str(r_inst.get("status") or "")
+        if st == "cooldown_ssd":
+            continue
+        ac = panteao.registrar_acao(
+            agente=AGENTE,
+            tipo="auto_equipar_substituta",
+            alvo=mod,
+            severidade="baixa",
+            detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
+            acao_tomada=f"🔥 Prometeu buscou substituta `{mod}` para `{fid}` (ainda sem arma >= 75%) via Cérbero→Héstia→Fila ({st})",
+            status="autocura" if r_inst.get("ok") else "erro",
+        )
+        return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
     return {"ok": True, "status": "arsenal_completo", "acao": None}
 

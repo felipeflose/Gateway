@@ -264,7 +264,18 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
             payload.setdefault("options", {})["temperature"] = body["temperature"]
         if body.get("num_ctx"):
             payload.setdefault("options", {})["num_ctx"] = body["num_ctx"]
-    t = _q().submit(a, kind=kind, model=body.get("model", ""), payload=payload, category=body.get("category"),
+    modelo_req = str(body.get("model") or "").strip()
+    if kind in ("generate", "chat") and modelo_req.lower() in ("", "auto", "prometeu"):
+        from . import prometeu
+        esc = prometeu.escolher_arma_para_tarefa(
+            body.get("funcao") or body.get("task_type"),
+            categoria=body.get("category") or body.get("acao"),
+        )
+        modelo_req = esc["model"]
+        opts = payload.setdefault("options", {})
+        opts.setdefault("num_ctx", esc["num_ctx"])
+        opts.setdefault("temperature", esc["temperature"])
+    t = _q().submit(a, kind=kind, model=modelo_req, payload=payload, category=body.get("category"),
                     title=body.get("title", ""), priority=body.get("priority"),
                     auto_lifecycle=bool(body.get("auto_lifecycle")), caller=body.get("caller"),
                     acao=body.get("acao"))

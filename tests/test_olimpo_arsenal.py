@@ -643,3 +643,39 @@ def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
         avaliar_fn=lambda mod: avaliados.append(mod),
     )
     assert r4["status"] == "avaliando_arena" and len(avaliados) == 1
+
+
+def test_prometeu_entrega_armas_boas_por_tarefa_e_rejeita_50pct():
+    from gateway import arena_prometeu, prometeu
+
+    # Insere notas na Arena: 14B ruim (50%) em triagem_json, 1.5B excelente (100%) em triagem_json, phi4 excelente (100%) em sdd_spec
+    now = 1797280000.0
+    for mod, fn, nota, lat in (
+        ("phi4:14b", "triagem_json", 50.0, 18.0),
+        ("qwen2.5-coder:1.5b", "triagem_json", 100.0, 2.1),
+        ("phi4:14b", "sdd_spec", 100.0, 42.0),
+        ("qwen2.5-coder:14b", "sdd_spec", 0.0, 38.0),
+    ):
+        db.garantir_modelo(mod)
+        db.execute(
+            "INSERT OR REPLACE INTO prometeu_provas(model, funcao, nota_pct, acertos, total, latencia_s, json_ok_pct, medido_em) "
+            "VALUES(?, ?, ?, 2, 2, ?, 100.0, ?)",
+            (mod, fn, nota, lat, now),
+        )
+
+    # 1. Para triagem_json, Prometeu rejeita 14B de 50% e entrega 1.5B (100%, leve!)
+    r_tri = prometeu.escolher_arma_para_tarefa("triagem_json", instalados=["phi4:14b", "qwen2.5-coder:1.5b"])
+    assert r_tri["model"] == "qwen2.5-coder:1.5b" and r_tri["qualidade"] == "boa" and r_tri["nota_arena_pct"] == 100.0
+
+    # 2. Se só tem 14B com 50% em triagem_json, NÃO aprova 50% como arma boa!
+    melhor_so_14b = arena_prometeu.melhor_modelo_para_funcao("triagem_json", instalados=["phi4:14b"])
+    assert melhor_so_14b is None
+
+    # 3. Para sdd_spec, Prometeu entrega phi4:14b (100%) e jamais qwen2.5-coder:14b (0%)
+    r_sdd = prometeu.escolher_arma_para_tarefa("sdd_spec", instalados=["phi4:14b", "qwen2.5-coder:14b"])
+    assert r_sdd["model"] == "phi4:14b" and r_sdd["qualidade"] == "boa"
+
+    # 4. Rota HTTP /v1/prometeu/arma-para-tarefa responde 200
+    cl = TestClient(main.app)
+    resp = cl.get("/v1/prometeu/arma-para-tarefa?funcao=sdd_spec")
+    assert resp.status_code == 200 and resp.json()["funcao"] == "sdd_spec" and resp.json()["model"]

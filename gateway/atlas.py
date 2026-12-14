@@ -230,15 +230,22 @@ def pedir_llm(
     modelo: str | None = None,
     timeout: int = 600,
 ) -> dict:
-    """Envia prompt à LLM local SEMPRE pela fila oficial de IA do Gateway com prioridade máxima (P0)."""
-    m = modelo or modelo_preferido()
-    payload = {
-        "prompt": prompt,
-        "options": {
-            "temperature": 0.2,
-            "num_ctx": 8192,
+    """Envia prompt à LLM local SEMPRE pela fila oficial de IA (P0) com arma do Prometeu e playbook `docs/playbooks/atlas.md`."""
+    try:
+        from . import prometeu
+        m, prompt_final, opts_p, _ = prometeu.preparar_combate("atlas", prompt, modelo_override=modelo)
+        options = {
+            "temperature": opts_p.get("temperature", 0.15),
+            "num_ctx": opts_p.get("num_ctx", 8192),
             "num_predict": 1200,
-        },
+        }
+    except Exception:
+        m = modelo or modelo_preferido()
+        prompt_final = prompt
+        options = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
+    payload = {
+        "prompt": prompt_final,
+        "options": options,
     }
 
     # 1. Caminho preferencial dentro do processo do Gateway: submete direto na AIQueue com P0 (sem HTTP loopback)
@@ -299,7 +306,7 @@ def pedir_llm(
     }
     corpo = {
         "model": m,
-        "prompt": prompt,
+        "prompt": prompt_final,
         "category": CATEGORIA,
         "title": f"Atlas: {titulo[:80]}",
         "priority": PRIORIDADE,
