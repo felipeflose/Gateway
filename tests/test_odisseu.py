@@ -222,3 +222,53 @@ def test_rotas_api_odisseu_e_panel_html():
         "Delegações do Odisseu → Agente N2",
     ):
         assert trecho in html
+
+
+def test_odisseu_usa_playbook_e_arma_do_prometeu(tmp_path, monkeypatch):
+    from gateway import ai_queue, playbooks, prometeu
+
+    # 1. Playbook do Odisseu existe e cabe inteiro na janela de injeção sem truncar
+    pb = playbooks.ler_playbook("odisseu")
+    assert "Manual de Combate" in pb["conteudo"]
+    assert "(novo)" in pb["conteudo"]
+    assert len(pb["conteudo"]) <= playbooks.MAX_CHARS_INJECAO
+
+    # 2. _arma_odisseu obedece o Prometeu (modelo, temperature e num_ctx)
+    monkeypatch.setattr(
+        prometeu,
+        "arma_para_agente",
+        lambda ag, **kw: {"modelo": "phi4:14b", "num_ctx": 6144, "temperature": 0.15},
+    )
+    m, opts = odisseu._arma_odisseu()
+    assert m == "phi4:14b" and opts["num_ctx"] == 6144 and opts["temperature"] == 0.15
+
+    # 3. pedir_llm injeta o playbook no prompt enviado à Fila de IA com a arma do Prometeu
+    capturado = {}
+
+    class _Fut:
+        def result(self, timeout=None):
+            return {"response": '{"conseguiu": true}'}
+
+    class _Task:
+        task_id = "ai_odisseu_test"
+        priority = odisseu.PRIORIDADE
+        future = _Fut()
+
+    class _Worker:
+        def is_alive(self):
+            return True
+
+    class _FakeQueue:
+        _worker = _Worker()
+
+        def submit(self, app, *, kind, model, payload, category, title, priority, caller, acao):
+            capturado.update(model=model, payload=payload, category=category, priority=priority, caller=caller)
+            return _Task()
+
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: _FakeQueue())
+    r = odisseu.pedir_llm("Refinar KAN-99", "refinar KAN-99")
+    assert r["ok"] is True and r["model"] == "phi4:14b"
+    assert capturado["model"] == "phi4:14b"
+    assert capturado["payload"]["options"]["num_ctx"] == 6144
+    assert "MANUAL OPERACIONAL DO AGENTE" in capturado["payload"]["prompt"]
+    assert "Odisseu — Manual de Combate" in capturado["payload"]["prompt"]

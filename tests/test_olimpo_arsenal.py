@@ -602,3 +602,44 @@ def test_hestia_volume_externo_modelos_ollama(tmp_path):
     assert info["externo"] is True and info["montado"] is False
     r_desm = hestia.garantir_espaco_para_arma("qwen2.5-coder:1.5b", 1.0, volume_override=info)
     assert r_desm["ok"] is False and "não está montado" in r_desm["detalhe"]
+
+
+def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
+    from gateway import prometeu
+
+    # 1. Quando falta arma essencial (ex.: 1.5b e 7b), Prometeu instala a 1ª sozinho via Cérbero→Héstia→Fila
+    pedidos = []
+    r1 = prometeu.garantir_arsenal_autonomo(
+        instalados_override=["phi4:14b"],
+        baixando_override=[],
+        instalar_fn=lambda mod, **kw: (pedidos.append((mod, kw.get("solicitante"))) or {"ok": True, "status": "instalando", "cadeia": ["Héstia ok"]}),
+    )
+    assert r1["ok"] is True and r1["model"] == "qwen2.5-coder:1.5b"
+    assert pedidos == [("qwen2.5-coder:1.5b", "prometeu:autonomo:juiz_kpi")]
+
+    # 2. Se já há download em andamento, NÃO empilha segundo pull
+    r2 = prometeu.garantir_arsenal_autonomo(
+        instalados_override=["phi4:14b"],
+        baixando_override=["qwen2.5-coder:1.5b"],
+        instalar_fn=lambda mod, **kw: (_ for _ in ()).throw(AssertionError("não deveria iniciar 2º download")),
+    )
+    assert r2["status"] == "download_em_andamento"
+
+    # 3. Com 1.5b e 14b instalados, pede sozinho a Espada 7B (qwen2.5-coder:7b)
+    pedidos3 = []
+    r3 = prometeu.garantir_arsenal_autonomo(
+        instalados_override=["phi4:14b", "qwen2.5-coder:1.5b"],
+        baixando_override=[],
+        instalar_fn=lambda mod, **kw: (pedidos3.append(mod) or {"ok": True, "status": "instalando", "cadeia": ["Opa 50GB ok"]}),
+    )
+    assert r3["ok"] is True and r3["model"] == "qwen2.5-coder:7b" and pedidos3 == ["qwen2.5-coder:7b"]
+
+    # 4. Com arsenal essencial completo e fila livre, dispara Arena automaticamente em arma ainda não medida
+    avaliados = []
+    r4 = prometeu.garantir_arsenal_autonomo(
+        instalados_override=["phi4:14b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"],
+        baixando_override=[],
+        fila_livre_override=True,
+        avaliar_fn=lambda mod: avaliados.append(mod),
+    )
+    assert r4["status"] == "avaliando_arena" and len(avaliados) == 1

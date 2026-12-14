@@ -294,17 +294,40 @@ def _contexto_repo(pasta: Path, titulo: str, descricao: str, limite: int = 28) -
     return "\n".join(todos[:limite]) or "(nenhum arquivo listado)"
 
 
+def _arma_odisseu(modelo: str | None = None) -> tuple[str, dict]:
+    """Consulta o Prometeu pela arma mais eficiente para o Odisseu (sdd_spec) e seus parâmetros ótimos."""
+    num_ctx = 6144
+    temperature = 0.15
+    m = modelo
+    try:
+        from . import prometeu
+        ficha = prometeu.arma_para_agente("odisseu")
+        if not m and ficha.get("modelo"):
+            m = str(ficha["modelo"])
+        num_ctx = int(ficha.get("num_ctx") or num_ctx)
+        temperature = float(ficha.get("temperature") if ficha.get("temperature") is not None else temperature)
+    except Exception:
+        pass
+    m = m or atlas.modelo_preferido()
+    return m, {"temperature": temperature, "num_ctx": num_ctx, "num_predict": 1600}
+
+
 def pedir_llm(
     prompt: str,
     titulo: str,
     modelo: str | None = None,
     timeout: int = 600,
 ) -> dict:
-    """Chama LLM local pela fila oficial de IA do Gateway (categoria `odisseu`, prioridade P2)."""
-    m = modelo or atlas.modelo_preferido()
+    """Chama LLM local pela fila oficial de IA (P2) usando a arma do Prometeu e o playbook `docs/playbooks/odisseu.md`."""
+    m, options = _arma_odisseu(modelo)
+    try:
+        from . import playbooks
+        prompt_final, _ = playbooks.aplicar_playbook("odisseu", prompt)
+    except Exception:
+        prompt_final = prompt
     payload = {
-        "prompt": prompt,
-        "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1600},
+        "prompt": prompt_final,
+        "options": options,
     }
     titulo_completo = f"Odisseu: {titulo[:80]}"
 
@@ -352,7 +375,7 @@ def pedir_llm(
     url = f"http://{config.HOST}:{config.PORT}/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
     corpo = {
-        "model": m, "prompt": prompt, "category": CATEGORIA, "title": titulo_completo,
+        "model": m, "prompt": prompt_final, "category": CATEGORIA, "title": titulo_completo,
         "priority": PRIORIDADE, "wait": True, "options": payload["options"],
     }
     try:
@@ -371,25 +394,28 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
     cmd_teste = (aud.get("manifest") or {}).get("sdlc", {}).get("testes") or ".venv/bin/python -m pytest -q"
     return (
         "Você é o Odisseu, refinador de cards do Jira para a esteira SDLC com modelos locais.\n"
-        "Seu trabalho é reescrever um card mal escrito ou incompleto no formato exato que a esteira exige, "
-        "usando APENAS arquivos reais da lista abaixo (ou marcando '(novo)' se for arquivo novo dentro de pasta existente).\n"
-        "SE O PEDIDO FOR VAGO DEMAIS, AMBÍGUO OU GRANDE DEMAIS (>3 arquivos), NÃO INVENTE: responda conseguiu=false!\n\n"
-        "Responda SOMENTE com um objeto JSON válido:\n"
+        "Reescreva o card abaixo no formato SDD exato para atingir nota 100/100 de primeira.\n"
+        "Regras decisivas:\n"
+        "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 3 arquivos). Se o card citar um arquivo que ainda não existe (ex.: um teste novo), mantenha-o marcando ` (novo)` ao lado.\n"
+        "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
+        "3. Se o escopo for grande (>3 arquivos), recorte na 1ª fatia executável de 1–3 arquivos.\n"
+        "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n\n"
+        "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
         "{\n"
         '  "conseguiu": true,\n'
         '  "resumo": "1 frase explicando o que você completou/ajustou",\n'
-        '  "descricao_nova": "texto completo do card contendo OBRIGATORIAMENTE as linhas:\\n'
-        'Pedido: ...\\nSpec: card\\nNível: pleno\\nArquivos: caminho1.py, tests/test_x.py (novo)\\n'
+        '  "descricao_nova": "texto completo do card contendo OBRIGATORIAMENTE:\\n'
+        'Pedido: ...\\nSpec: card\\nNível: 2\\nArquivos: caminho1.py, tests/test_x.py (novo)\\n'
         f'Aceite: {cmd_teste} tests/test_x.py\\n\\n'
         'O QUE: ...\\nASSINATURA: ...\\nEXEMPLOS: ...\\nCASOS-LIMITE: ...\\nPASSOS: ...\\nNÃO FAÇA: ...",\n'
-        '  "motivo_delegacao": "preencha só se conseguiu=false, dizendo o que falta para o engenheiro N2"\n'
+        '  "motivo_delegacao": ""\n'
         "}\n\n"
         f"CARD: {aud['key']} — {aud['titulo']}\n"
         f"APP: {aud['app']}\n"
         f"COMANDO PADRÃO DE TESTE DA APP: {cmd_teste}\n"
         f"PROBLEMAS ENCONTRADOS:\n- " + "\n- ".join(aud["problemas"]) + "\n\n"
         f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:1800]}\n\n"
-        f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou '(novo)'):\n{lista_arquivos}\n"
+        f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou marque ' (novo)'):\n{lista_arquivos}\n"
     )
 
 
@@ -492,7 +518,7 @@ def processar_card(
     # Caso 4: Pede à LLM local (pela fila de IA) para reescrever o card com contexto real do repositório
     pasta = Path(aud["pasta"])
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
-    m_pref = atlas.modelo_preferido()
+    m_pref, _ = _arma_odisseu()
     _marcar_passo("fila_ia", key, f"Enviado à fila de IA (P{PRIORIDADE}) · {m_pref} para refinar card", modelo=m_pref)
     resp = pedir(_prompt_ajuste(aud, lista_arquivos), f"refinar {key}")
 

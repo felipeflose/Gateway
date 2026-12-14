@@ -32,10 +32,19 @@ _PREF_RAPIDA = ("qwen2.5-coder:7b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:3
 _PREF_MICRO_KPI = ("qwen2.5-coder:1.5b", "qwen2.5:1.5b", "qwen2.5-coder:3b", "qwen2.5:3b", "qwen2.5:0.5b", "phi3:3.8b", "qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b")
 _PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 _PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
+_PREF_SDD = ("phi4:14b", "gemma4:e4b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen2.5:7b")
+
+# Arsenal-base que o Prometeu mantém instalado de forma 100% autônoma (1 arma por faixa no Mac 16 GB / volume de modelos)
+ARSENAL_ESSENCIAL: tuple[tuple[str, str, float], ...] = (
+    ("qwen2.5-coder:1.5b", "juiz_kpi", 1.0),
+    ("qwen2.5-coder:7b", "codigo_patch", 4.7),
+    ("phi4:14b", "sdd_spec", 9.1),
+)
+MAX_TAMANHO_AUTO_INSTALAR_GB = 9.5
 
 PERFIS_ARMAS_AGENTE: dict[str, dict] = {
     "cerbero":    {"funcao": "triagem_json", "missao": "Triagem rápida de fila/RAM",      "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Precisa responder em segundos sem pressionar a RAM que protege."},
-    "odisseu":    {"funcao": "sdd_spec",     "missao": "Auditoria e reescrita SDD",       "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Precisa escrever especificações SDD rigorosas e nomes exatos de arquivos."},
+    "odisseu":    {"funcao": "sdd_spec",     "missao": "Auditoria e reescrita SDD",       "faixa_ideal": "7B–14B", "preferencia": _PREF_SDD,        "num_ctx": 6144, "temperature": 0.15, "por_que": "Precisa escrever especificações SDD rigorosas e nomes exatos de arquivos (phi4:14b é 100% na Arena sdd_spec)."},
     "atlas":      {"funcao": "codigo_patch", "missao": "Diagnóstico de falhas de código", "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Lê tracebacks e código da esteira SDLC para achar causa raiz cirúrgica."},
     "hestia":     {"funcao": "triagem_json", "missao": "Análise de SSD e armazenamento",  "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Decisões objetivas de limpeza segura e espaço livre."},
     "egide":      {"funcao": "devsecops",    "missao": "Análise DevSecOps / SAST",        "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.1,  "por_que": "Precisa distinguir falso positivo de risco real de segurança."},
@@ -630,25 +639,15 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                         modelo=ag_item["modelo"], status="autocura",
                     ))
 
-        # 6. Auto-equipamento leve: se um Campeão Geral leve (<= 2.5 GB, ex.: Adaga de Hermes 1.5B) não está instalado,
-        #    Prometeu pede ao 🐺 Cérbero → 🏺 Héstia para instalar em background na Fila de IA!
+        # 6. Autonomia completa de Arsenal: Prometeu instala sozinho armas essenciais/campeãs faltantes
+        #    (via 🐺 Cérbero → 🏺 Héstia → Fila de IA, 1 por vez) e avalia armas novas na Arena!
         if instalados_override is None:
             try:
-                from . import arena_prometeu, cerbero
-                camps = arena_prometeu.campeoes_por_funcao()
-                for fid in ("juiz_kpi", "triagem_json"):
-                    cg = (camps.get(fid) or {}).get("campeao_geral")
-                    if cg and not cg.get("instalado") and float(cg.get("size_gb") or 99) <= 2.5:
-                        r_inst = cerbero.preparar_e_instalar_arma(cg["model"], solicitante=f"prometeu:{fid}", sincrono=False)
-                        acoes.append(panteao.registrar_acao(
-                            agente=AGENTE, tipo="requisitar_arma_campeao", alvo=cg["model"], severidade="baixa",
-                            detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
-                            acao_tomada=f"Prometeu acionou Cérbero→Héstia para instalar campeão {cg['model']} ({r_inst.get('status')})",
-                            status="autocura" if r_inst.get("ok") else "erro",
-                        ))
-                        break
-            except Exception:
-                pass
+                r_auto = garantir_arsenal_autonomo()
+                if r_auto.get("acao"):
+                    acoes.append(r_auto["acao"])
+            except Exception as e:
+                log.debug("Prometeu auto-equipamento ignorado: %s", e)
 
         fim = time.time()
         titular = (cal or {}).get("novo") or saude.get("recomendado_guardiao") or "-"
@@ -657,6 +656,111 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
         return {"ok": True, "saude": saude, "calibracao": cal, "matriz_agentes": mat, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
     finally:
         _lock.release()
+
+
+def garantir_arsenal_autonomo(
+    *,
+    instalados_override: list[str] | None = None,
+    baixando_override: list[str] | None = None,
+    instalar_fn: Callable[..., dict] | None = None,
+    avaliar_fn: Callable[[str], Any] | None = None,
+    fila_livre_override: bool | None = None,
+) -> dict:
+    """Autonomia do 🔥 Prometeu: equipa sozinho o arsenal essencial + campeões da Arena (1 pull por vez) e prova armas novas."""
+    from . import ai_queue, arena_prometeu, cerbero
+
+    instalados = list(instalados_override) if instalados_override is not None else atlas._modelos_instalados_fila()
+    if baixando_override is not None:
+        em_download = list(baixando_override)
+    else:
+        try:
+            q = ai_queue.get_queue()
+            em_download = list((getattr(q, "_baixando_todos", None) or {}).keys())
+        except Exception:
+            em_download = []
+
+    if em_download:
+        return {"ok": True, "status": "download_em_andamento", "baixando": em_download, "acao": None}
+
+    # 1. Monta lista ordenada de armas desejadas: primeiro Arsenal Essencial, depois Campeões Gerais das 6 funções
+    desejadas: list[tuple[str, str, float]] = list(ARSENAL_ESSENCIAL)
+    vistos = {m for m, _, _ in desejadas}
+    try:
+        camps = arena_prometeu.campeoes_por_funcao(instalados=instalados)
+        for fid in ("juiz_kpi", "triagem_json", "codigo_patch", "sdd_spec", "sql_dados", "devsecops"):
+            cg = (camps.get(fid) or {}).get("campeao_geral")
+            if cg and cg.get("model") and cg["model"] not in vistos:
+                sz = float(cg.get("size_gb") or 99.0)
+                if sz <= MAX_TAMANHO_AUTO_INSTALAR_GB:
+                    desejadas.append((cg["model"], fid, sz))
+                    vistos.add(cg["model"])
+    except Exception:
+        pass
+
+    # 2. Se falta alguma arma desejada, aciona 🐺 Cérbero → 🏺 Héstia → Fila de IA para instalar a 1ª faltante!
+    fn_inst = instalar_fn or cerbero.preparar_e_instalar_arma
+    for mod, fid, tam_gb in desejadas:
+        if mod in instalados:
+            continue
+        r_inst = fn_inst(mod, solicitante=f"prometeu:autonomo:{fid}", tamanho_gb=tam_gb, sincrono=False)
+        st = str(r_inst.get("status") or "")
+        if st == "cooldown_ssd":
+            continue
+        ac = panteao.registrar_acao(
+            agente=AGENTE,
+            tipo="auto_equipar_arma",
+            alvo=mod,
+            severidade="baixa",
+            detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
+            acao_tomada=f"🔥 Prometeu requisitou sozinho `{mod}` ({fid}) via Cérbero→Héstia→Fila ({st})",
+            status="autocura" if r_inst.get("ok") else "erro",
+        )
+        return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
+
+    # 3. Todas desejadas instaladas: se alguma arma instalada ainda não tem provas completas na Arena e a fila está ociosa, prova em P5!
+    fila_livre = fila_livre_override
+    if fila_livre is None:
+        try:
+            q = ai_queue.get_queue()
+            with q._lock:
+                fila_livre = (q._active is None and len(q._heap) == 0)
+        except Exception:
+            fila_livre = False
+
+    if fila_livre and instalados:
+        try:
+            provas_cnt = {
+                r["model"]: int(r["n"])
+                for r in db.query("SELECT model, COUNT(DISTINCT funcao) AS n FROM prometeu_provas GROUP BY model")
+            }
+            for mod in instalados:
+                if "embed" in mod.lower():
+                    continue
+                if provas_cnt.get(mod, 0) < len(arena_prometeu.FUNCOES):
+                    if avaliar_fn is not None:
+                        avaliar_fn(mod)
+                    else:
+                        threading.Thread(
+                            target=arena_prometeu.avaliar_modelo,
+                            args=(mod,),
+                            name=f"arena-auto-{mod[:20]}",
+                            daemon=True,
+                        ).start()
+                    ac = panteao.registrar_acao(
+                        agente=AGENTE,
+                        tipo="auto_arena_arma",
+                        alvo=mod,
+                        severidade="baixa",
+                        detalhe=f"Arma `{mod}` com {provas_cnt.get(mod, 0)}/{len(arena_prometeu.FUNCOES)} funções medidas",
+                        acao_tomada=f"🔥 Prometeu iniciou Arena automática (P5) em `{mod}` para mapear suas forças",
+                        modelo=mod,
+                        status="autocura",
+                    )
+                    return {"ok": True, "status": "avaliando_arena", "model": mod, "acao": ac}
+        except Exception:
+            pass
+
+    return {"ok": True, "status": "arsenal_completo", "acao": None}
 
 
 def diagnosticar_com_ia(*, pedir: Callable[..., dict] | None = None) -> dict:
