@@ -118,9 +118,14 @@ def descobrir() -> dict:
 # ---------- decisão: fica ou sai ----------
 
 def vale_manter(model: str) -> Optional[str]:
-    """Motivo para manter instalado: ser O melhor (único) em alguma qualidade, ou None. Empate → o mais rápido, depois o
-    nome. 03/12/2026: manter os empatados deixou 39 modelos "mantidos" (em corrigir quase todos tiram 1.0), o disco
-    encheu e a faxina apagou os modelos de produção."""
+    """Motivo para manter instalado: ser O melhor (único) em alguma qualidade de código ou em alguma das 5 Funções do Panteão."""
+    try:
+        from . import arena_prometeu
+        mot_arena = arena_prometeu.vale_manter_por_funcao(model)
+        if mot_arena:
+            return mot_arena
+    except Exception:
+        pass
     pl = [d for d in provas_codigo.placar() if not d.get("desatualizada")]
     if not any(d["model"] == model for d in pl):
         return None
@@ -197,6 +202,13 @@ def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
         with _lock:
             _estado["fase"] = "prova de código"
         notas = provas_codigo.medir(model, q).get("notas")
+        try:
+            from . import arena_prometeu
+            with _lock:
+                _estado["fase"] = "arena 5 funções (Prometeu)"
+            arena_prometeu.avaliar_modelo(model)
+        except Exception as e:  # noqa: BLE001
+            log.warning("garimpo: arena_prometeu falhou em %s: %s", model, e)
     motivo = vale_manter(model) if notas else None
     if motivo:
         status = "mantido"

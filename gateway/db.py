@@ -293,6 +293,20 @@ CREATE TABLE IF NOT EXISTS olimpo_conversas (
     criado_em REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_olimpo_conv_id ON olimpo_conversas(id);
+CREATE TABLE IF NOT EXISTS prometeu_provas (
+    model TEXT NOT NULL,
+    funcao TEXT NOT NULL,               -- triagem_json | codigo_patch | sdd_spec | sql_dados | devsecops
+    nota_pct REAL NOT NULL,
+    acertos INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    latencia_s REAL NOT NULL DEFAULT 0,
+    json_ok_pct REAL NOT NULL DEFAULT 0,
+    playbook_versao TEXT,
+    detalhes TEXT,
+    medido_em REAL NOT NULL,
+    PRIMARY KEY (model, funcao)
+);
+CREATE INDEX IF NOT EXISTS idx_prometeu_provas_funcao ON prometeu_provas(funcao, nota_pct DESC);
 """
 
 
@@ -307,7 +321,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "modelos": ["nome"], "claude_sessoes": ["sessao"], "disco_guardados": ["id"], "modelo_reservas": ["id"],
        "atlas_ocorrencias": ["erro_id"], "atlas_delegacoes": ["delegacao_id"],
        "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"],
-       "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"]}
+       "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"],
+       "prometeu_provas": ["model", "funcao"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -343,6 +358,7 @@ FKS = [
     ("semideuses_chat", "modelo", "modelos", "nome", None),
     ("semideuses_milagres", "app", "apps", "name", None),
     ("olimpo_conversas", "modelo", "modelos", "nome", None),
+    ("prometeu_provas", "model", "modelos", "nome", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {

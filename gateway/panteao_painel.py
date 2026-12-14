@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
 
-from . import argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu
 
 router = APIRouter()
 
@@ -142,6 +142,57 @@ def prometeu_definir_arma(agente: str, body: dict = Body(...), _: str = Depends(
         return prometeu.definir_arma_agente(agente, body.get("modelo"))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ======================= Prometeu: Arena de 5 Funções & Garimpo do Ollama =======================
+
+@router.get("/v1/prometeu/arena")
+def prometeu_arena_publico():
+    return arena_prometeu.resumo_arena()
+
+
+@router.get("/v1/admin/prometeu/arena")
+def prometeu_arena_admin(_: str = Depends(auth.require_admin)):
+    return arena_prometeu.resumo_arena()
+
+
+@router.post("/v1/admin/prometeu/arena/avaliar")
+def prometeu_arena_avaliar(
+    model: str | None = Query(default=None),
+    sync: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    if model and sync:
+        return arena_prometeu.avaliar_modelo(model)
+    return arena_prometeu.avaliar_instalados_bg(modelos=[model] if model else None)
+
+
+@router.post("/v1/admin/prometeu/arena/garimpo/ligar")
+def prometeu_garimpo_ligar(_: str = Depends(auth.require_admin)):
+    iniciou = garimpo.ligar()
+    return {"ok": True, "ligado": True, "iniciou": iniciou}
+
+
+@router.post("/v1/admin/prometeu/arena/garimpo/desligar")
+def prometeu_garimpo_desligar(_: str = Depends(auth.require_admin)):
+    garimpo.desligar()
+    return {"ok": True, "ligado": False}
+
+
+@router.post("/v1/admin/prometeu/arena/garimpo/descobrir")
+def prometeu_garimpo_descobrir(_: str = Depends(auth.require_admin)):
+    threading.Thread(target=garimpo.descobrir, name="prometeu-garimpo-descobrir", daemon=True).start()
+    return {"ok": True, "status": "descobrindo"}
+
+
+@router.post("/v1/admin/prometeu/arena/instalar-campeao")
+def prometeu_instalar_campeao(body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    modelo = str(body.get("model") or "").strip()
+    if not modelo or not re.fullmatch(r"[a-zA-Z0-9._:/-]{2,80}", modelo):
+        raise HTTPException(400, "nome de modelo inválido")
+    q = ai_queue.get_queue()
+    threading.Thread(target=q.pull, args=(modelo,), name=f"prometeu-pull-{modelo}", daemon=True).start()
+    return {"ok": True, "status": "baixando", "model": modelo}
 
 
 @router.get("/v1/panteao/{agente}")

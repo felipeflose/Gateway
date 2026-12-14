@@ -33,20 +33,20 @@ _PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b
 _PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 
 PERFIS_ARMAS_AGENTE: dict[str, dict] = {
-    "cerbero":    {"missao": "Triagem rápida de fila/RAM",      "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Precisa responder em segundos sem pressionar a RAM que protege."},
-    "odisseu":    {"missao": "Auditoria e reescrita SDD",       "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Precisa escrever especificações SDD rigorosas e nomes exatos de arquivos."},
-    "atlas":      {"missao": "Diagnóstico de falhas de código", "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Lê tracebacks e código da esteira SDLC para achar causa raiz cirúrgica."},
-    "hestia":     {"missao": "Análise de SSD e armazenamento",  "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Decisões objetivas de limpeza segura e espaço livre."},
-    "egide":      {"missao": "Análise DevSecOps / SAST",        "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.1,  "por_que": "Precisa distinguir falso positivo de risco real de segurança."},
-    "hermes":     {"missao": "Diagnóstico WhatsApp / Webhooks", "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Análise enxuta de filas de entrega e códigos HTTP."},
-    "prometeu":   {"missao": "Calibração de armas e .md",       "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Avalia métricas de modelos e refina playbooks em Markdown."},
-    "argos":      {"missao": "Pulso e quedas de apps",          "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Triagem leve de logs e processos launchd."},
-    "mnemosine":  {"missao": "Catálogo OpenMetadata e FKs",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Mapeamento estruturado de metadados e linhagem."},
-    "nemesis":    {"missao": "Anomalias no Log Central",        "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Sintetiza padrões de erro e acessos negados nas últimas 24h."},
-    "arquimedes": {"missao": "Revisão dos 8 pilares",           "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Cruza indicadores de arquitetura para priorizar correções."},
-    "demeter":    {"missao": "SQL, PKs, FKs e PostgreSQL",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.1,  "por_que": "Exige precisão de esquema relacional e integridade de chaves."},
-    "olimpo":     {"missao": "Roteamento Master / OpenBot",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Interativo com o Felipe — precisa responder rápido em JSON enxuto."},
-    "semideus":   {"missao": "Chat de produto e card SDD",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.2,  "por_que": "Traduz ideias vagas em cards SDD claros e analisa erros das apps."},
+    "cerbero":    {"funcao": "triagem_json", "missao": "Triagem rápida de fila/RAM",      "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Precisa responder em segundos sem pressionar a RAM que protege."},
+    "odisseu":    {"funcao": "sdd_spec",     "missao": "Auditoria e reescrita SDD",       "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Precisa escrever especificações SDD rigorosas e nomes exatos de arquivos."},
+    "atlas":      {"funcao": "codigo_patch", "missao": "Diagnóstico de falhas de código", "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.15, "por_que": "Lê tracebacks e código da esteira SDLC para achar causa raiz cirúrgica."},
+    "hestia":     {"funcao": "triagem_json", "missao": "Análise de SSD e armazenamento",  "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Decisões objetivas de limpeza segura e espaço livre."},
+    "egide":      {"funcao": "devsecops",    "missao": "Análise DevSecOps / SAST",        "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.1,  "por_que": "Precisa distinguir falso positivo de risco real de segurança."},
+    "hermes":     {"funcao": "triagem_json", "missao": "Diagnóstico WhatsApp / Webhooks", "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Análise enxuta de filas de entrega e códigos HTTP."},
+    "prometeu":   {"funcao": "devsecops",    "missao": "Calibração de armas e .md",       "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Avalia métricas de modelos e refina playbooks em Markdown."},
+    "argos":      {"funcao": "triagem_json", "missao": "Pulso e quedas de apps",          "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Triagem leve de logs e processos launchd."},
+    "mnemosine":  {"funcao": "triagem_json", "missao": "Catálogo OpenMetadata e FKs",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Mapeamento estruturado de metadados e linhagem."},
+    "nemesis":    {"funcao": "triagem_json", "missao": "Anomalias no Log Central",        "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Sintetiza padrões de erro e acessos negados nas últimas 24h."},
+    "arquimedes": {"funcao": "sql_dados",    "missao": "Revisão dos 8 pilares",           "faixa_ideal": "7B–14B", "preferencia": _PREF_ESTRATEGIA, "num_ctx": 8192, "temperature": 0.15, "por_que": "Cruza indicadores de arquitetura para priorizar correções."},
+    "demeter":    {"funcao": "sql_dados",    "missao": "SQL, PKs, FKs e PostgreSQL",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.1,  "por_que": "Exige precisão de esquema relacional e integridade de chaves."},
+    "olimpo":     {"funcao": "triagem_json", "missao": "Roteamento Master / OpenBot",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Interativo com o Felipe — precisa responder rápido em JSON enxuto."},
+    "semideus":   {"funcao": "sdd_spec",     "missao": "Chat de produto e card SDD",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.2,  "por_que": "Traduz ideias vagas em cards SDD claros e analisa erros das apps."},
 }
 
 # Modelos adequados para raciocínio/código estruturado dos Guardiões e Semideuses no Mac 16 GB
@@ -272,37 +272,47 @@ def arma_para_agente(
         override_manual = True
         motivo = "Override manual do operador"
     else:
-        # 1. Tenta seguir a ordem de preferência do perfil pegando o primeiro instalado que NÃO esteja em quarentena
-        #    e que não tenha taxa < 50% especificamente nesse agente (com amostra >= 3)
-        saudaveis_pref = []
-        fallback_pref = []
-        for pref in perfil["preferencia"]:
-            match = next((m for m in nomes_inst if m == pref or m.startswith(pref)), None)
-            if not match:
-                continue
-            info_m = por_m.get(match) or {}
-            st_a = st_map.get((ag, match))
-            ruim_no_agente = bool(st_a and (st_a["ok"] + st_a["falhas"]) >= 3 and st_a["taxa_ok_pct"] < 50.0)
-            if not info_m.get("em_quarentena") and not ruim_no_agente:
-                saudaveis_pref.append((match, info_m, st_a))
-            else:
-                fallback_pref.append((match, info_m, st_a))
-        if saudaveis_pref:
-            escolhido, info_m, _ = saudaveis_pref[0]
-            motivo = f"Perfil {perfil['faixa_ideal']} saudável (score 16GB={info_m.get('score_16gb', '-')})"
-        elif cands:
-            # Pega o melhor candidato global não-quarentenado, ou o de maior score disponível
-            nao_q = [c for c in cands if not c.get("em_quarentena")]
-            top = nao_q[0] if nao_q else cands[0]
-            escolhido = top["model"]
-            motivo = (
-                f"Fallback global 16GB (score={top.get('score_16gb', '-')})"
-                if nao_q
-                else f"Todos em quarentena — usando melhor disponível ({top.get('score_16gb', '-')})"
-            )
+        # 0. Prioridade científica: se a Arena já provou um campeão instalado (não quarentenado) para a função do agente!
+        quarentenados = {c["model"] for c in cands if c.get("em_quarentena")}
+        campeao_arena = None
+        if nomes_inst:
+            try:
+                from . import arena_prometeu
+                campeao_arena = arena_prometeu.melhor_modelo_para_funcao(
+                    perfil.get("funcao", "triagem_json"), instalados=nomes_inst, excluir=quarentenados,
+                )
+            except Exception:
+                campeao_arena = None
+        if campeao_arena and campeao_arena.get("fonte") == "arena":
+            escolhido = campeao_arena["model"]
+            motivo = f"Campeão da Arena em {perfil.get('funcao')} ({campeao_arena['nota_pct']}% · {campeao_arena['latencia_s']}s)"
         else:
-            escolhido = modelo_recomendado() or atlas.modelo_preferido()
-            motivo = "Fallback titular padrão"
+            # 1. Tenta seguir a ordem de preferência do perfil pegando o primeiro instalado que NÃO esteja em quarentena
+            saudaveis_pref = []
+            for pref in perfil["preferencia"]:
+                match = next((m for m in nomes_inst if m == pref or m.startswith(pref)), None)
+                if not match:
+                    continue
+                info_m = por_m.get(match) or {}
+                st_a = st_map.get((ag, match))
+                ruim_no_agente = bool(st_a and (st_a["ok"] + st_a["falhas"]) >= 3 and st_a["taxa_ok_pct"] < 50.0)
+                if not info_m.get("em_quarentena") and not ruim_no_agente:
+                    saudaveis_pref.append((match, info_m, st_a))
+            if saudaveis_pref:
+                escolhido, info_m, _ = saudaveis_pref[0]
+                motivo = f"Perfil {perfil['faixa_ideal']} saudável (score 16GB={info_m.get('score_16gb', '-')})"
+            elif cands:
+                nao_q = [c for c in cands if not c.get("em_quarentena")]
+                top = nao_q[0] if nao_q else cands[0]
+                escolhido = top["model"]
+                motivo = (
+                    f"Fallback global 16GB (score={top.get('score_16gb', '-')})"
+                    if nao_q
+                    else f"Todos em quarentena — usando melhor disponível ({top.get('score_16gb', '-')})"
+                )
+            else:
+                escolhido = modelo_recomendado() or atlas.modelo_preferido()
+                motivo = "Fallback titular padrão"
 
     info_esc = por_m.get(escolhido) or {}
     st_ag_esc = st_map.get((ag, escolhido)) or {"total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": None, "dur_s": 0.0}
@@ -682,7 +692,11 @@ def estado_completo() -> dict:
     s = coletar_saude()
     av = slos_agente(s)
     mat = matriz_armas_agentes(saude=s)
-    return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "matriz_agentes": mat, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]})
+    from . import arena_prometeu
+    return panteao.estado_agente_generico(
+        AGENTE, _worker,
+        extra={"saude": s, "matriz_agentes": mat, "arena": arena_prometeu.resumo_arena(), "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"]},
+    )
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

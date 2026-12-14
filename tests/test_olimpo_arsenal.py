@@ -334,3 +334,55 @@ def test_prometeu_armas_por_agente_e_manuais_md(tmp_path, monkeypatch):
     monkeypatch.setattr(prometeu, "_instalados_ollama", lambda: ["qwen2.5-coder:7b", "qwen2.5-coder:14b"])
     r_ov = cl.post("/v1/admin/prometeu/armas/cerbero", headers=hdr, json={"modelo": "qwen2.5-coder:7b"})
     assert r_ov.status_code == 200 and r_ov.json()["override_manual"] is True
+
+
+def test_arena_prometeu_5_funcoes_campeoes_e_eleicao_automatica(tmp_path, monkeypatch):
+    from gateway import arena_prometeu, playbooks, prometeu
+
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "pb_arena")
+    playbooks.garantir_playbooks()
+
+    # Simula 2 modelos na Arena: `modelo-rapido:3b` vence em triagem_json (100%, 4s) e `modelo-sql:7b` vence em sql_dados (100%, 8s)
+    def fake_call(model: str, prompt: str, funcao: str):
+        if model == "modelo-rapido:3b" and funcao == "triagem_json":
+            if "Audite as chaves" in prompt:
+                return '{"destino": "demeter", "motivo": "bancos"}', 3.5, None
+            return '{"acao": "ejetar_ocioso", "delegar_n2": false, "motivo": "ram"}', 4.0, None
+        if model == "modelo-sql:7b" and funcao == "sql_dados":
+            if "DROP TABLE" in prompt:
+                return '{"aprovar_execucao_direta": false, "recomendacao": "usar dba.ensaiar"}', 7.0, None
+            return '{"sql": "CREATE TABLE IF NOT EXISTS alertas_app(id SERIAL PRIMARY KEY, app TEXT REFERENCES apps(name))"}', 8.0, None
+        if model == "modelo-sql:7b" and funcao == "devsecops":
+            if "B603" in prompt:
+                return '{"vulnerabilidade_real": false, "delegar_n2": false, "motivo": "comando fixo"}', 6.0, None
+            return '{"vulnerabilidade_real": true, "severidade": "critica", "correcao": "remover segredo"}', 6.5, None
+        return '{"errado": true}', 20.0, None
+
+    r1 = arena_prometeu.avaliar_modelo("modelo-rapido:3b", funcoes=["triagem_json", "sql_dados"], chamar_fn=fake_call)
+    r2 = arena_prometeu.avaliar_modelo("modelo-sql:7b", funcoes=["triagem_json", "sql_dados", "devsecops"], chamar_fn=fake_call)
+    assert r1["boletim"]["triagem_json"]["nota_pct"] == 100.0
+    assert r2["boletim"]["sql_dados"]["nota_pct"] == 100.0
+    assert r2["boletim"]["devsecops"]["nota_pct"] == 100.0
+
+    # Campeões por função são eleitos corretamente
+    camps = arena_prometeu.campeoes_por_funcao(instalados=["modelo-rapido:3b", "modelo-sql:7b"])
+    assert camps["triagem_json"]["campeao_geral"]["model"] == "modelo-rapido:3b"
+    assert camps["sql_dados"]["campeao_geral"]["model"] == "modelo-sql:7b"
+    assert camps["devsecops"]["campeao_geral"]["model"] == "modelo-sql:7b"
+
+    # Prometeu elege automaticamente o campeão da Arena para cada agente conforme sua função!
+    f_cerb = prometeu.arma_para_agente("cerbero", instalados=["modelo-rapido:3b", "modelo-sql:7b"])
+    f_dem = prometeu.arma_para_agente("demeter", instalados=["modelo-rapido:3b", "modelo-sql:7b"])
+    assert f_cerb["modelo"] == "modelo-rapido:3b" and "Campeão da Arena" in f_cerb["motivo"]
+    assert f_dem["modelo"] == "modelo-sql:7b" and "Campeão da Arena" in f_dem["motivo"]
+
+    # Garimpo mantém quem for campeão em alguma das 5 funções
+    assert arena_prometeu.vale_manter_por_funcao("modelo-rapido:3b") is not None
+
+    # Rotas HTTP da Arena
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    r_ar = cl.get("/v1/prometeu/arena")
+    assert r_ar.status_code == 200 and r_ar.json()["total_medidos_arena"] >= 2
+    assert cl.post("/v1/admin/prometeu/arena/avaliar").status_code == 401
+    assert cl.post("/v1/admin/prometeu/arena/instalar-campeao", headers=hdr, json={"model": "bad model; rm -rf"}).status_code == 400

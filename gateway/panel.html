@@ -888,6 +888,41 @@ async function renderGuardiao(v,id){
    <div><div class="muted small" style="margin-bottom:4px">Últimos Erros / Negados (24h):</div><div class="tbl" style="max-height:200px"><table><tr><th>Quando</th><th>Módulo</th><th>Ação</th><th>Erro</th></tr>${(dt.saude.ultimos_erros||[]).map(x=>`<tr><td class="small">${ago(x.ts)}</td><td class="small"><b>${esc(x.module)}</b></td><td class="small">${esc(x.action)}</td><td class="small" style="color:var(--bad)">${esc(x.error||x.status)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">✅ nenhum erro nas últimas 24h</td></tr>'}</table></div></div>
   </div>
  </div>`:""}
+ ${id==="prometeu"&&dt.arena?(()=>{const ar=dt.arena;const gar=ar.garimpo||{};const ge=gar.estado||{};const gc=gar.contagem||{};const ea=ar.estado_arena||{};const camps=Object.values(ar.campeoes||{});
+  return `<div class="card" style="margin-bottom:12px;border-left:4px solid #ef4444">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">🏟️ Arena de Provas &amp; Garimpo do Ollama (5 Funções na Fila de IA P5)</h3>
+    <div class="muted small">Testa modelos do Ollama 1 por vez pela fila (P5 — nunca trava apps), mede com gabarito real + Manual <code>.md</code>, guarda só os campeões e alimenta automaticamente os 14 agentes.</div></div>
+    <div class="row" style="margin-top:0">
+     <span class="chip" style="color:${ge.ligado?"var(--ok)":"var(--muted)"}">Garimpo: ${ge.ligado?("ativo · "+esc(ge.atual||"buscando")+" ("+esc(ge.fase||"...")+")"):"pausado"}</span>
+     ${ea.rodando?`<span class="chip" style="color:var(--accent)">🧪 Arena: ${esc(ea.modelo_atual||"")} · ${esc(ea.funcao_atual||"")} (${ea.concluidos}/${ea.total})</span>`:""}
+     ${ge.ligado?`<button class="small danger" onclick="act('Pausar Garimpo',()=>post('/v1/admin/prometeu/arena/garimpo/desligar'))">⏸ Pausar Garimpo</button>`:`<button class="primary small" onclick="act('Ligar Garimpo Ollama',()=>post('/v1/admin/prometeu/arena/garimpo/ligar'),'Ligar o Garimpo autônomo do Ollama (baixa 1 modelo por vez <=12 GB, testa ficha+código+5 funções em P5 e mantém só os campeões)?')">▶ Ligar Garimpo</button>`}
+     <button class="small" onclick="act('Testar modelos instalados (5 funções)',()=>post('/v1/admin/prometeu/arena/avaliar'))">🧪 Testar instalados</button>
+     <button class="small" onclick="act('Descobrir novos modelos no Ollama',()=>post('/v1/admin/prometeu/arena/garimpo/descobrir'))">🔄 Descobrir Ollama</button>
+    </div>
+   </div>
+   <div class="row" style="margin-top:8px">
+    <span class="chip">Catalogados (≤12 GB): <b>${(gc.novo||0)+(gc.mantido||0)+(gc.apagado||0)+(gc.erro||0)}</b></span>
+    <span class="chip" style="color:var(--accent)">Na fila do Garimpo: <b>${gc.novo??0}</b></span>
+    <span class="chip" style="color:var(--ok)">Medidos no Placar: <b>${ar.total_medidos_geral??0}</b> (${ar.total_medidos_arena??0} na Arena 5 funções)</span>
+    <span class="chip">Apagados após prova: <b>${gc.apagado??0}</b></span>
+    ${ge.ultimo_erro?`<span class="chip" style="color:var(--bad)" title="${esc(ge.ultimo_erro)}">⚠️ ${esc(ge.ultimo_erro.slice(0,55))}</span>`:""}
+   </div>
+   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px">
+    ${camps.map(c=>{const cg=c.campeao_geral;const ci=c.campeao_instalado;return `<div class="card" style="background:var(--bg)">
+     <div class="row" style="justify-content:space-between;margin-top:0"><b>${c.icone} ${esc(c.nome)}</b><span class="chip">${c.candidatos_medidos} medidos</span></div>
+     <div class="small muted" style="margin:3px 0">${esc(c.descricao)}</div>
+     <div class="small" style="margin-top:6px">🏆 <b>Campeão Geral:</b> ${cg?`<code>${esc(cg.model)}</code> <b style="color:var(--ok)">${cg.nota_pct}%</b> (${cg.latencia_s}s)`:'<span class="muted">ainda sem prova</span>'}</div>
+     <div class="small">💻 <b>Instalado agora:</b> ${ci?`<code>${esc(ci.model)}</code> (${ci.nota_pct}%)`:'<span class="muted">nenhum medido</span>'}</div>
+     ${cg&&!cg.instalado?`<div class="row" style="margin-top:6px"><button class="small primary" onclick="act('Instalar campeão ${esc(cg.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(cg.model)}'}),'Baixar o campeão ${esc(cg.model)} pelo Gateway (com checagem de SSD)?')">⬇ Instalar campeão</button></div>`:""}
+    </div>`}).join("")}
+   </div>
+   <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">📊 Ver Placar Científico dos Modelos Testados (${(ar.placar||[]).length} melhores)</summary>
+    <div class="tbl" style="max-height:36vh;margin-top:6px"><table><tr><th>Modelo</th><th>GB</th><th>Média</th><th>⚡ Triagem</th><th>💻 Código</th><th>🧭 SDD</th><th>🗄️ SQL</th><th>🛡️ Sec</th><th>Status</th></tr>
+     ${(ar.placar||[]).slice(0,25).map(p=>{const fn=k=>{const x=(p.funcoes||{})[k];return x?(x.nota_pct+"%"+(x.fonte==="arena"?"":"*")):"-"};return `<tr><td class="small"><code>${esc(p.model)}</code></td><td class="small">${p.size_gb??"-"}</td><td class="small"><b>${p.nota_media_pct??"-"}%</b></td><td class="small">${fn("triagem_json")}</td><td class="small">${fn("codigo_patch")}</td><td class="small">${fn("sdd_spec")}</td><td class="small">${fn("sql_dados")}</td><td class="small">${fn("devsecops")}</td><td>${p.instalado?'<span class="chip" style="color:var(--ok)">instalado</span>':`<button class="small" onclick="act('Baixar ${esc(p.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(p.model)}'}))">⬇ baixar</button>`}</td></tr>`}).join("")}
+    </table><div class="muted small" style="margin-top:4px">* estimativa vinda de <code>provas_codigo</code>; sem asterisco = prova oficial da Arena com o Manual <code>.md</code>.</div></div>
+   </details>
+  </div>`})():""}
  ${id==="prometeu"&&dt.matriz_agentes?`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">⚔️ Forja de Armas &amp; Manuais <code>.md</code> por Agente (${dt.matriz_agentes.total_agentes})</h3>
