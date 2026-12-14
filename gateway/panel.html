@@ -584,35 +584,101 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
  ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":w.em_quarentena?"⛔ Quarentena":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
  <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 12 pares · launchd diário 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
  ${dels.map(x=>{const p=x.origem==="semideus"?{icone:"⚔️",nome:"Semideus ("+(x.app||"?")+")",n2_icone:"⚖️",n2_nome:"N2"}:(mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"});const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`},
-async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semideuses||[];const mg=d.metricas_globais||{};
+async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideuses"),api("/v1/admin/semideuses/maturidade").catch(()=>null)]);const lista=d.semideuses||[];const mg=d.metricas_globais||{};
  if(!lista.length){v.innerHTML='<div class="card"><h3>⚔️ Semideuses</h3><p class="muted">Nenhum projeto com bloco <code>sdlc</code> cadastrado ainda.</p></div>';return}
  if(!window._semiApp||!lista.some(s=>s.app===window._semiApp))window._semiApp=lista[0].app;
- const det=await api("/v1/admin/semideuses/"+encodeURIComponent(window._semiApp));
+ const [det,matDet]=await Promise.all([api("/v1/admin/semideuses/"+encodeURIComponent(window._semiApp)),api("/v1/admin/semideuses/"+encodeURIComponent(window._semiApp)+"/maturidade").catch(()=>null)]);
  const s=det.semideus||lista[0];const hist=det.historico||[];const mils=det.milagres||[];const av=det.ao_vivo||{};const sd=det.saude||s.saude||{};const ach=sd.achados||[];const acs=det.acoes||[];const dels=det.delegacoes||[];const vig=det.vigilancia||{};const corSaude=sd.status==="critico"?"var(--bad)":sd.status==="atencao"?"var(--warn)":"var(--ok)";
  const corSt={enviado_jira:"var(--accent)",em_esteira:"var(--warn)",concluido:"var(--ok)",falhou:"var(--bad)"};
  const corNota=n=>n>=80?"var(--ok)":n>=50?"var(--warn)":"var(--bad)";
+ const rankMapa={};((matRank&&matRank.ranking)||[]).forEach(r=>{rankMapa[r.app]=r});
+ const matNv=(matDet&&matDet.nivel)||{};const matDims=(matDet&&matDet.dimensoes)||[];const matAlav=(matDet&&matDet.alavancas)||[];const matEsc=(matDet&&matDet.escala)||[];
+ window._semiMatMetricas=(matDet&&matDet.metricas)||[];window._semiMatDim=window._semiMatDim||"ALL";window._semiMatSt=window._semiMatSt||"ALL";
+ const medNv=(matRank&&matRank.media_nivel)||{};
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">⚔️ Semideuses — Assistentes dos Projetos Locais</h3>
-   <div class="muted small">Converse sobre uma ideia vaga com o Semideus do projeto; ele gera o card SDD, pré-audita no 🧭 Odisseu e cria o Milagre no Jira (fila IA P1)</div></div>
+   <div><h3 style="margin:0">⚔️ Semideuses — Assistentes &amp; Maturidade (0 a 5 · 100 métricas/app)</h3>
+   <div class="muted small">Cada Semideus vigia 100 métricas reais (10 dimensões × 10), sobe seu nível de maturidade de 0 a 5, gera cards SDD e aciona o 🧭 Odisseu</div></div>
    <div class="row" style="margin-top:0">
+    ${matRank?`<span class="chip" style="color:${esc(medNv.cor||"var(--accent)")}">🏆 Média: Nível ${medNv.nivel_int??0}/5 (${matRank.media_pct??0}% · ${matRank.total_metricas_ecossistema??500} métricas)</span>`:""}
     <span class="chip">${mg.milagres_total??0} milagres</span>
     <span class="chip" style="color:var(--ok)">Odisseu ≥80: ${mg.aprovados_odisseu_pct==null?"-":mg.aprovados_odisseu_pct+"%"}</span>
-    <span class="chip" style="color:var(--accent)">Entregues: ${mg.concluidos_esteira_pct==null?"-":mg.concluidos_esteira_pct+"%"}</span>
+    <button class="small" onclick="act('Recalcular 100 métricas dos Semideuses',()=>post('/v1/admin/semideuses/maturidade/recalcular'))">🔄 Recalcular 100 métricas</button>
     <button class="small" onclick="render()">↻ Atualizar</button>
    </div>
   </div>
  </div>
- <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-bottom:12px">
-  ${lista.map(x=>{const ativo=x.app===s.app;const xm=x.metricas||{};return `<div class="card" onclick="window._semiApp='${esc(x.app)}';render()" style="cursor:pointer;border-top:3px solid ${esc(x.cor)};${ativo?"outline:2px solid "+esc(x.cor)+";box-shadow:0 0 0 2px transparent":""}">
+ <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(215px,1fr));margin-bottom:12px">
+  ${lista.map(x=>{const ativo=x.app===s.app;const xm=x.metricas||{};const rm=rankMapa[x.app]||x.maturidade||null;const rnv=(rm&&rm.nivel)||{};const pctM=rm?Number(rm.nota_pct||0):0;return `<div class="card" onclick="window._semiApp='${esc(x.app)}';window._semiMatDim='ALL';render()" style="cursor:pointer;border-top:3px solid ${esc(x.cor)};${ativo?"outline:2px solid "+esc(x.cor)+";box-shadow:0 0 0 2px transparent":""}">
    <h3><span>${x.icone} ${esc(x.nome)}</span><span class="chip">${esc(x.app)}</span></h3>
    <div class="muted small">${esc(x.epiteto)}</div>
+   ${rm?`<div style="margin-top:8px">
+    <div class="row" style="justify-content:space-between;font-size:12px;margin-top:0">
+     <b style="color:${esc(rnv.cor||"var(--accent)")}">${rnv.icone||"🏆"} Nível ${rm.nivel_int}/5 · ${esc(rnv.nome||"")}</b>
+     <span><b>${pctM}%</b> (${rm.metricas_ok}/100)</span>
+    </div>
+    <div style="height:6px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px"><div style="height:100%;width:${Math.min(100,Math.max(0,pctM))}%;background:${esc(rnv.cor||"var(--accent)")}"></div></div>
+   </div>`:`<div class="muted small" style="margin-top:6px">Maturidade: calculando…</div>`}
    <div class="row" style="justify-content:space-between;font-size:12px;margin-top:6px">
     <span>Épico: <b>${esc(x.jira_epic||"-")}</b></span>
     <span>✨ ${xm.milagres_total??0}</span>
    </div>
   </div>`}).join("")}
  </div>
+ ${matDet?`<div class="card" style="margin-bottom:12px;border-left:4px solid ${esc(matNv.cor||"var(--accent)")}">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div>
+    <h3 style="margin:0">${matNv.icone||"🏆"} Maturidade de ${s.icone} ${esc(s.nome)} (${esc(s.app)}): <span style="color:${esc(matNv.cor||"var(--accent)")}">Nível ${matDet.nivel_int}/5 — ${esc(matNv.nome||"")}</span> <span class="chip">${matDet.nivel_float}/5.00 · ${matDet.nota_pct}%</span></h3>
+    <div class="muted small">${esc(matNv.resumo||"")} ${matNv.proximo_nivel!=null?`· <b>Faltam ${matNv.falta_pct}%</b> para o Nível ${matNv.proximo_nivel} (${esc(matNv.proximo_nome)})`:"· 🌟 Nível máximo atingido!"}</div>
+   </div>
+   <div class="row" style="margin-top:0">
+    <span class="chip" style="color:var(--ok)">🟢 ${matDet.metricas_ok}/100 OK</span>
+    <span class="chip" style="color:var(--warn)">🟡 ${matDet.metricas_warn??0} atenção</span>
+    <span class="chip" style="color:var(--bad)">🔴 ${matDet.metricas_bad??0} falhando</span>
+    <button class="small" onclick="act('Recalcular ${esc(s.app)}',()=>api('/v1/admin/semideuses/${esc(s.app)}/maturidade?forcar=true'))">🔄 Recalcular este</button>
+   </div>
+  </div>
+  <div class="grid" style="grid-template-columns:repeat(6,minmax(95px,1fr));gap:6px;margin-top:10px">
+   ${matEsc.map(e=>{const atual=e.nivel===matDet.nivel_int;const atingido=e.nivel<=matDet.nivel_int;return `<div style="padding:6px 8px;border-radius:8px;border:1px solid ${atual?esc(e.cor):"var(--line)"};background:${atual?"rgba(255,255,255,0.05)":"var(--bg)"};opacity:${atingido?1:0.55}">
+    <div class="small" style="font-weight:700;color:${esc(e.cor)}">${e.icone} Nível ${e.nivel}</div>
+    <div class="small">${esc(e.nome)}</div>
+    <div class="muted" style="font-size:11px">${e.min_pct}%–${Math.round(e.max_pct)}%</div>
+   </div>`}).join("")}
+  </div>
+  <div style="margin-top:12px"><div class="small muted" style="margin-bottom:6px"><b>📊 10 Dimensões (10 métricas cada = 100 métricas)</b> — clique numa dimensão para filtrar abaixo:</div>
+   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
+    ${matDims.map(dm=>{const sel=window._semiMatDim===dm.id;const cdm=dm.nota_pct>=80?"var(--ok)":dm.nota_pct>=60?"var(--warn)":"var(--bad)";return `<div onclick="window._semiMatDim=(window._semiMatDim==='${esc(dm.id)}'?'ALL':'${esc(dm.id)}');semiFiltrarMetricas()" style="cursor:pointer;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid ${sel?"var(--accent)":"var(--line)"}">
+     <div class="row" style="justify-content:space-between;margin-top:0;font-size:12px"><span><b>${dm.icone} ${esc(dm.id)}</b></span><b style="color:${cdm}">${dm.nota_pct}% (${dm.ok}/10)</b></div>
+     <div class="small" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(dm.nome)}">${esc(dm.nome)}</div>
+     <div style="height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${Math.min(100,dm.nota_pct)}%;background:${cdm}"></div></div>
+    </div>`}).join("")}
+   </div>
+  </div>
+  ${matAlav.length?`<div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">
+   <div class="small" style="font-weight:700;margin-bottom:6px">🚀 Principais alavancas para ${esc(s.nome)} subir de nível agora:</div>
+   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:6px">
+    ${matAlav.slice(0,6).map(al=>`<div class="small" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px"><b>${esc(al.codigo)}</b> <span class="chip">${esc(al.dimensao)}</span> <b>${esc(al.nome)}</b><div class="muted" style="margin-top:2px">Atual: <code>${esc(al.valor)}</code> · Meta: <code>${esc(al.meta)}</code></div><div style="color:var(--accent);margin-top:2px">→ ${esc(al.como_subir)}</div></div>`).join("")}
+   </div>
+  </div>`:""}
+  <details style="margin-top:12px" open>
+   <summary style="cursor:pointer;font-weight:700">🔎 Explorador das 100 Métricas Reais de ${esc(s.nome)} (M001–M100)</summary>
+   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+    <select id="semiMatDimSel" onchange="window._semiMatDim=this.value;semiFiltrarMetricas()">
+     <option value="ALL">Todas as 10 dimensões (100)</option>
+     ${matDims.map(dm=>`<option value="${esc(dm.id)}" ${window._semiMatDim===dm.id?"selected":""}>${dm.icone} ${esc(dm.id)} — ${esc(dm.nome)} (${dm.ok}/10)</option>`).join("")}
+    </select>
+    <select id="semiMatStSel" onchange="window._semiMatSt=this.value;semiFiltrarMetricas()">
+     <option value="ALL" ${window._semiMatSt==="ALL"?"selected":""}>Todos os status (100)</option>
+     <option value="bad" ${window._semiMatSt==="bad"?"selected":""}>🔴 Só falhando (${matDet.metricas_bad??0})</option>
+     <option value="warn" ${window._semiMatSt==="warn"?"selected":""}>🟡 Só atenção (${matDet.metricas_warn??0})</option>
+     <option value="ok" ${window._semiMatSt==="ok"?"selected":""}>🟢 Só OK (${matDet.metricas_ok??0})</option>
+    </select>
+    <input id="semiMatBusca" style="flex:1;min-width:180px" placeholder="Buscar por código (M042), nome, explicação ou ação…" oninput="semiFiltrarMetricas()">
+    <span id="semiMatCont" class="chip">100 métricas</span>
+   </div>
+   <div class="tbl" style="max-height:48vh;margin-top:8px"><table id="semiMatTbl"></table></div>
+  </details>
+ </div>`:""}
  <div class="card" style="margin-bottom:12px;border-left:4px solid ${esc(s.cor)}">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span> <span class="chip" style="color:${corSaude}">Saúde: ${esc(sd.status||"ok")}${ach.length?" ("+ach.length+" erro(s))":""}</span> <span class="chip" style="color:${vig.worker_ativo?"var(--ok)":"var(--warn)"}">🤖 Vigília 24/7: ${vig.worker_ativo?"ativa":"parada"}${vig.ultima_rodada?" · há "+ago(vig.ultima_rodada):""}</span></h3>
@@ -663,7 +729,8 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
   <div class="tbl" style="max-height:36vh"><table><tr><th>Card</th><th>Título</th><th>Nota Odisseu</th><th>Status</th><th>Atualizado</th></tr>
   ${mils.map(m=>`<tr><td><a href="${esc(m.url_jira)}" target="_blank" rel="noopener"><b>${esc(m.card_key)}</b></a></td><td class="small">${esc(m.titulo)}</td><td><span class="chip" style="color:${corNota(m.nota_odisseu||0)}">${m.nota_odisseu??0}/100</span></td><td><span class="chip" style="color:${corSt[m.status]||"var(--muted)"}">${esc(m.status)}</span></td><td class="small">${ago(m.atualizado_em)}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Nenhum milagre pedido para este projeto ainda.</td></tr>'}
   </table></div></div>`;
- const box=document.getElementById("semiChatBox");if(box)box.scrollTop=box.scrollHeight},
+ const box=document.getElementById("semiChatBox");if(box)box.scrollTop=box.scrollHeight;
+ if(window._semiMatMetricas&&window._semiMatMetricas.length)semiFiltrarMetricas()},
 async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};const hist=d.historico||[];const rg=st.resumo_global||{};const armas=st.arsenal||{};const tit=armas.titular;
  const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
  v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
@@ -1232,6 +1299,30 @@ async function semideusEnviarMilagre(app,idx){
   toast("✨ Milagre criado: "+r.card_key+" (Odisseu "+r.nota_odisseu+"/100)");
   await render(true);
  }catch(e){toast("Milagre falhou: "+e.message)}}
+function semiFiltrarMetricas(){
+ const tbl=document.getElementById("semiMatTbl");if(!tbl)return;
+ const todos=window._semiMatMetricas||[];
+ const dimSel=document.getElementById("semiMatDimSel");if(dimSel&&dimSel.value!==window._semiMatDim)dimSel.value=window._semiMatDim||"ALL";
+ const dim=window._semiMatDim||"ALL";const st=window._semiMatSt||"ALL";
+ const q=((document.getElementById("semiMatBusca")&&document.getElementById("semiMatBusca").value)||"").trim().toLowerCase();
+ const filt=todos.filter(m=>{
+  if(dim!=="ALL"&&m.dimensao!==dim)return false;
+  if(st!=="ALL"&&m.status!==st)return false;
+  if(q){const txt=(m.codigo+" "+m.dimensao+" "+m.nome+" "+m.valor+" "+m.meta+" "+m.o_que_e+" "+m.por_que_importa+" "+m.como_subir).toLowerCase();if(!txt.includes(q))return false}
+  return true;
+ });
+ const cont=document.getElementById("semiMatCont");if(cont)cont.textContent=filt.length+" de "+todos.length+" métricas";
+ const icSt={ok:"🟢",warn:"🟡",bad:"🔴"};const corSt={ok:"var(--ok)",warn:"var(--warn)",bad:"var(--bad)"};
+ tbl.innerHTML='<tr><th>Cód.</th><th>Dim.</th><th>Métrica &amp; Explicação</th><th>Valor</th><th>Meta</th><th>Status</th><th>Como subir de nível</th></tr>'
+  +(filt.map(m=>`<tr>
+   <td class="small"><code>${esc(m.codigo)}</code></td>
+   <td class="small"><span class="chip">${esc(m.dimensao)}</span></td>
+   <td class="small"><b>${esc(m.nome)}</b><div class="muted" style="margin-top:2px">${esc(m.o_que_e)} <i>(${esc(m.por_que_importa)})</i></div></td>
+   <td class="small"><code>${esc(m.valor)}</code></td>
+   <td class="small"><code>${esc(m.meta)}</code></td>
+   <td><span class="chip" style="color:${corSt[m.status]||"var(--muted)"}">${icSt[m.status]||"⚪"} ${esc(m.status)}</span></td>
+   <td class="small">${m.ok?'<span style="color:var(--ok)">✓ Meta atendida</span>':esc(m.como_subir)}</td>
+  </tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhuma métrica corresponde ao filtro.</td></tr>')}
 function doraBloco(d7,d30){
  const x=d7||{};const y=d30||null;
  const fmtT=s=>{s=Number(s||0);if(!s)return "-";return s<60?Math.round(s)+"s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(1)+" h"};

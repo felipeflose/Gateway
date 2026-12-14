@@ -238,6 +238,42 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
                 "veredito_obj": veredito,
             })
 
+        # Maturidade 0..5 (100 métricas) do Semideus — Sócrates cobra quem está abaixo do Nível 4 (75%)!
+        try:
+            from . import maturidade_semideuses
+            mat_s = sm.get("maturidade") or maturidade_semideuses.obter_maturidade_salva(app)
+            if mat_s:
+                nv_i = int(mat_s.get("nivel_int") or 0)
+                nota_m = float(mat_s.get("nota_pct") or 0.0)
+                m_ok = int(mat_s.get("metricas_ok") or 0)
+                pior = mat_s.get("pior_dimensao") or {}
+                alav = (mat_s.get("alavancas") or [{}])[0] if mat_s.get("alavancas") else {}
+                ok_m = nota_m >= 75.0
+                sev_m = "ok" if ok_m else ("critica" if nv_i <= 2 else "atencao")
+                kpis.append({
+                    "kpi_id": f"semideus:{app}:maturidade",
+                    "kpi_nome": f"{sm.get('icone', '⚔️')} {sm.get('nome', app)} ({app}) · Maturidade (100 métricas)",
+                    "alvo_agente": "semideus",
+                    "app": app,
+                    "valor": f"Nível {nv_i}/5 ({nota_m}% · {m_ok}/100)",
+                    "meta": ">= Nível 4 (75%)",
+                    "detalhe": (
+                        f"Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)"
+                        + (f" · Próxima ação: {alav.get('codigo', '')} {alav.get('nome', '')}" if alav else "")
+                    ),
+                    "pergunta_custom": (
+                        f"👑 Olimpo, por que {sm.get('icone', '⚔️')} {sm.get('nome', app)} ({app}) está no "
+                        f"Nível {nv_i}/5 ({nota_m}%, {m_ok}/100 métricas OK), com pior dimensão em "
+                        f"{pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)? "
+                        f"Qual card SDD será aberto hoje para corrigir `{alav.get('codigo', 'M001')}` ({alav.get('nome', '')})?"
+                    ),
+                    "ok": ok_m,
+                    "severidade": sev_m,
+                    "veredito_obj": "BOM" if ok_m else ("RUIM" if sev_m == "critica" else "ATENCAO"),
+                })
+        except Exception:
+            pass
+
     # Também fiscaliza a própria fila de delegações N2 (ninguém escapa do Sócrates!)
     rg = snap.get("resumo_global") or {}
     pend_n2 = int(rg.get("delegacoes_pendentes") or 0)

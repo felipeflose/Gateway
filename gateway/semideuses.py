@@ -365,8 +365,50 @@ def conversar(app: str, mensagem: str, *, pedir=None) -> dict[str, Any]:
         (app, info["nome"], msg, agora),
     )
 
-    # Atalho instantâneo: se o operador perguntar sobre erros, status ou pedir para tratar erros agora
+    # Atalho instantâneo: se o operador perguntar sobre maturidade / 100 métricas
     low = msg.lower()
+    pede_mat = (
+        pedir is None
+        and any(k in low for k in ("maturidade", "100 metricas", "100 métricas", "nivel de maturidade", "nível de maturidade"))
+        and not any(k in low for k in ("criar card", "novo card", "milagre"))
+    )
+    if pede_mat:
+        from . import maturidade_semideuses
+        mat = maturidade_semideuses.obter_maturidade_completa(app, forcar=False)
+        nv = mat.get("nivel") or {}
+        pior = mat.get("pior_dimensao") or {}
+        linhas = [
+            f"🏆 **Maturidade de {info['icone']} {info['nome']} ({app}):** "
+            f"**Nível {mat['nivel_int']}/5 — {nv.get('nome', '')}** ({mat['nivel_float']}/5.00 · {mat['nota_pct']}% · {mat['metricas_ok']}/100 métricas OK)",
+        ]
+        if nv.get("proximo_nivel") is not None:
+            linhas.append(f"🎯 Faltam **{nv['falta_pct']}%** para atingir o **Nível {nv['proximo_nivel']} ({nv['proximo_nome']})**.")
+        if pior:
+            linhas.append(f"📉 **Dimensão mais fraca:** {pior.get('icone', '')} {pior.get('id', '')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%, {pior.get('ok', 0)}/10 OK).")
+        alavs = (mat.get("alavancas") or [])[:4]
+        if alavs:
+            linhas.append("🚀 **Top alavancas para subir de nível:**")
+            for al in alavs:
+                linhas.append(f"- `{al['codigo']}` **{al['nome']}** (atual: {al['valor']} · meta: {al['meta']}) → {al['como_subir']}")
+        texto_mat = "\n".join(linhas)
+        db.execute(
+            "INSERT INTO semideuses_chat(app, semideus, papel, conteudo, rascunho_json, modelo, task_id, criado_em) "
+            "VALUES(?, ?, 'assistant', ?, NULL, NULL, NULL, ?)",
+            (app, info["nome"], texto_mat, time.time()),
+        )
+        audit.record("semideus", "chat_maturidade", app=app, target=info["nome"], kind=f"nivel_{mat['nivel_int']}", status="ok")
+        return {
+            "ok": True,
+            "app": app,
+            "semideus": info["nome"],
+            "resposta": texto_mat,
+            "rascunho": None,
+            "modelo": None,
+            "task_id": None,
+            "historico": historico_chat(app),
+        }
+
+    # Atalho instantâneo: se o operador perguntar sobre erros, status ou pedir para tratar erros agora
     pede_diag = (
         pedir is None
         and any(k in low for k in ("erro", "erros", "status", "o que está acontecendo", "o que esta acontecendo", "o que você está fazendo", "o que voce esta fazendo", "trata", "tratar", "corrigir", "diagnóstico", "diagnostico", "saúde", "saude"))
@@ -1383,6 +1425,28 @@ def listar_semideuses() -> list[dict[str, Any]]:
     apps = odisseu._apps_com_sdlc()
     ordenados = [a for a in ORDEM_SEMIDEUSES if a in apps] + sorted(a for a in apps if a not in ORDEM_SEMIDEUSES)
     ao_vivo = panteao.fila_ao_vivo(CATEGORIA)
+    mat_mapa: dict[str, dict[str, Any]] = {}
+    try:
+        from . import maturidade_semideuses
+        for rm in db.query(
+            "SELECT app, nivel_int, nivel_float, nota_pct, metricas_ok, total_metricas, dimensoes_json, alavancas_json, calculado_em "
+            "FROM semideus_maturidade"
+        ):
+            dims_m = json.loads(rm.get("dimensoes_json") or "[]")
+            nv_m = maturidade_semideuses.classificar_nivel(float(rm.get("nota_pct") or 0))
+            mat_mapa[rm["app"]] = {
+                "nivel_int": int(rm["nivel_int"]),
+                "nivel_float": float(rm["nivel_float"]),
+                "nota_pct": float(rm["nota_pct"]),
+                "metricas_ok": int(rm["metricas_ok"]),
+                "total_metricas": int(rm.get("total_metricas") or 100),
+                "nivel": nv_m,
+                "pior_dimensao": min(dims_m, key=lambda x: x["nota_pct"]) if dims_m else None,
+                "alavancas": json.loads(rm.get("alavancas_json") or "[]")[:3],
+                "calculado_em": float(rm.get("calculado_em") or 0),
+            }
+    except Exception:
+        mat_mapa = {}
 
     out: list[dict[str, Any]] = []
     for app in ordenados:
@@ -1408,6 +1472,7 @@ def listar_semideuses() -> list[dict[str, Any]]:
             "metricas": met_app,
             "slos": av_slos["slos"],
             "nota_slos_pct": av_slos["nota_slos_pct"],
+            "maturidade": mat_mapa.get(app),
             "saude": {
                 "status": saude_cache.get("status", "ok"),
                 "erros_ativos": int(saude_cache.get("erros_ativos") or 0),

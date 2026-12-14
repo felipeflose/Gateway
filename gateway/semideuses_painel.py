@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 
-from . import auth, semideuses
+from . import auth, maturidade_semideuses, semideuses
 
 router = APIRouter()
 
@@ -51,6 +51,13 @@ def _chamar_diagnosticar(app: str) -> dict:
         raise HTTPException(404, str(e)) from e
 
 
+def _chamar_maturidade(app: str, forcar: bool = False) -> dict:
+    try:
+        return maturidade_semideuses.obter_maturidade_completa(app, forcar=forcar)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
 # ======================= Painel Gateway (Admin / Público) =======================
 
 @router.get("/v1/semideuses")
@@ -58,9 +65,35 @@ def semideuses_publico():
     return semideuses.estado_completo()
 
 
+@router.get("/v1/semideuses/maturidade")
+def semideuses_maturidade_publico(forcar: bool = Query(default=False)):
+    return maturidade_semideuses.ranking_semideuses(forcar=forcar)
+
+
+@router.get("/v1/semideuses/{app}/maturidade")
+def semideus_maturidade_publico(app: str, forcar: bool = Query(default=False)):
+    return _chamar_maturidade(app, forcar=forcar)
+
+
 @router.get("/v1/admin/semideuses")
 def semideuses_admin(_: str = Depends(auth.require_admin)):
     return semideuses.estado_completo()
+
+
+@router.get("/v1/admin/semideuses/maturidade")
+def semideuses_maturidade_admin(forcar: bool = Query(default=False), _: str = Depends(auth.require_admin)):
+    return maturidade_semideuses.ranking_semideuses(forcar=forcar)
+
+
+@router.post("/v1/admin/semideuses/maturidade/recalcular")
+def semideuses_maturidade_recalcular(_: str = Depends(auth.require_admin)):
+    maturidade_semideuses.limpar_cache()
+    return maturidade_semideuses.ranking_semideuses(forcar=True)
+
+
+@router.get("/v1/admin/semideuses/{app}/maturidade")
+def semideus_maturidade_admin(app: str, forcar: bool = Query(default=False), _: str = Depends(auth.require_admin)):
+    return _chamar_maturidade(app, forcar=forcar)
 
 
 @router.get("/v1/admin/semideuses/{app}")
@@ -139,6 +172,11 @@ def meu_semideus_diagnosticar(a: dict = Depends(auth.require_app)):
     return _chamar_diagnosticar(a["name"])
 
 
+@router.get("/v1/meu-semideus/maturidade")
+def meu_semideus_maturidade(forcar: bool = Query(default=False), a: dict = Depends(auth.require_app)):
+    return _chamar_maturidade(a["name"], forcar=forcar)
+
+
 # ======================= Endpoint do próprio Gateway (🏹 Quíron) =======================
 
 @router.get("/semideus", response_class=HTMLResponse)
@@ -172,3 +210,8 @@ def gateway_semideus_limpar():
 @router.post("/api/semideus/diagnosticar")
 def gateway_semideus_diagnosticar():
     return _chamar_diagnosticar("gateway")
+
+
+@router.get("/api/semideus/maturidade")
+def gateway_semideus_maturidade(forcar: bool = Query(default=False)):
+    return _chamar_maturidade("gateway", forcar=forcar)

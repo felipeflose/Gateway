@@ -327,6 +327,31 @@ CREATE TABLE IF NOT EXISTS socrates_interrogatorios (
     criado_em REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_socrates_criado ON socrates_interrogatorios(criado_em DESC);
+
+-- Maturidade 0..5 dos Semideuses baseada em 100 métricas reais (10 dimensões x 10 métricas)
+CREATE TABLE IF NOT EXISTS semideus_maturidade (
+    app TEXT PRIMARY KEY,
+    nivel_int INTEGER NOT NULL,            -- 0..5
+    nivel_float REAL NOT NULL,             -- 0.00..5.00
+    nota_pct REAL NOT NULL,                -- 0.0..100.0
+    metricas_ok INTEGER NOT NULL,
+    total_metricas INTEGER NOT NULL DEFAULT 100,
+    dimensoes_json TEXT NOT NULL,
+    metricas_json TEXT NOT NULL,
+    alavancas_json TEXT NOT NULL,
+    calculado_em REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS semideus_maturidade_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app TEXT NOT NULL,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    calculado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_semideus_mat_hist_app ON semideus_maturidade_hist(app, calculado_em DESC);
 """
 
 
@@ -342,7 +367,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "atlas_ocorrencias": ["erro_id"], "atlas_delegacoes": ["delegacao_id"],
        "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"],
        "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"],
-       "prometeu_provas": ["model", "funcao"], "socrates_interrogatorios": ["interrogatorio_id"]}
+       "prometeu_provas": ["model", "funcao"], "socrates_interrogatorios": ["interrogatorio_id"],
+       "semideus_maturidade": ["app"], "semideus_maturidade_hist": ["id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -381,6 +407,8 @@ FKS = [
     ("prometeu_provas", "model", "modelos", "nome", None),
     ("socrates_interrogatorios", "app", "apps", "name", None),
     ("socrates_interrogatorios", "modelo", "modelos", "nome", None),
+    ("semideus_maturidade", "app", "apps", "name", None),
+    ("semideus_maturidade_hist", "app", "apps", "name", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {

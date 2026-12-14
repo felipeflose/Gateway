@@ -248,6 +248,11 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
         "por_que_importa": "É a base onde toda a memória e estado das apps ficam guardados.",
         "quem_age": "🌿 Deméter, 🏺 Héstia e 🧠 Mnemosine mantêm essa base acima de 80%.",
     },
+    "semideus_maturidade": {
+        "o_que_e": "Nível de maturidade (0 a 5) do Semideus calculado sobre exatamente 100 métricas reais divididas em 10 dimensões (Runtime, Fila IA, Banco, Testes, SDLC/Odisseu, Segurança, Observabilidade, Mensageria/Disco, Git e Autonomia N1).",
+        "por_que_importa": "Mostra com precisão cirúrgica o quão madura, segura e autônoma está cada aplicação e quais ações concretas fazem subir de nível.",
+        "quem_age": "Cada Semideus acompanha suas 100 métricas, abre cards SDD na Esteira e é cobrado pelo 🗣️ Sócrates abaixo do Nível 4 (75%).",
+    },
 }
 
 
@@ -473,6 +478,8 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             continue
         sa = sm.get("saude") or {}
         st_s = str(sa.get("status") or "saudavel")
+        mat_s = sm.get("maturidade") or {}
+        mat_txt = f" · 🏆 Nível {mat_s['nivel_int']}/5 ({mat_s['nota_pct']}%)" if mat_s else ""
         agentes_agora.append({
             "id": f"semideus:{app}",
             "tipo": "semideus",
@@ -481,10 +488,12 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             "parceiro_n2": "Conselho N2",
             "etapa": st_s,
             "alvo": app,
-            "detalhe": f"{sa.get('erros_ativos', 0)} erro(s) ativo(s) · {sm.get('cards_criados', 0)} card(s) criados",
+            "detalhe": f"{sa.get('erros_ativos', 0)} erro(s) ativo(s) · {sm.get('cards_criados', 0)} card(s) criados{mat_txt}",
             "quando": sa.get("timestamp"),
             "arma": (armas_kv.get("semideus") or {}).get("modelo") or "-",
             "nota_slos_pct": sm.get("nota_slos_pct"),
+            "maturidade_nivel": mat_s.get("nivel_int") if mat_s else None,
+            "maturidade_pct": mat_s.get("nota_pct") if mat_s else None,
             "status": "ok" if st_s == "saudavel" else ("warn" if st_s == "atencao" else "bad"),
             "tab": "semideuses",
         })
@@ -573,6 +582,25 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             val = f"{s.get('valor')}{s.get('unidade', '')}"
             _add_m(sid, "⚔️ Semideuses", snome, sic, f"{app} · {s.get('nome')}", val, str(s.get("meta") or ""),
                    ok, sev == "critica", str(s.get("detalhe") or ""), "semideuses")
+        mat_s = sm.get("maturidade") or {}
+        if mat_s:
+            nv_i = int(mat_s.get("nivel_int") or 0)
+            nota_m = float(mat_s.get("nota_pct") or 0.0)
+            m_ok = int(mat_s.get("metricas_ok") or 0)
+            pior = mat_s.get("pior_dimensao") or {}
+            _add_m(
+                "semideus_maturidade",
+                "⚔️ Semideuses",
+                snome,
+                "🏆",
+                f"{app} · Maturidade (100 métricas)",
+                f"Nível {nv_i}/5 ({nota_m}%)",
+                ">= Nível 4 (75%)",
+                nota_m >= 75.0,
+                nv_i <= 2,
+                f"{m_ok}/100 OK · Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)",
+                "semideuses",
+            )
 
     # Resumo de contagem das métricas
     m_ok = sum(1 for m in metricas if m["status"] == "ok")
