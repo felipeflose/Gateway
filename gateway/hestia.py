@@ -237,7 +237,9 @@ def garantir_espaco_para_arma(
     limpar_fn: Callable[[float], float] | None = None,
 ) -> dict:
     """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o SSD e limpa caches seguros se faltar espaço."""
-    precisa = round(max(10.0, float(tamanho_gb or 3.0) + float(margem_gb)), 1)
+    from . import ai_queue
+    min_pull = float(getattr(ai_queue, "MIN_FREE_DISK_GB", 15.0))
+    precisa = round(max(min_pull, float(tamanho_gb or 3.0) + float(margem_gb)), 1)
     livre_antes = float(livre_override) if livre_override is not None else round(disco.livre_gb(), 2)
     if livre_antes >= precisa:
         return {

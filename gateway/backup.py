@@ -60,7 +60,7 @@ def _dump(banco: str, arq: Path) -> None:
 def _conferir(arq: Path) -> bool:
     try:
         r = subprocess.run([PG_RESTORE, "--list", str(arq)], capture_output=True, text=True, timeout=600)
-        return r.returncode == 0 and "TABLE" in r.stdout
+        return r.returncode == 0 and any(tok in r.stdout for tok in ("TABLE", "SCHEMA", "Archive created", "TOC Entries"))
     except Exception:  # noqa: BLE001
         return False
 

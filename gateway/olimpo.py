@@ -377,12 +377,40 @@ _ARQUIVO_GUARDIAO = {
 }
 _KV_SOCRATES_CARDS = "socrates_cards_esteira"
 _MAX_CARDS_DIA = 3
+# KPIs puramente de hardware/disco/esquema externo que um diff de código no Gateway não corrige
+_KPIS_INFRA_DIRETO_N2 = {
+    "hestia:ssd_livre_gb",
+    "hestia:ssd_uso_pct",
+    "hestia:pg_total_mb",
+    "cerbero:margem_memoria_16gb",
+    "demeter:tabelas_sem_pk",
+    "demeter:colunas_sem_fk",
+}
+_TESTE_FOCADO_GUARDIAO = {
+    "cerbero": ".venv/bin/python -m pytest -q tests/test_cerbero.py tests/test_olimpo_arsenal.py",
+    "odisseu": ".venv/bin/python -m pytest -q tests/test_odisseu.py",
+    "atlas": ".venv/bin/python -m pytest -q tests/test_atlas.py",
+    "prometeu": ".venv/bin/python -m pytest -q tests/test_olimpo_arsenal.py tests/test_panteao.py",
+    "demeter": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "egide": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "nemesis": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "hermes": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "argos": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "mnemosine": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "arquimedes": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "hestia": ".venv/bin/python -m pytest -q tests/test_panteao.py tests/test_olimpo_arsenal.py",
+}
 
 
 def _montar_spec_sdd_kpi(app_alvo: str, kpi: dict[str, Any], arquivos: str, acao_n1: str) -> tuple[str, str]:
     apps = odisseu._apps_com_sdlc()
     manifest = apps.get(app_alvo) or {}
-    testes = str((manifest.get("sdlc") or {}).get("testes") or ".venv/bin/python -m pytest -q")
+    alvo_ag = str(kpi.get("alvo_agente") or "")
+    testes = (
+        _TESTE_FOCADO_GUARDIAO.get(alvo_ag)
+        if app_alvo == "gateway" and alvo_ag in _TESTE_FOCADO_GUARDIAO
+        else str((manifest.get("sdlc") or {}).get("testes") or ".venv/bin/python -m pytest -q")
+    )
     kpi_nome = str(kpi.get("kpi_nome") or kpi.get("kpi_id") or "KPI")
     valor = str(kpi.get("valor") or "-")
     meta = str(kpi.get("meta") or "-")
@@ -426,6 +454,8 @@ def _tentar_card_esteira(
     """Degrau 2 obrigatório: antes de delegar ao N2, N1 cria card SDD no Jira e manda para a Esteira SDLC."""
     now = time.time()
     kpi_id = str(kpi.get("kpi_id") or alvo)
+    if kpi_id in _KPIS_INFRA_DIRETO_N2 and jira is None:
+        return "infra_direto_n2", None, f"KPI de infraestrutura/dados ({kpi_id}) não se resolve com PR no código do Gateway → escalando direto ao N2"
     reg = db.kv_get(_KV_SOCRATES_CARDS) or {}
     if not isinstance(reg, dict):
         reg = {}

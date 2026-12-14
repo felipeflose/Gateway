@@ -508,7 +508,7 @@ def test_arsenal_nomes_unicos_e_cadeia_prometeu_cerbero_hestia():
         solicitante="prometeu:socrates",
         tamanho_gb=1.0,
         instalados_override=["phi4:14b"],
-        hestia_fn=lambda mod, tam: hestia.garantir_espaco_para_arma(mod, tam, livre_override=8.0, limpar_fn=lambda p: 5.0),
+        hestia_fn=lambda mod, tam: hestia.garantir_espaco_para_arma(mod, tam, livre_override=8.0, limpar_fn=lambda p: 8.0),
         aliviar_fn=lambda: (aliviou.append(1) or 1),
         pull_fn=lambda mod: (pulled.append(mod) or (True, "ok")),
         sincrono=True,
@@ -530,3 +530,47 @@ def test_arsenal_nomes_unicos_e_cadeia_prometeu_cerbero_hestia():
     )
     assert r_no["ok"] is False and r_no["status"] == "sem_espaco_ssd"
     assert pulled2 == []
+
+
+def test_dedup_delegacoes_backup_vazio_e_latencia_audit(tmp_path, monkeypatch):
+    import subprocess
+    from gateway import audit, backup
+
+    # 1. Deduplicação por (origem, alvo) mesmo quando números no título mudam a cada 30s
+    d1 = atlas.criar_delegacao(
+        alvo="cerbero:memoria",
+        titulo="Pressão crítica de RAM/Swap no Mac (9.9 GB livres · 7.3 GB swap)",
+        acao_pedida="Ação 1",
+        origem="cerbero",
+    )
+    d2 = atlas.criar_delegacao(
+        alvo="cerbero:memoria",
+        titulo="Pressão crítica de RAM/Swap no Mac (9.8 GB livres · 7.4 GB swap)",
+        acao_pedida="Ação 2 atualizada",
+        origem="cerbero",
+    )
+    assert d1["duplicada"] is False
+    assert d2["duplicada"] is True and d2["delegacao_id"] == d1["delegacao_id"]
+    abertas = [x for x in atlas.listar_delegacoes(origem="cerbero") if x["alvo"] == "cerbero:memoria" and x["status"] == "pendente"]
+    assert len(abertas) == 1
+    assert "9.8 GB" in abertas[0]["titulo"] and abertas[0]["acao_pedida"] == "Ação 2 atualizada"
+
+    # 2. backup._conferir aceita dump válido de banco vazio (sem TABLE, mas com Archive created / SCHEMA)
+    fake_dump = tmp_path / "pilulas_db.dump"
+    fake_dump.write_bytes(b"PGDMP")
+    monkeypatch.setattr(
+        backup.subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(
+            a[0], 0, stdout=";\n; Archive created at 2026-12-14\n; TOC Entries: 2\n2; 2615 2200 SCHEMA - public felipeflose\n", stderr=""
+        ),
+    )
+    assert backup._conferir(fake_dump) is True
+
+    # 3. audit.resumo_janela calcula latência ponderada sem contaminar HTTP/catálogo com inferência LLM de 35s
+    audit.record("http", "GET /health", status="ok", latency_ms=20)
+    audit.record("http", "GET /v1/apps", status="ok", latency_ms=40)
+    audit.record("ai", "generate", status="ok", latency_ms=35000)
+    res = audit.resumo_janela(horas=1)
+    assert res["latencia_media_ms"] < 500.0
+    assert res["latencia_ai_ms"] >= 30000.0

@@ -882,17 +882,28 @@ def metricas_fila_ia(agora: float | None = None) -> dict:
     }
 
 
+_ULTIMO_PROMETEU_TS: float = 0.0
+_COOLDOWN_PULL_FALHA: dict[str, float] = {}
+_COOLDOWN_PULL_S: float = 1800.0  # 30 min entre retentativas automáticas após falha de SSD/pull
+
+
 def cuidar_das_metricas(agora: float | None = None, *, prometeu_fn: Callable[[], dict] | None = None) -> dict:
     """Cérbero analisa as 6 métricas da fila de IA, age em N1 para trazê-las ao verde e só delega se crítico persistir."""
+    global _ULTIMO_PROMETEU_TS
     from . import panteao
     mf = metricas_fila_ia(agora=agora)
     if not mf["violados"]:
         return {"avaliacao": mf, "acoes": [], "delegacoes": [], "tentativas": {}}
 
     def _chamar_prometeu(_item):
+        global _ULTIMO_PROMETEU_TS
         if prometeu_fn:
             r = prometeu_fn()
         else:
+            now_p = time.time()
+            if (now_p - _ULTIMO_PROMETEU_TS) < 600.0:
+                return "Prometeu já recalibrou nos últimos 10 min (cooldown ativo)"
+            _ULTIMO_PROMETEU_TS = now_p
             from . import prometeu
             r = prometeu.rodar_ciclo()
         cal = (r or {}).get("calibracao") or {}
@@ -1119,6 +1130,14 @@ def preparar_e_instalar_arma(
         cadeia.append(f"🐺 Cérbero confirmou `{mod}` já instalada — pronta na Fila de IA")
         return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
 
+    # Cooldown para chamadas automáticas em background após falha recente (evita loop de erros de SSD/pull)
+    if not sincrono and hestia_fn is None and pull_fn is None:
+        ult_falha = _COOLDOWN_PULL_FALHA.get(mod, 0.0)
+        if ult_falha and (time.time() - ult_falha) < _COOLDOWN_PULL_S:
+            falta_min = max(1, int((_COOLDOWN_PULL_S - (time.time() - ult_falha)) / 60))
+            cadeia.append(f"🐺 Cérbero em cooldown de {falta_min} min para `{mod}` após falha recente de SSD/pull")
+            return {"ok": False, "status": "cooldown_ssd", "model": mod, "arma": arma, "cadeia": cadeia}
+
     # 2. Cérbero aciona 🏺 Héstia para garantir espaço no SSD antes do download!
     tam_gb = float(tamanho_gb) if tamanho_gb is not None else _estimar_tamanho_gb_arma(mod)
     _marcar_passo("chamando_hestia", mod, f"Pedindo à 🏺 Héstia {tam_gb:.1f} GB + margem no SSD para {arma['nome']}...")
@@ -1127,6 +1146,8 @@ def preparar_e_instalar_arma(
     cadeia.append(str(res_h.get("detalhe") or "🏺 Héstia consultada"))
 
     if not res_h.get("ok"):
+        if hestia_fn is None:
+            _COOLDOWN_PULL_FALHA[mod] = time.time()
         _registrar_acao(
             tipo="instalar_arma_sem_ssd", alvo=mod, severidade="alta",
             detalhe=str(res_h.get("detalhe") or "SSD insuficiente"),
@@ -1153,19 +1174,15 @@ def preparar_e_instalar_arma(
         fn_p = pull_fn or ai_queue.get_queue().pull
         ok_p, why_p = fn_p(mod)
         if ok_p:
+            _COOLDOWN_PULL_FALHA.pop(mod, None)
             db.garantir_modelo(mod)
             atlas._MODELOS_CACHE["ts"] = 0.0
+        elif pull_fn is None:
+            _COOLDOWN_PULL_FALHA[mod] = time.time()
         _registrar_acao(
             tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
             detalhe=f"Cadeia {solicitante} → Cérbero → Héstia → Fila de IA ({tam_gb:.1f} GB)",
             acao_tomada=(f"🐺 Cérbero instalou {arma['icone']} {arma['nome']} (`{mod}`) na Fila de IA" if ok_p else f"Falha ao instalar `{mod}`: {why_p}"),
-            status="autocura" if ok_p else "erro",
-        )
-        panteao.registrar_acao(
-            agente="cerbero", tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
-            detalhe=" → ".join(cadeia)[:500],
-            acao_tomada=(f"Instalou {arma['nome']} (`{mod}`) após Héstia liberar SSD" if ok_p else f"Erro pull `{mod}`: {why_p}"),
-            modelo=mod if ok_p else None,
             status="autocura" if ok_p else "erro",
         )
         _marcar_passo("vigiando", "", f"Arma {mod} {'instalada ✅' if ok_p else 'falhou ❌'}")

@@ -835,6 +835,24 @@ def criar_delegacao(
     origens_ok = ("atlas", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "olimpo", "semideus")
     org = origem if origem in origens_ok else "atlas"
     did = _delegacao_id(alvo, titulo)
+    agora = time.time()
+    # Deduplicação por (origem, alvo) enquanto já houver delegação aberta (evita centenas de cópias
+    # quando números dinâmicos no título mudam a cada ciclo, ex.: "9.9 GB" vs "9.8 GB").
+    aberta = db.one(
+        "SELECT delegacao_id, status FROM atlas_delegacoes "
+        "WHERE origem=? AND alvo=? AND status IN ('pendente', 'em_andamento') "
+        "ORDER BY atualizado_em DESC LIMIT 1",
+        (org, alvo[:120]),
+    )
+    if aberta:
+        db.execute(
+            "UPDATE atlas_delegacoes SET titulo=?, contexto=?, acao_pedida=?, prioridade=?, "
+            "arquivos_sugeridos=COALESCE(NULLIF(?, ''), arquivos_sugeridos), atualizado_em=? "
+            "WHERE delegacao_id=?",
+            (titulo[:180], contexto[:1500], acao_pedida[:1500], prio, arquivos_sugeridos[:400], agora, aberta["delegacao_id"]),
+        )
+        return {"ok": True, "delegacao_id": aberta["delegacao_id"], "status": aberta["status"], "duplicada": True, "origem": org}
+
     existente = db.one("SELECT delegacao_id, status FROM atlas_delegacoes WHERE delegacao_id=?", (did,))
     if existente and existente["status"] in ("pendente", "em_andamento", "concluida"):
         return {"ok": True, "delegacao_id": did, "status": existente["status"], "duplicada": True}
@@ -843,7 +861,6 @@ def criar_delegacao(
     erro_fk = None
     if erro_id and db.one("SELECT erro_id FROM atlas_ocorrencias WHERE erro_id=?", (erro_id,)):
         erro_fk = erro_id
-    agora = time.time()
     db.execute(
         "INSERT OR REPLACE INTO atlas_delegacoes("
         "delegacao_id, erro_id, app, origem, alvo, prioridade, titulo, contexto, acao_pedida, "

@@ -75,14 +75,23 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
     """Resumo agregado da trilha de auditoria nas últimas N horas (para Auditoria e Nêmesis)."""
     now = time.time() if agora is None else float(agora)
     corte = now - max(1, int(horas)) * 3600
-    rows = db.query("SELECT status, COUNT(*) n, AVG(latency_ms) lat FROM audit_events WHERE ts >= ? GROUP BY status", (corte,))
+    rows = db.query("SELECT status, COUNT(*) n FROM audit_events WHERE ts >= ? GROUP BY status", (corte,))
     por_st = {str(r["status"]): int(r["n"] or 0) for r in rows}
     total = sum(por_st.values())
     erros = por_st.get("erro", 0) + por_st.get("error", 0) + por_st.get("failed", 0)
     negados = por_st.get("denied", 0)
     ok_n = por_st.get("ok", 0) + por_st.get("completed", 0)
-    lats = [float(r["lat"]) for r in rows if r.get("lat") is not None]
-    lat_ms = round(sum(lats) / len(lats), 1) if lats else 0.0
+    # Latência média ponderada de serviços/API (exclui `module='ai'`, cuja inferência local de 10-40s é medida pelo Cérbero)
+    r_lat = db.one(
+        "SELECT AVG(latency_ms) AS lat FROM audit_events WHERE ts >= ? AND latency_ms IS NOT NULL AND COALESCE(module, '') != 'ai'",
+        (corte,),
+    )
+    r_lat_ai = db.one(
+        "SELECT AVG(latency_ms) AS lat FROM audit_events WHERE ts >= ? AND latency_ms IS NOT NULL AND module = 'ai'",
+        (corte,),
+    )
+    lat_ms = round(float(r_lat["lat"]), 1) if (r_lat and r_lat.get("lat") is not None) else 0.0
+    lat_ai_ms = round(float(r_lat_ai["lat"]), 1) if (r_lat_ai and r_lat_ai.get("lat") is not None) else 0.0
     por_mod = db.query(
         "SELECT module, COUNT(*) n, "
         "SUM(CASE WHEN status IN ('erro','error','failed') THEN 1 ELSE 0 END) AS erros, "
@@ -109,6 +118,7 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
         "negados": negados,
         "taxa_erro_pct": round(erros / total * 100, 1) if total else 0.0,
         "latencia_media_ms": lat_ms,
+        "latencia_ai_ms": lat_ai_ms,
         "por_modulo": por_mod,
         "top_erros": top_erros,
         "ultimos_erros": ultimos_erros,
