@@ -307,6 +307,26 @@ CREATE TABLE IF NOT EXISTS prometeu_provas (
     PRIMARY KEY (model, funcao)
 );
 CREATE INDEX IF NOT EXISTS idx_prometeu_provas_funcao ON prometeu_provas(funcao, nota_pct DESC);
+CREATE TABLE IF NOT EXISTS socrates_interrogatorios (
+    interrogatorio_id TEXT PRIMARY KEY,
+    ciclo INTEGER NOT NULL DEFAULT 1,
+    kpi_id TEXT NOT NULL,
+    kpi_nome TEXT NOT NULL,
+    alvo_agente TEXT NOT NULL,
+    app TEXT,
+    valor_atual TEXT,
+    meta TEXT,
+    veredito TEXT NOT NULL,             -- BOM | ATENCAO | RUIM
+    pergunta_socrates TEXT NOT NULL,
+    resposta_olimpo TEXT,
+    acao_n1 TEXT,
+    cobranca_n2 TEXT,
+    delegacao_id TEXT,
+    status TEXT NOT NULL DEFAULT 'aberto', -- resolvido_n1 | cobrado_n2 | em_ajuste | bom
+    modelo TEXT,
+    criado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_socrates_criado ON socrates_interrogatorios(criado_em DESC);
 """
 
 
@@ -322,7 +342,7 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "atlas_ocorrencias": ["erro_id"], "atlas_delegacoes": ["delegacao_id"],
        "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"],
        "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"],
-       "prometeu_provas": ["model", "funcao"]}
+       "prometeu_provas": ["model", "funcao"], "socrates_interrogatorios": ["interrogatorio_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -359,6 +379,8 @@ FKS = [
     ("semideuses_milagres", "app", "apps", "name", None),
     ("olimpo_conversas", "modelo", "modelos", "nome", None),
     ("prometeu_provas", "model", "modelos", "nome", None),
+    ("socrates_interrogatorios", "app", "apps", "name", None),
+    ("socrates_interrogatorios", "modelo", "modelos", "nome", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {

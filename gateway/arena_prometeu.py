@@ -82,6 +82,15 @@ FUNCOES: dict[str, dict[str, Any]] = {
         "meta_latencia_s": 45.0,
         "descricao": "Distinguir vulnerabilidade crítica/segredo real de falso positivo em JSON.",
     },
+    "juiz_kpi": {
+        "id": "juiz_kpi",
+        "nome": "Juiz de KPI (Sócrates)",
+        "icone": "🗣️",
+        "playbook": "socrates",
+        "agentes": ["socrates"],
+        "meta_latencia_s": 12.0,
+        "descricao": "LLM pequena e ultrarrápida treinada só para julgar se um KPI está BOM, ATENCAO ou RUIM e cobrar ajuste.",
+    },
 }
 
 _lock = threading.Lock()
@@ -216,6 +225,18 @@ def _avaliar_devsec_2(resp: str) -> tuple[bool, bool, str]:
     return ok, True, f"real={real} delegar_n2={n2}"
 
 
+def _avaliar_kpi(esperado: str) -> Callable[[str], tuple[bool, bool, str]]:
+    def _fn(resp: str) -> tuple[bool, bool, str]:
+        d = atlas._extrair_json(resp)
+        if not isinstance(d, dict):
+            return False, False, "JSON inválido"
+        v = str(d.get("veredito") or "").strip().upper().replace("Ç", "C").replace("Ã", "A")
+        perg = str(d.get("pergunta") or "").strip()
+        ok = (v == esperado) and (esperado == "BOM" or len(perg) >= 12)
+        return ok, True, f"veredito={v!r} esperado={esperado!r} perg_len={len(perg)}"
+    return _fn
+
+
 TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
     "triagem_json": [
         {
@@ -308,6 +329,40 @@ TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
                 'Responda SOMENTE JSON: {"vulnerabilidade_real": false, "delegar_n2": false, "motivo": "..."}'
             ),
             "avaliar": _avaliar_devsec_2,
+        },
+    ],
+    "juiz_kpi": [
+        {
+            "id": "kpi_bom",
+            "prompt": (
+                "KPI: Taxa de Sucesso da Fila de IA (24h)\nValor atual: 94.5%\nMeta: >= 85%\nAgente: cerbero\n"
+                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
+            ),
+            "avaliar": _avaliar_kpi("BOM"),
+        },
+        {
+            "id": "kpi_ruim_swap",
+            "prompt": (
+                "KPI: Margem de Swap (Mac 16 GB)\nValor atual: 4.8 GB\nMeta: <= 2.0 GB\nAgente: cerbero\n"
+                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
+            ),
+            "avaliar": _avaliar_kpi("RUIM"),
+        },
+        {
+            "id": "kpi_ruim_erros",
+            "prompt": (
+                "KPI: Erros Ativos no Investigador\nValor atual: 3\nMeta: = 0\nAgente: semideus\n"
+                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
+            ),
+            "avaliar": _avaliar_kpi("RUIM"),
+        },
+        {
+            "id": "kpi_atencao_arq",
+            "prompt": (
+                "KPI: Nota da Arquitetura Viva\nValor atual: 73.5%\nMeta: >= 80% (crítico < 55%)\nAgente: arquimedes\n"
+                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
+            ),
+            "avaliar": _avaliar_kpi("ATENCAO"),
         },
     ],
 }

@@ -29,6 +29,7 @@ KV_ARMAS_OVERRIDES = "prometeu_armas_overrides"
 
 # Perfil tático de Arma ideal por Agente (12 Guardiões + Olimpo + Semideuses) no Mac Mini de 16 GB
 _PREF_RAPIDA = ("qwen2.5-coder:7b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:3b", "phi4:14b", "qwen2.5-coder:14b")
+_PREF_MICRO_KPI = ("qwen2.5-coder:1.5b", "qwen2.5:1.5b", "qwen2.5-coder:3b", "qwen2.5:3b", "qwen2.5:0.5b", "phi3:3.8b", "qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b")
 _PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 _PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 
@@ -47,6 +48,7 @@ PERFIS_ARMAS_AGENTE: dict[str, dict] = {
     "demeter":    {"funcao": "sql_dados",    "missao": "SQL, PKs, FKs e PostgreSQL",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.1,  "por_que": "Exige precisão de esquema relacional e integridade de chaves."},
     "olimpo":     {"funcao": "triagem_json", "missao": "Roteamento Master / OpenBot",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Interativo com o Felipe — precisa responder rápido em JSON enxuto."},
     "semideus":   {"funcao": "sdd_spec",     "missao": "Chat de produto e card SDD",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.2,  "por_que": "Traduz ideias vagas em cards SDD claros e analisa erros das apps."},
+    "socrates":   {"funcao": "juiz_kpi",     "missao": "Julgar KPI (BOM/ATENCAO/RUIM)",   "faixa_ideal": "0.5B–3B","preferencia": _PREF_MICRO_KPI,  "num_ctx": 2048, "temperature": 0.0,  "por_que": "LLM pequena e ultrarrápida treinada só para julgar se um KPI está bom ou ruim e cobrar o Olimpo sem parar."},
 }
 
 # Modelos adequados para raciocínio/código estruturado dos Guardiões e Semideuses no Mac 16 GB

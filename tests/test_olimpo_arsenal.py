@@ -86,7 +86,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     r_st = cl.get("/v1/olimpo/status")
     assert r_st.status_code == 200
     assert "Panorama ao vivo do Olimpo" in r_st.json()["resumo_texto"]
-    assert len(r_st.json()["agentes"]) == 12
+    assert len(r_st.json()["agentes"]) == 13
 
     r_ar = cl.get("/v1/arsenal")
     assert r_ar.status_code == 200 and len(r_ar.json()["classes"]) >= 8
@@ -105,7 +105,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     # Menu 1-para-1 no panel.html: cada item tem seu guardião imediatamente ao lado
     html = Path(main.PANEL).read_text(encoding="utf-8")
     pares_menu = [
-        '["overview","Visão geral"],["olimpo","👑 Olimpo"]',
+        '["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"]',
         '["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"]',
         '["apps","Apps"],["argos","👁️ Argos"]',
         '["procs","Processos"],["egide","🛡️ Égide"]',
@@ -286,7 +286,7 @@ def test_prometeu_armas_por_agente_e_manuais_md(tmp_path, monkeypatch):
 
     monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "playbooks")
     criados = playbooks.garantir_playbooks()
-    assert len(criados) == 14
+    assert len(criados) == 15
     assert (tmp_path / "playbooks" / "cerbero.md").is_file()
 
     # 1. Escolha de arma por perfil: cerbero prefere modelo leve/rápido (3b) e atlas prefere código (14b) quando 7b não está instalado
@@ -386,3 +386,59 @@ def test_arena_prometeu_5_funcoes_campeoes_e_eleicao_automatica(tmp_path, monkey
     assert r_ar.status_code == 200 and r_ar.json()["total_medidos_arena"] >= 2
     assert cl.post("/v1/admin/prometeu/arena/avaliar").status_code == 401
     assert cl.post("/v1/admin/prometeu/arena/instalar-campeao", headers=hdr, json={"model": "bad model; rm -rf"}).status_code == 400
+
+
+def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
+    from gateway import arena_prometeu, playbooks, prometeu, socrates
+
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "pb_soc")
+    playbooks.garantir_playbooks()
+
+    # 1. Prometeu escolhe LLM pequena (1.5b) para Sócrates com num_ctx=2048
+    f_soc = prometeu.arma_para_agente("socrates", instalados=["qwen2.5-coder:1.5b", "qwen2.5-coder:14b"])
+    assert f_soc["modelo"] == "qwen2.5-coder:1.5b" and f_soc["num_ctx"] == 2048
+
+    # 2. Prova juiz_kpi na Arena valida 100% quando a LLM pequena acerta BOM/ATENCAO/RUIM
+    def fake_kpi(model, prompt, funcao):
+        if "94.5%" in prompt:
+            return '{"veredito": "BOM", "pergunta": ""}', 1.1, None
+        if "73.5%" in prompt:
+            return '{"veredito": "ATENCAO", "pergunta": "Olimpo, o que falta para bater 80%?"}', 1.2, None
+        return '{"veredito": "RUIM", "pergunta": "Olimpo, cobre ajuste imediato deste KPI crítico!"}', 1.3, None
+
+    r_ar = arena_prometeu.avaliar_modelo("qwen2.5-coder:1.5b", funcoes=["juiz_kpi"], chamar_fn=fake_kpi)
+    assert r_ar["boletim"]["juiz_kpi"]["nota_pct"] == 100.0
+
+    # 3. Cadeia real: Sócrates julga KPI RUIM -> cobra 👑 Olimpo -> Olimpo cobra N1 (hermes) -> N1 não resolve -> N1 cobra N2 (Apolo)!
+    kpis_fake = {
+        "total_kpis": 2, "bons": 1, "atencao": 0, "ruins": 1, "nota_kpis_pct": 50.0,
+        "kpis": [
+            {"kpi_id": "hermes:wa_mortos", "kpi_nome": "⚡ Hermes · WA Mortos", "alvo_agente": "hermes", "app": None,
+             "valor": "3", "meta": "= 0", "detalhe": "3 mortas", "ok": False, "severidade": "critica", "veredito_obj": "RUIM"},
+            {"kpi_id": "cerbero:ok", "kpi_nome": "🐺 Cérbero · OK", "alvo_agente": "cerbero", "app": None,
+             "valor": "100%", "meta": ">= 85%", "detalhe": "ok", "ok": True, "severidade": "ok", "veredito_obj": "BOM"},
+        ],
+    }
+    from gateway import hermes
+    monkeypatch.setattr(hermes, "rodar_ciclo", lambda: {"ok": True, "acoes": [], "slos": [{"id": "wa_mortos", "ok": False, "valor": 3, "unidade": ""}]})
+    rc = socrates.rodar_ciclo(
+        kpis_override=kpis_fake,
+        usar_llm=True,
+        pedir=lambda p, t: {"ok": True, "model": "qwen2.5-coder:1.5b", "response": '{"veredito": "RUIM", "pergunta": "Olimpo, por que Hermes tem 3 mensagens mortas?"}'},
+    )
+    assert rc["ok"] is True and len(rc["interrogatorios"]) == 1
+    it = rc["interrogatorios"][0]
+    assert it["veredito"] == "RUIM"
+    assert it["status"] == "cobrado_n2"
+    assert "Apolo" in (it["cobranca_n2"] or "")
+    assert it["delegacao_id"] is not None
+    assert len(socrates.listar_interrogatorios()) >= 1
+    assert any(d["origem"] == "hermes" and "Cobrança Socrática" in d["titulo"] for d in atlas.listar_delegacoes(origem="hermes"))
+
+    # 4. Rotas HTTP de Sócrates e roteamento pelo Olimpo
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/socrates/interrogatorios").status_code == 200
+    assert cl.post("/v1/admin/socrates/interrogar").status_code == 401
+    r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "sócrates cobrar métricas agora", "canal": "openbot"})
+    assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "socrates"

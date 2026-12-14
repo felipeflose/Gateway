@@ -1,4 +1,4 @@
-# 📐 Documentação Técnica — Arquitetura do Gateway, 12 Guardiões, Bancos, Semideuses, Arsenal, Arquitetura Viva e N2 Offline
+# 📐 Documentação Técnica — Arquitetura do Gateway, 13 Guardiões, Sócrates, Arena, Bancos, Semideuses e N2 Offline
 
 > Este documento é a referência técnica completa do sistema. Para o contexto narrativo/simbólico e cenas de animação, consulte [MITOLOGIA.md](MITOLOGIA.md).
 
@@ -7,7 +7,7 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 
 | Tela | Módulo Core | Guardião ao Lado | Módulo Guardião | Parceiro N2 |
 |---|---|---|---|---|
-| `Visão geral` | `gateway/main.py` | `👑 Olimpo` (Master) | `gateway/olimpo.py` | Conselho N2 |
+| `Visão geral` | `gateway/main.py` | `👑 Olimpo` + `🗣️ Sócrates` | `olimpo.py` + `socrates.py` | Platão / Conselho N2 |
 | `⚡ Panteão` | `gateway/panteao.py` | `⚔️ Semideuses` | `gateway/semideuses.py` | Todos os pares |
 | `🏛️ Arquitetura` | `gateway/arquimedes.py` | `📐 Arquimedes` | `gateway/arquimedes.py` | Euclides |
 | `Apps` | `gateway/registry.py` | `👁️ Argos` | `gateway/argos.py` | Ártemis |
@@ -26,7 +26,9 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 1. **IA exclusivamente pela Fila:** toda chamada de LLM de qualquer Guardião, Semideus ou Olimpo passa por `ai_queue.get_queue().submit(...)` via `panteao.pedir_llm` / `atlas.pedir_llm`.
 2. **Estado no PostgreSQL com FKs (`gateway/db.py`):**
    - `atlas_ocorrencias` (`app → apps`, `modelo → modelos`)
-   - `atlas_delegacoes` (`app → apps`, `erro_id → atlas_ocorrencias`) — fila unificada de delegações N2 (`origem` ∈ `atlas | cerbero | odisseu | hestia | egide | hermes | prometeu | argos | mnemosine | nemesis | arquimedes | demeter | olimpo | semideus`)
+   - `atlas_delegacoes` (`app → apps`, `erro_id → atlas_ocorrencias`) — fila unificada de delegações N2 (`origem` ∈ `atlas | cerbero | odisseu | hestia | egide | hermes | prometeu | argos | mnemosine | nemesis | arquimedes | demeter | socrates | olimpo | semideus`)
+   - `prometeu_provas` (`model → modelos`) — boletim da Arena nas 6 funções (`triagem_json`, `codigo_patch`, `sdd_spec`, `sql_dados`, `devsecops`, `juiz_kpi`)
+   - `socrates_interrogatorios` (`app → apps`, `modelo → modelos`) — histórico da cadeia `Sócrates → Olimpo → N1 → N2`
    - `cerbero_acoes` (`app → apps`)
    - `odisseu_cards` (`app → apps`, `modelo → modelos`)
    - `panteao_acoes` (`app → apps`, `modelo → modelos`)

@@ -58,8 +58,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["olimpo","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -77,7 +77,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
@@ -436,10 +436,10 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
  }
   v.innerHTML=`<div class="card" style="margin-bottom:12px">
    <div class="row" style="justify-content:space-between;margin-top:0">
-    <div><h3 style="margin:0">⚡ Panteão do Gateway — 12 Guardiões N1 ↔ 12 Parceiros N2</h3>
-    <div class="muted small">Cada item do menu tem seu Guardião ao lado · LLMs são Armas calibradas pelo 🔥 Prometeu · N2 autônomo offline (launchd 08:00) · ao vivo</div></div>
+    <div><h3 style="margin:0">⚡ Panteão do Gateway — 13 Guardiões N1 ↔ 13 Parceiros N2</h3>
+    <div class="muted small">Cada item do menu tem seu Guardião ao lado · 🗣️ Sócrates cobra o Olimpo sem parar · LLMs são Armas calibradas pelo 🔥 Prometeu · N2 offline (launchd 08:00)</div></div>
     <div class="row" style="margin-top:0">
-     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??12} ativos</span>
+     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??13} ativos</span>
      <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
      <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct==null?"-":rg.score_arquitetura_pct+"%"}</span>
      <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
@@ -562,7 +562,7 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
  v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">👑 Olimpo — Agente Master Orquestrador <span class="chip">OpenBot + Painel</span></h3>
-   <div class="muted small">Vê todo o Panteão (12 Guardiões, 5 Semideuses, Bancos, Arquitetura, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
+   <div class="muted small">Vê todo o Panteão (13 Guardiões, 5 Semideuses, Bancos, Arquitetura, Arsenal de Armas e DORA), responde ao 🗣️ Sócrates e delega para o agente certo</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct??"-"}%</span>
     <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct??"-"}%</span>
@@ -598,6 +598,7 @@ async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
 async demeter(v){await renderGuardiao(v,"demeter")},
+async socrates(v){await renderGuardiao(v,"socrates")},
 async bancos(v){const d=await api("/v1/admin/bancos/resumo");const bs=d.bancos||[];const bkp=d.backup||{};
  const corCss=s=>s>=80?"var(--ok)":s>=50?"var(--warn)":"var(--bad)";
  const corHex=s=>s>=80?"#22c55e":s>=50?"#f59e0b":"#ef4444";
@@ -804,7 +805,7 @@ async audit(v){const f=window._af||{since_h:"24",limit:"200"};
  <div class="row" style="margin-bottom:10px">
   <input placeholder="buscar ação, alvo, erro…" value="${esc(f.q||"")}" style="min-width:210px" onchange="window._af={...(window._af||{}),q:this.value};render()">
   <input placeholder="app" value="${esc(f.app||"")}" style="width:120px" onchange="window._af={...(window._af||{}),app:this.value};render()">
-  <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","http","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","demeter","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+  <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","http","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","demeter","socrates","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),status:this.value};render()">${[["","todos os status"],["erro","erros & falhas"],["denied","negados (denied)"],["ok","ok / completed"],["warn","warn"]].map(([val,lbl])=>`<option ${val===(f.status||"")?"selected":""} value="${val}">${lbl}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),since_h:this.value};render()">${[["1","última 1h"],["6","últimas 6h"],["24","últimas 24h"],["168","últimos 7 dias"],["","todo o histórico"]].map(([val,lbl])=>`<option ${val===String(f.since_h??"24")?"selected":""} value="${val}">${lbl}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),limit:this.value};render()">${["200","500","1000"].map(n=>`<option ${n===String(f.limit||"200")?"selected":""} value="${n}">${n} linhas</option>`).join("")}</select>
@@ -888,6 +889,29 @@ async function renderGuardiao(v,id){
    <div><div class="muted small" style="margin-bottom:4px">Últimos Erros / Negados (24h):</div><div class="tbl" style="max-height:200px"><table><tr><th>Quando</th><th>Módulo</th><th>Ação</th><th>Erro</th></tr>${(dt.saude.ultimos_erros||[]).map(x=>`<tr><td class="small">${ago(x.ts)}</td><td class="small"><b>${esc(x.module)}</b></td><td class="small">${esc(x.action)}</td><td class="small" style="color:var(--bad)">${esc(x.error||x.status)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">✅ nenhum erro nas últimas 24h</td></tr>'}</table></div></div>
   </div>
  </div>`:""}
+ ${id==="socrates"&&dt.saude?(()=>{const sk=dt.saude;const ints=dt.interrogatorios||[];const fora=(sk.kpis||[]).filter(k=>!k.ok);const corV=v=>v==="BOM"?"var(--ok)":v==="ATENCAO"?"var(--warn)":"var(--bad)";
+  return `<div class="card" style="margin-bottom:12px;border-left:4px solid #f43f5e">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">🗣️ Cadeia Socrática Incansável — <code>Sócrates → 👑 Olimpo → N1 → N2</code> <span class="chip">Ciclo #${dt.ciclos??0}</span></h3>
+    <div class="muted small">Roda 24/7 sem parar (a cada 5 min) usando LLM pequena dedicada (<code>juiz_kpi</code> + <code>socrates.md</code>) para julgar cada KPI (BOM/ATENÇÃO/RUIM) e forçar todo o ecossistema a se ajustar.</div></div>
+    <div class="row" style="margin-top:0">
+     <span class="chip" style="color:var(--ok)">${sk.bons??0} BOM</span>
+     <span class="chip" style="color:var(--warn)">${sk.atencao??0} ATENÇÃO</span>
+     <span class="chip" style="color:var(--bad)">${sk.ruins??0} RUIM</span>
+     <button class="primary small" onclick="act('Sócrates interrogar agora',()=>post('/v1/admin/socrates/interrogar'))">🗣️ Interrogar agora</button>
+    </div>
+   </div>
+   <div style="margin-top:10px"><div class="muted small" style="margin-bottom:4px"><b>⚡ Últimos Interrogatórios em Cascata (${ints.length}):</b></div>
+    <div class="tbl" style="max-height:40vh"><table><tr><th>Quando</th><th>Veredito</th><th>KPI</th><th>🗣️ Pergunta ao Olimpo</th><th>👑 Olimpo → N1</th><th>⚖️ N1 → N2</th><th>Status</th></tr>
+    ${ints.map(x=>`<tr><td class="small">há ${ago(x.criado_em)}</td><td><span class="chip" style="color:${corV(x.veredito)};font-weight:700">${esc(x.veredito)}</span></td><td class="small"><b>${esc(x.kpi_nome)}</b><div class="muted">${esc(x.valor_atual)} (meta ${esc(x.meta)})</div></td><td class="small">${esc(x.pergunta_socrates)}</td><td class="small">${esc(x.acao_n1||x.resposta_olimpo||"-")}</td><td class="small">${esc(x.cobranca_n2||"-")}</td><td><span class="chip" style="color:${x.status==="resolvido_n1"?"var(--ok)":"var(--accent)"}">${esc(x.status)}</span></td></tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhum interrogatório registrado ainda — clique em “🗣️ Interrogar agora”.</td></tr>'}
+    </table></div>
+   </div>
+   <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">📊 Ver todos os KPIs fora da meta agora (${fora.length} de ${sk.total_kpis??0})</summary>
+    <div class="tbl" style="max-height:30vh;margin-top:6px"><table><tr><th>Veredito</th><th>KPI</th><th>Agente</th><th>Atual</th><th>Meta</th><th>Detalhe</th></tr>
+    ${fora.map(k=>`<tr><td><span class="chip" style="color:${corV(k.veredito_obj)}">${esc(k.veredito_obj)}</span></td><td class="small"><b>${esc(k.kpi_nome)}</b></td><td class="small">${esc(k.alvo_agente)}${k.app?" ("+esc(k.app)+")":""}</td><td class="small">${esc(k.valor)}</td><td class="small">${esc(k.meta)}</td><td class="small muted">${esc(k.detalhe)}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">🎉 Todos os KPIs estão no verde!</td></tr>'}
+    </table></div>
+   </details>
+  </div>`})():""}
  ${id==="prometeu"&&dt.arena?(()=>{const ar=dt.arena;const gar=ar.garimpo||{};const ge=gar.estado||{};const gc=gar.contagem||{};const ea=ar.estado_arena||{};const camps=Object.values(ar.campeoes||{});
   return `<div class="card" style="margin-bottom:12px;border-left:4px solid #ef4444">
    <div class="row" style="justify-content:space-between;margin-top:0">

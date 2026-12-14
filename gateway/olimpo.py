@@ -34,6 +34,7 @@ from . import (
     prometeu,
     sdlc_metricas,
     semideuses,
+    socrates,
 )
 
 log = logging.getLogger("gateway.olimpo")
@@ -54,6 +55,7 @@ _GUARDIOES_MOD = {
     "nemesis": nemesis,
     "arquimedes": arquimedes,
     "demeter": demeter,
+    "socrates": socrates,
 }
 
 _ALIASES_APPS = {
@@ -82,7 +84,7 @@ def resumo_executivo() -> dict[str, Any]:
 
     n2_off = pan.get("n2_offline") or {}
     linhas = [
-        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 12)} guardiões ativos)",
+        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 13)} guardiões ativos)",
         f"🧠 **Memória & Fila de IA:** RAM livre {mem.get('livre_gb', 0):.1f}/{mem.get('total_gb', 16):.0f} GB · Swap {mem.get('swap_gb', 0):.1f} GB · Fila: {'1 rodando (' + str((fila.get('ativa') or {}).get('model', '')) + ')' if fila.get('ativa') else 'livre'} · {fila.get('na_fila', 0)} esperando",
     ]
     tit = armas.get("titular")
@@ -180,10 +182,11 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
             return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
 
-    # 3. Comandos diretos para os 12 Guardiões
+    # 3. Comandos diretos para os 13 Guardiões
     regras_guardioes = (
+        ("socrates", ("sócrates", "socrates", "platão", "platao", "interrogar", "cobrar métricas", "cobrar metricas", "cobrar kpis", "moscardo")),
         ("cerbero", ("cérbero", "cerbero", "memória", "memoria", "ram", "swap", "zumbi", "fila de ia", "destravar fila", "liberar ram")),
-        ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular")),
+        ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular", "arena", "garimpo")),
         ("odisseu", ("odisseu", "jira", "auditar card", "cards mal escritos")),
         ("atlas", ("atlas", "esteira", "sdlc", "dora")),
         ("demeter", ("deméter", "demeter", "perséfone", "persefone", "banco", "bancos", "postgres", "postgresql", "tabela", "tabelas", "chave estrangeira", "órfão", "orfaos", "diagrama do banco", "dba")),
@@ -223,7 +226,8 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- mnemosine (catálogo OpenMetadata, FKs)\n"
         "- nemesis (auditoria, erros 24h, retenção)\n"
         "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n"
-        "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n\n"
+        "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n"
+        "- socrates (questionador incansável de todos os KPIs, cadeia Sócrates -> Olimpo -> N1 -> N2)\n\n"
         "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
         "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
         "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"
@@ -349,4 +353,121 @@ def executar_pedido(
         "modelo": modelo,
         "arma": arsenal.descrever_arma(modelo or atlas.modelo_preferido()),
         "historico": historico(limit=25),
+    }
+
+
+def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
+    """Cadeia Socrática: 🗣️ Sócrates cobra 👑 Olimpo → 👑 Olimpo cobra o N1/Semideus → N1 cobra seu Parceiro N2."""
+    alvo = str(kpi.get("alvo_agente") or "")
+    app = kpi.get("app")
+    kpi_nome = str(kpi.get("kpi_nome") or kpi.get("kpi_id") or "kpi")
+    valor = str(kpi.get("valor") or "")
+    meta = str(kpi.get("meta") or "")
+
+    # Caso 1: Sócrates cobrou a própria fila do Conselho N2
+    if alvo == "conselho_n2":
+        n2_st = arquimedes.status_n2_offline()
+        pend = int(n2_st.get("delegacoes_pendentes") or 0)
+        resp_ol = f"👑 Olimpo cobrou o Conselho N2: {pend} delegação(ões) pendente(s); LaunchAgent={'ativo ✅' if n2_st.get('launchd_carregado') else 'inativo ⚠️'}."
+        cobr_n2 = f"Conselho N2 cobrado pelo Olimpo ({pend} pendências; próxima janela 08:00 ou botão Chamar N2 agora)."
+        audit.record("olimpo", "cobranca_socrates_n2", target="conselho_n2", status="ok")
+        return {
+            "resposta_olimpo": resp_ol,
+            "acao_n1": "Status do LaunchAgent com.flose.panteao-n2 verificado",
+            "cobranca_n2": cobr_n2,
+            "delegacao_id": None,
+            "status": "cobrado_n2" if pend > 10 else "resolvido_n1",
+        }
+
+    # Caso 2: KPI pertence a um Semideus (projeto local)
+    if alvo == "semideus" and app:
+        info_s = semideuses.info_semideus(app)
+        resp_ol = f"👑 Olimpo recebeu a cobrança de Sócrates e acionou {info_s['icone']} {info_s['nome']} ({app}) agora."
+        res_s = semideuses.diagnosticar_e_tratar(app, usar_llm=False, publicar_no_chat=False)
+        tents = ", ".join(res_s.get("tentativas_n1") or ["verificação de saúde"])
+        dels = res_s.get("delegacoes") or []
+        did = dels[0]["delegacao_id"] if dels else None
+        if res_s.get("status") in ("saudavel", "autocura", "tratado_esteira") and not dels:
+            return {
+                "resposta_olimpo": resp_ol,
+                "acao_n1": f"{info_s['nome']} executou N1: {tents[:200]} (status={res_s.get('status')})",
+                "cobranca_n2": "",
+                "delegacao_id": None,
+                "status": "resolvido_n1",
+            }
+        # Se continuou com erro/delegação -> Semideus cobra N2!
+        if not did:
+            d = atlas.criar_delegacao(
+                alvo=f"semideus:{app}:{kpi.get('kpi_id')}",
+                titulo=f"[Cobrança Socrática · {info_s['nome']}] {kpi_nome} em {valor} (meta {meta})",
+                acao_pedida=f"Sócrates → Olimpo → {info_s['nome']} cobrou ajuste do KPI {kpi_nome} (atual={valor}, meta={meta}). Tentativa N1: {tents}.",
+                contexto=pergunta[:600],
+                prioridade="alta",
+                app=app,
+                origem="semideus",
+            )
+            did = d["delegacao_id"]
+        return {
+            "resposta_olimpo": resp_ol,
+            "acao_n1": f"{info_s['nome']} tentou N1 ({tents[:160]}), mas KPI continuou fora da meta",
+            "cobranca_n2": f"{info_s['nome']} cobrou o Conselho N2 (delegação {did})",
+            "delegacao_id": did,
+            "status": "cobrado_n2",
+        }
+
+    # Caso 3: KPI pertence a um dos 12 Guardiões N1
+    mod = _GUARDIOES_MOD.get(alvo)
+    meta_g = panteao.PANTEAO.get(alvo) or {"nome": alvo, "icone": "⚡", "n2_nome": "N2", "n2_icone": "⚖️"}
+    resp_ol = f"👑 Olimpo recebeu o questionamento de Sócrates e cobrou {meta_g['icone']} {meta_g['nome']} para ajustar '{kpi_nome}'."
+
+    acao_n1 = "guardião não possui ciclo executável"
+    melhorou = False
+    if mod and hasattr(mod, "rodar_ciclo"):
+        try:
+            r_n1 = mod.rodar_ciclo()
+            n_ac = len(r_n1.get("acoes") or [])
+            acao_n1 = f"{meta_g['nome']} rodou autocura N1 ({n_ac} ação(ões))"
+            # Reavalia SLO específico após autocura N1
+            slos_pos = r_n1.get("slos")
+            if slos_pos is None and hasattr(mod, "slos_agente"):
+                slos_pos = (mod.slos_agente() or {}).get("slos") or []
+            slo_alvo_id = str(kpi.get("kpi_id") or "").split(":", 1)[-1]
+            achou = next((s for s in (slos_pos or []) if s.get("id") == slo_alvo_id), None)
+            if achou and achou.get("ok"):
+                melhorou = True
+                acao_n1 += f" → KPI ajustado para {achou.get('valor')}{achou.get('unidade', '')} ✅"
+        except Exception as e:
+            acao_n1 = f"{meta_g['nome']} falhou na autocura N1: {str(e)[:120]}"
+
+    if melhorou:
+        audit.record("olimpo", "cobranca_socrates_resolvida", target=alvo, status="ok")
+        return {
+            "resposta_olimpo": resp_ol,
+            "acao_n1": acao_n1,
+            "cobranca_n2": "",
+            "delegacao_id": None,
+            "status": "resolvido_n1",
+        }
+
+    # N1 não conseguiu resolver sozinho -> o próprio Guardião N1 cobra seu Parceiro N2!
+    d = atlas.criar_delegacao(
+        alvo=f"{alvo}:socrates:{kpi.get('kpi_id')}",
+        titulo=f"[Cobrança Socrática · {meta_g['nome']}] {kpi_nome} em {valor} (meta {meta})",
+        acao_pedida=(
+            f"Cadeia Sócrates → Olimpo → {meta_g['nome']}: o KPI '{kpi_nome}' continuou em {valor} (meta {meta}) "
+            f"mesmo após cobrança de autocura N1 ({acao_n1}). {meta_g['nome']} cobra {meta_g['n2_icone']} {meta_g['n2_nome']} (N2) para corrigir a causa raiz."
+        ),
+        contexto=pergunta[:800],
+        prioridade="alta" if kpi.get("veredito_obj") == "RUIM" else "media",
+        origem=alvo if alvo in panteao.PANTEAO else "olimpo",
+    )
+    did = d["delegacao_id"]
+    cobr_n2 = f"{meta_g['icone']} {meta_g['nome']} cobrou {meta_g['n2_icone']} {meta_g['n2_nome']} (N2 · {did})" + (" [reforço]" if d.get("duplicada") else "")
+    audit.record("olimpo", "cobranca_socrates_n2", target=alvo, kind=did, status="ok")
+    return {
+        "resposta_olimpo": resp_ol,
+        "acao_n1": acao_n1,
+        "cobranca_n2": cobr_n2,
+        "delegacao_id": did,
+        "status": "cobrado_n2",
     }

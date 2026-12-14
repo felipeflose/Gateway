@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates
 
 router = APIRouter()
 
@@ -24,6 +24,7 @@ _MODULOS = {
     "nemesis": nemesis,
     "arquimedes": arquimedes,
     "demeter": demeter,
+    "socrates": socrates,
 }
 
 
@@ -193,6 +194,25 @@ def prometeu_instalar_campeao(body: dict = Body(...), _: str = Depends(auth.requ
     q = ai_queue.get_queue()
     threading.Thread(target=q.pull, args=(modelo,), name=f"prometeu-pull-{modelo}", daemon=True).start()
     return {"ok": True, "status": "baixando", "model": modelo}
+
+
+# ======================= Sócrates: Interrogatório Incansável de KPIs =======================
+
+@router.get("/v1/socrates/interrogatorios")
+def socrates_interrogatorios_publico(limit: int = Query(default=30, ge=1, le=100)):
+    return {"interrogatorios": socrates.listar_interrogatorios(limit=limit), "ciclos": socrates.db.kv_get("socrates_ciclos") or 0}
+
+
+@router.post("/v1/admin/socrates/interrogar")
+def socrates_interrogar_agora(
+    sync: bool = Query(default=False),
+    usar_llm: bool = Query(default=True),
+    _: str = Depends(auth.require_admin),
+):
+    if sync:
+        return socrates.rodar_ciclo(usar_llm=usar_llm)
+    threading.Thread(target=socrates.rodar_ciclo, kwargs={"usar_llm": usar_llm}, name="socrates-interrogar", daemon=True).start()
+    return {"ok": True, "status": "interrogando"}
 
 
 @router.get("/v1/panteao/{agente}")

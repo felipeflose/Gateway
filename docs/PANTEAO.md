@@ -1,8 +1,8 @@
-# ⚡ Panteão do Gateway — 👑 Olimpo, 12 Guardiões N1 ↔ 12 Parceiros N2, 5 Semideuses e Arsenal
+# ⚡ Panteão do Gateway — 👑 Olimpo, 13 Guardiões N1 ↔ 13 Parceiros N2, 5 Semideuses e Arsenal
 
 > Documentação completa em duas camadas: **[MITOLOGIA.md](MITOLOGIA.md)** (história, simbolismo, armas e animação) e **[ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md)** (contratos, SLOs, PostgreSQL, APIs e OpenBot).
 
-## Mapa Completo do Panteão (12 Pares — 1 Guardião ao lado de cada item do menu)
+## Mapa Completo do Panteão (13 Pares — 1 Guardião ao lado de cada item do menu)
 
 | Guardião N1 (Local 24/7) | Domínio | Prio IA | Parceiro N2 (Diário 08:00) | Ligação Mitológica | Cor |
 |---|---|---|---|---|---|
@@ -18,6 +18,7 @@
 | **⚖️ Nêmesis** | Auditoria, Erros & Retenção (`Auditoria`) | P3 | **🔮 Dike** | Nêmesis mantém o equilíbrio diário dos registros; Dike julga anomalias estruturais. | `#ec4899` |
 | **📐 Arquimedes** | Mapa Arquitetural, Nota `%` & N2 Offline (`Arquitetura`) | P3 | **🏛️ Euclides** | Arquimedes valida cada pilar ao vivo com medidas reais; Euclides reconstrói axiomas estruturais em N2. | `#0ea5e9` |
 | **🌿 Deméter** | Bancos PostgreSQL, PK/FK, Órfãos, Diagramas ER & Backups (`Bancos`) | P3 | **🌾 Perséfone** | Deméter guarda os celeiros de dados e backups; Perséfone entra no subsolo para migrações e órfãos em N2. | `#16a34a` |
+| **🗣️ Sócrates** | Questionamento Contínuo de KPIs (`Sócrates → Olimpo → N1 → N2`) | P4 | **📖 Platão** | O Moscardo de Atenas que nunca para de cobrar métricas; Platão atua em N2 diante de crises sistêmicas. | `#f43f5e` |
 
 ## Roteiro Visual para a Grande Animação do Panteão
 O endpoint **`GET /v1/panteao`** entrega em tempo real (sem precisar de login para leitura) o estado, etapa, streaming da fila, métricas (`solucao_pct`, `delegacao_n2_pct`, `solucao_n2_pct`), cor temática e descrição de cena de todos os 7 pares:
@@ -35,7 +36,7 @@ Os projetos do Mac (**🎵 Orfeu** / `falador`, **🔭 Perseu** / `investigador`
 
 ## Documentos Individuais e Guias Principais
 - **Guias centrais:** [MITOLOGIA.md](MITOLOGIA.md) · [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md) · [ARSENAL.md](ARSENAL.md) · [OLIMPO.md](OLIMPO.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
-- **Os 12 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md) · [ARQUIMEDES.md](ARQUIMEDES.md) · [DEMETER.md](DEMETER.md)
+- **Os 13 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md) · [ARQUIMEDES.md](ARQUIMEDES.md) · [DEMETER.md](DEMETER.md) · [SOCRATES.md](SOCRATES.md)
 
 ## Endpoints Unificados (`gateway/panteao_painel.py`)
 - `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 12 pares + 5 Semideuses + N2 offline + delegações globais.

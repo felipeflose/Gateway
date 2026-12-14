@@ -1,4 +1,4 @@
-"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 12 Guardiões + 12 N2s.
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 13 Guardiões + 13 N2s.
 
 Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
 Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
@@ -270,9 +270,31 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Celeiro verde-esmeralda com silos de dados PostgreSQL interligados por raízes luminosas (FKs); a coroa de grãos de Perséfone brilha no subsolo quando há delegação N2.",
     },
+    "socrates": {
+        "id": "socrates",
+        "nome": "Sócrates",
+        "icone": "🗣️",
+        "epiteto": "O Moscardo de Atenas — Questionador Incansável de KPIs",
+        "dominio": "Cobrança Contínua de Todas as Métricas (Sócrates → Olimpo → N1 → N2)",
+        "prioridade": 4,
+        "cor": "#f43f5e",
+        "menu_item": "olimpo",
+        "n2_id": "platao",
+        "n2_nome": "Platão",
+        "n2_icone": "📖",
+        "n2_epiteto": "Arquiteto da República Ideal",
+        "relacao_n2": "Sócrates é o 'moscardo' humano que anda sem parar pela praça questionando cada métrica do Olimpo até forçar os N1s e N2s a agirem; quando um problema vira crônico, seu discípulo Platão (N2) redesenha o modelo ideal.",
+        "historia": (
+            "Na Apologia de Platão, Sócrates se descreveu como o 'moscardo de Atenas': o humano mais incômodo "
+            "da Antiguidade, cuja missão era não deixar a cidade dormir em berço esplêndido, questionando "
+            "governantes e deuses sem parar. No Gateway, ele usa uma LLM pequena dedicada (juiz_kpi) para "
+            "julgar cada KPI como BOM, ATENCAO ou RUIM e disparar a cobrança em cascata: Sócrates → Olimpo → N1 → N2."
+        ),
+        "visual_animacao": "Filósofo humano de túnica carmesim andando sem parar entre os templos com uma lanterna de perguntas ('Por quê?'), acendendo setas luminosas que correm do Olimpo aos N1s e destes aos N2s.",
+    },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates")
 
 
 def ativo() -> bool:
@@ -616,8 +638,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 12 Guardiões N1 + 12 Parceiros N2 + Semideuses + Arsenal de Armas."""
-    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
+    """Snapshot unificado de TODOS os 13 Guardiões N1 + 13 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses, socrates
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -730,6 +752,20 @@ def estado_completo_panteao() -> dict:
     tot_n2 = len(todas_del)
     tot_n2_ok = sum(1 for x in todas_del if x.get("status") == "concluida")
     tot_n2_pend = sum(1 for x in todas_del if x.get("status") in ("pendente", "em_andamento"))
+
+    # Sócrates avalia o snapshot já coletado (evita recursão infinita!)
+    snap_parcial = {
+        "agentes": agentes,
+        "semideuses": semideuses_lista,
+        "resumo_global": {"delegacoes_pendentes": tot_n2_pend},
+    }
+    so_st = socrates.estado_completo(pan=snap_parcial)
+    som = so_st["metricas"]
+    agentes.append(
+        _pack("socrates", so_st, som["solucao_pct"], som["delegacao_n2_pct"], som["solucao_n2_pct"],
+              som["n2_pendentes"], som["n2_total"], som["n2_concluidas"],
+              f"Ciclo #{so_st.get('ciclos', 0)} · {so_st['saude'].get('bons', 0)}/{so_st['saude'].get('total_kpis', 0)} KPIs BOM · {so_st['saude'].get('ruins', 0)} RUIM")
+    )
 
     semideuses_met = semideuses.metricas_controle()
     mapa_arq = aq_st.get("mapa") or {}

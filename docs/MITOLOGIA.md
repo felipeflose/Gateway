@@ -1,4 +1,4 @@
-# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 12 Guardiões, os 5 Semideuses e o Arsenal de Armas
+# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 13 Guardiões, os 5 Semideuses e o Arsenal de Armas
 
 > Esta é a documentação narrativa e simbólica de todo o ecossistema do Mac Mini (16 GB). Ela explica **quem é cada entidade, por que carrega esse nome, como os pares N1 ↔ N2 se relacionam, o que são as Armas (LLMs)** e serve de roteiro oficial para a futura **Grande Animação do Panteão**.
 > Para contratos de código, bancos, APIs e SLOs, consulte [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md).
@@ -10,7 +10,7 @@ Acima de todos os templos fica o **👑 Olimpo**: o Conselho Supremo que tudo en
 
 ---
 
-## 2. Os 12 Guardiões N1 (Vigília 24/7) e seus 12 Parceiros N2 (Conselho Offline Launchd 08:00)
+## 2. Os 13 Guardiões N1 (Vigília 24/7) e seus 13 Parceiros N2 (Conselho Offline Launchd 08:00)
 
 Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. Todos seguem a mesma lei sagrada: **observar suas metas (SLOs) → tentar curar sozinho em N1 → só invocar o parceiro N2 quando o problema exigir intervenção estrutural**.
 
@@ -28,6 +28,7 @@ Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. To
 | **Jira** | **🧭 Odisseu** | **🦉 Atena** | Rei de Ítaca célebre pela inteligência prática (*métis*); transforma cards nebulosos em planos SDD claros e invoca sua mentora *Atena* nos enigmas ambíguos. | Mesa náutica azul com bússola dourada examinando pergaminhos sob a coruja luminosa de Atena. |
 | **Auditoria** | **⚖️ Nêmesis** | **🔮 Dike** | Deusa do equilíbrio implacável que vigia excessos e expurga registros vencidos; quando uma anomalia rompe a medida justa, *Dike* assume o julgamento. | Balança magenta pesando fluxo de eventos; cristal de Dike brilha diante de anomalias. |
 | **Arquitetura** | **📐 Arquimedes** | **🏛️ Euclides** | *Arquimedes* mede ao vivo cada pilar e engrenagem com provas concretas (%); quando um axioma estrutural se rompe (<50%), invoca *Euclides* (autor de *Os Elementos*) para reconstruir a base. | Compasso e planta azul-celeste ligando os 8 pilares luminosos com % ao vivo; pergaminhos de Euclides brilham na delegação. |
+| **Olimpo (KPIs)** | **🗣️ Sócrates** | **📖 Platão** | O filósofo humano conhecido como o "moscardo de Atenas" que nunca para de questionar cada KPI (Sócrates → Olimpo → N1 → N2); quando a crise é sistêmica, recorre ao seu discípulo *Platão*. | Filósofo de túnica carmesim andando sem parar entre os templos com lanterna de perguntas acendendo a cascata Olimpo → N1 → N2. |
 
 ---
 
