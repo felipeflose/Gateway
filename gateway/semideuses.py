@@ -1296,3 +1296,43 @@ carregar();
 </body>
 </html>"""
 
+
+def renderizar_widget_semideus(app_name: str, semideus_url: str = "/semideus", api_base: str = "/api/semideus") -> str:
+    """JS leve embutido nas páginas já existentes de cada app: botão flutuante + gaveta com o chat do Semideus."""
+    info = info_semideus(app_name)
+    cor = str(info.get("cor") or "#60a5fa")
+    rotulo = f"{info['icone']} {info['nome']}"
+    s_url = "/" + semideus_url.strip("/") if semideus_url.strip("/") else "/semideus"
+    a_base = "/" + api_base.strip("/") if api_base.strip("/") else "/api/semideus"
+    return f"""(function(){{
+ if(window.__semideusWidgetLoaded||location.pathname.indexOf({json.dumps(s_url)})===0)return;
+ window.__semideusWidgetLoaded=true;
+ const COR={json.dumps(cor)},ROTULO={json.dumps(rotulo)},URL={json.dumps(s_url)},API={json.dumps(a_base)};
+ const st=document.createElement("style");
+ st.textContent=`#gw-semi-btn{{position:fixed;right:18px;bottom:18px;z-index:99998;display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:2px solid ${{COR}};background:#14171c;color:#fff;font:600 14px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.28)}}
+ #gw-semi-btn:hover{{transform:translateY(-1px)}}
+ #gw-semi-badge{{display:none;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;align-items:center;justify-content:center}}
+ #gw-semi-drawer{{position:fixed;top:0;right:0;bottom:0;width:min(520px,96vw);z-index:99999;background:#0f1115;border-left:3px solid ${{COR}};box-shadow:-12px 0 36px rgba(0,0,0,.45);display:none;flex-direction:column}}
+ #gw-semi-bar{{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#171a21;color:#e8eaee;font:600 13px -apple-system,BlinkMacSystemFont,sans-serif;border-bottom:1px solid #2a2f3a}}
+ #gw-semi-bar button,#gw-semi-bar a{{color:#e8eaee;background:transparent;border:1px solid #2a2f3a;border-radius:6px;padding:4px 9px;cursor:pointer;text-decoration:none;font-size:12px}}
+ #gw-semi-frame{{flex:1;width:100%;border:0;background:#0f1115}}`;
+ document.head.appendChild(st);
+ const btn=document.createElement("button");
+ btn.id="gw-semi-btn";btn.type="button";btn.title="Abrir chat e diagnóstico do Semideus";
+ btn.innerHTML=`<span>${{ROTULO}}</span><span id="gw-semi-badge"></span>`;
+ const dr=document.createElement("div");dr.id="gw-semi-drawer";
+ dr.innerHTML=`<div id="gw-semi-bar"><span>${{ROTULO}} · Assistente do Projeto</span><span style="display:flex;gap:6px"><a href="${{URL}}" target="_blank" rel="noopener">Abrir em aba ↗</a><button type="button" id="gw-semi-close">✕</button></span></div><iframe id="gw-semi-frame" title="${{ROTULO}}"></iframe>`;
+ document.body.appendChild(btn);document.body.appendChild(dr);
+ const fr=dr.querySelector("#gw-semi-frame");
+ const abrir=()=>{{if(!fr.src)fr.src=URL;dr.style.display="flex";btn.style.display="none"}};
+ const fechar=()=>{{dr.style.display="none";btn.style.display="flex"}};
+ btn.addEventListener("click",abrir);
+ dr.querySelector("#gw-semi-close").addEventListener("click",fechar);
+ fetch(API).then(r=>r.ok?r.json():null).then(d=>{{
+  const n=(d&&d.saude&&d.saude.erros_ativos)||0;
+  const b=document.getElementById("gw-semi-badge");
+  if(b&&n>0){{b.textContent=String(n);b.style.display="inline-flex"}}
+ }}).catch(()=>{{}});
+}})();
+"""
+

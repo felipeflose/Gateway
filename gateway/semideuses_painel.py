@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from . import auth, semideuses
 
@@ -102,6 +102,19 @@ def meu_semideus_html(
 ):
     return HTMLResponse(
         semideuses.renderizar_pagina_semideus(a["name"], api_base=api_base),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/v1/meu-semideus/widget.js")
+def meu_semideus_widget(
+    semideus_url: str = Query(default="/semideus"),
+    api_base: str = Query(default="/api/semideus"),
+    a: dict = Depends(auth.require_app),
+):
+    return Response(
+        semideuses.renderizar_widget_semideus(a["name"], semideus_url=semideus_url, api_base=api_base),
+        media_type="application/javascript; charset=utf-8",
         headers={"Cache-Control": "no-store"},
     )
 
