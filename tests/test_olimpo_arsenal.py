@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from gateway import argos, arquimedes, arsenal, atlas, db, main, mnemosine, nemesis, olimpo
+from gateway import argos, arquimedes, arsenal, atlas, db, demeter, main, mnemosine, nemesis, olimpo
 
 
 def test_arsenal_classifica_armas_por_parametros_e_funcao():
@@ -86,7 +86,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     r_st = cl.get("/v1/olimpo/status")
     assert r_st.status_code == 200
     assert "Panorama ao vivo do Olimpo" in r_st.json()["resumo_texto"]
-    assert len(r_st.json()["agentes"]) == 11
+    assert len(r_st.json()["agentes"]) == 12
 
     r_ar = cl.get("/v1/arsenal")
     assert r_ar.status_code == 200 and len(r_ar.json()["classes"]) >= 8
@@ -113,6 +113,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
         '["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"]',
         '["modelos","Modelos"],["prometeu","🔥 Prometeu"]',
         '["disco","Disco"],["hestia","🏺 Héstia"]',
+        '["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"]',
         '["whatsapp","WhatsApp"],["hermes","⚡ Hermes"]',
         '["catalog","Catálogo"],["mnemosine","📜 Mnemosine"]',
         '["jira","Jira"],["odisseu","🧭 Odisseu"]',
@@ -124,7 +125,10 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     assert "async olimpo(v){" in html
     assert "async arquitetura(v){" in html
     assert "async arquimedes(v){" in html
+    assert "async bancos(v){" in html
+    assert "async demeter(v){" in html
     assert "/v1/admin/panteao/chamar-n2" in html
+    assert "/v1/admin/bancos/resumo" in html
     assert "<svg viewBox=" in html
 
 
@@ -178,3 +182,56 @@ def test_arquimedes_valida_8_pilares_delega_euclides_e_rotas_n2(monkeypatch):
     # Olimpo roteia pedido de arquitetura para 📐 Arquimedes
     r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "validar arquitetura", "canal": "openbot"})
     assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "arquimedes"
+
+
+def test_demeter_bancos_autocura_delegacao_persefone_e_rotas(tmp_path, monkeypatch):
+    # Simula bancos: 1 saudável e 1 com tabela sem PK, órfãos sem FK e backup falho
+    saude = demeter.coletar_saude(
+        dba_override={
+            "em": time.time() - 100,
+            "bancos": {
+                "gateway_db": {"banco": "gateway_db", "tabelas": 20, "ligacoes": 14, "sem_chave_primaria": [], "sem_ligacao": []},
+                "falador_db": {
+                    "banco": "falador_db", "tabelas": 50, "ligacoes": 30,
+                    "sem_chave_primaria": ["copia_tmp"],
+                    "sem_ligacao": [{"tabela": "llm_requests", "coluna": "task_id", "pai": "tasks.task_id", "orfaos": 12}],
+                },
+            },
+        },
+        backup_override={
+            "ok": False, "em": time.time() - 60,
+            "bancos": {
+                "gateway_db": {"conferido": True, "bytes": 10_000_000},
+                "falador_db": {"conferido": False, "bytes": 0, "erro": "dump vazio"},
+            },
+        },
+        pg_override={
+            "gateway_db": {"mb": 200.0, "conexoes": 3, "cache_hit_pct": 99.5},
+            "falador_db": {"mb": 500.0, "conexoes": 2, "cache_hit_pct": 98.1},
+        },
+    )
+    assert saude["total_bancos"] == 2
+    assert saude["tabelas_sem_pk"] == 1
+    assert saude["orfaos_total"] == 12
+    assert saude["backup"]["conferido_pct"] == 50.0
+
+    # Rodar ciclo de Deméter -> gera autocura de diagrama + delegações para 🌾 Perséfone
+    diags = []
+    rc = demeter.rodar_ciclo(saude_override=saude, diagrama_fn=lambda b: diags.append(b) or {"banco": b})
+    assert rc["ok"] is True
+    tipos = {a["tipo"] for a in rc["acoes"]}
+    assert "tabela_sem_pk" in tipos and "orfaos_sem_fk" in tipos and "backup_banco_falho" in tipos
+    dels = atlas.listar_delegacoes(origem="demeter")
+    assert len(dels) == 3
+
+    # Rotas HTTP: /v1/bancos/resumo, diagrama SVG e proteção contra path traversal
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/bancos/resumo").status_code == 200
+    assert cl.get("/v1/admin/bancos/resumo").status_code == 401
+    assert cl.get("/v1/admin/bancos/resumo", headers=hdr).status_code == 200
+    assert cl.get("/v1/admin/bancos/..etc/diagrama.svg", headers=hdr).status_code == 400
+
+    # Olimpo roteia pedido de bancos para 🌿 Deméter
+    r_dm = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "auditar bancos de dados postgres", "canal": "openbot"})
+    assert r_dm.status_code == 200 and r_dm.json()["acao"] == "rodar_guardiao" and r_dm.json()["destino"] == "demeter"

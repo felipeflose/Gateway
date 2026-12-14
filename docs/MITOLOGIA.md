@@ -1,4 +1,4 @@
-# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 11 Guardiões, os 5 Semideuses e o Arsenal de Armas
+# 🏛️ Mitologia Completa do Gateway — O Olimpo, os 12 Guardiões, os 5 Semideuses e o Arsenal de Armas
 
 > Esta é a documentação narrativa e simbólica de todo o ecossistema do Mac Mini (16 GB). Ela explica **quem é cada entidade, por que carrega esse nome, como os pares N1 ↔ N2 se relacionam, o que são as Armas (LLMs)** e serve de roteiro oficial para a futura **Grande Animação do Panteão**.
 > Para contratos de código, bancos, APIs e SLOs, consulte [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md).
@@ -10,7 +10,7 @@ Acima de todos os templos fica o **👑 Olimpo**: o Conselho Supremo que tudo en
 
 ---
 
-## 2. Os 11 Guardiões N1 (Vigília 24/7) e seus 11 Parceiros N2 (Conselho Offline Launchd 08:00)
+## 2. Os 12 Guardiões N1 (Vigília 24/7) e seus 12 Parceiros N2 (Conselho Offline Launchd 08:00)
 
 Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. Todos seguem a mesma lei sagrada: **observar suas metas (SLOs) → tentar curar sozinho em N1 → só invocar o parceiro N2 quando o problema exigir intervenção estrutural**.
 
@@ -22,6 +22,7 @@ Cada área do menu do Gateway tem **seu próprio Guardião sentado ao lado**. To
 | **Esteira SDLC** | **🏛️ Atlas** | **⚖️ Têmis** | Titã que sustenta a abóbada celeste (Esteira SDLC + DORA); recorre à sua igual primordial *Têmis* (Titânide da Ordem e das Leis) quando contratos estruturais se rompem. | Colunas esmeralda com esfera de engrenagens sobre os ombros de Atlas; balança dourada de Têmis descendo. |
 | **Modelos** | **🔥 Prometeu** | **🧠 Métis** | Titã que entregou o fogo técnico (modelos/armas); *Métis* (Titânide da prudência estratégica) calibra o fogo para render o máximo na ilha de 16 GB. | Tocha vermelha forjando espadas e martelos (3B/7B/14B) sob a constelação pensante de Métis. |
 | **Disco** | **🏺 Héstia** | **⚒️ Hefesto** | Deusa da lareira sagrada (SSD, PostgreSQL, backups); quando as fundações físicas racham, *Hefesto* reforja o lar na bigorna. | Pira âmbar constante ao lado de ânforas de dados; faíscas da forja de Hefesto sob pressão. |
+| **Bancos** | **🌿 Deméter** | **🌾 Perséfone** | Deusa dos celeiros sagrados que guarda todos os bancos PostgreSQL (PKs, FKs, diagramas e backups); quando raízes profundas exigem migração ou limpeza de órfãos, invoca sua filha *Perséfone*. | Celeiro esmeralda com silos PostgreSQL ligados por raízes luminosas (FKs); coroa de grãos de Perséfone brilha no subsolo na delegação. |
 | **WhatsApp** | **⚡ Hermes** | **☀️ Apolo** | Irmãos olímpicos ligados pela comunicação: *Hermes* carrega mensagens e webhooks; quando um canal perde a sintonia, *Apolo* traz luz e restaura o sinal. | Caduceu ciano alado ligando WhatsApp e apps; halo solar de Apolo iluminando reconexões. |
 | **Catálogo** | **📜 Mnemosine** | **📚 Clio** | Titânide da Memória e mãe das Musas; guarda o OpenMetadata e as FKs, recorrendo à sua filha *Clio* (Musa da História) quando a linhagem precisa ser restaurada. | Pergaminhos violeta ligados ao templo do OpenMetadata; livro dourado de Clio aberto na delegação. |
 | **Jira** | **🧭 Odisseu** | **🦉 Atena** | Rei de Ítaca célebre pela inteligência prática (*métis*); transforma cards nebulosos em planos SDD claros e invoca sua mentora *Atena* nos enigmas ambíguos. | Mesa náutica azul com bússola dourada examinando pergaminhos sob a coruja luminosa de Atena. |

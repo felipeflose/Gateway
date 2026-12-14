@@ -1,11 +1,13 @@
-"""Rotas FastAPI unificadas do Panteão (11 Guardiões N1 + 11 Parceiros N2) + Arquitetura + N2 Offline."""
+"""Rotas FastAPI unificadas do Panteão (12 Guardiões N1 + 12 Parceiros N2) + Arquitetura + Bancos + N2 Offline."""
 from __future__ import annotations
 
+import re
 import threading
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 
-from . import argos, arquimedes, atlas, auth, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
+from . import argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, panteao, prometeu
 
 router = APIRouter()
 
@@ -21,6 +23,7 @@ _MODULOS = {
     "mnemosine": mnemosine,
     "nemesis": nemesis,
     "arquimedes": arquimedes,
+    "demeter": demeter,
 }
 
 
@@ -59,6 +62,35 @@ def n2_status_publico():
 @router.post("/v1/admin/panteao/chamar-n2")
 def chamar_n2_admin(forcar: bool = Query(default=False), _: str = Depends(auth.require_admin)):
     return arquimedes.chamar_n2_agora(forcar=forcar)
+
+
+@router.get("/v1/bancos/resumo")
+def bancos_resumo_publico():
+    return demeter.coletar_saude()
+
+
+@router.get("/v1/admin/bancos/resumo")
+def bancos_resumo_admin(_: str = Depends(auth.require_admin)):
+    return demeter.coletar_saude()
+
+
+@router.post("/v1/admin/bancos/auditar-todos")
+def bancos_auditar_todos(sync: bool = Query(default=False), _: str = Depends(auth.require_admin)):
+    if sync:
+        return dba.rodar()
+    threading.Thread(target=dba.rodar, name="dba-auditar-todos", daemon=True).start()
+    return {"ok": True, "status": "iniciado"}
+
+
+@router.get("/v1/admin/bancos/{banco}/diagrama.svg")
+def bancos_diagrama_svg(banco: str, _: str = Depends(auth.require_admin)):
+    if not re.fullmatch(r"[a-zA-Z0-9_]+", banco):
+        raise HTTPException(400, "nome de banco inválido")
+    arq = (dba.DIAGRAMAS / f"{banco}.svg").resolve()
+    raiz = dba.DIAGRAMAS.resolve()
+    if not str(arq).startswith(str(raiz) + "/") or not arq.is_file():
+        raise HTTPException(404, f"diagrama SVG ainda não gerado para '{banco}'")
+    return Response(content=arq.read_text(encoding="utf-8"), media_type="image/svg+xml")
 
 
 @router.get("/v1/panteao/{agente}")

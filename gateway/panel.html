@@ -58,8 +58,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="toast"></div>
 <script>
-const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["olimpo","semideuses","arquimedes","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["overview","Visão geral"],["olimpo","👑 Olimpo"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["olimpo","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -77,7 +77,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab)}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
@@ -436,10 +436,10 @@ async panteao(v){const d=await api("/v1/admin/panteao");const rg=d.resumo_global
  }
   v.innerHTML=`<div class="card" style="margin-bottom:12px">
    <div class="row" style="justify-content:space-between;margin-top:0">
-    <div><h3 style="margin:0">⚡ Panteão do Gateway — 11 Guardiões N1 ↔ 11 Parceiros N2</h3>
+    <div><h3 style="margin:0">⚡ Panteão do Gateway — 12 Guardiões N1 ↔ 12 Parceiros N2</h3>
     <div class="muted small">Cada item do menu tem seu Guardião ao lado · LLMs são Armas calibradas pelo 🔥 Prometeu · N2 autônomo offline (launchd 08:00) · ao vivo</div></div>
     <div class="row" style="margin-top:0">
-     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??11} ativos</span>
+     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??12} ativos</span>
      <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
      <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct==null?"-":rg.score_arquitetura_pct+"%"}</span>
      <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
@@ -551,7 +551,7 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
  v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">👑 Olimpo — Agente Master Orquestrador <span class="chip">OpenBot + Painel</span></h3>
-   <div class="muted small">Vê todo o Panteão (11 Guardiões, 5 Semideuses, Arquitetura, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
+   <div class="muted small">Vê todo o Panteão (12 Guardiões, 5 Semideuses, Bancos, Arquitetura, Arsenal de Armas e DORA), entende seu pedido e delega para o agente certo</div></div>
    <div class="row" style="margin-top:0">
     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct??"-"}%</span>
     <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct??"-"}%</span>
@@ -563,7 +563,7 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
   </div>
   <pre style="margin:10px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif">${esc(st.resumo_texto||"")}</pre>
   <div class="row" style="margin-top:8px"><span class="muted small">Comandos rápidos:</span>
-   ${["O que está acontecendo agora?","Validar arquitetura","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
+   ${["O que está acontecendo agora?","Validar arquitetura","Auditar bancos de dados","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
   </div>
   <div id="olimpoChat" style="margin-top:10px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px">
    ${hist.length?hist.map(m=>{const eu=m.papel==="user";return `<div style="align-self:${eu?"flex-end":"flex-start"};max-width:92%;background:var(--card);border:1px solid ${eu?"var(--accent)":"#eab308"};border-radius:10px;padding:8px 10px">
@@ -586,6 +586,79 @@ async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
+async demeter(v){await renderGuardiao(v,"demeter")},
+async bancos(v){const d=await api("/v1/admin/bancos/resumo");const bs=d.bancos||[];const bkp=d.backup||{};
+ const corCss=s=>s>=80?"var(--ok)":s>=50?"var(--warn)":"var(--bad)";
+ const corHex=s=>s>=80?"#22c55e":s>=50?"#f59e0b":"#ef4444";
+ const achados=[];
+ bs.forEach(b=>{
+  (b.sem_chave_primaria||[]).forEach(t=>achados.push({banco:b.banco,tipo:"Sem chave primária",detalhe:t,orfaos:"-",sev:"media"}));
+  (b.sem_ligacao||[]).forEach(s=>achados.push({banco:b.banco,tipo:"Sem FOREIGN KEY",detalhe:`${s.tabela}.${s.coluna} → ${s.pai}`,orfaos:s.orfaos,sev:s.orfaos>0?"alta":"baixa"}));
+ });
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #16a34a">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🗄️ Bancos de Dados PostgreSQL 16 <span class="chip" style="color:${corCss(d.score_bancos_pct)}">Saúde Global: ${d.score_bancos_pct}%</span></h3>
+   <div class="muted small">Vigiados 24/7 por 🌿 Deméter ↔ 🌾 Perséfone · auditoria estrutural (PK/FK/órfãos), diagramas ER (Graphviz) e backups diários conferidos no Google Drive (03:30)</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary small" onclick="act('Auditar todos os bancos',()=>post('/v1/admin/bancos/auditar-todos?sync=true'))">🔍 Auditar todos</button>
+    <button class="small" onclick="act('Fazer backup agora',()=>post('/v1/admin/backup'),'Disparar backup pg_dump de todos os bancos para o Google Drive agora?')">💾 Backup agora</button>
+    <button class="small" onclick="act('Rodar Deméter',()=>post('/v1/admin/panteao/demeter/rodar'))">🌿 Rodar Deméter</button>
+    <button class="small" onclick="go('demeter')">🌿 Deméter</button>
+    <button class="small" onclick="render()">↻ Atualizar</button>
+   </div>
+  </div>
+  <div class="kpis" style="margin-top:10px">
+   <div class="card kpi"><div class="muted small">Bancos ativos</div><div class="v">${d.total_bancos??0} <span class="muted small">(${d.total_mb??0} MB)</span></div></div>
+   <div class="card kpi"><div class="muted small">Tabelas &amp; FKs</div><div class="v">${d.total_tabelas??0} <span class="muted small">· ${d.total_ligacoes??0} FKs</span></div></div>
+   <div class="card kpi"><div class="muted small">Sem PK · Sem FK</div><div class="v" style="color:${(d.tabelas_sem_pk||d.colunas_sem_fk)?"var(--warn)":"var(--ok)"}">${d.tabelas_sem_pk??0} · ${d.colunas_sem_fk??0} <span class="muted small">(${d.orfaos_total??0} órfãos)</span></div></div>
+   <div class="card kpi"><div class="muted small">Backup Drive (03:30)</div><div class="v" style="color:${corCss(bkp.conferido_pct??0)}">${bkp.conferidos??0}/${bkp.total??0} <span class="muted small">(${bkp.idade_h==null?"sem bkp":bkp.idade_h+"h atrás"})</span></div></div>
+  </div>
+ </div>
+ <div class="card" style="margin-bottom:12px">
+  <h3>📦 Todos os Bancos (${bs.length})</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:10px;margin-top:8px">
+   ${bs.map(b=>{const bk=b.backup||{};const bkTxt=!Object.keys(bk).length?"sem registro":bk.conferido?`✅ ${((bk.bytes||0)/1048576).toFixed(1)} MB`:`❌ ${esc(bk.erro||"falhou")}`;
+    return `<div class="card" style="border-left:4px solid ${corHex(b.score_pct)}">
+     <div class="row" style="justify-content:space-between;margin-top:0">
+      <div><b>🗄️ ${esc(b.banco)}</b> ${b.externo?'<span class="chip">externo</span>':""}</div>
+      <span class="chip" style="color:${corCss(b.score_pct)};font-weight:700">${b.score_pct}%</span>
+     </div>
+     <div class="muted small" style="margin:4px 0">${b.mb} MB · ${b.tabelas} tabelas · ${b.ligacoes} FKs · ${b.conexoes} conexões · cache ${b.cache_hit_pct}%</div>
+     <div style="height:6px;background:var(--bg);border-radius:4px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${b.score_pct}%;background:${corHex(b.score_pct)}"></div></div>
+     <div class="small" style="margin:4px 0"><b>Backup:</b> ${bkTxt}</div>
+     <div class="small muted">${(b.checks||[]).map(c=>(c.ok?"✅ ":"❌ ")+esc(c.nome)).join(" · ")}</div>
+     <div class="row" style="margin-top:8px">
+      ${!b.externo?`<button class="small" onclick="act('Auditar ${esc(b.banco)}',()=>post('/v1/admin/bancos/${esc(b.banco)}/auditar'))">🔍 Auditar</button>`:""}
+      ${b.tem_diagrama_svg?`<button class="primary small" onclick="verDiagramaBanco('${esc(b.banco)}')">🗺️ Ver diagrama ER</button>`:""}
+      ${!b.externo?`<button class="small" onclick="act('Gerar diagrama ${esc(b.banco)}',()=>post('/v1/admin/bancos/${esc(b.banco)}/diagrama'))">⚙️ ${b.tem_diagrama_svg?"Atualizar":"Gerar"} SVG</button>`:""}
+     </div>
+    </div>`}).join("")||'<span class="muted">Nenhum banco listado ainda.</span>'}
+  </div>
+ </div>
+ <div id="dbDiagCard" class="card" style="margin-bottom:12px;display:${window._dbDiagBanco?"block":"none"}">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <h3 style="margin:0">🗺️ Diagrama ER: <span id="dbDiagNome">${esc(window._dbDiagBanco||"")}</span></h3>
+   <button class="small" onclick="window._dbDiagBanco=null;document.getElementById('dbDiagCard').style.display='none'">Fechar</button>
+  </div>
+  <div id="dbDiagBox" style="margin-top:8px;overflow:auto;max-height:70vh;background:#ffffff;border-radius:10px;padding:10px"></div>
+ </div>
+ <div class="grid">
+  <div class="card">
+   <h3>⚠️ Integridade Estrutural — Sem PK &amp; Colunas sem FK (${achados.length})</h3>
+   <div class="tbl" style="max-height:40vh"><table><tr><th>Banco</th><th>Tipo</th><th>Tabela / Coluna</th><th>Órfãos</th></tr>
+   ${achados.map(a=>`<tr><td><b>${esc(a.banco)}</b></td><td><span class="chip" style="color:${a.sev==="alta"?"var(--bad)":a.sev==="media"?"var(--warn)":"var(--muted)"}">${esc(a.tipo)}</span></td><td class="small">${esc(a.detalhe)}</td><td class="small"><b>${esc(a.orfaos)}</b></td></tr>`).join("")||'<tr><td colspan="4" class="muted">✅ Nenhuma tabela sem PK nem coluna sem FK encontrada!</td></tr>'}
+   </table></div>
+  </div>
+  <div class="card">
+   <h3>💾 Backup Diário no Google Drive (03:30)</h3>
+   <div class="small" style="margin-bottom:6px"><b>Pasta:</b> <code>${esc(bkp.pasta||"nenhum backup ainda")}</code></div>
+   <div class="small muted" style="margin-bottom:8px">Última execução: ${bkp.em?new Date(bkp.em*1000).toLocaleString("pt-BR"):"-"} · Duração: ${bkp.segundos??"-"}s · Retenção: 7 diários + 4 domingos</div>
+   <div class="tbl" style="max-height:36vh"><table><tr><th>Banco</th><th>Status</th><th>Tamanho</th><th>Detalhe</th></tr>
+   ${bs.filter(b=>b.backup&&Object.keys(b.backup).length).map(b=>`<tr><td><b>${esc(b.banco)}</b></td><td><span class="chip" style="color:${b.backup.conferido?"var(--ok)":"var(--bad)"}">${b.backup.conferido?"✅ conferido":"❌ falhou"}</span></td><td class="small">${((b.backup.bytes||0)/1048576).toFixed(2)} MB</td><td class="small muted">${esc(b.backup.erro||"pg_restore --list ok")}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Sem dados de backup ainda.</td></tr>'}
+   </table></div>
+  </div>
+ </div>`;
+ if(window._dbDiagBanco)verDiagramaBanco(window._dbDiagBanco)},
 async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.pilares||[];const conns=d.conexoes||[];const n2=d.n2_offline||{};
  const corScore=s=>s>=80?"#22c55e":s>=50?"#f59e0b":"#ef4444";
  const corCss=s=>s>=80?"var(--ok)":s>=50?"var(--warn)":"var(--bad)";
@@ -695,12 +768,24 @@ async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.
  </div>`},
 async audit(v){const f=window._af||{};const qs=new URLSearchParams({limit:200,...(f.app?{app_name:f.app}:{}),...(f.module?{module:f.module}:{})});const d=await api("/v1/audit?"+qs);
  v.innerHTML=`<div class="row" style="margin-bottom:10px"><input placeholder="app" value="${esc(f.app||"")}" onchange="window._af={...(window._af||{}),app:this.value};render()">
- <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+ <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","demeter","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
  <span class="muted small">Só metadados — nenhum texto, prompt ou mídia é gravado.</span></div>
  <div class="tbl"><table><tr><th>Quando</th><th>Módulo</th><th>App</th><th>Ação</th><th>Alvo</th><th>Tipo</th><th>Status</th><th>ms</th></tr>
  ${d.events.map(e=>`<tr><td title="${new Date(e.ts*1000).toLocaleString("pt-BR")}">${ago(e.ts)}</td><td>${esc(e.module)}</td><td>${esc(e.app||"")}</td><td>${esc(e.action)}</td><td class="cmd" title="${esc(e.target||"")}">${esc(e.target||"")}</td><td>${esc(e.kind||"")}</td>
  <td style="color:${e.status==="ok"?"var(--ok)":e.status==="denied"?"var(--warn)":"var(--bad)"}">${esc(e.status)}${e.error?` <span class="small" title="${esc(e.error)}">ⓘ</span>`:""}</td><td>${e.latency_ms??""}</td></tr>`).join("")}</table></div>`}
 };
+async function verDiagramaBanco(banco){
+ window._dbDiagBanco=banco;
+ const card=document.getElementById("dbDiagCard"),box=document.getElementById("dbDiagBox"),nm=document.getElementById("dbDiagNome");
+ if(card)card.style.display="block";if(nm)nm.textContent=banco;
+ if(box)box.innerHTML='<span class="muted">Carregando diagrama SVG…</span>';
+ try{
+  const r=await fetch("/v1/admin/bancos/"+encodeURIComponent(banco)+"/diagrama.svg",{headers:{"Authorization":"Bearer "+TOKEN}});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const svg=await r.text();
+  if(box)box.innerHTML=svg;
+  if(card)card.scrollIntoView({behavior:"smooth",block:"nearest"});
+ }catch(e){if(box)box.innerHTML=`<div class="alert">Não foi possível carregar diagrama de ${esc(banco)}: ${esc(e.message)}</div>`}}
 async function olimpoEnviar(){
  const inp=document.getElementById("olimpoMsg"),btn=document.getElementById("olimpoBtn"),st=document.getElementById("olimpoSt");
  const txt=(inp&&inp.value||"").trim();if(!txt){toast("Escreva seu pedido.");return}

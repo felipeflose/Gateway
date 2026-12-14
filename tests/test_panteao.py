@@ -11,7 +11,7 @@ from gateway import atlas, db, egide, hermes, hestia, main, panteao, prometeu, s
 
 
 def test_catalogo_panteao_tem_7_pares_com_contexto_historico():
-    assert len(panteao.PANTEAO) == 11
+    assert len(panteao.PANTEAO) == 12
     pares = {k: v["n2_nome"] for k, v in panteao.PANTEAO.items()}
     assert pares == {
         "cerbero": "Hades",
@@ -25,6 +25,7 @@ def test_catalogo_panteao_tem_7_pares_com_contexto_historico():
         "mnemosine": "Clio",
         "nemesis": "Dike",
         "arquimedes": "Euclides",
+        "demeter": "Perséfone",
     }
     for info in panteao.PANTEAO.values():
         assert len(info["historia"]) > 40
@@ -124,8 +125,8 @@ def test_rotas_panteao_prometheus_e_panel_html():
     r = cl.get("/v1/panteao")
     assert r.status_code == 200
     body = r.json()
-    assert len(body["agentes"]) == 11
-    assert body["resumo_global"]["total_agentes"] == 11
+    assert len(body["agentes"]) == 12
+    assert body["resumo_global"]["total_agentes"] == 12
     assert body["resumo_global"]["score_arquitetura_pct"] is not None
 
     assert cl.get("/v1/admin/panteao").status_code == 401
@@ -177,7 +178,7 @@ def test_prometeu_rebaixa_14b_com_timeouts_e_promove_7b_para_atlas(monkeypatch):
 
 def test_todos_os_7_guardioes_tem_slos_e_prometheus():
     est = panteao.estado_completo_panteao()
-    assert len(est["agentes"]) == 11
+    assert len(est["agentes"]) == 12
     assert est["resumo_global"]["nota_slos_global_pct"] is not None
     for a in est["agentes"]:
         assert len(a["slos"]) >= 4, f"{a['id']} precisa de >= 4 SLOs"
@@ -192,4 +193,6 @@ def test_todos_os_7_guardioes_tem_slos_e_prometheus():
     assert "atlas_nota_slos_pct " in prom
     assert "prometeu_nota_slos_pct " in prom
     assert "arquimedes_nota_slos_pct " in prom
+    assert "demeter_nota_slos_pct " in prom
     assert "arquitetura_score_pct " in prom
+    assert "bancos_saude_pct " in prom

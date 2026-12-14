@@ -1,4 +1,4 @@
-# 📐 Documentação Técnica — Arquitetura do Gateway, 11 Guardiões, Semideuses, Arsenal, Arquitetura Viva e N2 Offline
+# 📐 Documentação Técnica — Arquitetura do Gateway, 12 Guardiões, Bancos, Semideuses, Arsenal, Arquitetura Viva e N2 Offline
 
 > Este documento é a referência técnica completa do sistema. Para o contexto narrativo/simbólico e cenas de animação, consulte [MITOLOGIA.md](MITOLOGIA.md).
 
@@ -16,6 +16,7 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 | `Esteira SDLC` | `gateway/sdlc_agente.py` | `🏛️ Atlas` | `gateway/atlas.py` | Têmis |
 | `Modelos` | `gateway/model_cards.py` | `🔥 Prometeu` | `gateway/prometeu.py` | Métis |
 | `Disco` | `gateway/disco.py` | `🏺 Héstia` | `gateway/hestia.py` | Hefesto |
+| `🗄️ Bancos` | `gateway/dba.py` + `backup.py` | `🌿 Deméter` | `gateway/demeter.py` | Perséfone |
 | `WhatsApp` | `gateway/whatsapp.py` | `⚡ Hermes` | `gateway/hermes.py` | Apolo |
 | `Catálogo` | `gateway/catalog.py` | `📜 Mnemosine` | `gateway/mnemosine.py` | Clio |
 | `Jira` | `gateway/jira.py` | `🧭 Odisseu` | `gateway/odisseu.py` | Atena |
@@ -25,7 +26,7 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 1. **IA exclusivamente pela Fila:** toda chamada de LLM de qualquer Guardião, Semideus ou Olimpo passa por `ai_queue.get_queue().submit(...)` via `panteao.pedir_llm` / `atlas.pedir_llm`.
 2. **Estado no PostgreSQL com FKs (`gateway/db.py`):**
    - `atlas_ocorrencias` (`app → apps`, `modelo → modelos`)
-   - `atlas_delegacoes` (`app → apps`, `erro_id → atlas_ocorrencias`) — fila unificada de delegações N2 (`origem` ∈ `atlas | cerbero | odisseu | hestia | egide | hermes | prometeu | argos | mnemosine | nemesis | arquimedes | olimpo | semideus`)
+   - `atlas_delegacoes` (`app → apps`, `erro_id → atlas_ocorrencias`) — fila unificada de delegações N2 (`origem` ∈ `atlas | cerbero | odisseu | hestia | egide | hermes | prometeu | argos | mnemosine | nemesis | arquimedes | demeter | olimpo | semideus`)
    - `cerbero_acoes` (`app → apps`)
    - `odisseu_cards` (`app → apps`, `modelo → modelos`)
    - `panteao_acoes` (`app → apps`, `modelo → modelos`)
@@ -58,4 +59,4 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 - **N2 disponível mesmo com `agy` fechado:** macOS LaunchAgent `~/Library/LaunchAgents/com.flose.panteao-n2.plist` (08:00 diário) executa `scripts/rodar_n2.sh` com `agy --print --print-timeout 25m --dangerously-skip-permissions`. Status ao vivo em `GET /v1/panteao/n2-status` e disparo manual em `POST /v1/admin/panteao/chamar-n2`.
 
 ## 6. Observabilidade Prometheus (`GET /v1/sdlc/metricas/prometheus`)
-Exporta DORA (5 métricas), `arquitetura_score_pct`, eficiência Atlas/Odisseu/Cérbero (incluindo os 6 SLOs da fila), métricas dos 11 Guardiões (`<agente>_nota_slos_pct`, `solucao_pct`, `delegacao_n2_pct`, `solucao_n2_pct`) e Semideuses (`semideuses_*`).
+Exporta DORA (5 métricas), `arquitetura_score_pct`, `bancos_saude_pct`, eficiência Atlas/Odisseu/Cérbero (incluindo os 6 SLOs da fila), métricas dos 12 Guardiões (`<agente>_nota_slos_pct`, `solucao_pct`, `delegacao_n2_pct`, `solucao_n2_pct`) e Semideuses (`semideuses_*`).

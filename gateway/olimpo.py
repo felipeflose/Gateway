@@ -23,6 +23,7 @@ from . import (
     audit,
     cerbero,
     db,
+    demeter,
     egide,
     hermes,
     hestia,
@@ -52,6 +53,7 @@ _GUARDIOES_MOD = {
     "mnemosine": mnemosine,
     "nemesis": nemesis,
     "arquimedes": arquimedes,
+    "demeter": demeter,
 }
 
 _ALIASES_APPS = {
@@ -80,7 +82,7 @@ def resumo_executivo() -> dict[str, Any]:
 
     n2_off = pan.get("n2_offline") or {}
     linhas = [
-        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 11)} guardiões ativos)",
+        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 12)} guardiões ativos)",
         f"🧠 **Memória & Fila de IA:** RAM livre {mem.get('livre_gb', 0):.1f}/{mem.get('total_gb', 16):.0f} GB · Swap {mem.get('swap_gb', 0):.1f} GB · Fila: {'1 rodando (' + str((fila.get('ativa') or {}).get('model', '')) + ')' if fila.get('ativa') else 'livre'} · {fila.get('na_fila', 0)} esperando",
     ]
     tit = armas.get("titular")
@@ -178,13 +180,14 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
             return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
 
-    # 3. Comandos diretos para os 11 Guardiões
+    # 3. Comandos diretos para os 12 Guardiões
     regras_guardioes = (
         ("cerbero", ("cérbero", "cerbero", "memória", "memoria", "ram", "swap", "zumbi", "fila de ia", "destravar fila", "liberar ram")),
         ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular")),
         ("odisseu", ("odisseu", "jira", "auditar card", "cards mal escritos")),
         ("atlas", ("atlas", "esteira", "sdlc", "dora")),
-        ("hestia", ("héstia", "hestia", "disco", "ssd", "postgres", "backup", "limpar disco")),
+        ("demeter", ("deméter", "demeter", "perséfone", "persefone", "banco", "bancos", "postgres", "postgresql", "tabela", "tabelas", "chave estrangeira", "órfão", "orfaos", "diagrama do banco", "dba")),
+        ("hestia", ("héstia", "hestia", "disco", "ssd", "backup", "limpar disco")),
         ("egide", ("égide", "egide", "segurança", "seguranca", "sbom", "porta pública", "portas", "bandit", "segredo")),
         ("hermes", ("hermes", "whatsapp", "outbox", "webhook")),
         ("argos", ("argos", "apps paradas", "status das apps", "checar apps", "pulso das apps")),
@@ -219,7 +222,8 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- argos (disponibilidade e pulso das apps)\n"
         "- mnemosine (catálogo OpenMetadata, FKs)\n"
         "- nemesis (auditoria, erros 24h, retenção)\n"
-        "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n\n"
+        "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n"
+        "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n\n"
         "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
         "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
         "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"

@@ -293,7 +293,9 @@ def exportar_prometheus() -> str:
         rg_pan = est_pan.get("resumo_global") or {}
         if rg_pan.get("score_arquitetura_pct") is not None:
             linhas.append(f'arquitetura_score_pct {rg_pan["score_arquitetura_pct"]}')
-        for ag in ("hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes"):
+        from . import demeter
+        linhas.append(f'bancos_saude_pct {demeter.coletar_saude().get("score_bancos_pct", 0)}')
+        for ag in ("hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter"):
             mp = panteao.metricas_agente(ag)
             for k in ("total_incidentes", "resolvidos_sozinho", "solucao_pct",
                       "delegacao_n2_pct", "solucao_n2_pct", "n2_pendentes", "n2_concluidas"):

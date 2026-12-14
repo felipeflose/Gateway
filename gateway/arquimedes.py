@@ -29,6 +29,7 @@ from . import (
     audit,
     cerbero,
     db,
+    demeter,
     egide,
     hermes,
     hestia,
@@ -172,6 +173,7 @@ def mapa_arquitetura(estados: dict[str, Any] | None = None) -> dict[str, Any]:
     ar = es.get("argos") or argos.estado_completo()
     mn = es.get("mnemosine") or mnemosine.estado_completo()
     ne = es.get("nemesis") or nemesis.estado_completo()
+    dm = es.get("demeter") or demeter.estado_completo()
     semis = es.get("semideuses") if es.get("semideuses") is not None else semideuses.listar_semideuses()
     arm = es.get("arsenal") or arsenal.inventario_arsenal()
     n2_st = status_n2_offline()
@@ -292,28 +294,32 @@ def mapa_arquitetura(estados: dict[str, Any] | None = None) -> dict[str, Any]:
         acao_guardiao="egide",
     )
 
-    # 6. Fundações de Dados, Disco & Catálogo
+    # 6. Fundações de Dados, Bancos PostgreSQL, Disco & Catálogo
     he_s = he.get("saude") or {}
     mn_s = mn.get("saude") or {}
+    dm_s = dm.get("saude") or {}
     fks_decl = max(1, int(mn_s.get("fks_declaradas") or len(db.FKS)))
     fks_ok = int(mn_s.get("fks_ok") or 0)
+    bkp_dm = dm_s.get("backup") or {}
     p6 = _pilar(
         "dados_catalogo",
-        "Fundações de Dados, SSD & Catálogo",
-        "🏺",
-        "#f59e0b",
+        "Bancos PostgreSQL, SSD & Catálogo",
+        "🗄️",
+        "#16a34a",
         "Persistência",
-        "PostgreSQL 16 como fonte única de estado (com FKs obrigatórias), controle de espaço no SSD, backups no Drive e OpenMetadata.",
-        "Sem SSD livre downloads de modelos falham; sem FKs e catálogo o ecossistema vira ilhas de dados sem linhagem.",
-        "Héstia vigia SSD, bancos e backups; Mnemosine sincroniza entidades no OpenMetadata (8585) e confere FKs.",
-        ["🏺 Héstia ↔ ⚒️ Hefesto", "📜 Mnemosine ↔ 📚 Clio"],
+        "PostgreSQL 16 como fonte única de estado (todos os bancos + FKs obrigatórias + diagramas ER), controle de SSD, backups conferidos no Drive e OpenMetadata.",
+        "Sem bancos íntegros (PK/FK), backups conferidos e SSD livre, o ecossistema perde dados e linhagem.",
+        "Deméter audita todos os bancos e backups; Héstia vigia o SSD; Mnemosine sincroniza entidades no OpenMetadata (8585).",
+        ["🌿 Deméter ↔ 🌾 Perséfone", "🏺 Héstia ↔ ⚒️ Hefesto", "📜 Mnemosine ↔ 📚 Clio"],
         [
-            _chk("PostgreSQL 16 ativo como banco principal", db.usando_postgres(), "gateway_db" if db.usando_postgres() else "sqlite (teste)"),
+            _chk("PostgreSQL 16 ativo como banco principal", db.usando_postgres(), f"{dm_s.get('total_bancos', 0)} bancos · {dm_s.get('total_mb', 0):.0f} MB" if db.usando_postgres() else "sqlite (teste)"),
             _chk("Integridade de FKs declaradas (100%)", fks_ok >= fks_decl, f"{fks_ok}/{fks_decl} FKs"),
+            _chk("Saúde dos bancos PostgreSQL >= 80%", float(dm_s.get("score_bancos_pct") or 0) >= 80.0, f"{dm_s.get('score_bancos_pct', 0)}% · {dm_s.get('tabelas_sem_pk', 0)} sem PK · {dm_s.get('orfaos_total', 0)} órfãos"),
+            _chk("Backup diário no Drive conferido (100%)", float(bkp_dm.get("conferido_pct") or 0) >= 100.0, f"{bkp_dm.get('conferidos', 0)}/{bkp_dm.get('total', 0)} conferidos"),
             _chk("SSD livre >= 20 GB", float(he_s.get("ssd_livre_gb") or 0) >= 20.0, f"{he_s.get('ssd_livre_gb', 0):.1f} GB livres"),
             _chk("OpenMetadata online e apps sincronizadas", bool(mn_s.get("om_online")) and len(mn_s.get("apps_pendentes") or []) == 0, f"OM={'on' if mn_s.get('om_online') else 'off'} · {mn_s.get('apps_sincronizadas', 0)}/{mn_s.get('apps_total', 0)} sync"),
         ],
-        acao_guardiao="mnemosine",
+        acao_guardiao="demeter",
     )
 
     # 7. Mensageria & Pulso das Apps
@@ -418,7 +424,7 @@ def rodar_ciclo(*, mapa_override: dict | None = None) -> dict:
         mapa = mapa_override if mapa_override is not None else mapa_arquitetura()
         acoes: list[dict] = []
 
-        mods_n1 = {"cerbero": cerbero, "atlas": atlas, "egide": egide, "mnemosine": mnemosine, "hermes": hermes}
+        mods_n1 = {"cerbero": cerbero, "atlas": atlas, "egide": egide, "mnemosine": mnemosine, "hermes": hermes, "demeter": demeter}
         for p in mapa.get("pilares") or []:
             if p["score_pct"] >= 80.0:
                 continue

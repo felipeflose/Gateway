@@ -1,4 +1,4 @@
-"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 11 Guardiões + 11 N2s.
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 12 Guardiões + 12 N2s.
 
 Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
 Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
@@ -248,9 +248,31 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Compasso e planta geométrica azul-celeste ligando os 8 pilares luminosos com porcentagens ao vivo; os pergaminhos axiomáticos de Euclides brilham quando há delegação estrutural.",
     },
+    "demeter": {
+        "id": "demeter",
+        "nome": "Deméter",
+        "icone": "🌿",
+        "epiteto": "Deusa dos Celeiros e Guardiã dos Bancos",
+        "dominio": "PostgreSQL 16 (todos os bancos), Chaves Primárias, FKs, Órfãos, Diagramas ER e Backups",
+        "prioridade": 3,
+        "cor": "#16a34a",
+        "menu_item": "bancos",
+        "n2_id": "persefone",
+        "n2_nome": "Perséfone",
+        "n2_icone": "🌾",
+        "n2_epiteto": "Rainha das Profundezas e da Renovação Estrutural",
+        "relacao_n2": "Deméter guarda os celeiros de dados (bancos PostgreSQL, chaves, diagramas e backups); quando as raízes profundas exigem migração, limpeza de órfãos ou restauração de backup, sua filha Perséfone entra nas profundezas.",
+        "historia": (
+            "Deusa grega da agricultura, dos celeiros sagrados e da abundância ordenada, Deméter garantia que "
+            "nenhuma colheita se perdesse no inverno. Ao lado da aba Bancos, ela vigia cada banco PostgreSQL "
+            "do Mac (gateway_db, falador_db, investigador_db, obsidian_graph_db, pilulas_db), gera diagramas "
+            "ER e confere backups no Drive, chamando sua filha Perséfone (N2) diante de dívidas estruturais."
+        ),
+        "visual_animacao": "Celeiro verde-esmeralda com silos de dados PostgreSQL interligados por raízes luminosas (FKs); a coroa de grãos de Perséfone brilha no subsolo quando há delegação N2.",
+    },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter")
 
 
 def ativo() -> bool:
@@ -587,8 +609,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 11 Guardiões N1 + 11 Parceiros N2 + Semideuses + Arsenal de Armas."""
-    from . import argos, arquimedes, cerbero, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
+    """Snapshot unificado de TODOS os 12 Guardiões N1 + 12 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -600,12 +622,13 @@ def estado_completo_panteao() -> dict:
     ar_st = argos.estado_completo()
     mn_st = mnemosine.estado_completo()
     ne_st = nemesis.estado_completo()
+    dm_st = demeter.estado_completo()
     semideuses_lista = semideuses.listar_semideuses()
     armas_inv = arsenal.inventario_arsenal()
     aq_st = arquimedes.estado_completo(estados={
         "cerbero": c_st, "odisseu": o_st, "atlas": a_st, "hestia": h_st, "egide": e_st,
         "hermes": hm_st, "prometeu": p_st, "argos": ar_st, "mnemosine": mn_st, "nemesis": ne_st,
-        "semideuses": semideuses_lista, "arsenal": armas_inv,
+        "demeter": dm_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
     })
     modelo_titular = atlas.modelo_preferido()
 
@@ -650,6 +673,7 @@ def estado_completo_panteao() -> dict:
     mnm = mn_st["metricas"]
     nem = ne_st["metricas"]
     aqm = aq_st["metricas"]
+    dmm = dm_st["metricas"]
 
     agentes = [
         _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
@@ -685,6 +709,9 @@ def estado_completo_panteao() -> dict:
         _pack("arquimedes", aq_st, aqm["solucao_pct"], aqm["delegacao_n2_pct"], aqm["solucao_n2_pct"],
               aqm["n2_pendentes"], aqm["n2_total"], aqm["n2_concluidas"],
               f"Arquitetura {aq_st['saude'].get('score_arquitetura_pct', 0)}% · {aq_st['saude'].get('saudaveis', 0)}/{aq_st['saude'].get('total_pilares', 8)} pilares verdes"),
+        _pack("demeter", dm_st, dmm["solucao_pct"], dmm["delegacao_n2_pct"], dmm["solucao_n2_pct"],
+              dmm["n2_pendentes"], dmm["n2_total"], dmm["n2_concluidas"],
+              f"{dm_st['saude'].get('total_bancos', 0)} bancos ({dm_st['saude'].get('total_mb', 0):.0f} MB) · saúde {dm_st['saude'].get('score_bancos_pct', 0)}%"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)
