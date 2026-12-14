@@ -14,6 +14,9 @@
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2;flex-wrap:wrap}
 header b{font-size:16px}nav{display:flex;gap:4px;flex-wrap:wrap}
 nav a{padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;cursor:pointer}nav a.on{background:var(--chip);color:var(--fg);font-weight:600}
+.app-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center;width:100%;padding-top:6px;border-top:1px dashed var(--line);font-size:12px}
+.app-links a{padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--fg);text-decoration:none;border:1px solid var(--line)}
+.app-links a:hover{border-color:var(--accent);color:var(--accent)}
 main{max-width:1180px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -49,12 +52,14 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
   <span style="flex:1"></span>
   <span id="clock" class="muted small"></span>
   <button onclick="logout()" title="Sair">Sair</button>
+  <div id="app-links" class="app-links"></div>
 </header>
 <main id="view"></main>
 </div>
 <div id="toast"></div>
 <script>
 const TABS=[["overview","Visão geral"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["apps","Apps"],["procs","Processos do Mac"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["disco","Disco"],["whatsapp","WhatsApp"],["catalog","Catálogo"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"]];
+const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
 const $=s=>document.querySelector(s);
@@ -68,7 +73,9 @@ async function act(label,fn,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))retu
 function login(){TOKEN=$("#tok").value.trim();try{localStorage.setItem("gw_admin",TOKEN)}catch(e){}start()}
 function logout(){TOKEN="";try{localStorage.removeItem("gw_admin")}catch(e){}$("#app").style.display="none";$("#login").style.display="block"}
 function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("#app").style.display="block";
- $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" onclick="go('${k}')">${v}</a>`).join("");go(tab)}
+ $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" onclick="go('${k}')">${v}</a>`).join("");
+ $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
+ go(tab)}
 function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses")return;const ms=(k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao")?2000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
@@ -493,6 +500,7 @@ async semideuses(v){const d=await api("/v1/admin/semideuses");const lista=d.semi
    <div><h3 style="margin:0">${s.icone} ${esc(s.nome)} <span class="muted small">· ${esc(s.epiteto)} (${esc(s.app)})</span> <span class="chip" style="color:${corSaude}">Saúde: ${esc(sd.status||"ok")}${ach.length?" ("+ach.length+" erro(s))":""}</span></h3>
    <div class="muted small">${esc(s.dominio)} · Épico <a href="https://feelipflose.atlassian.net/browse/${esc(s.jira_epic)}" target="_blank" rel="noopener">${esc(s.jira_epic||"-")}</a> · Testes: <code>${esc(s.testes||"-")}</code></div></div>
    <div class="row" style="margin-top:0">
+    ${(()=>{const lk=APP_LINKS.find(x=>x[0]===s.app);return lk?`<a href="${lk[2]}" target="_blank" rel="noopener"><button class="small">Abrir app ↗</button></a>`:""})()}
     <button class="primary small" onclick="act('Diagnosticar ${esc(s.nome)}',()=>post('/v1/admin/semideuses/${esc(s.app)}/diagnosticar'))">🩺 Diagnosticar &amp; Tratar</button>
     <button class="small danger" onclick="act('Limpar chat de ${esc(s.nome)}',()=>post('/v1/admin/semideuses/${esc(s.app)}/limpar-chat'),'Apagar o histórico do chat com ${esc(s.nome)}?')">🗑 Limpar chat</button>
    </div>
