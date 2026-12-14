@@ -409,7 +409,24 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     r_ar = arena_prometeu.avaliar_modelo("qwen2.5-coder:1.5b", funcoes=["juiz_kpi"], chamar_fn=fake_kpi)
     assert r_ar["boletim"]["juiz_kpi"]["nota_pct"] == 100.0
 
-    # 3. Cadeia real: Sócrates julga KPI RUIM -> cobra 👑 Olimpo -> Olimpo cobra N1 (hermes) -> N1 não resolve -> N1 cobra N2 (Apolo)!
+    # 3. Escada completa: N1 tenta autocura -> cria card na Esteira (NÃO delega ao N2 ainda!) -> só se Esteira falhar delega ao N2!
+    repo_gw = tmp_path / "gw_fake"
+    (repo_gw / "gateway").mkdir(parents=True)
+    (repo_gw / "gateway" / "hermes.py").write_text("# hermes\n", encoding="utf-8")
+    (repo_gw / "gateway" / "whatsapp.py").write_text("# wa\n", encoding="utf-8")
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('gateway', ?, 'active', 0, 0)",
+        (json.dumps({"jira_epic": "KAN-1", "sdlc": {"pasta": str(repo_gw), "testes": "pytest -q"}}),),
+    )
+
+    class JiraFake:
+        def __init__(self):
+            self.criados = []
+        def criar(self, epico, tit, desc, labels):
+            self.criados.append((epico, tit, labels))
+            return f"KAN-{900 + len(self.criados)}"
+
+    jf = JiraFake()
     kpis_fake = {
         "total_kpis": 2, "bons": 1, "atencao": 0, "ruins": 1, "nota_kpis_pct": 50.0,
         "kpis": [
@@ -421,19 +438,40 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     }
     from gateway import hermes
     monkeypatch.setattr(hermes, "rodar_ciclo", lambda: {"ok": True, "acoes": [], "slos": [{"id": "wa_mortos", "ok": False, "valor": 3, "unidade": ""}]})
-    rc = socrates.rodar_ciclo(
-        kpis_override=kpis_fake,
-        usar_llm=True,
-        pedir=lambda p, t: {"ok": True, "model": "qwen2.5-coder:1.5b", "response": '{"veredito": "RUIM", "pergunta": "Olimpo, por que Hermes tem 3 mensagens mortas?"}'},
+    pedir_ru = lambda p, t: {"ok": True, "model": "qwen2.5-coder:1.5b", "response": '{"veredito": "RUIM", "pergunta": "Olimpo, por que Hermes tem 3 mensagens mortas?"}'}
+
+    # 3A. 1ª cobrança: N1 falha autocura -> cria card KAN-901 na Esteira (status=em_esteira, ZERO delegações N2!)
+    rc1 = socrates.rodar_ciclo(
+        kpis_override=kpis_fake, usar_llm=True, pedir=pedir_ru,
+        executar_olimpo=lambda k, p: olimpo.responder_socrates(k, p, jira=jf),
     )
-    assert rc["ok"] is True and len(rc["interrogatorios"]) == 1
-    it = rc["interrogatorios"][0]
+    assert rc1["ok"] is True and rc1["interrogatorios"][0]["status"] == "em_esteira"
+    assert rc1["interrogatorios"][0]["delegacao_id"] is None
+    assert len(jf.criados) == 1
+    assert atlas.listar_delegacoes(origem="hermes") == []
+
+    # 3B. 2ª cobrança enquanto KAN-901 ainda está rodando na Esteira -> continua aguardando Esteira, NÃO cria card duplicado nem delega ao N2!
+    rc2 = socrates.rodar_ciclo(
+        kpis_override=kpis_fake, usar_llm=False,
+        executar_olimpo=lambda k, p: olimpo.responder_socrates(k, p, jira=jf),
+    )
+    assert rc2["interrogatorios"][0]["status"] == "em_esteira"
+    assert len(jf.criados) == 1
+    assert atlas.listar_delegacoes(origem="hermes") == []
+
+    # 3C. Esteira FALHOU no card KAN-901 -> 3ª cobrança: AGORA SIM Hermes cobra seu Parceiro N2 (Apolo)!
+    db.execute("UPDATE semideuses_milagres SET status='falhou' WHERE card_key='KAN-901'")
+    rc3 = socrates.rodar_ciclo(
+        kpis_override=kpis_fake, usar_llm=False,
+        executar_olimpo=lambda k, p: olimpo.responder_socrates(k, p, jira=jf),
+    )
+    it = rc3["interrogatorios"][0]
     assert it["veredito"] == "RUIM"
     assert it["status"] == "cobrado_n2"
-    assert "Apolo" in (it["cobranca_n2"] or "")
+    assert "Apolo" in (it["cobranca_n2"] or "") and "KAN-901" in (it["cobranca_n2"] or "")
     assert it["delegacao_id"] is not None
-    assert len(socrates.listar_interrogatorios()) >= 1
-    assert any(d["origem"] == "hermes" and "Cobrança Socrática" in d["titulo"] for d in atlas.listar_delegacoes(origem="hermes"))
+    assert len(socrates.listar_interrogatorios()) >= 3
+    assert any(d["origem"] == "hermes" and "KAN-901" in d["acao_pedida"] for d in atlas.listar_delegacoes(origem="hermes"))
 
     # 4. Rotas HTTP de Sócrates, visibilidade no Olimpo e roteamento pelo Olimpo
     cl = TestClient(main.app)

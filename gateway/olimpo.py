@@ -361,8 +361,121 @@ def executar_pedido(
     }
 
 
-def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
-    """Cadeia Socrática: 🗣️ Sócrates cobra 👑 Olimpo → 👑 Olimpo cobra o N1/Semideus → N1 cobra seu Parceiro N2."""
+_ARQUIVO_GUARDIAO = {
+    "cerbero": "gateway/cerbero.py, gateway/ai_queue.py",
+    "odisseu": "gateway/odisseu.py",
+    "atlas": "gateway/atlas.py, gateway/sdlc_agente.py",
+    "hestia": "gateway/hestia.py, gateway/disco.py",
+    "egide": "gateway/egide.py, gateway/sdlc_seguranca.py",
+    "hermes": "gateway/hermes.py, gateway/whatsapp.py",
+    "prometeu": "gateway/prometeu.py, gateway/arena_prometeu.py",
+    "argos": "gateway/argos.py, gateway/procs.py",
+    "mnemosine": "gateway/mnemosine.py, gateway/catalog.py",
+    "nemesis": "gateway/nemesis.py, gateway/audit.py",
+    "arquimedes": "gateway/arquimedes.py",
+    "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
+}
+_KV_SOCRATES_CARDS = "socrates_cards_esteira"
+_MAX_CARDS_DIA = 3
+
+
+def _montar_spec_sdd_kpi(app_alvo: str, kpi: dict[str, Any], arquivos: str, acao_n1: str) -> tuple[str, str]:
+    apps = odisseu._apps_com_sdlc()
+    manifest = apps.get(app_alvo) or {}
+    testes = str((manifest.get("sdlc") or {}).get("testes") or ".venv/bin/python -m pytest -q")
+    kpi_nome = str(kpi.get("kpi_nome") or kpi.get("kpi_id") or "KPI")
+    valor = str(kpi.get("valor") or "-")
+    meta = str(kpi.get("meta") or "-")
+    det = str(kpi.get("detalhe") or "")
+    titulo = f"Corrigir KPI {kpi_nome[:70]} ({valor} vs {meta})"
+    desc = (
+        f"Pedido: Ajustar o código para trazer o KPI '{kpi_nome}' para dentro da meta ({meta}; atual: {valor}).\n"
+        f"Spec: card\n"
+        f"Nível: 2\n"
+        f"Arquivos: {arquivos}\n"
+        f"Aceite: {testes}\n\n"
+        f"O QUE:\n"
+        f"- KPI fora da meta detectado por Sócrates → Olimpo: {kpi_nome} = {valor} (meta {meta}).\n"
+        f"- Detalhe atual: {det or 'ver telemetria do guardião'}.\n"
+        f"- Autocura N1 já tentada sem sucesso: {acao_n1}.\n\n"
+        f"ASSINATURA:\n"
+        f"Manter contratos e endpoints existentes retrocompatíveis.\n\n"
+        f"EXEMPLOS:\n"
+        f"- Após a correção, o indicador '{kpi_nome}' deve atender à meta '{meta}' sem quebrar os testes existentes.\n\n"
+        f"CASOS-LIMITE:\n"
+        f"- Não gerar loop infinito, não estourar RAM de 16 GB e não apagar dados reais.\n\n"
+        f"PASSOS:\n"
+        f"1. Identificar nos arquivos listados a causa que mantém '{kpi_nome}' fora da meta.\n"
+        f"2. Aplicar a menor mudança cirúrgica necessária para corrigir o comportamento.\n"
+        f"3. Adicionar ou atualizar teste unitário provando a correção e rodar `{testes}`.\n\n"
+        f"NÃO FAÇA:\n"
+        f"- Não alterar arquivos fora do campo Arquivos\n"
+        f"- Não chamar LLM fora da fila oficial do Gateway\n"
+    )
+    return titulo[:120], desc
+
+
+def _tentar_card_esteira(
+    kpi: dict[str, Any],
+    alvo: str,
+    app_alvo: str,
+    acao_n1: str,
+    *,
+    jira=None,
+) -> tuple[str, str | None, str]:
+    """Degrau 2 obrigatório: antes de delegar ao N2, N1 cria card SDD no Jira e manda para a Esteira SDLC."""
+    now = time.time()
+    kpi_id = str(kpi.get("kpi_id") or alvo)
+    reg = db.kv_get(_KV_SOCRATES_CARDS) or {}
+    if not isinstance(reg, dict):
+        reg = {}
+
+    # 1. Já existe card aberto/registrado para este KPI? Checa o status real na Esteira!
+    prev = reg.get(kpi_id)
+    if isinstance(prev, dict) and prev.get("card_key"):
+        ck = str(prev["card_key"])
+        try:
+            semideuses.sincronizar_status_milagres()
+        except Exception:
+            pass
+        row = db.one("SELECT status FROM semideuses_milagres WHERE card_key = ?", (ck,))
+        st = str((row or {}).get("status") or "enviado_jira")
+        idade_h = (now - float(prev.get("criado_em") or now)) / 3600.0
+        if st in ("enviado_jira", "em_esteira") and idade_h < 24.0:
+            return "aguardando_esteira", ck, f"Card {ck} já está na Esteira SDLC (status={st}) — aguardando resultado antes de acionar N2"
+        if st == "falhou" or idade_h >= 24.0:
+            return "esteira_falhou", ck, f"Card {ck} na Esteira falhou/expirou (status={st}) → liberado para escalar ao N2"
+        if st == "concluido":
+            return "esteira_reincidiu", ck, f"Card {ck} foi concluído na Esteira mas KPI continuou fora da meta → escalando ao N2"
+
+    # 2. Não existe card ainda: cria card SDD no Jira (respeitando teto diário para não poluir o Jira)
+    apps_sdlc = odisseu._apps_com_sdlc()
+    if app_alvo not in apps_sdlc:
+        return "sem_esteira", None, f"App '{app_alvo}' sem esteira SDLC configurada"
+
+    dia = int(now // 86400)
+    hoje_cnt = sum(1 for v in reg.values() if isinstance(v, dict) and int(float(v.get("criado_em") or 0) // 86400) == dia)
+    if hoje_cnt >= _MAX_CARDS_DIA and jira is None:
+        return "limite_cards_dia", None, f"Limite diário de {_MAX_CARDS_DIA} cards automáticos SDD atingido hoje — escalando ao N2"
+
+    arquivos = _ARQUIVO_GUARDIAO.get(alvo) or "gateway/main.py"
+    if app_alvo != "gateway":
+        arqs_app = semideuses._arquivos_do_projeto(apps_sdlc[app_alvo], limit=3)
+        arquivos = ", ".join(arqs_app[:2]) if arqs_app else "README.md"
+
+    tit, desc = _montar_spec_sdd_kpi(app_alvo, kpi, arquivos, acao_n1)
+    try:
+        mil = semideuses.pedir_milagre(app_alvo, tit, desc, jira=jira)
+        ck = str(mil["card_key"])
+        reg[kpi_id] = {"card_key": ck, "app": app_alvo, "criado_em": now}
+        db.kv_set(_KV_SOCRATES_CARDS, reg)
+        return "criou_card", ck, f"Card {ck} criado no Jira (Odisseu {mil.get('nota_odisseu', 0)}/100) e enviado à Esteira SDLC"
+    except Exception as e:
+        return "erro_jira", None, f"Não foi possível criar card na Esteira ({str(e)[:120]}) → escalando ao N2"
+
+
+def responder_socrates(kpi: dict[str, Any], pergunta: str, *, jira=None) -> dict[str, Any]:
+    """Cadeia Socrática (4 degraus): Sócrates → Olimpo → N1 autocura → Card na Esteira → Só se falhar, N1 cobra N2!"""
     alvo = str(kpi.get("alvo_agente") or "")
     app = kpi.get("app")
     kpi_nome = str(kpi.get("kpi_nome") or kpi.get("kpi_id") or "kpi")
@@ -390,9 +503,7 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
         resp_ol = f"👑 Olimpo recebeu a cobrança de Sócrates e acionou {info_s['icone']} {info_s['nome']} ({app}) agora."
         res_s = semideuses.diagnosticar_e_tratar(app, usar_llm=False, publicar_no_chat=False)
         tents = ", ".join(res_s.get("tentativas_n1") or ["verificação de saúde"])
-        dels = res_s.get("delegacoes") or []
-        did = dels[0]["delegacao_id"] if dels else None
-        if res_s.get("status") in ("saudavel", "autocura", "tratado_esteira") and not dels:
+        if res_s.get("status") in ("saudavel", "autocura", "tratado_esteira") and not (res_s.get("delegacoes") or []):
             return {
                 "resposta_olimpo": resp_ol,
                 "acao_n1": f"{info_s['nome']} executou N1: {tents[:200]} (status={res_s.get('status')})",
@@ -400,12 +511,25 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
                 "delegacao_id": None,
                 "status": "resolvido_n1",
             }
-        # Se continuou com erro/delegação -> Semideus cobra N2!
+        # Degrau 2: antes de delegar ao N2, envia card SDD para a Esteira local da app!
+        est_cod, ck, est_msg = _tentar_card_esteira(kpi, alvo, app, tents, jira=jira)
+        if est_cod in ("criou_card", "aguardando_esteira"):
+            return {
+                "resposta_olimpo": resp_ol,
+                "acao_n1": f"{info_s['nome']} tentou N1 ({tents[:120]}) → {est_msg}",
+                "cobranca_n2": f"⏳ Aguardando Esteira SDLC ({ck}) — só escala ao N2 se falhar",
+                "delegacao_id": None,
+                "card_key": ck,
+                "status": "em_esteira",
+            }
+        # Degrau 3: Esteira falhou/reincidiu -> agora SIM delega ao N2!
+        dels = res_s.get("delegacoes") or []
+        did = dels[0]["delegacao_id"] if dels else None
         if not did:
             d = atlas.criar_delegacao(
                 alvo=f"semideus:{app}:{kpi.get('kpi_id')}",
                 titulo=f"[Cobrança Socrática · {info_s['nome']}] {kpi_nome} em {valor} (meta {meta})",
-                acao_pedida=f"Sócrates → Olimpo → {info_s['nome']} cobrou ajuste do KPI {kpi_nome} (atual={valor}, meta={meta}). Tentativa N1: {tents}.",
+                acao_pedida=f"N1 tentou ({tents}) e Esteira ({est_msg}). Corrigir causa raiz de {kpi_nome} ({valor} vs {meta}).",
                 contexto=pergunta[:600],
                 prioridade="alta",
                 app=app,
@@ -414,17 +538,19 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
             did = d["delegacao_id"]
         return {
             "resposta_olimpo": resp_ol,
-            "acao_n1": f"{info_s['nome']} tentou N1 ({tents[:160]}), mas KPI continuou fora da meta",
+            "acao_n1": f"{info_s['nome']} tentou N1 + Esteira ({est_msg})",
             "cobranca_n2": f"{info_s['nome']} cobrou o Conselho N2 (delegação {did})",
             "delegacao_id": did,
+            "card_key": ck,
             "status": "cobrado_n2",
         }
 
-    # Caso 3: KPI pertence a um dos 12 Guardiões N1
+    # Caso 3: KPI pertence a um dos Guardiões N1
     mod = _GUARDIOES_MOD.get(alvo)
     meta_g = panteao.PANTEAO.get(alvo) or {"nome": alvo, "icone": "⚡", "n2_nome": "N2", "n2_icone": "⚖️"}
     resp_ol = f"👑 Olimpo recebeu o questionamento de Sócrates e cobrou {meta_g['icone']} {meta_g['nome']} para ajustar '{kpi_nome}'."
 
+    # Degrau 1: Autocura N1
     acao_n1 = "guardião não possui ciclo executável"
     melhorou = False
     if mod and hasattr(mod, "rodar_ciclo"):
@@ -432,7 +558,6 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
             r_n1 = mod.rodar_ciclo()
             n_ac = len(r_n1.get("acoes") or [])
             acao_n1 = f"{meta_g['nome']} rodou autocura N1 ({n_ac} ação(ões))"
-            # Reavalia SLO específico após autocura N1
             slos_pos = r_n1.get("slos")
             if slos_pos is None and hasattr(mod, "slos_agente"):
                 slos_pos = (mod.slos_agente() or {}).get("slos") or []
@@ -454,25 +579,41 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str) -> dict[str, Any]:
             "status": "resolvido_n1",
         }
 
-    # N1 não conseguiu resolver sozinho -> o próprio Guardião N1 cobra seu Parceiro N2!
+    # Degrau 2: N1 cria Card SDD e manda para a Esteira SDLC antes de acionar N2!
+    est_cod, ck, est_msg = _tentar_card_esteira(kpi, alvo, "gateway", acao_n1, jira=jira)
+    if est_cod in ("criou_card", "aguardando_esteira"):
+        audit.record("olimpo", "cobranca_socrates_esteira", target=alvo, kind=ck, status="ok")
+        return {
+            "resposta_olimpo": resp_ol,
+            "acao_n1": f"{acao_n1} → {est_msg}",
+            "cobranca_n2": f"⏳ Aguardando Esteira SDLC ({ck}) — só escala a {meta_g['n2_icone']} {meta_g['n2_nome']} se falhar",
+            "delegacao_id": None,
+            "card_key": ck,
+            "status": "em_esteira",
+        }
+
+    # Degrau 3: Esteira falhou / reincidiu / indisponível -> agora SIM o N1 cobra seu Parceiro N2!
     d = atlas.criar_delegacao(
         alvo=f"{alvo}:socrates:{kpi.get('kpi_id')}",
         titulo=f"[Cobrança Socrática · {meta_g['nome']}] {kpi_nome} em {valor} (meta {meta})",
         acao_pedida=(
-            f"Cadeia Sócrates → Olimpo → {meta_g['nome']}: o KPI '{kpi_nome}' continuou em {valor} (meta {meta}) "
-            f"mesmo após cobrança de autocura N1 ({acao_n1}). {meta_g['nome']} cobra {meta_g['n2_icone']} {meta_g['n2_nome']} (N2) para corrigir a causa raiz."
+            f"Cadeia Sócrates → Olimpo → {meta_g['nome']}: (1) Autocura N1: {acao_n1}. "
+            f"(2) Esteira SDLC: {est_msg}. O KPI '{kpi_nome}' continuou em {valor} (meta {meta}). "
+            f"{meta_g['nome']} agora cobra {meta_g['n2_icone']} {meta_g['n2_nome']} (N2) para corrigir a causa raiz."
         ),
         contexto=pergunta[:800],
         prioridade="alta" if kpi.get("veredito_obj") == "RUIM" else "media",
+        arquivos_sugeridos=_ARQUIVO_GUARDIAO.get(alvo, "gateway/main.py"),
         origem=alvo if alvo in panteao.PANTEAO else "olimpo",
     )
     did = d["delegacao_id"]
-    cobr_n2 = f"{meta_g['icone']} {meta_g['nome']} cobrou {meta_g['n2_icone']} {meta_g['n2_nome']} (N2 · {did})" + (" [reforço]" if d.get("duplicada") else "")
+    cobr_n2 = f"{meta_g['icone']} {meta_g['nome']} cobrou {meta_g['n2_icone']} {meta_g['n2_nome']} (N2 · {did})" + (f" após {ck}" if ck else "") + (" [reforço]" if d.get("duplicada") else "")
     audit.record("olimpo", "cobranca_socrates_n2", target=alvo, kind=did, status="ok")
     return {
         "resposta_olimpo": resp_ol,
-        "acao_n1": acao_n1,
+        "acao_n1": f"{acao_n1} · {est_msg}",
         "cobranca_n2": cobr_n2,
         "delegacao_id": did,
+        "card_key": ck,
         "status": "cobrado_n2",
     }

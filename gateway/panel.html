@@ -590,8 +590,8 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
  </div>
  <div class="card">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">🗣️ Questionários do Sócrates → 👑 Olimpo Delegando ao N1 → N2 <span class="chip">Ciclo #${st.socrates_ciclos??0}</span> <span class="chip">${(st.interrogatorios_socrates||[]).length} recentes</span></h3>
-   <div class="muted small">Cada KPI fora da meta vira questionamento de Sócrates ao Olimpo; o Olimpo delega imediatamente ao Guardião N1 / Semideus, que tenta resolver ou cobra seu Parceiro N2.</div></div>
+   <div><h3 style="margin:0">🗣️ Questionários do Sócrates → 👑 Olimpo → N1 → Esteira → N2 <span class="chip">Ciclo #${st.socrates_ciclos??0}</span> <span class="chip">${(st.interrogatorios_socrates||[]).length} recentes</span></h3>
+   <div class="muted small">Regra de ouro: <b>1. N1 tenta autocura</b> → <b>2. Cria Card SDD e manda para a Esteira SDLC</b> → <b>3. Só se a Esteira falhar/reincidir, delega ao N2</b>.</div></div>
    <div class="row" style="margin-top:0">
     <button class="primary small" onclick="act('Sócrates questionar Olimpo agora',()=>post('/v1/admin/socrates/interrogar'))">🗣️ Interrogar agora</button>
     <button class="small" onclick="go('socrates')">🗣️ Abrir Sócrates</button>
@@ -599,7 +599,7 @@ async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};cons
    </div>
   </div>
   <div class="tbl" style="max-height:44vh;margin-top:8px"><table><tr><th>Quando</th><th>Veredito</th><th>KPI</th><th>🗣️ Sócrates questionou</th><th>👑 Olimpo delegou ao N1</th><th>⚖️ N1 cobrou N2</th><th>Status</th></tr>
-   ${(st.interrogatorios_socrates||[]).map(x=>{const cv=x.veredito==="BOM"?"var(--ok)":x.veredito==="ATENCAO"?"var(--warn)":"var(--bad)";return `<tr><td class="small">há ${ago(x.criado_em)}</td><td><span class="chip" style="color:${cv};font-weight:700">${esc(x.veredito)}</span></td><td class="small"><b>${esc(x.kpi_nome)}</b><div class="muted">${esc(x.valor_atual)} (meta ${esc(x.meta)})</div></td><td class="small">${esc(x.pergunta_socrates)}</td><td class="small"><div>${esc(x.resposta_olimpo||"-")}</div><div class="muted">${esc(x.acao_n1||"")}</div></td><td class="small">${esc(x.cobranca_n2||"-")}</td><td><span class="chip" style="color:${x.status==="resolvido_n1"?"var(--ok)":"var(--accent)"}">${esc(x.status)}</span></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhum questionário ainda — clique em “🗣️ Interrogar agora”.</td></tr>'}
+   ${(st.interrogatorios_socrates||[]).map(x=>{const cv=x.veredito==="BOM"?"var(--ok)":x.veredito==="ATENCAO"?"var(--warn)":"var(--bad)";const cst=x.status==="resolvido_n1"?"var(--ok)":x.status==="em_esteira"?"var(--warn)":"var(--accent)";return `<tr><td class="small">há ${ago(x.criado_em)}</td><td><span class="chip" style="color:${cv};font-weight:700">${esc(x.veredito)}</span></td><td class="small"><b>${esc(x.kpi_nome)}</b><div class="muted">${esc(x.valor_atual)} (meta ${esc(x.meta)})</div></td><td class="small">${esc(x.pergunta_socrates)}</td><td class="small"><div>${esc(x.resposta_olimpo||"-")}</div><div class="muted">${esc(x.acao_n1||"")}</div></td><td class="small">${esc(x.cobranca_n2||"-")}</td><td><span class="chip" style="color:${cst}">${esc(x.status)}</span></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhum questionário ainda — clique em “🗣️ Interrogar agora”.</td></tr>'}
   </table></div>
  </div>`;
  const box=document.getElementById("olimpoChat");if(box)box.scrollTop=box.scrollHeight},
@@ -917,7 +917,7 @@ async function renderGuardiao(v,id){
    </div>
    <div style="margin-top:10px"><div class="muted small" style="margin-bottom:4px"><b>⚡ Últimos Interrogatórios em Cascata (${ints.length}):</b></div>
     <div class="tbl" style="max-height:40vh"><table><tr><th>Quando</th><th>Veredito</th><th>KPI</th><th>🗣️ Pergunta ao Olimpo</th><th>👑 Olimpo → N1</th><th>⚖️ N1 → N2</th><th>Status</th></tr>
-    ${ints.map(x=>`<tr><td class="small">há ${ago(x.criado_em)}</td><td><span class="chip" style="color:${corV(x.veredito)};font-weight:700">${esc(x.veredito)}</span></td><td class="small"><b>${esc(x.kpi_nome)}</b><div class="muted">${esc(x.valor_atual)} (meta ${esc(x.meta)})</div></td><td class="small">${esc(x.pergunta_socrates)}</td><td class="small">${esc(x.acao_n1||x.resposta_olimpo||"-")}</td><td class="small">${esc(x.cobranca_n2||"-")}</td><td><span class="chip" style="color:${x.status==="resolvido_n1"?"var(--ok)":"var(--accent)"}">${esc(x.status)}</span></td></tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhum interrogatório registrado ainda — clique em “🗣️ Interrogar agora”.</td></tr>'}
+    ${ints.map(x=>{const cst=x.status==="resolvido_n1"?"var(--ok)":x.status==="em_esteira"?"var(--warn)":"var(--accent)";return `<tr><td class="small">há ${ago(x.criado_em)}</td><td><span class="chip" style="color:${corV(x.veredito)};font-weight:700">${esc(x.veredito)}</span></td><td class="small"><b>${esc(x.kpi_nome)}</b><div class="muted">${esc(x.valor_atual)} (meta ${esc(x.meta)})</div></td><td class="small">${esc(x.pergunta_socrates)}</td><td class="small">${esc(x.acao_n1||x.resposta_olimpo||"-")}</td><td class="small">${esc(x.cobranca_n2||"-")}</td><td><span class="chip" style="color:${cst}">${esc(x.status)}</span></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhum interrogatório registrado ainda — clique em “🗣️ Interrogar agora”.</td></tr>'}
     </table></div>
    </div>
    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">📊 Ver todos os KPIs fora da meta agora (${fora.length} de ${sk.total_kpis??0})</summary>
