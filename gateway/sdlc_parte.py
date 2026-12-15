@@ -123,17 +123,36 @@ def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
         return f"auditoria falhou: {e}"
 
 
-def registrar(n, r, segundos, texto=""):
-    import hashlib
+def _guardar_item(item):
     from . import db
+    db.kv_set("sdlc_partes", ((db.kv_get("sdlc_partes") or []) + [item])[-500:])
+    return item
+
+
+def registrar(n, r, segundos, texto="", alvo=""):
+    import hashlib
     item = {"parte": n, "ok": bool(r.get("ok")), "modelo": r.get("modelo", ""), "volta": r.get("volta", 0),
             "spec": hashlib.sha1(texto.encode()).hexdigest()[:12] if texto else "",
             "copiado": sdlc_selo.copiado(texto),
             "segundos": round(segundos), "quando": time.time(),
             "estilo": sdlc_perfil.estilo(texto),
             "auditoria": (r.get("auditoria") or "")[:300], "erro": (r.get("erro") or "")[-300:]}
-    db.kv_set("sdlc_partes", ((db.kv_get("sdlc_partes") or []) + [item])[-200:])
-    return item
+    if alvo:
+        item["alvo"] = alvo
+    return _guardar_item(item)
+
+
+def registrar_tentativa(alvo, modelo, nivel, volta, ok, segundos, spec_txt="", erro=""):
+    """Cada tentativa do worker vira uma linha em sdlc_partes: o painel mede o trabalho real do card, não só o
+    fluxo de partes de spec. O `spec` é o hash do texto da spec do card, então a falha só vira 'do Claude' quando
+    a spec mudou de verdade antes de a mesma parte passar."""
+    import hashlib
+    item = {"parte": 1, "alvo": alvo or "", "ok": bool(ok), "modelo": modelo, "nivel": nivel, "volta": volta,
+            "spec": hashlib.sha1(spec_txt.encode()).hexdigest()[:12] if spec_txt else "",
+            "copiado": sdlc_selo.copiado(spec_txt), "segundos": round(segundos), "quando": time.time(),
+            "estilo": sdlc_perfil.estilo(spec_txt) if spec_txt else "card",
+            "auditoria": "", "erro": (erro or "")[-300:]}
+    return _guardar_item(item)
 
 
 def principal(argv, rodar=rodar):

@@ -31,8 +31,8 @@ def tarefas(spec_md):
 
 
 def descricao(t, spec_path):
-    return "\n".join([f"**Spec:** card", f"**Aceite:** {t['aceite']}", f"**Arquivos:** {t['arquivos']}",
-                      f"**Nível:** {t['nivel']}", f"**Pedido:** {t['titulo']}", "", t["corpo"], "",
+    return "\n".join([f"**Spec:** card", f"**ACEITE:** {t['aceite']}", f"**ARQUIVOS:** {t['arquivos']}",
+                      f"**NÍVEL:** {t['nivel']}", f"**PEDIDO:** {t['titulo']}", "", t["corpo"], "",
                       f"Spec completa: {spec_path}"])
 
 

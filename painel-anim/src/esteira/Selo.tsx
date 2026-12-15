@@ -1,3 +1,5 @@
+import React from "react";
+
 export const Selo: React.FC<{ x: number; y: number; texto: string; cor: string; t: number }> = ({ x, y, texto, cor, t }) => {
   if (t < 0) {
     return null;

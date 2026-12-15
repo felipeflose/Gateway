@@ -26,3 +26,4 @@ Responda SOMENTE JSON válido em PT-BR, sem ` ``` ` e sem texto fora do JSON.
 
 ## Lições Aprendidas (Calibração do Prometeu)
 - Delegação N2 atingiu 100.0% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20801]
+- Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]

@@ -54,3 +54,14 @@ def test_reprovacao_sem_justificativa_vira_aprovado(tmp_path, monkeypatch):
     respostas = iter([_bloco("a.py", "X = 3\n"), "REPROVADO: não gostei"])
     res = sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
     assert res["status"] == "aprovado" and res["motivo"].startswith("tech lead comentou sem ajustar")
+
+
+def test_executar_registra_cada_tentativa_do_card(tmp_path, monkeypatch):
+    from gateway import db
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    r = _repo(tmp_path)
+    respostas = iter([_bloco("a.py", "X = 2\n"), _bloco("a.py", "X = 3\n"), "APROVADO"])
+    sdlc_laco.executar(CARD, r, perguntar=lambda m, p, **k: next(respostas))
+    ps = db.kv_get("sdlc_partes")
+    assert [p["ok"] for p in ps] == [False, True] and all(p["alvo"] == "KAN-9" for p in ps)
+    assert len({p["spec"] for p in ps}) == 1 and ps[0]["erro"]

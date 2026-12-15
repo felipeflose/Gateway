@@ -6,7 +6,7 @@ from . import sdlc_tolerante, sdlc_trecho, sdlc_marcas, sdlc_fechar, sdlc_skill,
 from . import db
 
 NIVEIS = {
-    "junior": ["qwen2.5-coder:1.5b", "qwen2.5-coder:3b"],
+    "junior": ["qwen2.5-coder:3b"],
     "pleno": ["qwen2.5-coder:7b"],
     "senior": ["qwen2.5-coder:14b", "phi4:14b"],
 }
@@ -211,9 +211,17 @@ def executar(card, pasta_app, perguntar):
                 volta += 1
                 
                 prompt = _prompt_coder(spec, base, erro, n)
+                inicio_tentativa = time.time()
                 ok, resposta, erro_tentativa, novo_erro = _tentar_modelo(
                     coder, prompt, temp, perguntar, w, card, base, log, volta, pasta_app=pasta_app
                 )
+                try:
+                    from . import sdlc_parte
+                    sdlc_parte.registrar_tentativa(card.get("key", ""), coder, n, volta, ok,
+                                                   time.time() - inicio_tentativa, spec,
+                                                   "" if ok else (novo_erro or erro_tentativa or ""))
+                except Exception:
+                    pass  # métrica não pode derrubar a esteira
                 
                 if ok:
                     # Teste passou! Vai para revisão

@@ -1,0 +1,75 @@
+# Gateway — regras para quem mexe no código
+
+O Gateway é o hub do Mac do Felipe: fila de IA (Ollama), WhatsApp, catálogo (OpenMetadata), Jira, processos,
+memória e disco. Todas as apps dependem dele. Arquitetura e decisões: `GATEWAY.md`.
+
+## Como trabalhar (KAN-213/215: princípios do AGENTS.md do Karpathy)
+
+1. **Pense antes.** Leia o código que já existe e procure antes de criar: adotar, estender ou só então construir.
+2. **Simples.** A menor mudança que resolve. Nada de camada nova "para o futuro".
+3. **Mudança cirúrgica.** Toque só no que o pedido precisa. Não reformate nem renomeie o que está em volta.
+4. **Critério verificável.** Diga como saber que deu certo, escreva o teste que falha sem a mudança e rode.
+
+## Código nasce na esteira SDLC (Felipe, 10/12/2026: "manda todo mundo usar a esteira")
+
+Em qualquer projeto ligado ao Gateway (Gateway, Falador, Investigador, obsidian-graph e os que nascerem), o Codex não
+escreve código de produção. Código novo nasce dos modelos locais, pela esteira:
+
+1. O Codex escreve a spec e os testes com a skill `spec-sdlc` (molde único do card). O que dá para testar do
+   NÃO FAÇA vai no Aceite: o teste é o portão, o tech lead (modelo) não pega tudo.
+2. Card no Jira, filho do épico da app, com as labels `sdlc`, `<app>` e `pronto-para-ia`. O worker do Gateway pega,
+   os modelos locais escrevem pela fila, rodam os testes, o tech lead revisa e o Felipe aplica na aba Esteira SDLC.
+3. Falhou: o defeito é da spec. Conserte a spec ou o teste e mande de novo; não escreva o código à mão.
+4. A app precisa do campo `sdlc` no manifesto (`"sdlc": {"pasta": "~/App", "testes": "<comando da suíte>"}`).
+
+## Leis do Gateway (não negociar)
+
+- **A fila nunca para** (Felipe, 02/12/2026): ela tem que estar sempre disponível para pegar o modelo e entregar a
+  quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
+  segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.
+- **Tudo que mexe com modelo passa pela fila**: gerar, baixar, apagar, ejetar. Nada de `ollama` ou `:11434` direto
+  fora de `gateway/ai_queue.py`. Sem fallback "direto" quando a fila falha: falhou, tenta depois.
+- **Nunca mostrar token** (ADMIN_TOKEN, INTERNAL_TOKEN, token de app). Ler com `config.env(...)` dentro do script e
+  nunca imprimir. Token de app fica só como hash. Nada de e-mail ou dado pessoal em pedido para fora.
+- **Apagar com cuidado**: comparar `realpath` antes de apagar, não seguir link para o Drive. Confirmar com o Felipe
+  antes de apagar dado. **Modelo é exceção** (Felipe, 02/12/2026: "espaço em disco SEMPRE… vamos sempre deletar e
+  fazer o download"): a faxina do disco pode apagar qualquer modelo, até com pin ou de manifesto, e o Gateway baixa de
+  novo sob demanda. Nunca apaga: o carregado, o com tarefa na fila, o core, nem o usado nas últimas 2 h.
+- **Nenhum modelo fica na memória depois de usado** (Felipe, 03/12/2026), nem o de embedding: a fila ejeta ao fim
+  da tarefa (só mantém se a próxima tarefa é do mesmo modelo) e o Gateway ejeta tudo ao ligar.
+- **Tudo escuta só em 127.0.0.1.** Escrita no catálogo só no prefixo da app. Toda ação vai para a auditoria.
+- **Grupo admin do WhatsApp só para problema que pede ação** (nunca confirmação do que o Felipe fez).
+- **Proteger o Mac**: respeitar o guardião de memória, as reservas (`/v1/mem/lease`) e o faxineiro do SSD.
+
+## Banco
+
+- Tudo que o Gateway guarda fica no **PostgreSQL**, banco `gateway_db` (`localhost:5432`, `GATEWAY_DB_URL` no `.env`).
+  Consultar: `psql -d gateway_db`. Escrever sempre por `gateway/db.py` (`db.execute/query/one/kv_get/kv_set`).
+- Tabela nova: acrescente em `SCHEMA` de `gateway/db.py` (cria nos dois bancos) e, se usar `INSERT OR REPLACE`,
+  a chave em `PKS`. Nada de arquivo JSON de estado.
+- **Toda tabela tem chave primária e se liga às outras** (Felipe, 02/12/2026): coluna que cita app, modelo, tarefa ou
+  sessão ganha FOREIGN KEY na lista `FKS` de `gateway/db.py` (o banco novo nasce com ela; o PostgreSQL que já existe
+  ganha na migração ao ligar). Grave o pai antes do filho: app pelo registro, modelo por `db.garantir_modelo()`.
+  App não se apaga: vira `removida` (o histórico continua ligado). `gateway` e `admin` são linhas `sistema` em `apps`.
+- **Mudança de esquema em banco que já existe passa pelo agente de banco** (`gateway/dba.py`): ensaie na cópia
+  (`scripts/gw db-ensaio <banco> <arquivo.sql>`), aplique, rode `scripts/gw db-auditar <banco>` e `db-diagrama`.
+- Rode os testes também contra o PostgreSQL:
+  `GATEWAY_TEST_PG_URL=postgresql://felipeflose@localhost:5432/gateway_test .venv/bin/python -m pytest -q tests`.
+
+## Reiniciar
+
+- **Melhoria testada (suíte inteira passando): reinicie na hora**, mesmo com tarefa rodando (Felipe, 02/12/2026: "toda
+  vez que é uma melhoria, você pode matar o processo... nada é mais importante do que a saúde da fila").
+  Reiniciar: `launchctl kickstart -k gui/$UID/com.flose.gateway`.
+- Fora isso, espere ocioso: `GET /v1/admin/ocioso` (admin) tem que dar `{"ocioso": true}` (`scripts/reiniciar_ocioso.py`).
+- Depois de mudar proteção, reinicie e confira na hora (`/health` e a rota que mudou).
+
+## Testes
+
+`.venv/bin/python -m pytest -q tests` — tem que passar inteiro antes de reiniciar. Os testes usam banco temporário e
+Ollama falso; nunca apontar para o Ollama ou o Jira de verdade.
+
+## Outras sessões
+
+Arquivo com mudança não commitada pode ser de outra sessão do Codex. Antes de editar, veja `git status` e, se
+não for seu, combine antes. Registre o trabalho no Jira (épico KAN-1 do Gateway).

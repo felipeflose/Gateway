@@ -16,4 +16,5 @@ Só marque `precisa_n2=true` quando um card SDD cirúrgico na esteira local ou a
 - Seja direto, curto e cite apenas fatos presentes nos dados recebidos.
 
 ## Lições Aprendidas (Calibração do Prometeu)
-- (Nenhuma lição extra registrada ainda — o Prometeu atualiza esta seção conforme o desempenho real.)
+- Delegação N2 atingiu 34.1% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20801]
+- Delegação N2 atingiu 19.8% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]

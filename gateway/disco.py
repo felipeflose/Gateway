@@ -673,6 +673,10 @@ def apagar_modelos_ociosos(q) -> list[str]:
             continue   # reservado por app num laço de trabalho (até 15 min): fica
         if nome.split(":latest")[0] in prod and float(m.get("size_gb") or 0) > PEQUENO_GB:
             continue   # 08/12/2026: grande de app fica (baixar de novo é caro); só a emergência tira
+        # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"
+        prot, _why_prot = q.is_protected(nome)
+        if prot:
+            continue
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             apagados.append(nome)

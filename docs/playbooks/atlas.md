@@ -17,4 +17,5 @@ NÃO delegue para Têmis (N2) erros transitórios de fila, worktree órfão ou f
 - Seja direto, curto e cite apenas fatos presentes nos dados recebidos.
 
 ## Lições Aprendidas (Calibração do Prometeu)
-- (Nenhuma lição extra registrada ainda — o Prometeu atualiza esta seção conforme o desempenho real.)
+- Delegação N2 atingiu 100.0% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20801]
+- Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]

@@ -4,17 +4,15 @@ import time
 import threading
 from pathlib import Path
 
-try:  # opcional: sem watchdog o Gateway sobe e o polling da esteira continua
-    from watchdog.observers import Observer
-    from watchdog.events import FileSystemEventHandler
-    WATCHDOG_OK = True
-except ImportError:  # pragma: no cover - depende do ambiente
-    Observer = None
+print("[sdlc_watch] MÓDULO CARREGADO v2.1 - WATCHDOG DESABILITADO", flush=True)
 
-    class FileSystemEventHandler:  # type: ignore[no-redef]
-        pass
+# FORÇA DESABILITAR WATCHDOG
+Observer = None
 
-    WATCHDOG_OK = False
+class FileSystemEventHandler:  # type: ignore[no-redef]
+    pass
+
+WATCHDOG_OK = False
 
 from . import db, registry, audit
 from .sdlc_caixa import passar as caixa_passar
@@ -45,6 +43,8 @@ class SpecHandler(FileSystemEventHandler):
             return
         self._ultimo[caminho] = agora
         
+        print(f"[sdlc_watch] on_modified: {caminho}", flush=True)
+        
         # Valida e ensaia antes de criar cards
         try:
             pasta_app = Path(os.path.expanduser(self.caixa_path.parent.parent.parent))  # ~/App
@@ -52,12 +52,15 @@ class SpecHandler(FileSystemEventHandler):
             if not resultado["ok"]:
                 audit.record("sdlc", "spec_rejeitada", app=self.app_name, target=caminho.name,
                            error=f"{resultado['fase']}: {resultado.get('erro', resultado)}")
+                print(f"[sdlc_watch] spec rejeitada: {caminho}", flush=True)
                 return
         except Exception as e:
             audit.record("sdlc", "validacao_erro", app=self.app_name, target=caminho.name, error=str(e))
+            print(f"[sdlc_watch] erro validação: {caminho} - {e}", flush=True)
             return
         
         # Spec válida: dispara callback (cria cards e processa)
+        print(f"[sdlc_watch] spec válida, chamando callback: {caminho}", flush=True)
         self.callback(self.app_name, str(caminho), self.jira)
 
 
@@ -68,13 +71,25 @@ def iniciar_watcher(app_name: str, caixa_path: Path):
     jira = _jira()
     
     def callback(app, spec_path, jira):
-        # Passa pela caixa (cria cards)
+        # Passa pela caixa (cria cards) - SEM processar rodada se Jira limit
         from .sdlc_quebrar import criar_cards
         from .sdlc_parte import pedir
         criar = lambda a, e, c: criar_cards(a, e, c, jira, pedir)
-        caixa_passar(jira, apps=[registry.get(app)], criar=criar)
-        # Processa rodada imediatamente
-        _rodada(jira)
+        try:
+            print(f"[sdlc_watch] callback chamado para {app}/{spec_path}", flush=True)
+            caixa_passar(jira, apps=[registry.get(app)], criar=criar)
+            print(f"[sdlc_watch] caixa_passar OK para {app}/{spec_path}", flush=True)
+            # NÃO processa rodada aqui - deixa o worker polling fazer isso
+            # _rodada(jira)  # removido para evitar rate limit
+        except Exception as e:
+            erro = str(e)
+            print(f"[sdlc_watch] ERRO no callback: {erro}", flush=True)
+            if "weekly limit" in erro.lower() or "rate limit" in erro.lower():
+                audit.record("sdlc", "jira_limite", app=app, target=spec_path, error=erro)
+                # Reagenda para tentar mais tarde (5 min)
+                threading.Timer(300, lambda: callback(app, spec_path, jira)).start()
+            else:
+                audit.record("sdlc", "callback_erro", app=app, target=spec_path, error=erro)
     
     handler = SpecHandler(app_name, caixa_path, jira, callback)
     observer = Observer()
@@ -108,11 +123,17 @@ _workers = []
 def start_event_worker():
     """Inicia worker event-driven (watchers + processamento imediato)."""
     global _workers
-    if os.environ.get("GATEWAY_SDLC_EVENT", "1") == "0":
+    event_val = os.environ.get("GATEWAY_SDLC_EVENT", "1")
+    print(f"[sdlc_watch] start_event_worker CALLED: GATEWAY_SDLC_EVENT={event_val}", flush=True)
+    import traceback
+    traceback.print_stack()
+    if event_val == "0":
+        print("[sdlc_watch] Event-driven DESABILITADO", flush=True)
         return []
     if _workers:
         return _workers
     
+    print("[sdlc_watch] Iniciando watchers...", flush=True)
     observers = iniciar_todos_watchers()
     _workers = observers
     
@@ -123,7 +144,10 @@ def start_event_worker():
             # Verifica se observers estão vivos
             for obs in observers:
                 if not obs.is_alive():
-                    audit.record("sdlc", "watcher_morto", status="erro")
+                    try:
+                        audit.record("sdlc", "watcher_morto", status="erro")
+                    except Exception:
+                        pass  # ignora erros de DB
     
     t = threading.Thread(target=keep_alive, name="sdlc-watch-keepalive", daemon=True)
     t.start()

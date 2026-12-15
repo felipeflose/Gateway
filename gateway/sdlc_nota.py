@@ -13,6 +13,8 @@ def nota(partes, agora=None):
         return {
             "valor": None,
             "pior": None,
+            "amostra": 0,
+            "confianca": "sem dados",
             "itens": [
                 {"nome": "primeira_volta", "valor": None, "meta": ">= 80%", "nota": None, "ok": False},
                 {"nome": "falhas_claude", "valor": None, "meta": "0", "nota": None, "ok": False},
@@ -29,7 +31,7 @@ def nota(partes, agora=None):
     
     itens = [
         {"nome": "primeira_volta", "valor": primeira_volta, "meta": ">= 80%", "nota": primeira_volta / 10 if primeira_volta is not None else None, "ok": primeira_volta >= 80 if primeira_volta is not None else False},
-        {"nome": "falhas_claude", "valor": falhas_claude, "meta": "0", "nota": max(0, 10 - 2 * falhas_claude) if falhas_claude is not None else None, "ok": falhas_claude == 0 if falhas_claude is not None else False},
+        {"nome": "falhas_claude", "valor": falhas_claude, "por_100": pct(falhas_claude, len(recentes)), "meta": "0", "nota": max(0, 10 - 2 * falhas_claude) if falhas_claude is not None else None, "ok": falhas_claude == 0 if falhas_claude is not None else False},
         {"nome": "tempo_em_falha", "valor": tempo_em_falha, "meta": "<= 20%", "nota": round(10 - tempo_em_falha / 10, 1) if tempo_em_falha is not None else None, "ok": tempo_em_falha <= 20 if tempo_em_falha is not None else False},
         {"nome": "codigo_do_modelo", "valor": codigo_do_modelo, "meta": "100%", "nota": codigo_do_modelo / 10 if codigo_do_modelo is not None else None, "ok": codigo_do_modelo == 100 if codigo_do_modelo is not None else False},
     ]
@@ -43,6 +45,8 @@ def nota(partes, agora=None):
     return {
         "valor": valor,
         "pior": pior,
+        "amostra": len(recentes),
+        "confianca": "alta" if len(recentes) >= 50 else "média" if len(recentes) >= 15 else "baixa",
         "itens": itens
     }
 

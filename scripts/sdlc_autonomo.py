@@ -75,49 +75,38 @@ def criar_caixas_specs():
         print(f"📁 Caixa de specs criada: {caixa}")
 
 
-def iniciar_dashboard(porta=8080):
-    """Inicia servidor HTTP simples para dashboard/métricas."""
-    from http.server import HTTPServer, BaseHTTPRequestHandler
-    from gateway.sdlc_metricas import html_dashboard, exportar_prometheus, coletar_metricas
-    import json
+def iniciar_dashboard(porta=8081):
+    """Inicia dashboard aiohttp com WebSocket tempo real + animação pipeline."""
+    import asyncio
+    from gateway.sdlc_dashboard import start_dashboard
     
-    class DashboardHandler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path == "/":
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(html_dashboard().encode("utf-8"))
-            elif self.path == "/metrics":
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(exportar_prometheus().encode("utf-8"))
-            elif self.path == "/api/metricas":
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(json.dumps(coletar_metricas(), ensure_ascii=False).encode("utf-8"))
-            elif self.path == "/health":
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "ok", "timestamp": time.time()}).encode("utf-8"))
-            else:
-                self.send_response(404)
-                self.end_headers()
-        
-        def log_message(self, format, *args):
-            pass  # silencia logs de acesso
+    def run_dashboard():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            runner = loop.run_until_complete(start_dashboard(porta))
+            print(f"🌐 Dashboard Live iniciado na porta {porta}")
+            loop.run_forever()
+        except Exception as e:
+            print(f"❌ Dashboard erro: {e}")
+            import traceback
+            traceback.print_exc()
+        finally:
+            try:
+                loop.run_until_complete(runner.cleanup())
+            except Exception:
+                pass
+            loop.close()
     
-    server = HTTPServer(("0.0.0.0", porta), DashboardHandler)
-    thread = threading.Thread(target=server.serve_forever, name="sdlc-dashboard", daemon=True)
+    thread = threading.Thread(target=run_dashboard, name="sdlc-dashboard-live", daemon=True)
     thread.start()
-    print(f"📊 Dashboard rodando em http://localhost:{porta}")
-    print(f"   - HTML: http://localhost:{porta}/")
-    print(f"   - Prometheus: http://localhost:{porta}/metrics")
+    # Aguarda um pouco para o servidor subir
+    time.sleep(2)
+    print(f"🌐 Dashboard Live: http://localhost:{porta}")
+    print(f"   - Pipeline animado + WebSocket tempo real")
+    print(f"   - WebSocket: ws://localhost:{porta}/ws")
     print(f"   - API JSON: http://localhost:{porta}/api/metricas")
-    return server
+    return thread
 
 
 def main():
@@ -129,8 +118,8 @@ def main():
     parser.add_argument("--health-only", action="store_true", help="Só roda health check e sai")
     args = parser.parse_args()
     
-    if args.no_event:
-        os.environ["GATEWAY_SDLC_EVENT"] = "0"
+    # Desabilita event-driven por enquanto (Jira rate limit)
+    os.environ["GATEWAY_SDLC_EVENT"] = "0"
     if args.no_poll:
         os.environ["GATEWAY_SDLC_POLL"] = "0"
     
@@ -154,12 +143,13 @@ def main():
         iniciar_dashboard(args.dashboard_port)
     
     # 5. Inicia workers
-    from gateway.sdlc_agente import start_worker
-    workers = start_worker()
+    from gateway.sdlc_agente import start_worker, start_event_worker
+    worker_poll = start_worker()
+    worker_event = start_event_worker()
     print("\n⚙️  Workers iniciados:")
-    if workers.get("event"):
+    if worker_event:
         print("   📡 Event-driven: ATIVO (watchers nas caixas de specs)")
-    if workers.get("poll"):
+    if worker_poll:
         print("   🔄 Polling: ATIVO (fallback a cada 5 min)")
     
     print("\n✅ Pipeline SDLC 100% autônomo rodando!")
