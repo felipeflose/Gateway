@@ -51,10 +51,10 @@ def avaliar_hestia(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, 
     vol = ctx["vol_mod"]
     src = ca["mod_src"]
     try:
-        st_he = hestia.estado_completo() or {}
+        st_he = hestia.slos_agente(ssd) or {}
         slos = st_he.get("slos") or []
     except Exception:
-        st_he, slos = {}, []
+        slos = []
     ca["slos_lista"] = slos
 
     ssd_livre = float(ssd.get("ssd_livre_gb") or 0.0)

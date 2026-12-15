@@ -524,10 +524,16 @@ def avaliar_arquimedes(ctx: dict[str, Any], *, persistir: bool = True) -> dict[s
     ar_s = ctx["arq_s"]
     n2 = ctx["n2_st"]
     try:
-        st_aq = arquimedes.estado_completo() or {}
+        mapa_leve = {
+            "score_arquitetura_pct": float(ar_s.get("score_global_pct") or 0.0),
+            "criticos": sum(1 for p in (ar_s.get("pilares") or []) if isinstance(p, dict) and str(p.get("status")) == "critico"),
+            "pilares": ar_s.get("pilares") or [],
+            "n2_offline": n2,
+        }
+        st_aq = arquimedes.slos_agente(mapa_leve) or {}
         slos = st_aq.get("slos") or []
     except Exception:
-        st_aq, slos = {}, []
+        slos = []
     ca["slos_lista"] = slos
 
     score_g = float(ar_s.get("score_global_pct") or 0.0)
@@ -704,7 +710,7 @@ def avaliar_socrates(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
     int_24 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (c24,)) or {}).get("n") or 0)
     int_resp = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(resposta_olimpo,'')!=''") or {}).get("n") or 0)
     int_n1 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom')") or {}).get("n") or 0)
-    int_n2 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(delegacao_id,0)>0 OR status='delegado_n2'") or {}).get("n") or 0)
+    int_n2 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(delegacao_id,'')!='' OR status='delegado_n2'") or {}).get("n") or 0)
     alvos_dist = int((db.one("SELECT COUNT(DISTINCT alvo_agente) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
     kpis_dist = int((db.one("SELECT COUNT(DISTINCT kpi_id) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
     mods_soc = int((db.one("SELECT COUNT(DISTINCT modelo) AS n FROM socrates_interrogatorios WHERE COALESCE(modelo,'')!=''") or {}).get("n") or 0)

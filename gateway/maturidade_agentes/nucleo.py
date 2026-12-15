@@ -268,7 +268,7 @@ def avaliar_cerbero(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str,
     destr_m = sum(1 for r in ca_rows if "presa" in str(r.get("tipo") or "").lower() or "travad" in str(r.get("tipo") or "").lower())
     src = ca["mod_src"]
     try:
-        st_cerb = cerbero.estado_completo() or {}
+        st_cerb = cerbero.metricas_fila_ia() or {}
         slos_c = st_cerb.get("slos") or []
     except Exception:
         slos_c = []
@@ -429,7 +429,7 @@ def avaliar_odisseu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str,
     src = ca["mod_src"]
     sdlc_ag_src = (pasta / "gateway" / "sdlc_agente.py").read_text(errors="ignore") if (pasta / "gateway" / "sdlc_agente.py").is_file() else ""
     try:
-        st_od = odisseu.estado_completo() or {}
+        st_od = odisseu.slos_agente(odisseu.metricas_controle()) or {}
         slos_o = st_od.get("slos") or []
     except Exception:
         slos_o = []
@@ -619,7 +619,7 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
     except Exception:
         d7 = {}
     try:
-        st_at = atlas.estado_completo() or {}
+        st_at = atlas.slos_agente(atlas.metricas_eficiencia(), erros_aguardando=oc_ab) or {}
         slos_a = st_at.get("slos") or []
     except Exception:
         slos_a = []
