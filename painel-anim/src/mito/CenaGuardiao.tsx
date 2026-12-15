@@ -203,21 +203,49 @@ function cenario(id: string, f: number, g: Guardiao): React.ReactNode {
           {n2 ? <g transform={`translate(1120 ${PISO - 60})`}><polygon points="0,-60 26,-20 0,0 -26,-20" fill="#f0abfc" stroke={LINHA} strokeWidth={3} opacity={0.6 + 0.4 * Math.sin(f / 6)} /></g> : null}
         </g>
       );
-    case "arquimedes": // os pilares luminosos, um por meta, com a altura e a cor do estado real
+    case "arquimedes": { // ergue o templo grego: uma coluna por pilar real (pronta, em obra ou só a base), grua levando blocos
+      const pil = g.slos.length ? g.slos : Array.from({ length: 8 }, () => ({ nome: "", sev: "warn" as const }));
+      const TOPO = PISO - 190, xs = pil.map((_, k) => 620 + k * 76);
+      const altura = (s: typeof pil[number]) => (s.sev === "ok" ? 170 : s.sev === "warn" ? 100 : 30);
+      const obras = pil.map((s, k) => (s.sev === "ok" ? -1 : k)).filter((k) => k >= 0);
+      const ciclo = 150, alvo = obras.length ? obras[Math.floor(f / ciclo) % obras.length] : -1;
+      const p = (f % ciclo) / ciclo;                       // 0..1: sobe do chão, anda, desce na coluna
+      const bx = alvo < 0 ? 0 : p < 0.3 ? 560 : p < 0.7 ? 560 + ((p - 0.3) / 0.4) * (xs[alvo] - 560) : xs[alvo];
+      const by = alvo < 0 ? 0 : p < 0.3 ? PISO - 20 - (p / 0.3) * 200 : p < 0.7 ? PISO - 220 : PISO - 220 + ((p - 0.7) / 0.3) * (220 - altura(pil[alvo]) - 16);
+      const tudo = obras.length === 0;
       return (
         <g>
-          {(g.slos.length ? g.slos : Array.from({ length: 8 }, () => ({ nome: "", sev: "warn" as const }))).map((s, k) => {
-            const x = 640 + k * 72, h = s.sev === "ok" ? 200 : s.sev === "warn" ? 140 : 80;
+          {/* base do templo (estilóbato) */}
+          <rect x={590} y={PISO - 14} width={xs[xs.length - 1] - 560} height={14} fill="#efe6d6" stroke={LINHA} strokeWidth={3} />
+          {pil.map((s, k) => {
+            const h = altura(s), x = xs[k];
             return (
               <g key={k}>
-                <rect x={x - 16} y={PISO - h} width={32} height={h} fill={SEV[s.sev]} opacity={0.35 + 0.15 * Math.sin(f / 10 + k)} stroke={LINHA} strokeWidth={2.5} />
-                <text x={x} y={PISO - h - 8} textAnchor="middle" fontFamily={PX} fontSize={10} fill={LINHA}>{k + 1}</text>
+                <rect x={x - 15} y={PISO - 14 - h} width={30} height={h} fill="#f8f4ec" stroke={LINHA} strokeWidth={2.5} />
+                {[-6, 0, 6].map((d) => <line key={d} x1={x + d} y1={PISO - 10 - h} x2={x + d} y2={PISO - 18} stroke="#cbbfa9" strokeWidth={2} />)}
+                {s.sev === "ok" ? <rect x={x - 22} y={PISO - 26 - h} width={44} height={12} fill="#f8f4ec" stroke={LINHA} strokeWidth={2.5} /> : null}
+                {/* andaime nas colunas em obra */}
+                {s.sev !== "ok" ? <g stroke="#a16207" strokeWidth={3}>
+                  <line x1={x - 24} y1={PISO - 14} x2={x - 24} y2={TOPO + 10} /><line x1={x + 24} y1={PISO - 14} x2={x + 24} y2={TOPO + 10} />
+                  {[0, 1, 2].map((j) => <line key={j} x1={x - 24} y1={PISO - 50 - j * 45} x2={x + 24} y2={PISO - 50 - j * 45} />)}
+                </g> : null}
+                <circle cx={x} cy={PISO + 26} r={7} fill={SEV[s.sev]} stroke={LINHA} strokeWidth={2} />
               </g>
             );
           })}
-          <path d={`M640,${PISO - 230} ${Array.from({ length: 8 }, (_, k) => `L${640 + k * 72},${PISO - 230 + (k % 2) * 14}`).join(" ")}`} fill="none" stroke="#0ea5e9" strokeWidth={2} strokeDasharray="6 6" strokeDashoffset={-f} />
+          {/* frontão: inteiro quando todos os pilares estão prontos; senão, só o risco */}
+          <polygon points={`${xs[0] - 30},${TOPO - 4} ${(xs[0] + xs[xs.length - 1]) / 2},${TOPO - 54} ${xs[xs.length - 1] + 30},${TOPO - 4}`}
+            fill={tudo ? "#f8f4ec" : "none"} stroke={tudo ? LINHA : "#0ea5e9"} strokeWidth={tudo ? 3 : 2} strokeDasharray={tudo ? undefined : "8 6"} strokeDashoffset={-f} />
+          {/* grua de madeira: o braço leva um bloco de mármore até a coluna em obra */}
+          {alvo >= 0 ? <g>
+            <line x1={560} y1={PISO} x2={560} y2={PISO - 250} stroke="#8a5a10" strokeWidth={8} />
+            <line x1={540} y1={PISO - 250} x2={xs[xs.length - 1] + 20} y2={PISO - 250} stroke="#8a5a10" strokeWidth={6} />
+            <line x1={bx} y1={PISO - 250} x2={bx} y2={by} stroke={LINHA} strokeWidth={1.5} />
+            <rect x={bx - 14} y={by} width={28} height={16} fill="#efe6d6" stroke={LINHA} strokeWidth={2.5} />
+          </g> : <text x={(xs[0] + xs[xs.length - 1]) / 2} y={TOPO - 66} textAnchor="middle" fontFamily={PX} fontSize={12} fill={LINHA}>TEMPLO COMPLETO</text>}
         </g>
       );
+    }
     case "demeter": // o celeiro e os silos dos bancos ligados por raízes (as FKs)
       return (
         <g>
