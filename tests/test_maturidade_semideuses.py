@@ -117,7 +117,7 @@ def test_escala_maturidade_0_a_5(pct, esperado_int, esperado_nome):
         assert nv["falta_pct"] == 0.0
 
 
-def test_500_metricas_100_por_cent_exclusivas_nos_5_semideuses(tmp_path):
+def test_500_metricas_100_por_cent_exclusivas_nos_5_semideuses(tmp_path, monkeypatch):
     apps_esperadas = {
         "falador": ("FAL", "F"),
         "investigador": ("INV", "I"),
@@ -125,6 +125,7 @@ def test_500_metricas_100_por_cent_exclusivas_nos_5_semideuses(tmp_path):
         "pilulas": ("PIL", "P"),
         "gateway": ("GW", "G"),
     }
+    monkeypatch.setattr("gateway.panteao.ativo", lambda: True)
     snap_p = {"jobs": [{"label": f"com.flose.{a}", "pid": 1234} for a in apps_esperadas]}
     snap_d = {"backup": {"idade_h": 2.0}, "score_bancos_pct": 90.0, "bancos": []}
 

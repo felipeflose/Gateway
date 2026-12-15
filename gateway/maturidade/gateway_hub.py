@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .. import arquimedes, atlas, backup, db, hestia, macmem, panteao, prometeu, socrates
+from .. import arquimedes, arsenal, db, hestia, macmem, panteao, prometeu, socrates
 from .base import Coletor, fechar_resultado, porta_aberta
 
 DIMENSOES_GATEWAY: tuple[dict[str, str], ...] = (
@@ -43,7 +43,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # Snapshots internos rápidos do Gateway
     try:
-        mem = macmem.estado_mac()
+        mem = macmem.estado()
     except Exception:
         mem = {"livre_gb": 5.0, "swap_gb": 2.0}
     try:
@@ -55,15 +55,20 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     except Exception:
         ssd_s = {}
     try:
-        ars = prometeu.estado_arsenal() or {}
+        pr_saude = prometeu.coletar_saude() or {}
+        ars = arsenal.inventario_arsenal(
+            instalados=pr_saude.get("instalados"),
+            titular=pr_saude.get("modelo_titular"),
+            quarentena=pr_saude.get("em_quarentena"),
+        ) or {}
     except Exception:
         ars = {}
     try:
-        arq = arquimedes.coletar_saude() or {}
+        arq = db.kv_get("arquimedes_ultima_avaliacao") or arquimedes.mapa_arquitetura() or {}
     except Exception:
         arq = {}
     try:
-        n2_st = panteao.n2_offline_status() or {}
+        n2_st = arquimedes.status_n2_offline() or {}
     except Exception:
         n2_st = {}
 
@@ -193,9 +198,9 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     n_pa = int((db.one("SELECT COUNT(*) AS n FROM panteao_acoes") or {}).get("n") or 0)
     n_pa_ok = int((db.one("SELECT COUNT(*) AS n FROM panteao_acoes WHERE status IN ('autocura','tratado')") or {}).get("n") or 0)
     n_mil = int((db.one("SELECT COUNT(*) AS n FROM semideuses_milagres") or {}).get("n") or 0)
-    rede_ok = _tem(pasta, "gateway/arquimedes.py") and ("REDE_AGENTES" in (pasta / "gateway" / "arquimedes.py").read_text(errors="ignore") or "mapa_agentes" in (pasta / "gateway" / "arquimedes.py").read_text(errors="ignore") if pasta else False)
+    rede_ok = hasattr(arquimedes, "rede_agentes")
 
-    c.add("G04", "gw_g04_13_guardioes", "Todos os 13 Guardiões N1 ativos no Panteão", "13/13" if panteao.ativo() else "inativo", "13/13", panteao.ativo() and len(panteao.AGENTES) == 13,
+    c.add("G04", "gw_g04_13_guardioes", "Todos os 13 Guardiões N1 ativos no Panteão", f"{len(panteao.ORDEM_PANTEAO)}/13" if panteao.ativo() else "inativo", "13/13", panteao.ativo() and len(panteao.ORDEM_PANTEAO) == 13,
           "Verifica se a família completa de 13 Guardiões está registrada e rodando.", "Cada tela e subsistema crítico tem dono autônomo 24/7.", "Manter Panteão ativo no startup do `gateway/main.py`.", 1)
     c.add("G04", "gw_g04_arq_score", "Nota Global da Arquitetura (📐 Arquimedes)", f"{sc_arq}%", ">= 80%", sc_arq >= 80.0,
           "Média objetiva dos 8 pilares estruturais medida ao vivo.", "Resume a saúde arquitetural inteira do ecossistema.", "Atuar nos pilares amarelos/vermelhos da aba 🏛️ Arquitetura.", 3, warn=(sc_arq >= 65.0))
@@ -227,7 +232,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     openbot_ok = (Path.home() / "OpenBot" / "Agents" / "olimpo-master" / "AGENTS.md").is_file()
     skill_ol = (Path.home() / ".agents" / "skills" / "olimpo-master" / "SKILL.md").is_file()
     soc_ok_vig = bool(socrates._worker is not None and socrates._worker.is_alive()) or panteao.ativo()
-    guarda_soc = hasattr(socrates, "_cerbero_permite_socrates")
+    guarda_soc = _tem(pasta, "gateway/cerbero.py") and ("socrates" in (pasta / "gateway" / "cerbero.py").read_text(errors="ignore").lower() if pasta else False)
     aud_mod_soc = hasattr(socrates, "coletar_kpis_modelos_arsenal")
 
     c.add("G05", "gw_g05_soc_interrog", "Interrogatórios do 🗣️ Sócrates (`socrates_interrogatorios`)", soc_tot, ">= 10", soc_tot >= 10,
@@ -279,7 +284,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     rej_n = int((db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE status='rejeitada'") or {}).get("n") or 0)
     c.add("G06", "gw_g06_baixa_rejeicao", "Baixa taxa de delegações rejeitadas", f"{rej_n} rejeitada(s)", "<= 10%", d_tot == 0 or (rej_n / d_tot) <= 0.1,
           "Delegações abertas por alarme falso ou sem sentido.", "Indica qualidade da triagem antes de escalar ao N2.", "Evitar abrir delegações especulativas sem evidência.", 4)
-    c.add("G06", "gw_g06_chamar_n2_api", "Botão/API manual 'Chamar N2' operacional", "sim" if hasattr(panteao, "chamar_n2_agora") else "não", "sim", hasattr(panteao, "chamar_n2_agora"),
+    c.add("G06", "gw_g06_chamar_n2_api", "Botão/API manual 'Chamar N2' operacional", "sim" if hasattr(arquimedes, "chamar_n2_agora") else "não", "sim", hasattr(arquimedes, "chamar_n2_agora"),
           "Permite acionar o Conselho N2 a qualquer momento pelo painel.", "Útil para drenar pendências urgentes antes das 08:00.", "Manter rota `POST /v1/admin/panteao/chamar-n2` ativa.", 2)
 
     # ---------------- G07: WhatsApp (Hermes) & Fila de Webhooks (10) ----------------
