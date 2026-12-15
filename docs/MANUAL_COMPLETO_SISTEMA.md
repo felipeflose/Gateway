@@ -179,10 +179,10 @@ flowchart TD
 
 ---
 
-### Fluxo 5 — Sistema de Maturidade 0 a 5 (100 Métricas por Semideus)
+### Fluxo 5 — Sistema de Maturidade 0 a 5 (100 Métricas Exclusivas por Semideus)
 
-Desenvolvido em `gateway/maturidade_semideuses.py` com persistência em PostgreSQL (`semideus_maturidade` e `semideus_maturidade_hist`):
-- Cada Semideus é auditado objetivamente em **exatas 100 métricas (`M001–M100`)**, organizadas em **10 dimensões × 10 métricas**.
+Desenvolvido no pacote modular `gateway/maturidade/` (`falador.py`, `investigador.py`, `obsidian.py`, `pilulas.py`, `gateway_hub.py`, `base.py`) com fachada em `gateway/maturidade_semideuses.py` e persistência em PostgreSQL (`semideus_maturidade` e `semideus_maturidade_hist`):
+- Cada um dos **5 Semideuses** possui **100 métricas 100% exclusivas e diferentes** (**500 IDs únicos**, **500 códigos únicos** e **50 dimensões exclusivas**), lendo diretamente das tabelas de seu banco PostgreSQL, arquivos de código e fluxos reais do negócio.
 - Cada métrica devolve o valor real medido, a meta, `ok` (`1.0 pt`), `warn` (`0.5 pt`) ou `bad` (`0.0 pt`), e três textos em Português claro: **O que é**, **Por que importa** e **Como subir de nível**.
 - A pontuação final (`0.0%–100.0%`) define o **Nível de Maturidade de 0 a 5** (ver Seção 7).
 - O resultado aparece:
@@ -240,7 +240,7 @@ Cada aplicação possui manifesto registrado em `apps` no Gateway, grupo no What
 
 ---
 
-## 7. Sistema de Maturidade 0 a 5 (100 Métricas Reais por Semideus)
+## 7. Sistema de Maturidade 0 a 5 (500 Métricas Exclusivas — 100 por Semideus)
 
 ### Escala de Maturidade (0 a 5)
 
@@ -253,30 +253,30 @@ Cada aplicação possui manifesto registrado em `apps` no Gateway, grupo no What
 | **4** | 🌕 | **Controlado** | `75.0% – 89.9%` | Métricas quantitativas no verde, baixa falha de IA/auditoria e dados íntegros |
 | **5** | 🌟 | **Otimizado** | `90.0% – 100.0%` | Autonomia N1 plena, zero erros críticos, segurança 100% e governança exemplar |
 
-### As 10 Dimensões (`10 × 10 = 100` métricas · `M001` a `M100`)
+### As 50 Dimensões Exclusivas (`5 Semideuses × 10 Dimensões × 10 Métricas = 500 Métricas Únicas`)
 
-1. **`D01` Disponibilidade & Runtime (`M001–M010`):** status `active`, manifesto 4/4, processos declarados, processos online, zero parados, pasta local, venv/runtime, `/semideus` no código, `/health` no código, zero erros ativos.
-2. **`D02` Fila Única de IA & Armas (`M011–M020`):** bloco `ai`, uso exclusivo do `gateway_client` (zero Ollama direto na `11434`), sucesso 24h (`>=85%`), sucesso 7d (`>=85%`), timeout 24h (`<=5%`), zero presas >20min, duração média 7d (`<=120s`), espera média 7d (`<=60s`), zero modelos proibidos para 16 GB, `num_ctx` seguro.
-3. **`D03` Banco, Integridade & Backups (`M021–M030`):** banco PG próprio ativo, nota Deméter (`>=80%`), zero tabelas sem PK, zero colunas sem FK, zero órfãos, backup conferido no Drive, backup recente (`<=36h`), diagrama ER SVG/PNG, cache hit PG (`>=95%`), tamanho controlado do banco.
-4. **`D04` Testes & Qualidade de Código (`M031–M040`):** pasta `tests/`, `>=3` arquivos de teste, razão testes/módulos `>=30%`, `sdlc.testes` configurado, `conftest.py` isolado, testes de API, teste do Semideus/contrato Gateway, média `<=450` linhas/arquivo, sem monolito `>2000` linhas, dependências declaradas.
-5. **`D05` Esteira SDLC, Jira & Odisseu (`M041–M050`):** bloco `sdlc` pronto, `jira_epic` oficial, cards auditados no Odisseu, nota SDD média `>=85`, taxa aprovada no Odisseu `>=80%`, zero cards delegados no Odisseu, milagres do Semideus `>=80`, taxa de aprovação na Esteira `>=60%`, zero ocorrências abertas no Atlas, `README.md` + docs/`AGENTS.md`.
-6. **`D06` Segurança DevSecOps (`M051–M060`):** zero vulns altas/críticas na Égide, zero segredos/tokens hardcoded ou `.env` no Git, `.gitignore` protegendo `.env`, bind exclusivo em `127.0.0.1`, ausência de `eval`/`shell=True` inseguros, SQL parametrizado, ausência de comandos destrutivos, SBOM pronto, zero eventos `denied` 24h, uso de variáveis de ambiente (`os.getenv`).
-7. **`D07` Observabilidade & Auditoria (`M061–M070`):** presença na auditoria (7d), taxa de erro 24h (`<=5%`), taxa de erro 7d (`<=5%`), latência não-IA 24h (`<=2000ms`), pasta `logs/` ou `logging`, logs locais `<=250 MB`, uso da biblioteca `logging`, sem loop repetido de erro (`<5x`), telemetria legível pelo Semideus, correlação via `client_ref`/`task_id`.
-8. **`D08` Mensageria, Catálogo & Disco (`M071–M080`):** WhatsApp configurado, zero mensagens mortas no outbox, zero webhooks falhos, bloco `catalog` declarado, tabelas catalogadas no OpenMetadata, política de mídia/Drive, repositório `<=500 MB`, zero lixo `.tmp`/`.bak`, rate limits declarados, zero binários `>50 MB` no código.
-9. **`D09` Higiene Git & Governança (`M081–M090`):** Git válido, `README.md`, `AGENTS.md`/docs, atividade nos últimos 30d, histórico `>=5` commits, árvore organizada (`<=10` arquivos sujos), zero conflitos de merge, `gateway.app.json` versionado, scripts de operação/deploy, estrutura modular separando produção e `tests/`.
-10. **`D10` Autonomia N1 & Resiliência (`M091–M100`):** identidade mitológica completa, vigília 24/7 ativa, interação operacional no chat, taxa de resolução em N1 (`>=50%`), zero delegações críticas N2, `<=2` delegações N2 abertas, taxa de solução N2 `>=50%`, SLOs do Semideus no verde (`>=80%`), manual `semideus.md` ativo, arma do Prometeu saudável (`>=75%`).
+1. **🎵 Orfeu — `falador` (`FAL-001` a `FAL-100` · lê `falador_db` + `~/Falador`):**
+   - `F01` Ingestão de Documentos & PDFs · `F02` Roteirização & Validador de Roteiro · `F03` Voz, Lip-Sync & Lei da Fala · `F04` Renderização Remotion & Estilos Visuais · `F05` Júri de Vídeos, Conselho & Refinamento · `F06` Copa, Exames de Modelos & Masterclass · `F07` Catálogo, Entregas & Energia/Custo · `F08` Pipeline, Fila de IA & Agentes Internos · `F09` Governança de Dados, Grafo & Memória · `F10` Saúde `:8051`, Deploy Seguro & Orfeu.
+2. **🔭 Perseu — `investigador` (`INV-001` a `INV-100` · lê `investigador_db` + `~/Investigador`):**
+   - `I01` Ingestão de Jobs, Fontes & Deduplicação · `I02` Download, Parsing & Extração de Conteúdo · `I03` Transcrição Whisper & Visão de Frames · `I04` Verificação de Repositórios & Reprodução · `I05` Sandbox Isolada & Experimentos Reais · `I06` Biblioteca de Conhecimento & Validação · `I07` Auto-Melhoria & Integração Jira `KAN-24` · `I08` Fila Única de IA, Latência & Auditoria · `I09` Banco `investigador_db`, Drive & DevSecOps · `I10` Worker `:8020`, Painel `:8052` & Perseu.
+3. **🕸️ Dédalo — `obsidian-graph` (`OBS-001` a `OBS-100` · lê `obsidian_graph_db` + `~/obsidian_graph_app`):**
+   - `O01` Persistência `obsidian_graph_db` · `O02` Motor de Grafo 2D/3D & Arestas · `O03` Parsing, Classificação & Enriquecimento · `O04` RAG, Embeddings & Memória Semântica · `O05` Aulas MBA, Sync & Transcrição de Voz · `O06` Bot Telegram, Relatórios & Digest · `O07` Fábrica de Melhorias & Jira `KAN-108` · `O08` Fila Única de IA & Auditoria Gateway · `O09` Higiene Git, DevSecOps & Catálogo · `O10` Flask `:8091`, `/semideus` & Dédalo.
+4. **🪽 Pégaso — `pilulas` (`PIL-001` a `PIL-100` · lê `pilulas_db` + `~/Claude Code/Instagram`):**
+   - `P01` Especificação-Mãe & Currículo BNCC · `P02` Esteira Editorial: Pauta, Roteiro & Legenda · `P03` Portões de Verificação & Conformidade Infantil · `P04` Encomenda ao Falador & QA do Vídeo MP4 · `P05` Aprovação Humana (WhatsApp) & Publicação IG · `P06` Métricas, Comentários & Copa Pílulas · `P07` Painel de Operação & Grade de 7 Colunas · `P08` Banco `pilulas_db`, Tabelas & Backups · `P09` Runtime, Fila Única IA & Serviços · `P10` `/semideus`, Testes, SDLC `KAN-1529` & Pégaso.
+5. **🏹 Quíron — `gateway` (`GW-001` a `GW-100` · lê `gateway_db` + `~/Gateway`):**
+   - `G01` Fila Única de IA & Proteção dos 16 GB · `G02` Arsenal de Armas & Arena do Prometeu · `G03` Portão Jira (Odisseu), Esteira SDLC & DORA · `G04` Panteão (13 Guardiões) & Arquitetura · `G05` Sócrates Ininterrupto, Olimpo & OpenBot · `G06` Conselho N2 Offline & Fila de Delegações · `G07` WhatsApp (Hermes) & Fila de Webhooks · `G08` Bancos PG, SSD/Opa & Catálogo OpenMetadata · `G09` Segurança DevSecOps (Égide) & Auditoria · `G10` Hub `:3050`, Ao Vivo, Maturidade & Engenharia.
 
-### Snapshot Real Medido Ao Vivo (500 Métricas Calculadas em PostgreSQL)
+### Snapshot Real Medido Ao Vivo (500 Métricas Únicas em PostgreSQL)
 
-| Posição | App | Semideus | Nível (0–5) | Nota | Métricas OK | Pior Dimensão Atual | Principal Alavanca para Subir |
-|---|---|---|---|---|---|---|---|
-| **1º** | `obsidian-graph` | 🕸️ Dédalo | **Nível 4/5** (Controlado) | `89.0%` (`4.45/5.00`) | `89/100` | `D09` Higiene Git (70.0%) | `M012` IA exclusivamente pela Fila do Gateway |
-| **2º** | `pilulas` | 🪽 Pégaso | **Nível 4/5** (Controlado) | `86.0%` (`4.30/5.00`) | `85/100` | `D09` Higiene Git (70.0%) | `M003` Processos declarados no manifesto |
-| **3º** | `investigador` | 🔭 Perseu | **Nível 4/5** (Controlado) | `83.5%` (`4.17/5.00`) | `82/100` | `D02` Fila Única de IA (65.0%) | `M004` Processos respondendo online |
-| **4º** | `gateway` | 🏹 Quíron | **Nível 4/5** (Controlado) | `80.5%` (`4.03/5.00`) | `80/100` | `D05` Esteira & Jira (60.0%) | `M002` Manifesto completo (`gateway.app.json`) |
-| **5º** | `falador` | 🎵 Orfeu | **Nível 4/5** (Controlado) | `79.5%` (`3.98/5.00`) | `78/100` | `D03` Banco & Backups (55.0%) | `M004` Processos respondendo online + PK/órfãos |
+| Posição | App | Semideus | Códigos | Nível (0–5) | Nota | Métricas OK | Pior Dimensão Atual | Principal Alavanca para Subir |
+|---|---|---|---|---|---|---|---|---|
+| **1º** | `obsidian-graph` | 🕸️ Dédalo | `OBS-001..100` | **Nível 4/5** (Controlado) | `87.5%` (`4.38/5.00`) | `87/100` | `O09` Higiene Git & Catálogo (`60.0%`) | `OBS-015` Grafo salvo em `obsidian_graph_db` (`0` doc) |
+| **2º** | `gateway` | 🏹 Quíron | `GW-001..100` | **Nível 4/5** (Controlado) | `84.5%` (`4.22/5.00`) | `81/100` | `G09` Segurança DevSecOps & Auditoria (`65.0%`) | `GW-013` Armas locais disponíveis (`0` no Ollama) |
+| **3º** | `investigador` | 🔭 Perseu | `INV-001..100` | **Nível 4/5** (Controlado) | `80.0%` (`4.00/5.00`) | `77/100` | `I10` Worker `:8020`, Painel `:8052` & Perseu (`50.0%`) | `INV-091` Worker `:8020` online (`offline`) |
+| **4º** | `falador` | 🎵 Orfeu | `FAL-001..100` | **Nível 4/5** (Controlado) | `78.5%` (`3.92/5.00`) | `75/100` | `F10` Saúde `:8051`, Deploy & Orfeu (`50.0%`) | `FAL-091` Painel `:8051` online (`offline`) |
+| **5º** | `pilulas` | 🪽 Pégaso | `PIL-001..100` | **Nível 3/5** (Definido) | `64.5%` (`3.23/5.00`) | `64/100` | `P06` Métricas, Comentários & Copa (`40.0%`) | `PIL-019` Estado editorial + criar tabelas em `pilulas_db` |
 
-> **Média do ecossistema ao vivo:** **`83.7%` (Nível 4/5 — Controlado · 500 métricas avaliadas)**.
+> **Média do ecossistema ao vivo:** **`79.0%` (Nível 4/5 — Controlado · 500 métricas exclusivas em 50 dimensões únicas)**.
 
 ---
 
