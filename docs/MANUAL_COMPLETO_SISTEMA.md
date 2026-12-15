@@ -276,7 +276,32 @@ Cada aplicação possui manifesto registrado em `apps` no Gateway, grupo no What
 | **4º** | `falador` | 🎵 Orfeu | `FAL-001..100` | **Nível 4/5** (Controlado) | `78.5%` (`3.92/5.00`) | `75/100` | `F10` Saúde `:8051`, Deploy & Orfeu (`50.0%`) | `FAL-091` Painel `:8051` online (`offline`) |
 | **5º** | `pilulas` | 🪽 Pégaso | `PIL-001..100` | **Nível 3/5** (Definido) | `64.5%` (`3.23/5.00`) | `64/100` | `P06` Métricas, Comentários & Copa (`40.0%`) | `PIL-019` Estado editorial + criar tabelas em `pilulas_db` |
 
-> **Média do ecossistema ao vivo:** **`79.0%` (Nível 4/5 — Controlado · 500 métricas exclusivas em 50 dimensões únicas)**.
+> **Média dos Semideuses ao vivo:** **`79.0%` (Nível 4/5 — Controlado · 500 métricas exclusivas em 50 dimensões únicas)**.
+
+### Maturidade 0 a 5 dos 14 Agentes do Gateway (1.400 Métricas Exclusivas · 140 Dimensões)
+
+Complementando os 5 Semideuses (`500` métricas), cada um dos **14 agentes internos do Gateway** (**👑 Olimpo** + **13 Guardiões N1**) possui pacote próprio em `gateway/maturidade_agentes/` (`base.py`, `nucleo.py`, `infra.py`, `inteligencia.py`) com **100 métricas 100% exclusivas e 10 dimensões próprias**, sem nenhuma colisão de `id`, `codigo`, `nome` ou `dimensao` (**1.400 métricas dos agentes + 500 dos Semideuses = 1.900 métricas únicas em 190 dimensões**).
+
+#### Snapshot Real Medido Ao Vivo (`http://127.0.0.1:3050/v1/panteao/maturidade` · `gateway_db`)
+
+| Posição | Agente | Códigos | Dims | Nível (0–5) | Nota | Métricas OK | Pior Dimensão Atual |
+|---|---|---|---|---|---|---|---|
+| **1º** | 🛡️ **Égide** (`egide`) | `EGI-001..100` | `EG01..10` | **Nível 5/5** (Otimizado) | `98.0%` | `98/100` | `EG06` SBOMs & Vulnerabilidades de Dependências (`90.0%`) |
+| **2º** | ⚡ **Hermes** (`hermes`) | `HER-001..100` | `HM01..10` | **Nível 5/5** (Otimizado) | `97.0%` | `97/100` | `HM03` Webhook Queue (`webhook_queue`) & Inbound Apps (`90.0%`) |
+| **3º** | 📜 **Mnemosine** (`mnemosine`) | `MNE-001..100` | `MN01..10` | **Nível 5/5** (Otimizado) | `96.0%` | `96/100` | `MN06` Documentação Técnica dos Guardiões (`docs/*.md`) (`80.0%`) |
+| **4º** | 🔥 **Prometeu** (`prometeu`) | `PRO-001..100` | `PR01..10` | **Nível 5/5** (Otimizado) | `94.0%` | `92/100` | `PR09` Parceria N2 Hefesto (Armeiro) & Autonomia (`75.0%`) |
+| **5º** | 🗣️ **Sócrates** (`socrates`) | `SOC-001..100` | `SO01..10` | **Nível 5/5** (Otimizado) | `93.0%` | `93/100` | `SO10` SLOs, `socrates.md` & Governança Sócrates (`70.0%`) |
+| **6º** | 🏺 **Héstia** (`hestia`) | `HES-001..100` | `HE01..10` | **Nível 5/5** (Otimizado) | `92.5%` | `91/100` | `HE06` Consumo em Disco do PostgreSQL & SQLite (`70.0%`) |
+| **7º** | ⚖️ **Nêmesis** (`nemesis`) | `NEM-001..100` | `NE01..10` | **Nível 5/5** (Otimizado) | `92.0%` | `91/100` | `NE10` SLOs, `nemesis.md` & Governança Nêmesis (`70.0%`) |
+| **8º** | 👑 **Olimpo** (`olimpo`) | `OLI-001..100` | `OL01..10` | **Nível 5/5** (Otimizado) | `92.0%` | `90/100` | `OL03` Memória `olimpo_conversas` (`85.0%`) |
+| **9º** | 👁️ **Argos** (`argos`) | `ARG-001..100` | `AR01..10` | **Nível 5/5** (Otimizado) | `91.5%` | `91/100` | `AR10` SLOs, `argos.md` & Governança Argos (`70.0%`) |
+| **10º** | 📐 **Arquimedes** (`arquimedes`) | `ARQ-001..100` | `AQ01..10` | **Nível 5/5** (Otimizado) | `91.0%` | `90/100` | `AQ01` Score Global & Saúde dos 8 Pilares (`60.0%`) |
+| **11º** | 🐺 **Cérbero** (`cerbero`) | `CER-001..100` | `CE01..10` | **Nível 5/5** (Otimizado) | `90.0%` | `88/100` | `CE01` Confiabilidade da Fila Única de IA (`80.0%`) |
+| **12º** | 🏛️ **Atlas** (`atlas`) | `ATL-001..100` | `AT01..10` | **Nível 4/5** (Controlado) | `87.5%` | `87/100` | `AT10` Prioridade P0, `atlas.md` & Prometheus (`60.0%`) |
+| **13º** | 🌿 **Deméter** (`demeter`) | `DEM-001..100` | `DM01..10` | **Nível 4/5** (Controlado) | `84.5%` | `84/100` | `DM10` SLOs, `demeter.md` & Governança Deméter (`65.0%`) |
+| **14º** | 🧭 **Odisseu** (`odisseu`) | `ODI-001..100` | `OD01..10` | **Nível 4/5** (Controlado) | `82.5%` | `81/100` | `OD08` Playbook `odisseu.md` Anti-Alucinação (`0.0%`) |
+
+> **Média dos 14 Agentes ao vivo:** **`91.5%` (Nível 5/5 — Otimizado · 1.400 métricas exclusivas em 140 dimensões únicas)** · **Total geral do ecossistema: 1.900 métricas únicas em 190 dimensões**, persistidas em `agente_maturidade` / `agente_maturidade_hist` (com FK `fk_agente_maturidade_hist_agente`) e `semideus_maturidade` / `semideus_maturidade_hist`.
 
 ---
 
@@ -303,7 +328,7 @@ Cada aplicação possui manifesto registrado em `apps` no Gateway, grupo no What
 ### Organização do Menu Web (`gateway/panel.html`)
 - **`📡 Ao Vivo` (`#aovivo`):** Central em Tempo Real (`GET /v1/tempo-real`) mostrando o pulso do Mac Mini, o que está rodando na Fila de IA agora, downloads de modelos no `/Volumes/Opa`, o status ao vivo dos **13 Guardiões + 5 Semideuses** (com nível de maturidade `0–5`), linha do tempo e explicação detalhada de todas as **88 métricas** monitoradas (`o_que_e`, `por_que_importa`, `quem_age`).
 - **`Visão geral` ↔ `👑 Olimpo` + `🗣️ Sócrates`:** Resumo do Gateway, comando do Olimpo, questionamentos do Sócrates em cascata.
-- **`⚡ Panteão` ↔ `⚔️ Semideuses`:** Grade unificada dos 13 Guardiões ↔ 13 Parceiros N2, fila N2 global, chat com cada Semideus, Ranking de Maturidade **0 a 5** e o **Explorador Interativo das 100 Métricas (`M001–M100`)**.
+- **`⚡ Panteão` ↔ `⚔️ Semideuses`:** Grade unificada dos **14 Agentes (👑 Olimpo + 13 Guardiões N1 ↔ N2)**, ranking 0–5 e **Explorador Interativo das 1.400 Métricas dos Agentes (`OLI-001`..`SOC-100`)**, fila N2 global, chat com cada Semideus e o **Explorador das 500 Métricas dos Semideuses (`FAL/INV/OBS/PIL/GW`)**.
 - **`🏛️ Arquitetura` ↔ `📐 Arquimedes`:** Mapa visual dos **8 pilares (%)** + **🕸️ Rede Viva dos Agentes** (grafo SVG interativo com 16 nós e 14 conexões).
 - **`Apps` ↔ `👁️ Argos`** · **`Processos` ↔ `🛡️ Égide`** · **`Fila de IA` ↔ `🐺 Cérbero`** · **`Esteira SDLC` ↔ `🏛️ Atlas`** · **`Modelos` ↔ `🔥 Prometeu`** · **`Disco` ↔ `🏺 Héstia`** · **`🗄️ Bancos` ↔ `🌿 Deméter`** · **`WhatsApp` ↔ `⚡ Hermes`** · **`Catálogo` ↔ `📜 Mnemosine`** · **`Jira` ↔ `🧭 Odisseu`** · **`Auditoria` ↔ `⚖️ Nêmesis`**.
 
@@ -318,6 +343,9 @@ Cada aplicação possui manifesto registrado em `apps` no Gateway, grupo no What
 | `/v1/semideuses/maturidade` | `GET` | Pública | Ranking 0–5 de todos os 5 Semideuses (100 métricas/app = 500 total) |
 | `/v1/semideuses/{app}/maturidade` | `GET` | Pública | Detalhe completo das 10 dimensões, top alavancas, histórico e 100 métricas do app |
 | `/v1/admin/semideuses/maturidade/recalcular` | `POST` | Admin | Recalcula ao vivo as 500 métricas dos 5 Semideuses e grava no PostgreSQL |
+| `/v1/panteao/maturidade` | `GET` | Pública | Ranking 0–5 de todos os 14 Agentes do Gateway (100 métricas/agente = 1.400 total) |
+| `/v1/panteao/{agente}/maturidade` | `GET` | Pública | Detalhe completo das 10 dimensões, top alavancas, histórico e 100 métricas do agente |
+| `/v1/admin/panteao/maturidade/recalcular` | `POST` | Admin | Recalcula ao vivo as 1.400 métricas dos 14 Agentes e grava em `agente_maturidade` |
 | `/v1/meu-semideus` / `/maturidade` / `/chat` / `/milagre` | `GET/POST` | Token da App | API usada pelos endpoints `/semideus` embutidos nas apps |
 | `/v1/arsenal` · `/v1/prometeu/matriz` | `GET` | Pública | Armas instaladas no `/Volumes/Opa`, boletim Arena e matriz agente×arma |
 | `/v1/bancos/resumo` | `GET` | Pública | Saúde dos 6 bancos PostgreSQL, PK/FK/órfãos e backup diário |
