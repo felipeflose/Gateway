@@ -597,8 +597,8 @@ async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideus
  const medNv=(matRank&&matRank.media_nivel)||{};
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
-   <div><h3 style="margin:0">⚔️ Semideuses — Assistentes &amp; Maturidade (0 a 5 · 100 métricas/app)</h3>
-   <div class="muted small">Cada Semideus vigia 100 métricas reais (10 dimensões × 10), sobe seu nível de maturidade de 0 a 5, gera cards SDD e aciona o 🧭 Odisseu</div></div>
+   <div><h3 style="margin:0">⚔️ Semideuses — Assistentes &amp; Maturidade (0 a 5 · 100 métricas exclusivas/app)</h3>
+   <div class="muted small">Cada Semideus vigia 100 métricas próprias (500 únicas no ecossistema), sobe seu nível de maturidade de 0 a 5, gera cards SDD e aciona o 🧭 Odisseu</div></div>
    <div class="row" style="margin-top:0">
     ${matRank?`<span class="chip" style="color:${esc(medNv.cor||"var(--accent)")}">🏆 Média: Nível ${medNv.nivel_int??0}/5 (${matRank.media_pct??0}% · ${matRank.total_metricas_ecossistema??500} métricas)</span>`:""}
     <span class="chip">${mg.milagres_total??0} milagres</span>
@@ -661,7 +661,7 @@ async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideus
    </div>
   </div>`:""}
   <details style="margin-top:12px" open>
-   <summary style="cursor:pointer;font-weight:700">🔎 Explorador das 100 Métricas Reais de ${esc(s.nome)} (M001–M100)</summary>
+   <summary style="cursor:pointer;font-weight:700">🔎 Explorador das 100 Métricas Exclusivas de ${esc(s.nome)} (${esc((window._semiMatMetricas&&window._semiMatMetricas[0]&&window._semiMatMetricas[0].codigo)||"001")}–${esc((window._semiMatMetricas&&window._semiMatMetricas[window._semiMatMetricas.length-1]&&window._semiMatMetricas[window._semiMatMetricas.length-1].codigo)||"100")})</summary>
    <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
     <select id="semiMatDimSel" onchange="window._semiMatDim=this.value;semiFiltrarMetricas()">
      <option value="ALL">Todas as 10 dimensões (100)</option>
@@ -673,7 +673,7 @@ async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideus
      <option value="warn" ${window._semiMatSt==="warn"?"selected":""}>🟡 Só atenção (${matDet.metricas_warn??0})</option>
      <option value="ok" ${window._semiMatSt==="ok"?"selected":""}>🟢 Só OK (${matDet.metricas_ok??0})</option>
     </select>
-    <input id="semiMatBusca" style="flex:1;min-width:180px" placeholder="Buscar por código (M042), nome, explicação ou ação…" oninput="semiFiltrarMetricas()">
+    <input id="semiMatBusca" style="flex:1;min-width:180px" placeholder="Buscar por código (FAL-042, INV-015, OBS-033, PIL-012, GW-007), nome ou ação…" oninput="semiFiltrarMetricas()">
     <span id="semiMatCont" class="chip">100 métricas</span>
    </div>
    <div class="tbl" style="max-height:48vh;margin-top:8px"><table id="semiMatTbl"></table></div>
