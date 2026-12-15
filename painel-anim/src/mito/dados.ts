@@ -1,0 +1,111 @@
+// Panteão do Gateway (/v1/admin/panteao) -> props das cenas mitológicas de cada aba. Funções puras (testes/dados.test.ts).
+
+export type Cena =
+  | { tipo: "guardiao"; id: string }
+  | { tipo: "olimpo" }
+  | { tipo: "panteao" }
+  | { tipo: "semideuses" };
+
+// Cada aba operacional mostra o guardião que cuida dela (a mesma dupla da barra do painel).
+// "ai" e "esteira" já têm animação própria (fila.js e esteira_anim.js): ficam sem palco.
+const ABAS: Record<string, Cena> = {
+  aovivo: { tipo: "olimpo" }, overview: { tipo: "olimpo" }, olimpo: { tipo: "olimpo" },
+  panteao: { tipo: "panteao" }, semideuses: { tipo: "semideuses" },
+  socrates: { tipo: "guardiao", id: "socrates" },
+  arquitetura: { tipo: "guardiao", id: "arquimedes" }, arquimedes: { tipo: "guardiao", id: "arquimedes" },
+  apps: { tipo: "guardiao", id: "argos" }, argos: { tipo: "guardiao", id: "argos" },
+  procs: { tipo: "guardiao", id: "egide" }, egide: { tipo: "guardiao", id: "egide" },
+  cerbero: { tipo: "guardiao", id: "cerbero" },
+  atlas: { tipo: "guardiao", id: "atlas" },
+  modelos: { tipo: "guardiao", id: "prometeu" }, prometeu: { tipo: "guardiao", id: "prometeu" },
+  disco: { tipo: "guardiao", id: "hestia" }, hestia: { tipo: "guardiao", id: "hestia" },
+  bancos: { tipo: "guardiao", id: "demeter" }, demeter: { tipo: "guardiao", id: "demeter" },
+  whatsapp: { tipo: "guardiao", id: "hermes" }, hermes: { tipo: "guardiao", id: "hermes" },
+  catalog: { tipo: "guardiao", id: "mnemosine" }, mnemosine: { tipo: "guardiao", id: "mnemosine" },
+  jira: { tipo: "guardiao", id: "odisseu" }, odisseu: { tipo: "guardiao", id: "odisseu" },
+  audit: { tipo: "guardiao", id: "nemesis" }, nemesis: { tipo: "guardiao", id: "nemesis" },
+};
+
+/** Qual cena a aba mostra; null = a aba já tem animação própria (ou não tem palco). */
+export function cenaDaAba(aba: string): Cena | null {
+  return ABAS[aba] ?? null;
+}
+
+export type Humor = "dia" | "tarde" | "noite" | "tempestade";
+/** Céu pela nota das metas: >= 80 dia, >= 55 tarde, abaixo disso tempestade; sem nota, noite. */
+export function humorDaNota(nota: number | null): Humor {
+  if (nota === null) return "noite";
+  return nota >= 80 ? "dia" : nota >= 55 ? "tarde" : "tempestade";
+}
+
+export type Slo = { nome: string; sev: "ok" | "warn" | "bad" };
+export type Guardiao = {
+  id: string; nome: string; icone: string; cor: string; epiteto: string;
+  n2: string; n2Icone: string; nota: number | null; slos: Slo[];
+  frase: string; pausado: boolean; ativo: boolean; delegacoes: number;
+};
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const semEmoji = (s: string) => s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "").replace(/\s{2,}/g, " ").trim();
+
+function sev(s: Obj): Slo["sev"] {
+  const v = str(s.severidade);
+  if (s.ok === true || v === "ok") return "ok";
+  return v === "critico" || v === "alta" || v === "bad" ? "bad" : "warn";
+}
+
+/** Delegações N2 ainda abertas para o guardião (alvo "cerbero:..." e status diferente de concluída). */
+export function delegacoesAbertas(pan: unknown, id: string): number {
+  return arr(obj(pan).delegacoes).filter((d) => {
+    const o = obj(d);
+    return str(o.alvo).split(":")[0] === id && !/conclu|resolv|fechad/.test(str(o.status));
+  }).length;
+}
+
+export function guardiaoDe(pan: unknown, id: string): Guardiao | null {
+  const a = arr(obj(pan).agentes).map(obj).find((x) => str(x.id) === id);
+  if (!a) return null;
+  const pausado = a.pausado === true;
+  const detalhe = semEmoji(str(a.detalhe_atual)), resumo = semEmoji(str(a.resumo_curto));
+  const frase = pausado ? `${str(a.nome)} está pausado. Use ▶ Retomar na aba.` : detalhe || resumo || `${str(a.nome)} vigia.`;
+  return {
+    id, nome: str(a.nome), icone: str(a.icone), cor: str(a.cor) || "#94a3b8", epiteto: str(a.epiteto),
+    n2: str(a.n2_nome), n2Icone: str(a.n2_icone), nota: num(a.nota_slos_pct),
+    slos: arr(a.slos).map(obj).slice(0, 8).map((s) => ({ nome: semEmoji(str(s.nome)), sev: sev(s) })),
+    frase: frase.length > 150 ? frase.slice(0, 148) + "…" : frase,
+    pausado, ativo: a.worker_ativo === true && !pausado, delegacoes: delegacoesAbertas(pan, id),
+  };
+}
+
+export type Olimpo = { guardioes: Guardiao[]; nota: number | null; abertas: number; frase: string; ultimo: string };
+
+export function olimpoDe(pan: unknown): Olimpo {
+  const ids = arr(obj(pan).agentes).map((a) => str(obj(a).id)).filter(Boolean);
+  const guardioes = ids.map((id) => guardiaoDe(pan, id)).filter((g): g is Guardiao => g !== null);
+  const rg = obj(obj(pan).resumo_global);
+  const nota = num(rg.nota_slos_global_pct);
+  const abertas = num(rg.delegacoes_pendentes) ?? 0;
+  const ultimo = obj(arr(obj(pan).feed_autonomo)[0]);
+  const quem = guardioes.find((g) => g.id === str(ultimo.agente));
+  const frase = str(ultimo.detalhe)
+    ? `${quem ? quem.nome + ": " : ""}${semEmoji(str(ultimo.detalhe))}`
+    : `Zeus vê ${guardioes.length} guardiões${nota !== null ? `, nota geral ${Math.round(nota)}%` : ""}.`;
+  return { guardioes, nota, abertas, frase: frase.length > 150 ? frase.slice(0, 148) + "…" : frase, ultimo: quem ? quem.id : "" };
+}
+
+export type Semideus = { app: string; nome: string; icone: string; cor: string; status: "ok" | "alerta" | "critico"; erros: number };
+
+export function semideusesDe(pan: unknown): Semideus[] {
+  return arr(obj(pan).semideuses).map(obj).map((s) => {
+    const st = str(obj(s.saude).status);
+    return {
+      app: str(s.app), nome: str(s.nome), icone: str(s.icone), cor: str(s.cor) || "#94a3b8",
+      status: st === "ok" ? "ok" : st === "critico" ? "critico" : "alerta",
+      erros: num(obj(s.saude).erros_ativos) ?? 0,
+    };
+  });
+}
