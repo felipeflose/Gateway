@@ -21,9 +21,10 @@ def test_monta_uma_vez_depois_do_login():
 
 def test_panteao_pesado_e_pedido_uma_vez_so():
     # /v1/admin/panteao leva de 5 a 60 s: o api() guarda a resposta e o palco lê dela, sem pedir de novo
-    assert 'if(path==="/v1/admin/panteao")window._panteao={t:Date.now(),d};return d}' in P
+    # (vale para /arquitetura também): o api() guarda toda resposta de GET em window._gw[rota]
+    assert 'if(!opt.method){window._gw=window._gw||{};window._gw[path]={t:Date.now(),d}}return d}' in P
     w = (RAIZ / "painel-anim/src/mito/Widget.tsx").read_text()
-    assert "_panteao" in w and "const CACHE_MS = 120000;" in w and "pedindo" in w
+    assert "_gw" in w and "const CACHE_MS = 120000;" in w and "pedindo[rota]" in w
 
 
 def test_fila_e_esteira_continuam_com_as_animacoes_delas():

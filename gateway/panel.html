@@ -69,7 +69,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const ago=t=>{if(!t)return"-";const s=Math.round(Date.now()/1000-t);return s<60?s+"s":s<3600?Math.round(s/60)+"min":s<86400?Math.round(s/3600)+"h":Math.round(s/86400)+"d"};
 function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",3500)}
 async function api(path,opt={}){const r=await fetch(path,{...opt,headers:{"Content-Type":"application/json","Authorization":"Bearer "+TOKEN,...(opt.headers||{})}});
- if(r.status===401){logout();throw new Error("não autorizado")}let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));if(path==="/v1/admin/panteao")window._panteao={t:Date.now(),d};return d}
+ if(r.status===401){logout();throw new Error("não autorizado")}let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||d.detail||("HTTP "+r.status));if(!opt.method){window._gw=window._gw||{};window._gw[path]={t:Date.now(),d}}return d}
 const post=(p,b)=>api(p,{method:"POST",body:JSON.stringify(b||{})});
 async function act(label,fn,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))return;try{const r=await fn();toast(label+": "+(r&&r.ok===false?("falhou — "+(r.error||"")):"ok"));render()}catch(e){toast(label+": "+e.message)}}
 function login(){TOKEN=$("#tok").value.trim();try{localStorage.setItem("gw_admin",TOKEN)}catch(e){}start()}
@@ -956,12 +956,14 @@ async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.
  const mapaAg=Object.fromEntries((rede.nos||[]).map(n=>[n.id,n]));
  const selAgId=(window._arqAgSel&&mapaAg[window._arqAgSel])?window._arqAgSel:"socrates";
  const selAg=mapaAg[selAgId]||(rede.nos||[])[0];
- const linhasAgSvg=(rede.ligacoes||[]).map(c=>{const a=posAg[c.de],b=posAg[c.para];if(!a||!b)return"";
-  const ax=a.x+a.w/2,ay=a.y+a.h/2,bx=b.x+b.w/2,by=b.y+b.h/2;
-  const mx=(ax+bx)/2,my=(ay+by)/2;const cor=corTrilha(c.trilha);
-  return `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${cor}" stroke-opacity="0.72" stroke-width="2" stroke-dasharray="${c.trilha==="n2"?"4 4":"0"}" marker-end="url(#agArr)"/>`+
-   `<rect x="${mx-64}" y="${my-9}" width="128" height="16" rx="5" fill="#0b1220" stroke="${cor}" stroke-opacity="0.55" stroke-width="1"/>`+
-   `<text x="${mx}" y="${my+2}" text-anchor="middle" fill="#e2e8f0" font-size="8.8" font-family="-apple-system,sans-serif">${esc(c.rotulo)}</text>`;
+ // ligações: saem e chegam na BORDA das caixas (não no centro), em curva, com espessura pelo volume real;
+ // o rótulo vira dica no mouse (as fichas "Provoca/É provocado por" do agente clicado mostram tudo) — antes as pílulas cobriam as caixas
+ const bordaAg=(g,tx,ty)=>{const cx=g.x+g.w/2,cy=g.y+g.h/2,dx=tx-cx,dy=ty-cy,k=Math.min(Math.abs((g.w/2+3)/(dx||1e-9)),Math.abs((g.h/2+3)/(dy||1e-9)));return[cx+dx*k,cy+dy*k]};
+ const linhasAgSvg=(rede.ligacoes||[]).map((c,i)=>{const a=posAg[c.de],b=posAg[c.para];if(!a||!b)return"";
+  const [x1,y1]=bordaAg(a,b.x+b.w/2,b.y+b.h/2),[x2,y2]=bordaAg(b,a.x+a.w/2,a.y+a.h/2);
+  const d=Math.hypot(x2-x1,y2-y1)||1,curv=(i%2?-1:1)*Math.min(60,d*0.18);
+  const qx=(x1+x2)/2-(y2-y1)/d*curv,qy=(y1+y2)/2+(x2-x1)/d*curv;const cor=corTrilha(c.trilha);
+  return `<path d="M${x1},${y1} Q${qx},${qy} ${x2},${y2}" fill="none" stroke="${cor}" stroke-opacity="0.85" stroke-width="${(1.4+Math.min(3,Math.log10(Math.max(1,c.valor||1)))).toFixed(1)}" stroke-dasharray="${c.trilha==="n2"?"4 4":"0"}" marker-end="url(#agArr)"><title>${esc(c.rotulo)}</title></path>`;
  }).join("");
  const nosAgSvg=(rede.nos||[]).map(n=>{const g=posAg[n.id];if(!g)return"";const cor=corScore(n.nota_pct);const ativo=n.id===selAgId;
   const nm=(n.nome||"").length>18?(n.nome.slice(0,17)+"…"):n.nome;
@@ -1013,7 +1015,7 @@ async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.
   </div>
   <div style="margin-top:12px;overflow-x:auto;background:#090d16;border:1px solid var(--line);border-radius:12px;padding:8px">
    <svg viewBox="0 0 1085 446" style="width:100%;min-width:820px;height:auto;display:block">
-    <defs><marker id="agArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#cbd5e1"/></marker></defs>
+    <defs><marker id="agArr" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#cbd5e1"/></marker></defs>
     ${linhasAgSvg}
     ${nosAgSvg}
    </svg>

@@ -4,7 +4,8 @@ export type Cena =
   | { tipo: "guardiao"; id: string }
   | { tipo: "olimpo" }
   | { tipo: "panteao" }
-  | { tipo: "semideuses" };
+  | { tipo: "semideuses" }
+  | { tipo: "rede" };
 
 // Cada aba operacional mostra o guardião que cuida dela (a mesma dupla da barra do painel).
 // "ai" e "esteira" já têm animação própria (fila.js e esteira_anim.js): ficam sem palco.
@@ -12,7 +13,7 @@ const ABAS: Record<string, Cena> = {
   aovivo: { tipo: "olimpo" }, overview: { tipo: "olimpo" }, olimpo: { tipo: "olimpo" },
   panteao: { tipo: "panteao" }, semideuses: { tipo: "semideuses" },
   socrates: { tipo: "guardiao", id: "socrates" },
-  arquitetura: { tipo: "guardiao", id: "arquimedes" }, arquimedes: { tipo: "guardiao", id: "arquimedes" },
+  arquitetura: { tipo: "rede" }, arquimedes: { tipo: "guardiao", id: "arquimedes" },
   apps: { tipo: "guardiao", id: "argos" }, argos: { tipo: "guardiao", id: "argos" },
   procs: { tipo: "guardiao", id: "egide" }, egide: { tipo: "guardiao", id: "egide" },
   cerbero: { tipo: "guardiao", id: "cerbero" },
@@ -31,6 +32,29 @@ export function cenaDaAba(aba: string): Cena | null {
   return ABAS[aba] ?? null;
 }
 
+export const PANTEAO = "/v1/admin/panteao", ARQUITETURA = "/v1/admin/arquitetura";
+/** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
+export function rotasDaCena(c: Cena | null): string[] {
+  if (c === null) return [];
+  if (c.tipo === "rede") return [ARQUITETURA];
+  if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
+  return [PANTEAO];
+}
+
+/** Os 8 pilares da arquitetura (para o templo do Arquimedes). */
+export function pilaresDe(arq: unknown): { nome: string; icone: string; score: number }[] {
+  return arr(obj(arq).pilares).map(obj).map((p) => ({ nome: semEmoji(str(p.nome)), icone: str(p.icone), score: num(p.score_pct) ?? 0 }));
+}
+
+/** A Rede Viva dos Agentes (nós e ligações) e a nota da arquitetura. */
+export function redeDe(arq: unknown): { rede: { nos: { id: string; icone: string; nome: string; nota_pct: number | null; status: string }[];
+  ligacoes: { de: string; para: string; trilha: string; rotulo: string; valor: number | null }[] } | null; score: number | null } {
+  const r = obj(obj(arq).rede_agentes);
+  const nos = arr(r.nos).map(obj).map((n) => ({ id: str(n.id), icone: str(n.icone), nome: str(n.nome), nota_pct: num(n.nota_pct), status: str(n.status) })).filter((n) => n.id);
+  const ligacoes = arr(r.ligacoes).map(obj).map((l) => ({ de: str(l.de), para: str(l.para), trilha: str(l.trilha), rotulo: semEmoji(str(l.rotulo)), valor: num(l.valor) }));
+  return { rede: nos.length ? { nos, ligacoes } : null, score: num(obj(arq).score_arquitetura_pct) };
+}
+
 export type Humor = "dia" | "tarde" | "noite" | "tempestade";
 /** Céu pela nota das metas: >= 80 dia, >= 55 tarde, abaixo disso tempestade; sem nota, noite. */
 export function humorDaNota(nota: number | null): Humor {
@@ -38,7 +62,7 @@ export function humorDaNota(nota: number | null): Humor {
   return nota >= 80 ? "dia" : nota >= 55 ? "tarde" : "tempestade";
 }
 
-export type Slo = { nome: string; sev: "ok" | "warn" | "bad" };
+export type Slo = { id: string; nome: string; sev: "ok" | "warn" | "bad"; valor: number | null; unidade: string; detalhe: string };
 export type Guardiao = {
   id: string; nome: string; icone: string; cor: string; epiteto: string;
   n2: string; n2Icone: string; nota: number | null; slos: Slo[];
@@ -55,8 +79,13 @@ const semEmoji = (s: string) => s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}
 function sev(s: Obj): Slo["sev"] {
   const v = str(s.severidade);
   if (s.ok === true || v === "ok") return "ok";
-  return v === "critico" || v === "alta" || v === "bad" ? "bad" : "warn";
+  return v === "critico" || v === "critica" || v === "alta" || v === "bad" ? "bad" : "warn";
 }
+
+/** Valor de uma meta pelo id (ex.: "fila_profundidade"); null se não veio. */
+export const meta = (g: Guardiao, id: string): number | null => g.slos.find((s) => s.id === id)?.valor ?? null;
+/** Detalhe de uma meta pelo id (ex.: "falador, investigador"). */
+export const detalhe = (g: Guardiao, id: string): string => g.slos.find((s) => s.id === id)?.detalhe ?? "";
 
 /** Delegações N2 ainda abertas para o guardião (alvo "cerbero:..." e status diferente de concluída). */
 export function delegacoesAbertas(pan: unknown, id: string): number {
@@ -75,7 +104,9 @@ export function guardiaoDe(pan: unknown, id: string): Guardiao | null {
   return {
     id, nome: str(a.nome), icone: str(a.icone), cor: str(a.cor) || "#94a3b8", epiteto: str(a.epiteto),
     n2: str(a.n2_nome), n2Icone: str(a.n2_icone), nota: num(a.nota_slos_pct),
-    slos: arr(a.slos).map(obj).slice(0, 8).map((s) => ({ nome: semEmoji(str(s.nome)), sev: sev(s) })),
+    slos: arr(a.slos).map(obj).slice(0, 8).map((s) => ({
+      id: str(s.id), nome: semEmoji(str(s.nome)), sev: sev(s), valor: num(s.valor), unidade: str(s.unidade).trim(), detalhe: semEmoji(str(s.detalhe)),
+    })),
     frase: frase.length > 150 ? frase.slice(0, 148) + "…" : frase,
     pausado, ativo: a.worker_ativo === true && !pausado, delegacoes: delegacoesAbertas(pan, id),
   };
