@@ -55,12 +55,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     except Exception:
         ssd_s = {}
     try:
-        pr_saude = prometeu.coletar_saude() or {}
-        ars = arsenal.inventario_arsenal(
-            instalados=pr_saude.get("instalados"),
-            titular=pr_saude.get("modelo_titular"),
-            quarentena=pr_saude.get("em_quarentena"),
-        ) or {}
+        ars = arsenal.inventario_arsenal() or {}
     except Exception:
         ars = {}
     try:
@@ -122,7 +117,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Atuação de proteção do Cérbero mantendo fila, RAM e zumbis sob controle.", "Assegura auto-defesa 24/7 dos 16 GB.", "Conferir thread do Cérbero na aba 🐺 Cérbero.", 2)
 
     # ---------------- G02: Arsenal de Armas & Arena do Prometeu (10) ----------------
-    mod_inst = list(ars.get("modelos_instalados") or [])
+    mod_inst = list(ars.get("armas_instaladas") or [])
     tit = ars.get("titular") or {}
     pr_rows = db.query("SELECT model, funcao, nota_pct FROM prometeu_provas")
     funcoes_arena = {r["funcao"] for r in pr_rows}
