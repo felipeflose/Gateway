@@ -51,23 +51,27 @@ def espaco_modelos_ollama(caminho_override: str | Path | None = None) -> dict:
         alvo_du = real if real.exists() else (real.parent if real.parent.exists() else Path("/"))
         du = shutil.disk_usage(alvo_du)
         externo = os.stat(alvo_du).st_dev != os.stat("/").st_dev
+        tot_b = getattr(du, "total", du.free)
+        used_b = getattr(du, "used", max(0, tot_b - du.free))
         return {
             "caminho": str(real),
             "externo": externo,
             "montado": True,
             "livre_gb": round(du.free / (1024**3), 2),
-            "total_gb": round(du.total / (1024**3), 1),
-            "uso_pct": round(du.used / max(1, du.total) * 100, 1),
+            "total_gb": round(tot_b / (1024**3), 1),
+            "uso_pct": round(used_b / max(1, tot_b) * 100, 1),
         }
     except Exception:
         du = shutil.disk_usage("/")
+        tot_b = getattr(du, "total", du.free)
+        used_b = getattr(du, "used", max(0, tot_b - du.free))
         return {
             "caminho": "/",
             "externo": False,
             "montado": True,
             "livre_gb": round(du.free / (1024**3), 2),
-            "total_gb": round(du.total / (1024**3), 1),
-            "uso_pct": round(du.used / max(1, du.total) * 100, 1),
+            "total_gb": round(tot_b / (1024**3), 1),
+            "uso_pct": round(used_b / max(1, tot_b) * 100, 1),
         }
 
 

@@ -37,7 +37,7 @@ def cards_prontos(buscar=None):
     return cards
 
 def _campo(descricao, nome):
-    match = re.search(rf"^\s*(?:\*\*)?{nome}:(?:\*\*)?[ \t]*(.+)$", descricao, re.M)
+    match = re.search(rf"^\s*(?:\*\*)?{nome}:(?:\*\*)?[ \t]*(.+)$", descricao, re.M | re.IGNORECASE)
     return match.group(1).strip() if match else None
 
 
@@ -66,9 +66,38 @@ def preparar(pasta_app, key):
     pasta_app = Path(pasta_app)
     if not (pasta_app / ".git").exists():
         raise SdlcErro("app sem git")
+    
+    # Remove worktree if it exists but is corrupted
+    if pasta_worktree.exists():
+        # Check if it's a valid worktree
+        try:
+            subprocess.run(["git", "-C", str(pasta_app), "worktree", "list"], check=True, capture_output=True, text=True, timeout=10)
+        except subprocess.CalledProcessError:
+            # Clean up corrupted worktree
+            subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False)
+            subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False)
+            pasta_worktree = RAIZ / Path(pasta_app).name / key
+    
     if not pasta_worktree.exists():
-        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False)
-        subprocess.run(["git", "-C", str(pasta_app), "worktree", "add", "-B", f"esteira/{key}", str(pasta_worktree)], check=True)
+        # Prune stale worktrees first
+        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True, timeout=10)
+        # Add worktree with better error handling
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(pasta_app), "worktree", "add", "-B", f"esteira/{key}", str(pasta_worktree)],
+                check=True, capture_output=True, text=True, timeout=60
+            )
+        except subprocess.CalledProcessError as e:
+            # If worktree add fails, try to clean up and retry once
+            subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False)
+            subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False)
+            try:
+                subprocess.run(
+                    ["git", "-C", str(pasta_app), "worktree", "add", "-B", f"esteira/{key}", str(pasta_worktree)],
+                    check=True, capture_output=True, text=True, timeout=60
+                )
+            except subprocess.CalledProcessError as e2:
+                raise SdlcErro(f"falha ao criar worktree para {key}: {e2.stderr.strip()[:200]}")
     return pasta_worktree
 
 def limpar_pycache(worktree):
@@ -126,8 +155,92 @@ def diff(worktree):
 
 def limpar(pasta_app, key):
     pasta_worktree = RAIZ / Path(pasta_app).name / key
-    subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False)
-    subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False)
+    subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False, capture_output=True)
+
+
+def limpar_orfaos(pasta_app, *, ignorar_keys: set[str] | None = None) -> dict[str, int]:
+    """Remove worktrees e branches `esteira/*` antigos já mergeados no HEAD e sem alterações locais."""
+    ignorar = set(ignorar_keys or ())
+    pasta = Path(pasta_app)
+    sub_raiz = (RAIZ / pasta.name).resolve()
+    wt_rm = 0
+    br_rm = 0
+
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(pasta), "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout
+    except Exception:
+        return {"worktrees_removidos": 0, "branches_removidas": 0}
+
+    itens: list[dict[str, str]] = []
+    cur: dict[str, str] = {}
+    for ln in out.splitlines():
+        if not ln.strip():
+            if cur:
+                itens.append(cur)
+                cur = {}
+            continue
+        k, _, v = ln.partition(" ")
+        cur[k] = v.strip()
+    if cur:
+        itens.append(cur)
+
+    for wt in itens[1:]:
+        wt_path_raw = wt.get("worktree", "")
+        if not wt_path_raw:
+            continue
+        wt_path = Path(wt_path_raw).resolve()
+        if sub_raiz not in wt_path.parents:
+            continue
+        ref = wt.get("branch", "")
+        branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
+        if not branch.startswith("esteira/"):
+            continue
+        k = branch[len("esteira/"):]
+        if k in ignorar:
+            continue
+        anc = subprocess.run(["git", "-C", str(pasta), "merge-base", "--is-ancestor", f"refs/heads/{branch}", "HEAD"], capture_output=True)
+        if anc.returncode != 0:
+            continue
+        if wt_path.exists():
+            st = subprocess.run(["git", "-C", str(wt_path), "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+            if st:
+                continue
+        rm = subprocess.run(["git", "-C", str(pasta), "worktree", "remove", str(wt_path)], capture_output=True)
+        if rm.returncode == 0:
+            wt_rm += 1
+
+    subprocess.run(["git", "-C", str(pasta), "worktree", "prune"], check=False, capture_output=True)
+
+    # Descobre quais branches ainda ficaram presas em worktrees preservados
+    presas: set[str] = set()
+    try:
+        out2 = subprocess.run(["git", "-C", str(pasta), "worktree", "list", "--porcelain"], capture_output=True, text=True, timeout=10).stdout
+        for ln in out2.splitlines():
+            if ln.startswith("branch refs/heads/"):
+                presas.add(ln[len("branch refs/heads/"):].strip())
+    except Exception:
+        pass
+
+    merged = subprocess.run(
+        ["git", "-C", str(pasta), "branch", "--merged", "HEAD", "--format=%(refname:short)", "--list", "esteira/*"],
+        capture_output=True, text=True,
+    )
+    for b in merged.stdout.splitlines():
+        b = b.strip()
+        if not b or not b.startswith("esteira/") or b in presas:
+            continue
+        if b[len("esteira/"):] in ignorar:
+            continue
+        r = subprocess.run(["git", "-C", str(pasta), "branch", "-d", b], capture_output=True)
+        if r.returncode == 0:
+            br_rm += 1
+
+    return {"worktrees_removidos": wt_rm, "branches_removidas": br_rm}
 
 def escrever(worktree, permitidos, arquivos):
     for caminho, conteudo in arquivos.items():

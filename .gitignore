@@ -7,3 +7,5 @@ whatsapp/node_modules/
 whatsapp/data/
 *.pyc
 .pytest_cache/
+.DS_Store
+gateway.db

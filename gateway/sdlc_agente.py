@@ -259,6 +259,10 @@ def _rodada(jira, cards=None):
                         f"erros={len(resultado_seg.erros_scanner)}"
                     ),
                 )
+                try:
+                    sdlc.limpar(pasta, key)
+                except Exception:
+                    pass
                 return ex
 
             scanners_txt = ", ".join(resultado_seg.scanners_executados) or "nenhum alvo aplicável"
@@ -278,6 +282,10 @@ def _rodada(jira, cards=None):
             _salvar(ex)
             sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
             audit.record("sdlc", "gate_seguranca_erro", app=card.get("app"), target=key, error=str(e)[:200])
+            try:
+                sdlc.limpar(pasta, key)
+            except Exception:
+                pass
             return ex
         
         if _sdlc_cfg(card["app"]).get("auto_aplicar", True):
@@ -300,7 +308,15 @@ def _rodada(jira, cards=None):
         jira.tirar_label(key, "pronto-para-ia")
         jira.comentar(key, f"Esteira: {ex['status']}. Motivo: {ex['motivo']}"
                       + (f"\n\nLog completo:\n{ex['log']}" if ex.get("log") else ""))
+        try:
+            sdlc.limpar(pasta, key)
+        except Exception:
+            pass
     _salvar(ex)
+    try:
+        sdlc.limpar_orfaos(pasta, ignorar_keys={key})
+    except Exception:
+        pass
     sdlc_agora.marcar(card["app"], key, card["spec"], "pronto" if ex["status"] in ("aprovado", "aplicado") else "falhou",
                       nota=(ex["motivo"] or "")[:200])
     audit.record("sdlc", ex["status"], app=card.get("app"), target=key)
@@ -333,18 +349,27 @@ def aplicar(key, jira):
     if ff.returncode != 0:
         # 2. Se o branch principal avançou, tenta rebase seguro do worktree sobre o HEAD atual
         wt = sdlc.RAIZ / Path(pasta).name / key
-        if not wt.exists():
-            raise SdlcErro(f"fast-forward falhou e worktree não existe: {ff.stderr.strip()}")
-        head_atual = subprocess.run(
-            ["git", "-C", str(pasta), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-        ).stdout.strip()
-        rb = subprocess.run(["git", "-C", str(wt), "rebase", head_atual], capture_output=True, text=True)
-        if rb.returncode != 0:
-            subprocess.run(["git", "-C", str(wt), "rebase", "--abort"], check=False, capture_output=True)
-            raise SdlcErro(f"conflito no rebase de {branch}: {(rb.stderr or rb.stdout).strip()[:200]}")
-        ff2 = subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", branch], capture_output=True, text=True)
-        if ff2.returncode != 0:
-            raise SdlcErro(f"merge --ff-only falhou após rebase: {ff2.stderr.strip()[:200]}")
+        merge_ok = False
+        if wt.exists():
+            head_atual = subprocess.run(
+                ["git", "-C", str(pasta), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+            rb = subprocess.run(["git", "-C", str(wt), "rebase", head_atual], capture_output=True, text=True)
+            if rb.returncode == 0:
+                ff2 = subprocess.run(["git", "-C", str(pasta), "merge", "--ff-only", branch], capture_output=True, text=True)
+                merge_ok = (ff2.returncode == 0)
+            else:
+                subprocess.run(["git", "-C", str(wt), "rebase", "--abort"], check=False, capture_output=True)
+        # 3. Fallback: merge 3-way automático sem fast-forward (aborta em conflito real)
+        if not merge_ok:
+            m3 = subprocess.run(
+                ["git", "-C", str(pasta), "-c", "user.name=esteira", "-c", "user.email=esteira@local",
+                 "merge", "--no-ff", "-m", f"Merge {branch}: entrega autônoma SDLC", branch],
+                capture_output=True, text=True,
+            )
+            if m3.returncode != 0:
+                subprocess.run(["git", "-C", str(pasta), "merge", "--abort"], check=False, capture_output=True)
+                raise SdlcErro(f"conflito ao mergear {branch}: {(m3.stderr or m3.stdout).strip()[:200]}")
     sdlc.limpar(pasta, key)
     agora = time.time()
     jira.mover(key, "Concluído")
