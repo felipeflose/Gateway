@@ -17,3 +17,4 @@ NÃO delegue para Métis (N2) ajustes que podem ser feitos trocando a arma do ag
 
 ## Lições Aprendidas (Calibração do Prometeu)
 - Delegação N2 atingiu 68.5% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20801]
+- Delegação N2 atingiu 50.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]
