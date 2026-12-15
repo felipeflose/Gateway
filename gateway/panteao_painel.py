@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates, tempo_real
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates, tempo_real
 
 router = APIRouter()
 
@@ -241,6 +241,48 @@ def socrates_interrogar_agora(
         return socrates.rodar_ciclo(usar_llm=usar_llm)
     threading.Thread(target=socrates.rodar_ciclo, kwargs={"usar_llm": usar_llm}, name="socrates-interrogar", daemon=True).start()
     return {"ok": True, "status": "interrogando"}
+
+
+@router.get("/v1/panteao/maturidade")
+def panteao_maturidade_publica(
+    forcar: bool = Query(default=False),
+    incluir_metricas: bool = Query(default=False),
+):
+    return maturidade_agentes.ranking_agentes(forcar=forcar, incluir_metricas=incluir_metricas)
+
+
+@router.get("/v1/admin/panteao/maturidade")
+def panteao_maturidade_admin(
+    forcar: bool = Query(default=False),
+    incluir_metricas: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    return maturidade_agentes.ranking_agentes(forcar=forcar, incluir_metricas=incluir_metricas)
+
+
+@router.post("/v1/admin/panteao/maturidade/recalcular")
+def panteao_maturidade_recalcular(_: str = Depends(auth.require_admin)):
+    return maturidade_agentes.recalcular_todos_agentes()
+
+
+@router.get("/v1/panteao/{agente}/maturidade")
+def agente_maturidade_publica(agente: str, forcar: bool = Query(default=False)):
+    try:
+        return maturidade_agentes.obter_maturidade_agente_completa(agente, forcar=forcar)
+    except KeyError:
+        raise HTTPException(404, f"agente '{agente}' não existe no Gateway")
+
+
+@router.get("/v1/admin/panteao/{agente}/maturidade")
+def agente_maturidade_admin(
+    agente: str,
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    try:
+        return maturidade_agentes.obter_maturidade_agente_completa(agente, forcar=forcar)
+    except KeyError:
+        raise HTTPException(404, f"agente '{agente}' não existe no Gateway")
 
 
 @router.get("/v1/panteao/{agente}")

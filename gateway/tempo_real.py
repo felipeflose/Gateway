@@ -213,6 +213,11 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
         "por_que_importa": "Quando chega a 100%, significa que o ecossistema inteiro está saudável e Sócrates entra em paz.",
         "quem_age": "🗣️ Sócrates interroga o 👑 Olimpo a cada 60s (sem limite) até bater 100%.",
     },
+    "agente_maturidade": {
+        "o_que_e": "Nota de maturidade (Nível 0 a 5) medida em 100 métricas exclusivas do Agente do Gateway.",
+        "por_que_importa": "Mostra exatamente quanto falta em autonomia N1, playbooks, armas, segurança, dados e testes de cada Guardião e do Olimpo.",
+        "quem_age": "🗣️ Sócrates cobra o 👑 Olimpo que aciona o Guardião N1 (e o Conselho N2 se persistir).",
+    },
     "kpis_ruins": {
         "o_que_e": "Quantidade de KPIs críticos (RUIM) abertos agora em Guardiões, Semideuses, Modelos e N2.",
         "por_que_importa": "Cada KPI ruim dispara cobrança automática em cascata: N1 → Esteira → N2.",
@@ -457,6 +462,8 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
         av = a.get("ao_vivo") or {}
         nota = a.get("nota_slos_pct")
         arma = (armas_kv.get(aid) or {}).get("modelo") or av.get("modelo") or "-"
+        mat_a = a.get("maturidade") or {}
+        mat_txt = f" · 🏆 Nível {mat_a['nivel_int']}/5 ({mat_a['nota_pct']}%)" if mat_a else ""
         agentes_agora.append({
             "id": aid,
             "tipo": "guardiao",
@@ -465,10 +472,12 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             "parceiro_n2": a.get("parceiro_n2") or "",
             "etapa": av.get("etapa") or "vigiando",
             "alvo": av.get("alvo") or "",
-            "detalhe": av.get("detalhe") or "Em vigilância contínua",
+            "detalhe": (av.get("detalhe") or "Em vigilância contínua") + mat_txt,
             "quando": av.get("ts") or av.get("atualizado_em"),
             "arma": arma,
             "nota_slos_pct": nota,
+            "maturidade_nivel": mat_a.get("nivel_int") if mat_a else None,
+            "maturidade_pct": mat_a.get("nota_pct") if mat_a else None,
             "status": "ok" if (nota is None or float(nota) >= 80.0) else ("warn" if float(nota) >= 50.0 else "bad"),
             "tab": aid,
         })
@@ -567,6 +576,45 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             val = f"{s.get('valor')}{s.get('unidade', '')}"
             _add_m(sid, f"{aic} {anome}", anome, aic, str(s.get("nome") or sid), val, str(s.get("meta") or ""),
                    ok, sev == "critica", str(s.get("detalhe") or ""), aid)
+        mat_a = a.get("maturidade") or {}
+        if mat_a:
+            nv_i = int(mat_a.get("nivel_int") or 0)
+            nota_m = float(mat_a.get("nota_pct") or 0.0)
+            m_ok = int(mat_a.get("metricas_ok") or 0)
+            pior = mat_a.get("pior_dimensao") or {}
+            _add_m(
+                "agente_maturidade",
+                f"{aic} {anome}",
+                anome,
+                "🏆",
+                f"{anome} · Maturidade (100 métricas)",
+                f"Nível {nv_i}/5 ({nota_m}%)",
+                ">= Nível 4 (75%)",
+                nota_m >= 75.0,
+                nv_i <= 2,
+                f"{m_ok}/100 OK · Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)",
+                aid,
+            )
+
+    mat_ol = rg.get("maturidade_olimpo") or {}
+    if mat_ol:
+        nv_i = int(mat_ol.get("nivel_int") or 0)
+        nota_m = float(mat_ol.get("nota_pct") or 0.0)
+        m_ok = int(mat_ol.get("metricas_ok") or 0)
+        pior = mat_ol.get("pior_dimensao") or {}
+        _add_m(
+            "agente_maturidade",
+            "👑 Olimpo",
+            "Olimpo",
+            "🏆",
+            "Olimpo · Maturidade (100 métricas)",
+            f"Nível {nv_i}/5 ({nota_m}%)",
+            ">= Nível 4 (75%)",
+            nota_m >= 75.0,
+            nv_i <= 2,
+            f"{m_ok}/100 OK · Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)",
+            "olimpo",
+        )
 
     # SLOs dos 5 Semideuses
     for sm in pan.get("semideuses") or []:

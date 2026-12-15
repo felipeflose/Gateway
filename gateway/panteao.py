@@ -669,6 +669,40 @@ def estado_completo_panteao() -> dict:
     modelo_titular = atlas.modelo_preferido()
     armas_por_ag = {x["agente"]: x for x in ((p_st.get("matriz_agentes") or {}).get("agentes") or [])}
 
+    mat_por_ag: dict[str, dict[str, Any]] = {}
+    try:
+        from .maturidade.base import classificar_nivel as _cls_nv
+        for r in db.query(
+            "SELECT agente, nivel_int, nivel_float, nota_pct, metricas_ok, "
+            "total_metricas, dimensoes_json, alavancas_json, calculado_em FROM agente_maturidade"
+        ):
+            dims = json.loads(r.get("dimensoes_json") or "[]")
+            alav = json.loads(r.get("alavancas_json") or "[]")
+            nota = float(r.get("nota_pct") or 0.0)
+            nv = _cls_nv(nota)
+            m_warn = sum(int(d.get("warn") or 0) for d in dims)
+            m_bad = sum(int(d.get("bad") or 0) for d in dims)
+            mat_por_ag[str(r["agente"])] = {
+                "agente": str(r["agente"]),
+                "nivel_int": int(r.get("nivel_int") or 0),
+                "nivel_float": float(r.get("nivel_float") or 0.0),
+                "nivel_nome": str(nv["nome"]),
+                "nivel": nv,
+                "nivel_info": nv,
+                "nota_pct": nota,
+                "metricas_ok": int(r.get("metricas_ok") or 0),
+                "metricas_warn": m_warn,
+                "metricas_bad": m_bad,
+                "metricas_fail": m_bad,
+                "total_metricas": int(r.get("total_metricas") or 100),
+                "dimensoes": dims,
+                "alavancas": alav,
+                "pior_dimensao": min(dims, key=lambda x: x.get("nota_pct", 0)) if dims else None,
+                "calculado_em": float(r.get("calculado_em") or 0.0),
+            }
+    except Exception:
+        pass
+
     def _pack(aid: str, raw: dict, sol: float | None, del_pct: float | None, n2_sol: float | None,
               n2_pend: int, n2_tot: int, n2_ok: int, resumo_curto: str) -> dict:
         meta = PANTEAO[aid]
@@ -692,6 +726,7 @@ def estado_completo_panteao() -> dict:
             "passos": (raw.get("passos") or [])[:6],
             "slos": raw.get("slos") or [],
             "nota_slos_pct": raw.get("nota_slos_pct", 100.0),
+            "maturidade": mat_por_ag.get(aid),
             "metricas": {
                 "solucao_pct": sol,
                 "delegacao_n2_pct": del_pct,
@@ -810,5 +845,7 @@ def estado_completo_panteao() -> dict:
             "delegacoes_concluidas": tot_n2_ok,
             "delegacoes_total": tot_n2,
             "solucao_n2_global_pct": round(tot_n2_ok / tot_n2 * 100, 1) if tot_n2 else None,
+            "maturidade_agentes_media_pct": round(sum(float(x["nota_pct"]) for x in mat_por_ag.values()) / len(mat_por_ag), 1) if mat_por_ag else None,
+            "maturidade_olimpo": mat_por_ag.get("olimpo"),
         },
     }

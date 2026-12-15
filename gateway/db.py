@@ -352,6 +352,31 @@ CREATE TABLE IF NOT EXISTS semideus_maturidade_hist (
     calculado_em REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_semideus_mat_hist_app ON semideus_maturidade_hist(app, calculado_em DESC);
+
+-- Maturidade 0..5 dos 14 Agentes do Gateway baseada em 100 métricas exclusivas por agente
+CREATE TABLE IF NOT EXISTS agente_maturidade (
+    agente TEXT PRIMARY KEY,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    total_metricas INTEGER NOT NULL DEFAULT 100,
+    dimensoes_json TEXT NOT NULL,
+    metricas_json TEXT NOT NULL,
+    alavancas_json TEXT NOT NULL,
+    calculado_em REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agente_maturidade_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agente TEXT NOT NULL,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    calculado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agente_mat_hist_ag ON agente_maturidade_hist(agente, calculado_em DESC);
 """
 
 
@@ -368,7 +393,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "cerbero_acoes": ["acao_id"], "odisseu_cards": ["card_key"], "panteao_acoes": ["acao_id"],
        "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"],
        "prometeu_provas": ["model", "funcao"], "socrates_interrogatorios": ["interrogatorio_id"],
-       "semideus_maturidade": ["app"], "semideus_maturidade_hist": ["id"]}
+       "semideus_maturidade": ["app"], "semideus_maturidade_hist": ["id"],
+       "agente_maturidade": ["agente"], "agente_maturidade_hist": ["id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -409,6 +435,7 @@ FKS = [
     ("socrates_interrogatorios", "modelo", "modelos", "nome", None),
     ("semideus_maturidade", "app", "apps", "name", None),
     ("semideus_maturidade_hist", "app", "apps", "name", None),
+    ("agente_maturidade_hist", "agente", "agente_maturidade", "agente", "CASCADE"),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -423,6 +450,7 @@ _PAI_NOVO = {
                       "AND NOT EXISTS (SELECT 1 FROM claude_sessoes p WHERE p.sessao = c.{col})",
     "atlas_ocorrencias": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
                          "AND NOT EXISTS (SELECT 1 FROM atlas_ocorrencias p WHERE p.erro_id = c.{col})",
+    "agente_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM agente_maturidade p WHERE p.agente = c.{col})",
 }
 
 

@@ -217,6 +217,61 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
                 "veredito_obj": veredito,
             })
 
+    # Maturidade 0..5 (100 métricas) de cada Agente do Gateway (Olimpo + 13 Guardiões)
+    try:
+        from . import maturidade_agentes
+        alvos_mat: list[tuple[str, str, str, Any]] = [
+            (
+                "olimpo",
+                "Olimpo",
+                "👑",
+                (snap.get("resumo_global") or {}).get("maturidade_olimpo")
+                or maturidade_agentes.obter_maturidade_agente_salva("olimpo"),
+            )
+        ]
+        for a in snap.get("agentes") or []:
+            aid = str(a.get("id") or "")
+            if aid:
+                alvos_mat.append((
+                    aid,
+                    str(a.get("nome") or aid),
+                    str(a.get("icone") or "⚡"),
+                    a.get("maturidade") or maturidade_agentes.obter_maturidade_agente_salva(aid),
+                ))
+        for aid, nome_ag, ic_ag, mat_a in alvos_mat:
+            if not mat_a:
+                continue
+            nv_i = int(mat_a.get("nivel_int") or 0)
+            nota_m = float(mat_a.get("nota_pct") or 0.0)
+            m_ok = int(mat_a.get("metricas_ok") or 0)
+            pior = mat_a.get("pior_dimensao") or {}
+            alav = (mat_a.get("alavancas") or [{}])[0] if mat_a.get("alavancas") else {}
+            ok_m = nota_m >= 75.0
+            sev_m = "ok" if ok_m else ("critica" if nv_i <= 2 else "atencao")
+            kpis.append({
+                "kpi_id": f"agente:{aid}:maturidade",
+                "kpi_nome": f"{ic_ag} {nome_ag} · Maturidade (100 métricas)",
+                "alvo_agente": aid,
+                "app": None,
+                "valor": f"Nível {nv_i}/5 ({nota_m}% · {m_ok}/100)",
+                "meta": ">= Nível 4 (75%)",
+                "detalhe": (
+                    f"Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)"
+                    + (f" · Próxima alavanca: {alav.get('codigo', '')} {alav.get('nome', '')}" if alav else "")
+                ),
+                "pergunta_custom": (
+                    f"👑 Olimpo, por que {ic_ag} {nome_ag} ({aid}) está no Nível {nv_i}/5 "
+                    f"({nota_m}%, {m_ok}/100 métricas OK), com pior dimensão em "
+                    f"{pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)? "
+                    f"Como corrigir `{alav.get('codigo', 'M001')}` ({alav.get('nome', '')}) em N1 antes de escalar ao N2?"
+                ),
+                "ok": ok_m,
+                "severidade": sev_m,
+                "veredito_obj": "BOM" if ok_m else ("RUIM" if sev_m == "critica" else "ATENCAO"),
+            })
+    except Exception:
+        pass
+
     for sm in snap.get("semideuses") or []:
         app = sm.get("app")
         if app == "esteira-demo":
