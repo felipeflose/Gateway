@@ -14,7 +14,7 @@ import type { Tema } from "../vendor/types";
 import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, type ArmaReal } from "./agentes";
 import { Cerbero } from "./cerbero";
 import { PeleDefs, pele, peleJanela } from "./pele";
-import { ATUACOES, CENA_H, CENA_W, Reacao, pareceCodigo, type Vivo } from "./atores";
+import { CENA_H, CENA_W, Facanha, pareceCodigo, type Vivo } from "./facanhas";
 
 // "Fila ao Vivo": o Agente da Fila do Gateway desenhado com o Pincel de um estilo da skill video-design-estilos.
 // Tudo é função do frame do Player + horários (ms) que o painel passa nas props, então a cena é viva e contínua.
@@ -271,7 +271,9 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
   // com tarefa rápida pode haver dois na fase "máquina" (um ainda entrando, outro já chamado): vale o mais recente
   const ativo = props.cartoes.filter((c) => c.fase === "maquina").sort((a, b) => a.tMov - b.tMov).slice(-1)[0];
   const seg = props.segundos.on ? Math.max(0, props.segundos.base + (agora - props.segundos.desde) / 1000) : 0;
-  const lembranca = !ativo ? props.cartoes.filter((c) => c.fase === "saida" && desde(c.tFase) < 70).slice(-1)[0] : undefined;
+  // o desfecho da façanha aparece até o próximo entrar na oficina (ele ainda está passando pelo Cérbero)
+  const ocupada = props.cartoes.some((c) => c.fase === "maquina" && desde(c.tMov) > PASSE.porta + 6);
+  const lembranca = !ocupada ? props.cartoes.filter((c) => c.fase === "saida" && desde(c.tFase) < 70).slice(-1)[0] : undefined;
   const engr = ativo ? frame * 4 : 0;
 
   // saída: carimbos (HTML do kit)
@@ -433,11 +435,12 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
               <g transform={`translate(${J.x} ${J.y}) scale(${OFI.janela.esc})`}>
                 <rect x={0} y={0} width={CENA_W} height={CENA_H} fill={aberta ? "#fff4d6" : "#d6d3e2"} />
                 <clipPath id="palco"><rect x={0} y={0} width={CENA_W} height={CENA_H} /></clipPath>
-                <g clipPath="url(#palco)"><g filter={PELE_JANELA}><g transform={`translate(${CENA_W / 2} ${CENA_H}) scale(0.98) translate(${-CENA_W / 2} ${-CENA_H})`}>
-                  {dentro ? React.createElement(ATUACOES[cena ?? "pensar"] ?? ATUACOES.pensar, { model: dentro.model, agente: dentro.agente, armas: props.armas, f: frame, a: T.acento, tinta: "#2a2a2e", estado: "trabalhando", vivo: vivoDele })
-                    : !ativo && lembranca ? <Reacao model={lembranca.model} agente={lembranca.agente} armas={props.armas} f={frame} a={T.acento} tinta="#2a2a2e" estado={lembranca.ok === false ? "susto" : "feliz"} />
+                {/* cada agente faz a façanha dele na mitologia, no ritmo do que o modelo vai gerando */}
+                <g clipPath="url(#palco)"><g filter={PELE_JANELA}>
+                  {dentro ? <Facanha agente={dentro.agente} model={dentro.model} armas={props.armas} f={frame} vivo={vivoDele} />
+                    : lembranca ? <Facanha agente={lembranca.agente} model={lembranca.model} armas={props.armas} f={frame} vivo={props.vivo?.task_id === lembranca.id ? props.vivo : undefined} fim={{ ok: lembranca.ok !== false, t: desde(lembranca.tFase) }} />
                     : null}
-                </g></g></g>
+                </g></g>
                 {/* cortinas */}
                 {[0, 1].map((k) => { const w = CENA_W * cort, x0 = k ? CENA_W - w : 0;
                   return <g key={k}><rect x={x0} y={0} width={w} height={CENA_H} fill="#a8263a" />
@@ -448,7 +451,7 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
               </g>
               {/* ordem de serviço pregada embaixo da janela: QUAL é a tarefa e para quem (fica enquanto ele trabalha) */}
               {(() => {
-                const os = dentro ?? (!ativo ? lembranca : undefined);
+                const os = dentro ?? lembranca;
                 if (!os || !os.titulo) return null;
                 const pal = os.titulo.split(" "); const ls: string[] = [""];
                 for (const w of pal) { const k = ls.length - 1; if ((ls[k] + " " + w).trim().length > 27 && ls[k]) { if (ls.length === 2) { ls[1] += "…"; break; } ls.push(w); } else ls[k] = (ls[k] + " " + w).trim(); }

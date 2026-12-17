@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Thumbnail } from "@remotion/player";
 import { ESTILOS, FilaAoVivo, MAX_FILA, type Cartao, type PropsFila } from "../../FilaAoVivo";
+import { FACANHAS, facanhaDe, passosDe } from "../../facanhas";
 import { VISITA, VISITA_MS, agenteDe, armaDoModelo, armasDaArena } from "../../agentes";
 
 // ---- de quem é a tarefa
@@ -47,15 +48,21 @@ const cenas: Record<string, Partial<PropsFila>> = {
   downloads: { cartoes: fila, paraquedas: [{ model: "qwen2.5:3b", pct: 45, gb: 1.9, t: ms(90) }] },
   vazia: { segundos: { base: 0, desde: agora, on: false }, placa: "LIVRE", pose: "dormindo" },
 };
-// na oficina quem trabalha é o agente, de corpo inteiro, em todo tipo de tarefa
-const texto = '{\n  "conseguiu": true,\n  "resumo": "Reformulado o card",\n  "descricao_nova": "Pedido: Padronizar"\n}';
-const GENTE = ["odisseu", "atlas", "socrates", "app:investigador", "mnemosine", "egide"];
-["escrever", "programar", "julgar", "diagnosticar", "vetorizar", "narrar", "conversar", "pensar", "resumir", "fazer_prova", "jogar", "dirigir"].forEach((acao, k) => {
-  const q = c(GENTE[k % GENTE.length]!, "Agente", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(200 + k * 9), acao });
-  cenas[`of_${acao}`] = { cartoes: [q], ...(k % 2 ? {} : { vivo: { task_id: "t1", tail: k ? "O agente está escrevendo o plano do card agora mesmo. Nota: 8.5" : texto, chars: 60, prevChars: 60, t: agora } }) };
-});
-cenas.of_vivo_codigo = { cartoes: [c("odisseu", "Odisseu", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(220), acao: "programar" })], vivo: { task_id: "t1", tail: texto, chars: 90, prevChars: 90, t: agora } };
-cenas.of_falhou = { cartoes: [c("atlas", "Atlas", "phi4:14b", 0, { fase: "saida", ok: false, tMov: ms(24), tFase: ms(24) })], segundos: { base: 0, desde: agora, on: false } };
+// na oficina cada agente faz a façanha dele: preparando, andando, terminando e falhando
+const texto = '{ "conseguiu": true, "resumo": "Reformulado o card com os critérios de aceite" }';
+const vivo = (n: number) => ({ task_id: "t1", tail: n ? texto : "", chars: n * 85, prevChars: n * 85, t: agora - 900 });
+const GENTE = [...Object.keys(FACANHAS), "semideuses"];
+for (const g of GENTE) {
+  const nome = `f_${g.replace("app:", "")}`, parado = { base: 0, desde: agora, on: false };
+  for (const [k, n] of [["prep", 0], ["meio", 4.3], ["fim", 11.8], ["muito", 64]] as const) cenas[`${nome}_${k}`] = { cartoes: [c(g, "Agente", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(200) })], vivo: vivo(n) };
+  for (const ok of [true, false]) cenas[`${nome}_${ok ? "ok" : "mal"}`] = { cartoes: [c(g, "Agente", "phi4:14b", 0, { id: "t1", fase: "saida", ok, tMov: ms(22), tFase: ms(22) })], vivo: vivo(7.5), segundos: parado };
+}
+assert.equal(passosDe(undefined), 0);
+assert.equal(passosDe({ tail: "", chars: 170, prevChars: 0, t: 1000 }, 1400), 1, "anda macio entre duas leituras");
+assert.equal(passosDe({ tail: "", chars: 0, prevChars: 0, t: 0, entradas: ["a", "b"] }), 2, "vetorizar conta entradas");
+assert.notEqual(facanhaDe("app:falador"), facanhaDe("app:outra"));
+const ouro = (n: number) => (pinta({ cartoes: [c("odisseu", "Odisseu", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(200) })], vivo: vivo(n) }).match(/fill="#fde68a" stroke="#06030c" stroke-width="2"/g) || []).length;
+assert.ok(ouro(0) === 0 && ouro(3.5) > 0 && ouro(9) > ouro(3.5), "quanto mais texto, mais machados a flecha passou");
 const saida = process.env.SAIDA;
 for (const [nome, p] of Object.entries(cenas)) {
   const h = pinta(p);
