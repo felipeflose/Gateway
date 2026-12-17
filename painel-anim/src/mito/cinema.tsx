@@ -55,7 +55,7 @@ export const Barbante: React.FC<{ a: Pt; b: Pt; cor: string; k?: number; larg?: 
   );
 };
 
-export const Alfinete: React.FC<{ p: Pt; cor?: string; r?: number }> = ({ p, cor = "#e11d48", r = 4 }) => (
+export const Alfinete: React.FC<{ p: Pt; cor?: string; r?: number }> = ({ p, cor = "#b8863b", r = 4 }) => (
   <g>
     <ellipse cx={p.x + 2} cy={p.y + 3} rx={r} ry={r * 0.7} fill="#000" opacity={0.35} />
     <circle cx={p.x} cy={p.y} r={r} fill={cor} stroke={LINHA} strokeWidth={1.2} />
@@ -63,20 +63,23 @@ export const Alfinete: React.FC<{ p: Pt; cor?: string; r?: number }> = ({ p, cor
   </g>
 );
 
-/** Carimbo: cai grande, bate, quica e solta poeira. */
-export const CarimboSvg: React.FC<{ texto: string; cor: string; t: number; x: number; y: number; tam?: number; giro?: number }> = ({ texto, cor, t, x, y, tam = 14, giro = -9 }) => {
+/** Selo de cera: cai grande, bate, espirra e assenta. */
+export const Selo: React.FC<{ texto: string; cor: string; t: number; x: number; y: number; tam?: number; giro?: number }> = ({ texto, cor, t, x, y, tam = 14, giro = -9 }) => {
   if (t < 0) return null;
   const k = fase(t, 0, 5), s = t < 5 ? entre(2.6, 0.92, k * k) : entre(0.92, 1, estala(fase(t, 5, 12)));
-  const w = texto.length * tam * 1.02 + tam * 1.4;
+  const w = texto.length * tam * 1.02 + tam * 2, h = tam * 2.5, n = Math.max(4, Math.round(w / (tam * 1.5)));
+  const gotas = (cy: number) => Array.from({ length: n }, (_, j) => <circle key={cy + "-" + j} cx={-w / 2 + tam * 0.7 + (j * (w - tam * 1.4)) / (n - 1)} cy={cy} r={tam * (0.62 + (j % 3) * 0.14)} />);
   return (
     <g transform={`translate(${x} ${y})`}>
       {t >= 5 && t < 22 ? Array.from({ length: 10 }, (_, j) => {
         const a = (j / 10) * Math.PI * 2, d = freia(fase(t, 5, 22));
-        return <circle key={j} cx={Math.cos(a) * (w * 0.5 + d * tam * 1.6)} cy={Math.sin(a) * (tam + d * tam * 1.2)} r={tam * 0.28 * (1 - d)} fill="#fff7e0" opacity={0.8} />;
+        return <circle key={j} cx={Math.cos(a) * (w * 0.5 + d * tam * 1.6)} cy={Math.sin(a) * (tam + d * tam * 1.4)} r={tam * 0.32 * (1 - d)} fill={cor} />;
       }) : null}
       <g transform={`rotate(${giro}) scale(${s})`} opacity={Math.min(1, 0.3 + k)}>
-        <rect x={-w / 2} y={-tam * 1.05} width={w} height={tam * 2.1} rx={tam * 0.3} fill="#fffdf5" fillOpacity={0.86} stroke={cor} strokeWidth={tam * 0.2} />
-        <text y={tam * 0.42} textAnchor="middle" fontFamily={PX} fontSize={tam} fill={cor}>{texto}</text>
+        <g fill={LINHA} stroke={LINHA} strokeWidth={tam * 0.3}>{gotas(-h * 0.36)}{gotas(h * 0.36)}<rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} /></g>
+        <g fill={cor}>{gotas(-h * 0.36)}{gotas(h * 0.36)}<rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} /></g>
+        <rect x={-w / 2 + tam * 0.45} y={-h / 2 + tam * 0.35} width={w - tam * 0.9} height={h - tam * 0.7} rx={h / 2} fill="#000" fillOpacity={0.16} stroke="#fff" strokeOpacity={0.35} strokeWidth={tam * 0.1} />
+        <text y={tam * 0.42} textAnchor="middle" fontFamily={PX} fontSize={tam} fill="#fff7e0">{texto}</text>
       </g>
     </g>
   );
