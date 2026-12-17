@@ -31,7 +31,7 @@ const c = (agente: string, nome: string, model: string, slot: number, x: Partial
   fase: "fila", slot, deSlot: slot, tMov: ms(300), tEntra: ms(300), tFase: ms(300), ...x });
 const base: PropsFila = { t0: agora, estilo: "recorte-papel", cartoes: [], placa: "AGUARDE", tPlaca: ms(99), cancelaAberta: false, tCancela: ms(99), frase: "", tFrase: ms(99), feed: ["16:46:02  Odisseu entrou na fila com phi4:14b para escrever"],
   pose: "oculos", tPose: ms(99), segundos: { base: 4, desde: ms(60), on: true }, maquinaModelo: "phi4:14b", armas: { ...armas, "qwen2.5-coder:7b": { arma: "machado", nome: "" }, "qwen2.5vl:7b": { arma: "lanca", nome: "" } } };
-const pinta = (p: Partial<PropsFila>) => renderToStaticMarkup(<Thumbnail component={FilaAoVivo as any} inputProps={{ ...base, ...p }} compositionWidth={1280} compositionHeight={620} durationInFrames={9000} fps={30} frameToDisplay={0} style={{ width: 1280, height: 620 }} />);
+const pinta = (p: Partial<PropsFila>) => renderToStaticMarkup(<Thumbnail component={FilaAoVivo as any} inputProps={{ ...base, ...p }} compositionWidth={1280} compositionHeight={620} durationInFrames={9000} fps={30} frameToDisplay={40} style={{ width: 1280, height: 620 }} />);
 const dentro = c("odisseu", "Odisseu", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(200), titulo: "Odisseu: refinar KAN-360" });
 const fila = [c("atlas", "Atlas", "phi4:14b", 0, { n: 3 }), c("app:investigador", "Investigador", "qwen2.5vl:7b", 1), c("socrates", "Sócrates", "qwen2.5-coder:1.5b", 2)];
 const novo = (q: number) => c("nemesis", "Nêmesis", "qwen2.5-coder:7b", 2, { tForja: ms(q), tMov: ms(q), deSlot: -1 });
@@ -47,6 +47,15 @@ const cenas: Record<string, Partial<PropsFila>> = {
   downloads: { cartoes: fila, paraquedas: [{ model: "qwen2.5:3b", pct: 45, gb: 1.9, t: ms(90) }] },
   vazia: { segundos: { base: 0, desde: agora, on: false }, placa: "LIVRE", pose: "dormindo" },
 };
+// na oficina quem trabalha é o agente, de corpo inteiro, em todo tipo de tarefa
+const texto = '{\n  "conseguiu": true,\n  "resumo": "Reformulado o card",\n  "descricao_nova": "Pedido: Padronizar"\n}';
+const GENTE = ["odisseu", "atlas", "socrates", "app:investigador", "mnemosine", "egide"];
+["escrever", "programar", "julgar", "diagnosticar", "vetorizar", "narrar", "conversar", "pensar", "resumir", "fazer_prova", "jogar", "dirigir"].forEach((acao, k) => {
+  const q = c(GENTE[k % GENTE.length]!, "Agente", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(200 + k * 9), acao });
+  cenas[`of_${acao}`] = { cartoes: [q], ...(k % 2 ? {} : { vivo: { task_id: "t1", tail: k ? "O agente está escrevendo o plano do card agora mesmo. Nota: 8.5" : texto, chars: 60, prevChars: 60, t: agora } }) };
+});
+cenas.of_vivo_codigo = { cartoes: [c("odisseu", "Odisseu", "phi4:14b", 0, { id: "t1", fase: "maquina", tMov: ms(220), acao: "programar" })], vivo: { task_id: "t1", tail: texto, chars: 90, prevChars: 90, t: agora } };
+cenas.of_falhou = { cartoes: [c("atlas", "Atlas", "phi4:14b", 0, { fase: "saida", ok: false, tMov: ms(24), tFase: ms(24) })], segundos: { base: 0, desde: agora, on: false } };
 const saida = process.env.SAIDA;
 for (const [nome, p] of Object.entries(cenas)) {
   const h = pinta(p);

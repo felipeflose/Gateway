@@ -14,8 +14,9 @@ export type Atuacao = { mao: Pt; maoE: Pt; testa: number; boca: number; inclina:
 
 const escurece = (hex: string, k = 0.62) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
 
-const Braco: React.FC<{ o: Pt; h: Pt; pele: string; ouro: boolean }> = ({ o, h, pele, ouro }) => {
-  const b = cotovelo(o, h, 1, 56, 54), d = `M${o.x},${o.y} L${b.c.x},${b.c.y} L${b.h.x},${b.h.y}`, p = { x: entre(b.c.x, b.h.x, 0.7), y: entre(b.c.y, b.h.y, 0.7) };
+/** `L`: tamanho do braço e do antebraço (a oficina estica um pouco para a mão chegar na ferramenta). */
+export const Braco: React.FC<{ o: Pt; h: Pt; pele: string; ouro: boolean; L?: [number, number] }> = ({ o, h, pele, ouro, L = [56, 54] }) => {
+  const b = cotovelo(o, h, 1, L[0], L[1]), d = `M${o.x},${o.y} L${b.c.x},${b.c.y} L${b.h.x},${b.h.y}`, p = { x: entre(b.c.x, b.h.x, 0.7), y: entre(b.c.y, b.h.y, 0.7) };
   return (
     <g strokeLinecap="round" strokeLinejoin="round" fill="none">
       <path d={d} stroke={LINHA} strokeWidth={24} /><path d={d} stroke={pele} strokeWidth={17} />
@@ -82,7 +83,7 @@ export const Busto: React.FC<{ f: number; tr: Traje; a: Rosto }> = ({ f, tr, a }
   );
 };
 
-export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.ReactNode; atras?: React.ReactNode }> = ({ f, tr, a, naMao, atras }) => {
+export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.ReactNode; atras?: React.ReactNode; /** quem chama desenha os braços */ semBracos?: boolean }> = ({ f, tr, a, naMao, atras, semBracos }) => {
   const pele = tr.pele ?? "#f1c9a0", m2 = escurece(tr.manto), resp = Math.sin(f / 16) * 1.8, vento = Math.sin(f / 13) * 3;
   const OD: Pt = { x: 40, y: -148 }, mao = cotovelo(OD, a.mao, 1, 56, 54).h;
   const c = { stroke: LINHA, strokeWidth: 4, strokeLinejoin: "round" as const };
@@ -90,7 +91,7 @@ export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.R
     <g transform={`rotate(${a.inclina} 0 -10)`}>
       {atras}
       {tr.estilo === "longo" ? <path d={`M-30,-206 C-58,-170 -56,-120 ${-46 + vento},-92 C-20,-84 20,-84 ${48 + vento},-94 C56,-126 56,-172 32,-206 Z`} fill={tr.cabelo} {...c} strokeWidth={3.5} /> : null}
-      <Braco o={{ x: -38, y: -147 }} h={a.maoE} pele={pele} ouro={!tr.nu} />
+      {semBracos ? null : <Braco o={{ x: -38, y: -147 }} h={a.maoE} pele={pele} ouro={!tr.nu} />}
       {/* corpo */}
       <path d={`M-44,-160 Q0,-172 46,-160 L${50 + vento},4 L${-50 + vento},4 Z`} fill={tr.nu ? pele : tr.tunica ?? "#f3ead6"} {...c} />
       {tr.nu ? <path d="M-24,-134 q13,12 25,0 q13,12 25,0 M1,-130 V-90 M-11,-110 h24" fill="none" stroke="#000" strokeOpacity={0.25} strokeWidth={3.5} strokeLinecap="round" /> : null}
@@ -102,7 +103,7 @@ export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.R
       <rect x={-10} y={-180} width={22} height={21} fill={pele} {...c} strokeWidth={3} />
       {/* cabeça */}
       <g transform={`translate(${3 + a.inclina * 0.4} ${-204 + resp}) rotate(${a.olhar * 4 - a.inclina * 0.5})`}><Cabeca f={f} tr={tr} a={a} /></g>
-      <Braco o={OD} h={a.mao} pele={pele} ouro={!tr.nu} />
+      {semBracos ? null : <Braco o={OD} h={a.mao} pele={pele} ouro={!tr.nu} />}
       {naMao ? <g transform={`translate(${mao.x} ${mao.y})`}>{naMao}</g> : null}
     </g>
   );

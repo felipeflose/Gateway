@@ -1,6 +1,6 @@
 import React from "react";
 import { LINHA, PX, SANS } from "./mito/Palco";
-import { Heroi, type Atuacao, type Traje } from "./mito/oficios/Heroi";
+import { Braco, Heroi, type Atuacao, type Traje } from "./mito/oficios/Heroi";
 import { TRAJES, trajeDo } from "./mito/oficios/rostos";
 import { corDaApp } from "./mito/oficios/pecas";
 import { Fogo, NaMao, Prometeu, corDe } from "./mito/prometeu/Lutadores";
@@ -68,6 +68,31 @@ export function esperando(id: string, k: number, f: number): Partial<Atuacao> {
   if (jeito === 2) return { olhar: s(k / 9), testa: 0.8, inclina: s(k / 9) * 3 };                                             // olha em volta
   return { boca: 0.4 + Math.abs(s(f / 4)) * 0.4, maoE: { x: -76, y: -128 + s(k / 5) * 12 } };                                  // puxa conversa
 }
+
+// ---------------------------------------------------------------- o agente trabalhando na oficina
+type Pt = { x: number; y: number };
+const K = 0.86;                          // tamanho na oficina (a caixa da cena tem 300 de altura)
+/** Mesma interface do `montar` dos bichinhos (costas, corpo, frente e mãos), com o agente inteiro e a arma nas costas. */
+export function montarAgente(o: { id: string; model: string; mapa?: Record<string, ArmaReal>; f: number; x: number; chao: number; lean?: number; pulo?: number; maoD: Pt; maoE: Pt; olhar?: Pt; olhos?: string; boca?: number }) {
+  const tr = trajeDoAgente(o.id), pele = tr.pele ?? "#f1c9a0", lean = o.lean ?? 0, bx = o.x - 8 + lean * 0.5, chao = o.chao + (o.pulo ?? 0) + 6;
+  const local = (q: Pt): Pt => ({ x: (q.x - bx) / K, y: (q.y - chao) / K }), tela = (q: Pt): Pt => ({ x: bx + q.x * K, y: chao + q.y * K });
+  const braco = (om: Pt, alvo: Pt) => { const h = local(alvo), d = Math.hypot(h.x - om.x, h.y - om.y), e = Math.min(1.55, Math.max(1, (d + 2) / 110)); const L: [number, number] = [56 * e, 54 * e];
+    const r = Math.min(1, (L[0] + L[1] - 1) / (d || 1)); return { h, L, mao: tela({ x: om.x + (h.x - om.x) * r, y: om.y + (h.y - om.y) * r }) }; };
+  const OD = { x: 40, y: -148 }, OE = { x: -38, y: -147 }, d = braco(OD, o.maoD), e = braco(OE, o.maoE);
+  const olhar = o.olhar ? Math.max(-1, Math.min(1, (o.olhar.x - bx) / 90)) : 1, susto = o.olhos === "susto";
+  const emCena = (n: React.ReactNode) => <g transform={`translate(${bx} ${chao}) scale(${K})`}>{n}</g>;
+  return {
+    maoD: d.mao, maoE: e.mao,
+    costas: emCena(<g>
+      <g transform="translate(-30 -124) rotate(-24)"><circle cy={-54} r={40 + Math.sin(o.f / 9) * 4} fill={corDe(o.model)} opacity={0.2} /><ArmaLLM model={o.model} mapa={o.mapa} f={o.f} s={1.25} /></g>
+      <Braco o={OE} h={e.h} L={e.L} pele={pele} ouro={!tr.nu} />
+    </g>),
+    corpo: emCena(<Heroi f={o.f} tr={tr} semBracos a={{ mao: d.h, maoE: e.h, testa: susto ? 1.2 : -0.2, boca: o.boca ?? 0, inclina: lean * 0.08, olhar, dorme: o.olhos === "fechados" }} />),
+    frente: emCena(<Braco o={OD} h={d.h} L={d.L} pele={pele} ouro={!tr.nu} />),
+  };
+}
+/** Cor da mão e do contorno, para quem redesenha a mão por cima da ferramenta. */
+export const coresDoAgente = (id: string) => { const t = trajeDoAgente(id); return { cor: t.manto, claro: t.pele ?? "#f1c9a0", escuro: LINHA }; };
 
 // ---------------------------------------------------------------- a forja do Prometeu, no começo do caminho
 export const FORJA = { x: 76, agente: 212 };   // x do Prometeu e de quem recebe a arma

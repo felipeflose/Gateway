@@ -11,8 +11,7 @@ import { P as cartazAntigo, cartazAntigo as cartazAntigoDef } from "../vendor/st
 import { P as maquete, maquete as maqueteDef } from "../vendor/styles/maquete";
 import { P as animacao3d, animacao3d as animacao3dDef } from "../vendor/styles/animacao3d";
 import type { Tema } from "../vendor/types";
-import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, trajeDoAgente, type ArmaReal } from "./agentes";
-import { Busto } from "./mito/oficios/Heroi";
+import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, type ArmaReal } from "./agentes";
 import { Cerbero } from "./cerbero";
 import { PeleDefs, pele, peleJanela } from "./pele";
 import { ATUACOES, CENA_H, CENA_W, Reacao, pareceCodigo, type Vivo } from "./atores";
@@ -209,7 +208,7 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
     rot += t?.rot ?? 0;
     // plaquinha com a app em cima da cabeça; com a fila apertada só o primeiro leva a inteira, os outros uma bolinha
     // da cor da app com a prioridade (passando o mouse aparece tudo)
-    const sobe = c.fase === "fila" && !visita && naFila > 2 && c.slot % 2 ? 28 : 0;   // placas vizinhas em dois andares
+    const sobe = c.fase === "fila" && !visita && naFila > 1 && c.slot % 2 ? 28 : 0;   // placas vizinhas em dois andares
     const yTag = -256 * SCF - 20 - sobe + pulo * SCF;
     const curta = c.fase === "fila" && !visita && esp < 92 && c.slot > 0;
     const larg = Math.max(70, c.nome.length * 10 + 44);
@@ -434,16 +433,11 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
               <g transform={`translate(${J.x} ${J.y}) scale(${OFI.janela.esc})`}>
                 <rect x={0} y={0} width={CENA_W} height={CENA_H} fill={aberta ? "#fff4d6" : "#d6d3e2"} />
                 <clipPath id="palco"><rect x={0} y={0} width={CENA_W} height={CENA_H} /></clipPath>
-                <g clipPath="url(#palco)"><g filter={PELE_JANELA}><g transform={`translate(${CENA_W / 2} ${CENA_H + 6}) scale(1.2) translate(${-CENA_W / 2} ${-CENA_H})`}>
-                  {dentro ? React.createElement(ATUACOES[cena ?? "pensar"] ?? ATUACOES.pensar, { model: dentro.model, f: frame, a: T.acento, tinta: "#2a2a2e", estado: "trabalhando", vivo: vivoDele })
-                    : !ativo && lembranca ? <Reacao model={lembranca.model} f={frame} a={T.acento} tinta="#2a2a2e" estado={lembranca.ok === false ? "susto" : "feliz"} />
+                <g clipPath="url(#palco)"><g filter={PELE_JANELA}><g transform={`translate(${CENA_W / 2} ${CENA_H}) scale(0.98) translate(${-CENA_W / 2} ${-CENA_H})`}>
+                  {dentro ? React.createElement(ATUACOES[cena ?? "pensar"] ?? ATUACOES.pensar, { model: dentro.model, agente: dentro.agente, armas: props.armas, f: frame, a: T.acento, tinta: "#2a2a2e", estado: "trabalhando", vivo: vivoDele })
+                    : !ativo && lembranca ? <Reacao model={lembranca.model} agente={lembranca.agente} armas={props.armas} f={frame} a={T.acento} tinta="#2a2a2e" estado={lembranca.ok === false ? "susto" : "feliz"} />
                     : null}
                 </g></g></g>
-                {/* o agente que está usando a arma, na frente do palco */}
-                {(() => { const q = dentro ?? (!ativo ? lembranca : undefined); if (!q) return null;
-                  const ruim = !dentro && q.ok === false;
-                  return <g transform={`translate(62 ${CENA_H - 60})`}><rect x={-56} y={-58} width={112} height={118} rx={10} fill="#fffaf2" stroke="#2a2a2e" strokeWidth={3} />
-                    <g transform="translate(0 -6)"><Busto tr={trajeDoAgente(q.agente)} f={frame} a={{ olhar: 1, testa: ruim ? 1.2 : 0.4, boca: ruim ? 0.6 : 0, feliz: !dentro && !ruim }} /></g></g>; })()}
                 {/* cortinas */}
                 {[0, 1].map((k) => { const w = CENA_W * cort, x0 = k ? CENA_W - w : 0;
                   return <g key={k}><rect x={x0} y={0} width={w} height={CENA_H} fill="#a8263a" />

@@ -1,7 +1,8 @@
 import React from "react";
 import { interpolate, spring } from "remotion";
-import { perfil } from "./avatares";
-import { montar } from "./corpos";
+import { perfil, type Perfil } from "./avatares";
+import { montar as montarModelo } from "./corpos";
+import { coresDoAgente, montarAgente, type ArmaReal } from "./agentes";
 
 // O modelo de LLM ATUANDO: esqueleto com braços em cinemática inversa (ombro → cotovelo → mão), corpo que se
 // inclina para alcançar, olhar que segue a ferramenta. Cada cena define onde a ferramenta trabalha e o resto segue.
@@ -14,6 +15,10 @@ const cl = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const suave = (t: number) => t * t * (3 - 2 * t);
 type Pt = { x: number; y: number };
+type Quem = Perfil & { agente?: { id: string; model: string; mapa?: Record<string, ArmaReal> } };
+const quem = (model: string, agente?: string, mapa?: Record<string, ArmaReal>): Quem =>
+  agente ? { ...perfil(model), ...coresDoAgente(agente), agente: { id: agente, model, mapa } } : perfil(model);
+const montar = ({ p, ...o }: Omit<Parameters<typeof montarModelo>[0], "p"> & { p: Quem }) => (p.agente ? montarAgente({ ...p.agente, ...o }) : montarModelo({ p, ...o }));
 
 const Mesa: React.FC<{ y: number; x0?: number; x1?: number }> = ({ y, x0 = 20, x1 = 420 }) => (
   <g>
@@ -24,7 +29,7 @@ const Mesa: React.FC<{ y: number; x0?: number; x1?: number }> = ({ y, x0 = 20, x
 );
 
 export type Vivo = { task_id?: string; tail: string; chars: number; prevChars: number; t: number; entradas?: string[] };
-type Props = { model: string; f: number; a: string; tinta: string; estado: "trabalhando" | "feliz" | "susto"; vivo?: Vivo };
+type Props = { model: string; /** quem trabalha: o agente, com o modelo de arma; sem agente, o bichinho do modelo */ agente?: string; armas?: Record<string, ArmaReal>; f: number; a: string; tinta: string; estado: "trabalhando" | "feliz" | "susto"; vivo?: Vivo };
 const HAND = '"Caveat", "Comic Sans MS", cursive';
 /** texto que o modelo já gerou, revelado suavemente entre uma leitura e outra (o painel lê a cada ~0,8 s) */
 const textoVisivel = (v?: Vivo) => {
@@ -50,25 +55,26 @@ const Escrever: React.FC<Props & { modo?: "escrever" | "resumir" | "traduzir" | 
 };
 
 /** Escreve o texto REAL que o modelo está gerando: as últimas linhas na prancheta, o lápis na ponta da última letra. */
-const EscreverReal: React.FC<Props & { texto: string; modo?: string }> = ({ model, f, a, tinta, texto, modo }) => {
-  const p = perfil(model);
+const EscreverReal: React.FC<Props & { texto: string; modo?: string }> = ({ model, agente, armas, f, a, tinta, texto, modo }) => {
+  const p = quem(model, agente, armas);
+  const LS = LINHAS.map((y) => y - (agente ? 70 : 0));   // o agente é mais alto: folha mais em cima, o braço vem por baixo do texto
   const x0 = 192, x1 = 376, cw = 8.4;
   const linhas = quebrar(texto, 21).slice(-4);
   const k = linhas.length - 1;
   const ult = linhas[k] || "";
-  const tip = { x: x0 + 8 + ult.length * cw + Math.sin(f / 2) * 1.2, y: LINHAS[Math.max(0, k)] + 4 + Math.sin(f / 1.6) * 1.6 };
+  const tip = { x: x0 + 8 + ult.length * cw + Math.sin(f / 2) * 1.2, y: LS[Math.max(0, k)] + 4 + Math.sin(f / 1.6) * 1.6 };
   // mão apoiada abaixo da linha (como quem escreve de verdade): o braço não cobre o que já foi escrito
-  const mao = { x: tip.x - 26, y: Math.max(tip.y + 26, 268) };
+  const mao = { x: tip.x - 26, y: agente ? tip.y + 34 : Math.max(tip.y + 26, 268) };
   const lean = Math.max(0, Math.min(34, (tip.x - 210) * 0.32));
   const R = montar({ p, f, x: 104, chao: CENA_H, lean, maoD: mao, maoE: { x: 186, y: 262 }, olhar: tip });
   return (
     <g>
       {R.costas}{R.corpo}
       <Mesa y={276} />
-      <polygon points={`${x0 - 14},${LINHAS[0] - 36} ${x1 + 18},${LINHAS[0] - 30} ${x1 + 26},286 ${x0 - 22},288`} fill="#fffdf6" stroke={tinta} strokeWidth={3} />
-      {LINHAS.map((y, i) => <line key={i} x1={x0} y1={y + 8} x2={x1} y2={y + 8} stroke="#9ec5e8" strokeWidth={1.2} />)}
-      {modo === "traduzir" ? <text x={x1 - 6} y={LINHAS[0] - 16} textAnchor="end" fontFamily={PX} fontSize={9} fill={a}>→ PT</text> : null}
-      {linhas.map((l, i) => <text key={i} x={x0 + 8} y={LINHAS[i] + 5} fontFamily={HAND} fontSize={19} fontWeight={700} fill="#1e2a4a">{l}</text>)}
+      <polygon points={`${x0 - 14},${LS[0] - 36} ${x1 + 18},${LS[0] - 30} ${x1 + 26},286 ${x0 - 22},288`} fill="#fffdf6" stroke={tinta} strokeWidth={3} />
+      {LS.map((y, i) => <line key={i} x1={x0} y1={y + 8} x2={x1} y2={y + 8} stroke="#9ec5e8" strokeWidth={1.2} />)}
+      {modo === "traduzir" ? <text x={x1 - 6} y={LS[0] - 16} textAnchor="end" fontFamily={PX} fontSize={9} fill={a}>→ PT</text> : null}
+      {linhas.map((l, i) => <text key={i} x={x0 + 8} y={LS[i] + 5} fontFamily={HAND} fontSize={19} fontWeight={700} fill="#1e2a4a">{l}</text>)}
       {[0, 1, 2].map((i) => <rect key={i} x={392 - i * 3} y={262 - i * 4} width={30} height={10} fill="#fffdf6" stroke={tinta} strokeWidth={1.5} />)}
       {R.frente}
       <line x1={R.maoD.x} y1={R.maoD.y} x2={tip.x} y2={tip.y} stroke={tinta} strokeWidth={11} strokeLinecap="round" />
@@ -78,8 +84,8 @@ const EscreverReal: React.FC<Props & { texto: string; modo?: string }> = ({ mode
   );
 };
 
-const EscreverRabisco: React.FC<Props & { modo?: "escrever" | "resumir" | "traduzir" | "prova" }> = ({ model, f, a, tinta, modo = "escrever" }) => {
-  const p = perfil(model);
+const EscreverRabisco: React.FC<Props & { modo?: "escrever" | "resumir" | "traduzir" | "prova" }> = ({ model, agente, armas, f, a, tinta, modo = "escrever" }) => {
+  const p = quem(model, agente, armas);
   // folha inclinada (prancheta) à direita do personagem
   const x0 = 196, x1 = 372, por = 44, volta = 10, folhaT = LINHAS.length * (por + volta) + 26;
   const t = f % folhaT;
@@ -141,9 +147,9 @@ const EscreverRabisco: React.FC<Props & { modo?: "escrever" | "resumir" | "tradu
 };
 
 // ---------------------------------------------------------------- JULGAR
-const Julgar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
+const Julgar: React.FC<Props> = ({ model, agente, armas, f, a, tinta, vivo }) => {
   const parecer = textoVisivel(vivo);
-  const p = perfil(model);
+  const p = quem(model, agente, armas);
   const ciclo = 44, t = f % ciclo, golpe = Math.floor(f / ciclo);
   // sobe devagar (0-30), desce rápido (30-36), bate (36), quica
   const alt = t < 30 ? suave(t / 30) : t < 36 ? 1 - Math.pow((t - 30) / 6, 2) : Math.max(0, Math.sin((t - 36) / 8 * Math.PI) * 0.12);
@@ -160,10 +166,10 @@ const Julgar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
     <g>
       {R.costas}{R.corpo}
       {parecer ? (
-        <g transform="translate(56 54)">
+        <g transform={agente ? "translate(150 24)" : "translate(56 54)"}>
           <rect x={0} y={0} width={250} height={62} rx={6} fill="#fffdf6" stroke={tinta} strokeWidth={3} />
           <rect x={-2} y={-6} width={70} height={14} rx={3} fill={a} /><text x={33} y={5} textAnchor="middle" fontFamily={PX} fontSize={7} fill="#fff">PARECER</text>
-          {quebrar(parecer, 34).slice(-2).map((l, i) => <text key={i} x={10} y={28 + i * 20} fontFamily={HAND} fontSize={18} fontWeight={700} fill="#1e2a4a">{l}</text>)}
+          {quebrar(parecer, agente ? 27 : 34).slice(-2).map((l, i) => <text key={i} x={10} y={28 + i * 20} fontFamily={HAND} fontSize={18} fontWeight={700} fill="#1e2a4a">{l}</text>)}
         </g>
       ) : null}
       {/* bancada do juiz */}
@@ -176,7 +182,7 @@ const Julgar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
       {bateu ? <g>{[-1, 0, 1].map((k) => <line key={k} x1={bloco.x + k * 30} y1={bloco.y - 20} x2={bloco.x + k * 52} y2={bloco.y - 44 - (k === 0 ? 10 : 0)} stroke={a} strokeWidth={5} strokeLinecap="round" />)}
         <text x={bloco.x + 34} y={bloco.y - 52} fontFamily={PX} fontSize={16} fill={a}>TOC!</text></g> : null}
       {/* placa de nota na mão de trás */}
-      <g transform={`translate(${R.maoE.x - 30} ${R.maoE.y - 76})`}>
+      <g transform={`translate(${R.maoE.x - (agente ? 52 : 30)} ${R.maoE.y - (agente ? 44 : 76)})`}>
         <rect x={0} y={0} width={60} height={50} rx={6} fill="#fff" stroke={tinta} strokeWidth={3} />
         <text x={30} y={18} textAnchor="middle" fontFamily={PX} fontSize={7} fill={tinta}>NOTA</text>
         <text x={30} y={40} textAnchor="middle" fontFamily={PX} fontSize={15} fill={a}>{notaReal || parecer ? (notaReal ? nota.toFixed(1) : "…") : nota.toFixed(1)}</text>
@@ -197,9 +203,9 @@ const Julgar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
 
 // ---------------------------------------------------------------- VETORIZAR (também classificar)
 const PALAVRAS = ["tabela", "coluna", "linha", "chave", "nome", "data", "valor", "id"];
-const Vetorizar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
+const Vetorizar: React.FC<Props> = ({ model, agente, armas, f, a, tinta, vivo }) => {
   const ents = (vivo?.entradas || []).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
-  const p = perfil(model);
+  const p = quem(model, agente, armas);
   const livro = { x: 150, y: 226 };
   const grade = { x: 300, y: 92 }; // 3x3 células de 26px
   const ciclo = 36, n = Math.floor(f / ciclo), t = f % ciclo;
@@ -246,9 +252,9 @@ const Vetorizar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
 };
 
 // ---------------------------------------------------------------- DIAGNOSTICAR (também analisar)
-const Diagnosticar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
+const Diagnosticar: React.FC<Props> = ({ model, agente, armas, f, a, tinta, vivo }) => {
   const logReal = quebrar(textoVisivel(vivo), 30).slice(-8);
-  const p = perfil(model);
+  const p = quem(model, agente, armas);
   const doc = { x: 190, y: 70, w: 210, h: 180 };
   const linhas = Array.from({ length: 8 }, (_, i) => ({ y: doc.y + 26 + i * 19, w: [170, 150, 176, 120, 168, 140, 160, 96][i] }));
   const ciclo = 150, t = f % ciclo;
@@ -286,9 +292,9 @@ const Diagnosticar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
 };
 
 // ---------------------------------------------------------------- NARRAR (também conversar)
-const Narrar: React.FC<Props & { conversar?: boolean }> = ({ model, f, a, tinta, conversar, vivo }) => {
+const Narrar: React.FC<Props & { conversar?: boolean }> = ({ model, agente, armas, f, a, tinta, conversar, vivo }) => {
   const fala = textoVisivel(vivo);
-  const p = perfil(model);
+  const p = quem(model, agente, armas);
   const boca = Math.max(0, Math.sin(f / 2.6) * Math.sin(f / 7.3)) * 1.2;
   const mic = { x: 212, y: 116 };
   const R = montar({ p, f, x: 150, chao: CENA_H, lean: 6, maoD: { x: mic.x - 4, y: mic.y + 40 }, maoE: { x: 110 + Math.sin(f / 9) * 10, y: 190 + Math.cos(f / 11) * 12 }, olhar: { x: 330, y: 120 }, boca, olhos: "abertos" });
@@ -320,8 +326,8 @@ const Narrar: React.FC<Props & { conversar?: boolean }> = ({ model, f, a, tinta,
 };
 
 // ---------------------------------------------------------------- JOGAR
-const Jogar: React.FC<Props> = ({ model, f, a, tinta }) => {
-  const p = perfil(model);
+const Jogar: React.FC<Props> = ({ model, agente, armas, f, a, tinta }) => {
+  const p = quem(model, agente, armas);
   const tv = { x: 250, y: 60, w: 170, h: 120 };
   const ciclo = 70, t = f % ciclo, ida = t < 35;
   const bx = tv.x + 16 + (ida ? t / 35 : 1 - (t - 35) / 35) * (tv.w - 32), by = tv.y + 20 + Math.abs(Math.sin(f / 9)) * (tv.h - 40);
@@ -352,8 +358,8 @@ const Jogar: React.FC<Props> = ({ model, f, a, tinta }) => {
 };
 
 // ---------------------------------------------------------------- DIRIGIR
-const Dirigir: React.FC<Props> = ({ model, f, a, tinta }) => {
-  const p = perfil(model);
+const Dirigir: React.FC<Props> = ({ model, agente, armas, f, a, tinta }) => {
+  const p = quem(model, agente, armas);
   const ciclo = 60, t = f % ciclo, clac = t >= 40 && t < 46;
   const claq = { x: 300, y: 190 };
   const R = montar({ p, f, x: 120, chao: CENA_H, lean: 4, maoD: { x: 168, y: 100 }, maoE: { x: claq.x - 40, y: claq.y - 6 }, olhar: { x: claq.x, y: claq.y - 40 }, boca: t < 40 ? Math.abs(Math.sin(f / 3)) : 0.2 });
@@ -386,10 +392,10 @@ const Dirigir: React.FC<Props> = ({ model, f, a, tinta }) => {
 };
 
 // ---------------------------------------------------------------- PENSAR (fallback)
-const Pensar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
+const Pensar: React.FC<Props> = ({ model, agente, armas, f, a, tinta, vivo }) => {
   const ideia = quebrar(textoVisivel(vivo), 22).slice(-3);
-  const p = perfil(model);
-  const R = montar({ p, f, x: 150, chao: CENA_H, lean: 0, maoD: { x: 168, y: 128 }, maoE: { x: 120, y: 206 }, olhar: { x: 280, y: 60 } });
+  const p = quem(model, agente, armas);
+  const R = montar({ p, f, x: 150, chao: CENA_H, lean: 0, maoD: agente ? { x: 160, y: 162 } : { x: 168, y: 128 }, maoE: { x: 120, y: 206 }, olhar: { x: 280, y: 60 } });
   return (
     <g>
       {R.costas}{R.corpo}
@@ -439,8 +445,8 @@ const LinhaCodigo: React.FC<{ txt: string; x: number; y: number; tam: number }> 
   if (i < txt.length) partes.push(<tspan key={k++} fill={CORES_COD.normal}>{txt.slice(i)}</tspan>);
   return <text x={x} y={y} fontFamily={MONO} fontSize={tam} xmlSpace="preserve">{partes}</text>;
 };
-const Programar: React.FC<Props> = ({ model, f, a, tinta, vivo }) => {
-  const p = perfil(model);
+const Programar: React.FC<Props> = ({ model, agente, armas, f, a, tinta, vivo }) => {
+  const p = quem(model, agente, armas);
   const real = codigoVisivel(vivo);
   const MAXC = 31, NL = 9, LH = 12.6, CW = 6.0;
   // linhas: as do código real (sem as cercas ```) ou o trecho de demonstração sendo digitado
@@ -502,8 +508,8 @@ export const ATUACOES: Record<string, React.FC<Props>> = {
 };
 
 /** Pose de fim: comemora (feliz) ou leva susto, sem ferramenta. */
-export const Reacao: React.FC<Props> = ({ model, f, tinta, estado }) => {
-  const p = perfil(model);
+export const Reacao: React.FC<Props> = ({ model, agente, armas, f, tinta, estado }) => {
+  const p = quem(model, agente, armas);
   const feliz = estado !== "susto";
   const R = montar({ p, f, x: 200, chao: CENA_H, maoD: feliz ? { x: 250, y: 40 + Math.sin(f / 3) * 10 } : { x: 236, y: 120 }, maoE: feliz ? { x: 150, y: 40 + Math.cos(f / 3) * 10 } : { x: 164, y: 120 },
     olhos: feliz ? "fechados" : "susto", boca: feliz ? 0.8 : 0.5, pulo: feliz ? -Math.abs(Math.sin(f / 4)) * 16 : Math.sin(f * 2) * 2, olhar: { x: 200, y: 200 } });
