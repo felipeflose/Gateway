@@ -693,3 +693,33 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "total_medidos_geral": len(placar),
         "placar": placar[:30],
     }
+
+
+# Tamanho de arma (GB) que cabe em cada nível de trabalho
+FAIXA_NIVEL = {"junior": (0.0, 3.0), "pleno": (3.0, 7.0), "senior": (7.0, 10.0)}
+
+
+def armas_por_nivel(nivel: str, padrao: tuple[str, ...] | list[str] = (), *, funcao: str = "codigo_patch",
+                    agente: str = "atlas") -> list[str]:
+    """O agente diz o que precisa (função e nível) e recebe até 2 armas, a melhor primeiro: instalada, aprovada na
+    Arena (>= 60%) e fora do Tártaro. Sem nenhuma assim, vale o `padrao` de quem pediu, também sem as banidas."""
+    from . import tartaro
+    banidas = {m["model"] for m in tartaro.modelos_no_tartaro()}
+    menor, maior = FAIXA_NIVEL[nivel]
+    # empate na nota: vale o trabalho real dos últimos 7 dias (o phi4 empata na Arena e falhava 3 em 4 na esteira)
+    real = {r["model"]: float(r["taxa"] or 0) for r in db.query(
+        "SELECT model, AVG(CASE WHEN status='completed' THEN 1.0 ELSE 0.0 END) AS taxa FROM ai_tasks "
+        "WHERE status IN ('completed','failed') AND finished_at >= ? GROUP BY model", (time.time() - 7 * 86400,))}
+    cands = []
+    for p in _placar_unificado():
+        f = (p.get("funcoes") or {}).get(funcao) or {}
+        nota = float(f.get("nota_pct") or 0)
+        if (p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado" and nota >= 60
+                and menor < float(p.get("size_gb") or 0) <= maior):
+            cands.append((-nota, -round(real.get(p["model"], 1.0), 1), float(f.get("latencia_s") or 999), p["model"]))
+    armas = [m for *_, m in sorted(cands)][:2]
+    motivo = "instalada e aprovada na Arena" if armas else "padrão do nível: nenhuma instalada e aprovada"
+    armas = armas or [m for m in padrao if m not in banidas]
+    if armas:
+        audit.record("prometeu", "arma_entregue", target=armas[0], kind=f"{agente}:{funcao}:{nivel}", ref=motivo)
+    return armas

@@ -33,23 +33,18 @@ def _modelos_disponiveis():
         return []
 
 
-def _filtrar_modelos_ativos(niveis_dict):
-    """Filtra modelos que estão disponíveis na fila."""
-    disponiveis = set(_modelos_disponiveis())
-    resultado = {}
-    for nivel, modelos in niveis_dict.items():
-        ativos = [m for m in modelos if m in disponiveis]
-        if ativos:
-            resultado[nivel] = ativos
-    # Garante que pelo menos o nível senior tenha o líder
-    if "senior" not in resultado and LIDER in disponiveis:
-        resultado["senior"] = [LIDER]
-    return resultado or dict(niveis_dict)
+def _armas_da_esteira():
+    """Cada nível pede a sua arma ao Prometeu; NIVEIS só vale quando ele não tem uma aprovada e instalada."""
+    from . import arena_prometeu
+    armas = {n: arena_prometeu.armas_por_nivel(n, NIVEIS[n]) for n in ORDEM}
+    armas["senior"] = armas["senior"] or [LIDER]     # o último degrau nunca fica vazio
+    return armas
 
 
 def _modelos():
-    """Coder e revisor padrão (compatibilidade com a ficha técnica e a tela)."""
-    return "qwen2.5-coder:7b", LIDER
+    """Coder e revisor padrão (compatibilidade com a ficha técnica e a tela). O revisor é a arma sênior do Prometeu."""
+    from . import arena_prometeu
+    return "qwen2.5-coder:7b", (arena_prometeu.armas_por_nivel("senior", (LIDER,)) or [LIDER])[0]
 
 
 def _prompt_coder(spec, base, erro, nivel="pleno"):
@@ -158,10 +153,11 @@ def _tentar_modelo(modelo, prompt, temperatura, perguntar, w, card, base, log, v
 
 def _revisar(card, spec, w, coder, perguntar, pasta_app=None):
     d = diff(w)
-    if coder == LIDER:
+    lider = _modelos()[1]
+    if coder == lider:
         return {"status": "aprovado", "diff": d, "motivo": "feito pelo tech lead; o teste é o portão"}
     atuais = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
-    r = perguntar(LIDER, _prompt_revisor(spec, d, atuais), temperatura=0.2)
+    r = perguntar(lider, _prompt_revisor(spec, d, atuais), temperatura=0.2)
     if "=== EDITAR " in r:
         try:
             escrever(w, card["arquivos"], _blocos(r, atuais))
@@ -193,10 +189,10 @@ def executar(card, pasta_app, perguntar):
     modelos_tentados = set()
     
     # Atualiza modelos ativos a cada execução (caso tenham subido/baixado)
-    ativos = _filtrar_modelos_ativos(NIVEIS)
+    ativos = _armas_da_esteira()
     
     for n in ORDEM[ORDEM.index(nivel_inicial):]:
-        modelos_nivel = ativos.get(n, NIVEIS.get(n, []))
+        modelos_nivel = ativos.get(n, [])
         volta_nivel = volta
         for coder in modelos_nivel:
             if coder in modelos_tentados:

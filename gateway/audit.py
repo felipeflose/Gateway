@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any, Optional
 
@@ -32,6 +33,45 @@ def record(module: str, action: str, *, app: Optional[str] = None, direction: Op
         row = {**row, "app": None, "error": (f"app desconhecida: {app}; " + (error or ""))[:300]}
         db.execute(sql, (time.time(), *[row[f] for f in _FIELDS]))
     log.info(json.dumps({"audit": row}, ensure_ascii=False))
+    try:
+        ficha = ficha_do_tartaro(row)
+        if ficha:
+            from . import tartaro
+            tartaro.registrar_erro(**ficha)
+    except Exception as e:  # noqa: BLE001
+        log.warning("erro não chegou ao Tártaro (a Nêmesis recupera na próxima ronda): %s", e)
+
+
+# Quem responde pelo erro quando a auditoria só diz o módulo
+_DONO = {"ai": "cerbero", "core": "hestia", "catalog": "mnemosine", "http": "nemesis", "jira": "odisseu",
+         "whatsapp": "hermes", "procs": "argos", "sdlc": "atlas"}
+_CATEGORIA = {"disk_cleanup": "ssd_disco", "instalar_arma_sem_ssd": "ssd_disco", "instalar_arma": "download_modelo",
+              "memory_critical": "ram_oom"}
+
+
+def ficha_do_tartaro(row: dict) -> Optional[dict]:
+    """Ficha do evento para o Tártaro; None se não é erro ou se quem falhou já registra a ficha completa."""
+    modulo, acao = row.get("module") or "", row.get("action") or ""
+    status, kind, erro = row.get("status"), str(row.get("kind") or ""), row.get("error") or ""
+    if modulo == "ai":
+        recusado = status == "denied" and acao.startswith("denied_") and acao != "denied_memory"   # só espera a RAM
+        travada = acao == "cancelled" and erro.startswith("Cérbero: tarefa travada")
+        falhou = status in ("error", "erro", "failed") and acao not in ("failed", "timeout_memoria")   # a fila registra
+        if not (recusado or travada or falhou):
+            return None
+    elif status not in ("error", "erro", "failed"):
+        return None
+    if kind == "erro" and modulo != "cerbero":          # panteao.registrar_acao já registra
+        return None
+    if modulo == "http" and (kind == "404" or (kind == "502" and acao.startswith("POST /v1/ai/"))):
+        return None                                     # página que não existe; tarefa que falhou já está lá
+    texto = f"{acao}: {erro or row.get('target') or 'sem detalhe'}"
+    from . import tartaro
+    categoria = _CATEGORIA.get(acao) or tartaro.classificar_erro(texto, modulo, acao)[0]
+    return {"origem": modulo, "agente": _DONO.get(modulo, modulo), "app": row.get("app"), "acao_origem": acao,
+            # números mudam a cada vez: sem eles o mesmo erro soma ocorrências em vez de virar linha nova
+            "erro_bruto": re.sub(r"\d+([.,]\d+)?", "#", texto), "motivo": texto, "categoria_erro": categoria,
+            "task_id": row.get("ref") if modulo == "ai" else None, "capturar_infra": False}
 
 
 def list_events(app: Optional[str] = None, module: Optional[str] = None, target: Optional[str] = None,

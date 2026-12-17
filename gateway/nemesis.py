@@ -51,6 +51,42 @@ def coletar_saude(agora: float | None = None) -> dict:
     }
 
 
+def conferir_tartaro(agora: float | None = None, horas: int = 24) -> int:
+    """Compara as falhas das últimas horas com o Tártaro e registra as que escaparam. Devolve quantas linhas faltavam.
+
+    Pode rodar quantas vezes quiser: o Tártaro soma por hora e `ocorrencias_alvo` é o total da hora, não um a mais."""
+    from . import tartaro
+    now = time.time() if agora is None else float(agora)
+    corte = int((now - horas * 3600) // 3600) * 3600      # hora cheia, para o total de cada hora bater
+    grupos: dict[tuple, dict] = {}
+
+    def juntar(ficha: dict, quando: float) -> None:
+        k = (*(str(ficha.get(c) or "") for c in ("origem", "agente", "app", "modelo", "categoria_erro")),
+             str(ficha.get("erro_bruto"))[:160], int(quando // 3600))
+        g = grupos.setdefault(k, {**ficha, "ocorrencias_alvo": 0})
+        g["ocorrencias_alvo"] += 1
+        g["criado_em"] = quando
+
+    for t in db.query(
+            "SELECT t.task_id, t.app, t.category, t.model, t.error, t.finished_at, t.prompt_chars, t.duration_s, io.meta "
+            "FROM ai_tasks t LEFT JOIN ai_task_io io ON io.task_id = t.task_id WHERE t.finished_at >= ? AND "
+            "(t.status='failed' OR (t.status='cancelled' AND (t.error LIKE 'Cérbero: tarefa zumbi%' "
+            "OR t.error LIKE 'Gateway reiniciado%'))) ORDER BY t.finished_at", (corte,)):
+        meta = json.loads(t.get("meta") or "{}")
+        juntar({"origem": "ai_queue", "agente": meta.get("caller") or t["category"], "app": t["app"],
+                "modelo": t["model"], "task_id": t["task_id"], "prompt_chars": t["prompt_chars"],
+                "duracao_s": t["duration_s"], "acao_origem": f"{t['category']}:{meta.get('acao', 'pensar')}",
+                "erro_bruto": t["error"] or "falhou sem mensagem", "capturar_infra": False}, float(t["finished_at"]))
+    for ev in db.query("SELECT * FROM audit_events WHERE ts >= ? AND (status IN ('error','erro','failed','denied') "
+                       "OR action='cancelled') ORDER BY ts", (corte,)):
+        ficha = audit.ficha_do_tartaro(ev)
+        if ficha:
+            juntar(ficha, float(ev["ts"]))
+
+    ja = {r["erro_id"] for r in db.query("SELECT erro_id FROM tartaro_erros WHERE criado_em >= ?", (corte,))}
+    return sum(tartaro.registrar_erro(**g)["erro_id"] not in ja for g in grupos.values())
+
+
 def slos_agente(saude: dict | None = None) -> dict:
     """4 métricas (SLOs) sob responsabilidade de Nêmesis (Auditoria & Conformidade)."""
     s = saude or coletar_saude()
@@ -96,6 +132,18 @@ def rodar_ciclo(*, agora: float | None = None, purge_fn: Callable[[], None] | No
                 ))
             except Exception as e:
                 log.warning("Nêmesis erro ao expurgar auditoria: %s", e)
+
+        # Todo erro tem de estar no Tártaro: o que escapou entra agora
+        try:
+            faltavam = conferir_tartaro(agora=now)
+            if faltavam:
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="erros_recuperados", alvo="tartaro_erros", severidade="media",
+                    detalhe=f"{faltavam} erro(s) das últimas 24h não estavam no Tártaro",
+                    acao_tomada=f"Registrou {faltavam} erro(s) no Tártaro", status="autocura",
+                ))
+        except Exception as e:
+            log.warning("Nêmesis não conseguiu conferir o Tártaro: %s", e)
 
         # 2. Pico de acessos negados -> delega para 🔮 Dike (N2)
         if saude["negados_24h"] > 25:

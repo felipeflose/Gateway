@@ -43,7 +43,9 @@ def conferir(t, pedir):
               f"Tarefa (nível pedido: {t['nivel']}):\n{t['corpo'][:4000]}\n\n"
               "Responda só uma palavra: junior, pleno ou senior.")
     try:
-        r = (pedir(GESTOR, prompt, 0.1) or "").strip().lower().replace("ú", "u").replace("ê", "e")
+        from . import arena_prometeu
+        gestor = (arena_prometeu.armas_por_nivel("senior", (GESTOR,)) or [GESTOR])[0]
+        r = (pedir(gestor, prompt, 0.1) or "").strip().lower().replace("ú", "u").replace("ê", "e")
     except Exception:
         r = ""
     achado = next((n for n in NIVEIS if n in r), t["nivel"])

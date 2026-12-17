@@ -102,7 +102,12 @@ def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=(), 
         else: (worktree / a).write_text(txt)
     return {"ok": False, "modelo": modelos[-1], "volta": voltas, "erro": erro[-1200:]}
 
-AUDITOR = "qwen2.5-coder:14b"
+AUDITOR = "qwen2.5-coder:14b"      # só quando o Prometeu não tem uma arma sênior
+
+
+def _auditor():
+    from . import arena_prometeu
+    return (arena_prometeu.armas_por_nivel("senior", (AUDITOR,)) or [AUDITOR])[0]
 
 
 def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
@@ -118,7 +123,7 @@ def auditar(spec_txt, n, worktree, originais, pedir=pedir) -> str:
               "2. O que a spec deixou ambíguo ou faltando, e que fez ou poderia fazer o modelo errar.\n"
               "Se estiver tudo certo, responda só: OK")
     try:
-        return pedir(AUDITOR, prompt, 0.2).strip()
+        return pedir(_auditor(), prompt, 0.2).strip()
     except Exception as e:
         return f"auditoria falhou: {e}"
 
@@ -168,7 +173,7 @@ def principal(argv, rodar=rodar):
     sdlc_agora.marcar("gateway", alvo, nome, "card")
     inicio = time.time()
     r = rodar(Path(a.spec).read_text(), a.n, Path(a.worktree), a.modelos, a.voltas, a.testes, a.arquivos, a.grandes,
-              pedir=sdlc_agora.vivo("gateway", alvo, nome, pedir, AUDITOR))
+              pedir=sdlc_agora.vivo("gateway", alvo, nome, pedir, _auditor()))
     achou = re.search(rf"## Parte {a.n} .*?(?=\n---\n|\Z)", Path(a.spec).read_text(), flags=re.S)
     registrar(a.n, r, time.time() - inicio, achou.group(0) if achou else "")
     sdlc_agora.marcar("gateway", alvo, nome, "pronto" if r.get("ok") else "falhou", r.get("modelo", ""),
