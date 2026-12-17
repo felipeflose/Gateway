@@ -35,6 +35,12 @@ export function cenaDaAba(aba: string): Cena | null {
 export const PANTEAO = "/v1/admin/panteao", ARQUITETURA = "/v1/admin/arquitetura";
 export const INTERROGATORIOS = "/v1/socrates/interrogatorios?limit=80";
 export const ARENA = "/v1/prometeu/arena";
+export const SEMIDEUSES = "/v1/semideuses";
+/** O log de um guardião: ações, passos, metas e estado. O do Arquimedes e o do Sócrates passam de 1 min: usam o Panteão. */
+export const logDe = (id: string) => `/v1/panteao/${id}`;
+/** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
+export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates" };
+export const ehLog = (rota: string) => rota === SEMIDEUSES || rota.startsWith("/v1/panteao/");
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
   if (c === null) return [];
@@ -42,6 +48,8 @@ export function rotasDaCena(c: Cena | null): string[] {
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
   if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA];
+  if (c.tipo === "guardiao") return [logDe(c.id), SEMIDEUSES];
+  if (c.tipo === "semideuses") return [SEMIDEUSES];
   return [PANTEAO];
 }
 
@@ -73,6 +81,10 @@ export type Guardiao = {
   frase: string; pausado: boolean; ativo: boolean; delegacoes: number;
 };
 
+/** Cores das metas: verde ok, amarelo atenção, vermelho fora. */
+export const SEV = { ok: "#22c55e", warn: "#f59e0b", bad: "#ef4444" } as const;
+export const corNota = (n: number | null) => (n === null ? "#94a3b8" : n >= 80 ? SEV.ok : n >= 55 ? SEV.warn : SEV.bad);
+
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -87,9 +99,9 @@ function sev(s: Obj): Slo["sev"] {
 }
 
 /** Valor de uma meta pelo id (ex.: "fila_profundidade"); null se não veio. */
-export const meta = (g: Guardiao, id: string): number | null => g.slos.find((s) => s.id === id)?.valor ?? null;
+export const meta = (g: Guardiao | null, id: string): number | null => g?.slos.find((s) => s.id === id)?.valor ?? null;
 /** Detalhe de uma meta pelo id (ex.: "falador, investigador"). */
-export const detalhe = (g: Guardiao, id: string): string => g.slos.find((s) => s.id === id)?.detalhe ?? "";
+export const detalhe = (g: Guardiao | null, id: string): string => g?.slos.find((s) => s.id === id)?.detalhe ?? "";
 
 /** Delegações N2 ainda abertas para o guardião (alvo "cerbero:..." e status diferente de concluída). */
 export function delegacoesAbertas(pan: unknown, id: string): number {
@@ -115,6 +127,16 @@ export function guardiaoDe(pan: unknown, id: string): Guardiao | null {
     pausado, ativo: a.worker_ativo === true && !pausado, delegacoes: delegacoesAbertas(pan, id),
   };
 }
+
+/** O log do guardião já traz metas e estado: a cena abre em menos de 1 s, sem esperar o Panteão inteiro. */
+export function guardiaoDoLog(log: unknown, id: string): Guardiao | null {
+  const d = obj(log), e = obj(d.estado), m = obj(d.meta);
+  if (!str(e.etapa) && !str(m.nome)) return null;
+  // os logs do Cérbero, do Atlas e do Odisseu vêm sem cadastro
+  return guardiaoDe({ agentes: [{ nome: NOMES[id], ...SEM_CADASTRO[id], ...m, id, slos: d.slos, nota_slos_pct: d.nota_slos_pct, pausado: e.pausado, worker_ativo: e.worker_ativo, detalhe_atual: e.detalhe_atual }] }, id);
+}
+
+const SEM_CADASTRO: Record<string, Obj> = { cerbero: { cor: "#f97316", n2_nome: "Hades" }, atlas: { cor: "#34d399", n2_nome: "Têmis" }, odisseu: { cor: "#38bdf8", n2_nome: "Atena" } };
 
 export type Olimpo = { guardioes: Guardiao[]; nota: number | null; abertas: number; frase: string; ultimo: string };
 

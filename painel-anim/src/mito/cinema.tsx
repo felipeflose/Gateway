@@ -5,6 +5,8 @@ import { LINHA, PX, SANS } from "./Palco";
 // recua, paralaxe, carimbo com impacto, foco de luz). Tudo é função do quadro: nada guarda estado.
 
 export type Pt = { x: number; y: number };
+/** A fonte de pixel não tem maiúscula acentuada ("SóCRATES"): com acento, usa a fonte comum bem pesada. */
+export const fonteDe = (texto: string, tam: number) => (/[^\x00-\x7F]/.test(texto) ? { fontFamily: SANS, fontWeight: 900, fontSize: tam * 1.25, letterSpacing: tam * 0.06 } : { fontFamily: PX, fontSize: tam });
 export const entre = (a: number, b: number, k: number) => a + (b - a) * k;
 /** 0..1 do quadro `a` ao quadro `b`. */
 export const fase = (t: number, a: number, b: number) => Math.min(1, Math.max(0, (t - a) / Math.max(1, b - a)));
@@ -79,7 +81,7 @@ export const Selo: React.FC<{ texto: string; cor: string; t: number; x: number; 
         <g fill={LINHA} stroke={LINHA} strokeWidth={tam * 0.3}>{gotas(-h * 0.36)}{gotas(h * 0.36)}<rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} /></g>
         <g fill={cor}>{gotas(-h * 0.36)}{gotas(h * 0.36)}<rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h / 2} /></g>
         <rect x={-w / 2 + tam * 0.45} y={-h / 2 + tam * 0.35} width={w - tam * 0.9} height={h - tam * 0.7} rx={h / 2} fill="#000" fillOpacity={0.16} stroke="#fff" strokeOpacity={0.35} strokeWidth={tam * 0.1} />
-        <text y={tam * 0.42} textAnchor="middle" fontFamily={PX} fontSize={tam} fill="#fff7e0">{texto}</text>
+        <text y={tam * 0.42} textAnchor="middle" {...fonteDe(texto, tam)} fill="#fff7e0">{texto}</text>
       </g>
     </g>
   );
@@ -121,7 +123,7 @@ export const Legenda: React.FC<{ quem: string; cor: string; texto: string; t: nu
       <rect x={0} y={326} width={1280} height={2} fill={cor} opacity={0.8} />
       <g transform={`translate(${x} 320) scale(${estala(fase(t, 0, 10))})`}>
         <rect x={0} y={-11} width={wq} height={23} rx={5} fill={cor} stroke={LINHA} strokeWidth={2} />
-        <text x={wq / 2} y={5} textAnchor="middle" fontFamily={PX} fontSize={11} fill="#fff">{quem}</text>
+        <text x={wq / 2} y={5} textAnchor="middle" {...fonteDe(quem, 11)} fill="#fff">{quem}</text>
       </g>
       {linhas.map((l, k) => {
         const v = l.slice(0, Math.max(0, resta)); resta -= l.length;

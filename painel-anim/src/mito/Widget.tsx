@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, guardiaoDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, PANTEAO } from "./dados";
-import { CenaGuardiao } from "./CenaGuardiao";
-import { CenaOlimpo, CenaPanteao, CenaSemideuses } from "./CenasGerais";
+import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, NOMES, PANTEAO, SEMIDEUSES } from "./dados";
+import { CenaOficio } from "./oficios/CenaOficio";
+import { GERAIS, nomeDoEvento, OFICIOS } from "./oficios/gerais";
+import { eventosDoAgente, eventosDoFeed, eventosDosSemideuses, type Evento } from "./oficios/logs";
 import { CenaRede } from "./rede";
 import { CenaSocrates } from "./socrates/CenaSocrates";
 import { quadroDe } from "./socrates/dados";
@@ -23,34 +24,30 @@ type PropsRaiz = { aba: string; dados: Dados; carregando: boolean };
 
 const abaDoHash = () => (location.hash || "#overview").slice(1).split("?")[0];
 const CACHE_MS = 120000;
+const LOG_MS = 20000;                               // log rápido: relê a cada 20 s (ou 10x o tempo que a rota levou)
 const cacheGw = () => ((window as unknown as { _gw?: Record<string, { t: number; d: unknown }> })._gw) || {};
 
 /** A composição: escolhe a cena da aba e monta as props a partir dos dados das rotas dela. */
-export const Raiz: React.FC<PropsRaiz> = ({ aba, dados, carregando }) => {
-  const cena = cenaDaAba(aba);
-  const pan = dados[PANTEAO] ?? null, arq = dados[ARQUITETURA] ?? null;
-  const props = useMemo(() => {
-    if (cena === null) return null;
-    if (cena.tipo === "rede") return arq === null ? null : redeDe(arq);
-    if (pan === null) return null;
-    if (cena.tipo === "guardiao") return guardiaoDe(pan, cena.id);
-    if (cena.tipo === "olimpo") return olimpoDe(pan);
-    if (cena.tipo === "panteao") return olimpoDe(pan).guardioes;
-    return semideusesDe(pan);
-  }, [cena, pan, arq]);
-  const pilares = useMemo(() => (arq === null ? [] : pilaresDe(arq)), [arq]);
-  const casos = dados[INTERROGATORIOS] ?? null;
-  const quadro = useMemo(() => quadroDe(casos), [casos]);
-  const lutas = dados[ARENA] ?? null;
-  const arena = useMemo(() => arenaDe(lutas), [lutas]);
+export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
+  const cena = cenaDaAba(aba), id = cena?.tipo === "guardiao" ? cena.id : "";
+  const pan = dados[PANTEAO] ?? null, arq = dados[ARQUITETURA] ?? null, semi = dados[SEMIDEUSES] ?? null, log = id ? dados[logDe(id)] ?? null : null;
+  const g = useMemo(() => (id ? guardiaoDoLog(log, id) ?? (pan === null ? null : guardiaoDe(pan, id)) : null), [id, log, pan]);
+  const lista = useMemo(() => semideusesDe(semi ?? pan), [semi, pan]);
+  const apps = useMemo(() => lista.map((s) => s.app).filter((a) => a !== "esteira-demo"), [lista]);
+  const ol = useMemo(() => olimpoDe(pan), [pan]);
+  const pilares = useMemo(() => pilaresDe(arq), [arq]);
+  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" ? [] : cena.tipo === "guardiao" ? eventosDoAgente(id, log, pan) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi]);
+  const casos = dados[INTERROGATORIOS] ?? null, quadro = useMemo(() => quadroDe(casos), [casos]);
+  const lutas = dados[ARENA] ?? null, arena = useMemo(() => arenaDe(lutas), [lutas]);
   if (cena === null) return null;
-  if (cena.tipo === "guardiao" && cena.id === "prometeu") return <CenaPrometeu g={(props as ReturnType<typeof guardiaoDe>) ?? null} arena={arena} />;
-  if (cena.tipo === "guardiao" && cena.id === "socrates") return <CenaSocrates g={(props as ReturnType<typeof guardiaoDe>) ?? null} quadro={quadro} />;
-  if (cena.tipo === "rede") { const r = props as ReturnType<typeof redeDe> | null; return <CenaRede rede={r?.rede ?? null} score={r?.score ?? null} />; }
-  if (cena.tipo === "olimpo") return <CenaOlimpo o={pan === null ? null : (props as ReturnType<typeof olimpoDe>)} />;
-  if (cena.tipo === "panteao") return <CenaPanteao guardioes={(props as ReturnType<typeof olimpoDe>["guardioes"]) ?? []} />;
-  if (cena.tipo === "semideuses") return <CenaSemideuses lista={(props as ReturnType<typeof semideusesDe>) ?? []} />;
-  return <CenaGuardiao g={(props as ReturnType<typeof guardiaoDe>) ?? null} carregando={carregando} pilares={pilares} />;
+  if (cena.tipo === "rede") { const r = arq === null ? null : redeDe(arq); return <CenaRede rede={r?.rede ?? null} score={r?.score ?? null} />; }
+  if (id === "prometeu") return <CenaPrometeu g={g} arena={arena} />;
+  if (id === "socrates") return <CenaSocrates g={g} quadro={quadro} />;
+  // key: cada cena tem o seu roteiro; trocar de aba começa do zero
+  if (cena.tipo === "guardiao") return <CenaOficio key={id} o={OFICIOS[id]} g={g} eventos={eventos} apps={apps} nome={g?.nome ?? NOMES[id]} bruto={id === "arquimedes" ? { pilares } : log} />;
+  if (cena.tipo === "semideuses") return <CenaOficio key="semideuses" o={GERAIS.semideuses} g={null} eventos={eventos} apps={apps} nome="Semideuses" bruto={{ lista }} nomeDe={(e) => `${lista.find((s) => s.app === e.app)?.nome ?? "Herói"} (${e.app})`} corDe={(e) => lista.find((s) => s.app === e.app)?.cor ?? "#b45309"} />;
+  const gs = ol.guardioes, corDe = (e: Evento) => gs.find((x) => x.id === e.agente)?.cor ?? "#b45309";
+  return <CenaOficio key={cena.tipo} o={GERAIS[cena.tipo]} g={null} eventos={eventos} apps={apps} nome={cena.tipo === "olimpo" ? "Zeus no Olimpo" : "Panteão"} bruto={ol} nomeDe={nomeDoEvento(gs)} corDe={corDe} />;
 };
 
 const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
@@ -75,20 +72,21 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
   useEffect(() => {
     let vivo = true;
     const visto: Record<string, number> = {}, pedindo: Record<string, boolean> = {};
-    const ultimo: Record<string, number> = {};
+    const ultimo: Record<string, number> = {}, demora: Record<string, number> = {};
     const largada = Date.now() - CACHE_MS + 15000;
     const tick = () => {
       const cache = cacheGw();
       const novos: Dados = {};
-      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA)) { visto[rota] = c.t; novos[rota] = c.d; }
+      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA || ehLog(rota))) { visto[rota] = c.t; novos[rota] = c.d; }
       if (Object.keys(novos).length) { setDados((d) => ({ ...d, ...novos })); setCarregando(false); }
       if (document.hidden) return;
       for (const rota of rotasDaCena(cenaDaAba(abaDoHash()))) {
-        const c = cache[rota];
-        const velho = !c || Date.now() - c.t > CACHE_MS;
-        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? largada) > CACHE_MS) {
-          pedindo[rota] = true; ultimo[rota] = Date.now();
-          api(rota).catch(() => null).finally(() => { pedindo[rota] = false; if (vivo) setCarregando(false); });
+        const c = cache[rota], espera = ehLog(rota) ? Math.min(CACHE_MS, Math.max(LOG_MS, 10 * (demora[rota] ?? 0))) : CACHE_MS;
+        const velho = !c || Date.now() - c.t > espera;
+        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? (ehLog(rota) ? 0 : largada)) > espera) {
+          const ini = Date.now();
+          pedindo[rota] = true; ultimo[rota] = ini;
+          api(rota).catch(() => null).finally(() => { pedindo[rota] = false; demora[rota] = Date.now() - ini; if (vivo) setCarregando(false); });
         }
       }
     };

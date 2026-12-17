@@ -2,11 +2,11 @@ import React, { useRef } from "react";
 import { useCurrentFrame } from "remotion";
 import { Cerbero } from "../../cerbero";
 import { Deus } from "../Deus";
-import { VISUAL } from "../CenaGuardiao";
+import { VISUAL } from "../visual";
 import { LINHA, OURO, PX, SANS } from "../Palco";
-import { SEV } from "../oficinas";
+import { SEV } from "../dados";
 import type { Guardiao } from "../dados";
-import { Alfinete, Barbante, camera, Selo, enquadra, entre, estala, fase, Foco, freia, Legenda, naTela, quebra, suave, tremor, type Pt, type Tomada } from "../cinema";
+import { Alfinete, Barbante, camera, Selo, enquadra, entre, estala, fase, Foco, fonteDe, freia, Legenda, naTela, quebra, suave, tremor, type Pt, type Tomada } from "../cinema";
 import { Detetive, Moscardo, type Atuacao } from "./Detetive";
 import { verdadeDe, type Caso, type Desfecho, type Quadro, type Suspeito } from "./dados";
 
@@ -415,7 +415,7 @@ export const CenaSocrates: React.FC<PropsSocrates> = ({ g, quadro: novo }) => {
       {/* placa da porta e as metas dele (uma luz por SLO) */}
       <g transform="translate(14 12)">
         <rect width={212} height={36} rx={6} fill="#d4a017" stroke={LINHA} strokeWidth={3} />
-        <text x={12} y={17} fontFamily={PX} fontSize={11} fill={LINHA}>SÓCRATES</text>
+        <text x={12} y={17} {...fonteDe("SÓCRATES", 11)} fill={LINHA}>SÓCRATES</text>
         <text x={12} y={30} fontFamily={SANS} fontSize={11} fontWeight={600} fill="#3b2412">{g?.nota === null || !g ? "investigador da verdade" : `investigador · nota ${Math.round(g.nota!)}%`}</text>
         {(g?.slos ?? []).slice(0, 5).map((q, k) => <circle key={q.id} cx={163 + k * 10.5} cy={25} r={4.2} fill={SEV[q.sev]} stroke={LINHA} strokeWidth={2} opacity={q.sev === "bad" ? 0.6 + 0.4 * Math.sin(f / 5) : 1} />)}
       </g>

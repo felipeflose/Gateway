@@ -1,7 +1,7 @@
 import React, { useRef } from "react";
 import { useCurrentFrame } from "remotion";
 import { Louro, LINHA, OURO, PX, SANS } from "../Palco";
-import { SEV } from "../oficinas";
+import { SEV } from "../dados";
 import type { Guardiao } from "../dados";
 import { camera, enquadra, entre, estala, fase, Foco, freia, Legenda, naTela, suave, tremor, type Pt, type Tomada } from "../cinema";
 import { Aguia, corDe, DE_PE, Etiqueta, Fogo, Gladiador, Golem, Prometeu, type AtuacaoTita, type EstadoGolem, type Luta } from "./Lutadores";

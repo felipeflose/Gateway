@@ -31,7 +31,10 @@ t("Arquitetura mostra a Rede Viva; Arquimedes usa panteão e arquitetura", () =>
   assert.deepEqual(cenaDaAba("arquitetura"), { tipo: "rede" });
   assert.deepEqual(rotasDaCena(cenaDaAba("arquitetura")), ["/v1/admin/arquitetura"]);
   assert.deepEqual(rotasDaCena(cenaDaAba("arquimedes")), ["/v1/admin/panteao", "/v1/admin/arquitetura"]);
-  assert.deepEqual(rotasDaCena(cenaDaAba("disco")), ["/v1/admin/panteao"]);
+  // o guardião usa o log dele, que responde rápido; o Panteão inteiro leva ~30 s
+  assert.deepEqual(rotasDaCena(cenaDaAba("disco")), ["/v1/panteao/hestia", "/v1/semideuses"]);
+  assert.deepEqual(rotasDaCena(cenaDaAba("panteao")), ["/v1/admin/panteao"]);
+  assert.deepEqual(rotasDaCena(cenaDaAba("semideuses")), ["/v1/semideuses"]);
   assert.deepEqual(rotasDaCena(null), []);
 });
 t("pilares e rede da arquitetura; dados estranhos não quebram", () => {
