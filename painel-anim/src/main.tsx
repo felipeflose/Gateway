@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { ENTRAR_MS, ESTILOS, FilaAoVivo, H, MAX_FILA, NINAR_NOME, W, gerundio, ninarDe, verbo, type Cartao, type Paraquedas, type PropsFila } from "./FilaAoVivo";
+import { VISITA_MS, agenteDe, armasDaArena, type ArmaReal } from "./agentes";
 
 // Widget do painel: busca o estado da fila no Gateway, transforma mudanças em "momentos" (ms) e entrega ao Player.
 type Api = (path: string) => Promise<any>;
-type Tarefa = { task_id: string; app: string; model: string; acao?: string; title?: string; priority: number; duration_s?: number; category?: string };
+type Tarefa = { task_id: string; app: string; model: string; acao?: string; title?: string; priority: number; duration_s?: number; category?: string; caller?: string };
 type Ev = { id: number; ts: number; app?: string; action: string; target?: string; kind?: string; ref?: string; latency_ms?: number };
 
 const titulo = (t?: string, m?: string) => {
@@ -15,10 +16,10 @@ const titulo = (t?: string, m?: string) => {
   return s.length > 60 ? s.slice(0, 58) + "…" : s;
 };
 const acaoDoKind = (k?: string) => (k || "").split(":")[1] || "pensar";
-const fala = (e: Ev) => {
-  const a = e.app || "alguém", t = e.target || "", v = verbo(acaoDoKind(e.kind)), s = e.latency_ms ? ` em ${(e.latency_ms / 1000).toFixed(1)}s` : "";
+const fala = (e: Ev, quem?: string) => {
+  const a = quem || (e.app === "admin" ? "o Gateway" : e.app) || "alguém", t = e.target || "", v = verbo(acaoDoKind(e.kind)), s = e.latency_ms ? ` em ${(e.latency_ms / 1000).toFixed(1)}s` : "";
   return ({
-    queued: `${a} chegou: quer ${t} para ${v}`, executed: `${t} terminou de ${v} para ${a}${s}`, failed: `${t} falhou ao ${v} para ${a}`,
+    queued: `${a} entrou na fila com ${t} para ${v}`, executed: `${a} terminou de ${v} com ${t}${s}`, failed: `${a} falhou ao ${v} com ${t}`,
     denied_heavy_model: `${t} é grande demais para o Mac: barrado`, cancelled: `tarefa de ${a} cancelada`, paused: "fila pausada", resumed: "fila liberada",
     control_evict: `${a} pediu para esvaziar a máquina`, control_pause: `${a} mandou fechar a cancela`, control_resume: `${a} mandou abrir a cancela`,
   } as Record<string, string>)[e.action] ?? `${e.action.replace(/_/g, " ")} ${t}`;
@@ -33,7 +34,7 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
     frase: "Abrindo a cancela…", tFrase: Date.now(), falaAte: 0, pose: "normal" as PropsFila["pose"], tPose: Date.now(),
     seg: { base: 0, desde: Date.now(), on: false }, modelo: "livre",
     vivo: undefined as undefined | { task_id: string; tail: string; chars: number; prevChars: number; t: number; entradas?: string[] },
-    pqs: new Map<string, Paraquedas>(), mais: 0,
+    pqs: new Map<string, Paraquedas>(), mais: 0, armas: {} as Record<string, ArmaReal>, donos: new Map<string, string>(),
   });
   const [, render] = useState(0);
   // Economia: o Player só roda com a aba visível, o widget na tela e algo acontecendo (parado → congela no último quadro).
@@ -69,16 +70,22 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         const [stt, au] = await Promise.all([api("/v1/ai/status"), api("/v1/audit?module=ai&limit=15")]);
         const s = st.current, agora = Date.now();
         const q: Tarefa[] = stt.queue || [], act: Tarefa | null = stt.active || null;
+        // quem é o dono de cada tarefa (a auditoria só diz a app; a fila diz o agente)
+        for (const t of [...q, ...(act ? [act] : [])]) s.donos.set(t.task_id, agenteDe(t).nome);
+        while (s.donos.size > 300) s.donos.delete(s.donos.keys().next().value!);
+        const dizEv = (e: Ev) => fala(e, e.ref ? s.donos.get(e.ref) : undefined);
         // eventos
         const evs: Ev[] = (au.events || []).slice().reverse().filter((e: Ev) => e.id > s.lastEv);
         const primeira = s.lastEv === 0, resultado: Record<string, string> = {};
-        for (const e of evs) { s.lastEv = Math.max(s.lastEv, e.id); s.feed.unshift(`${new Date(e.ts * 1000).toLocaleTimeString("pt-BR")}  ${fala(e)}`); if (e.ref) resultado[e.ref] = e.action; }
+        for (const e of evs) { s.lastEv = Math.max(s.lastEv, e.id); s.feed.unshift(`${new Date(e.ts * 1000).toLocaleTimeString("pt-BR")}  ${dizEv(e)}`); if (e.ref) resultado[e.ref] = e.action; }
         s.feed = s.feed.slice(0, 3);
-        // um bonequinho por modelo na fila: tarefas do mesmo modelo viram um só, com "×N" (pedido do Felipe, 03/12/2026)
-        const grupos: (Tarefa & { n: number; apps: Set<string> })[] = [];
+        // um boneco por AGENTE na fila: tarefas do mesmo agente viram um só, com "×N"; a arma é a da próxima tarefa dele
+        // (pedido do Felipe, 17/12/2026; antes era um boneco por modelo)
+        const naEspera = new Set([...s.cartoes.values()].filter((c) => c.fase === "fila").map((c) => c.agente));
+        const grupos: (Tarefa & { n: number; apps: Set<string>; ag: ReturnType<typeof agenteDe> })[] = [];
         for (const t of q) {
-          const g = grupos.find((x) => x.model === t.model);
-          if (!g) grupos.push({ ...t, task_id: `m:${t.model}`, n: 1, apps: new Set([t.app]) });
+          const ag = agenteDe(t), g = grupos.find((x) => x.ag.id === ag.id);
+          if (!g) grupos.push({ ...t, task_id: `a:${ag.id}`, n: 1, apps: new Set([t.app]), ag });
           else { g.n++; g.priority = Math.min(g.priority, t.priority); g.apps.add(t.app); }
         }
         for (const g of grupos) if (g.apps.size > 1) g.app = `${g.app} +${g.apps.size - 1}`;
@@ -92,9 +99,9 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
             if (c.pend === undefined) c.pend = resultado[id] !== "failed";
             if (agora - c.tMov < ENTRAR_MS) continue;
             c.fase = "saida"; c.tFase = agora; c.tMov = agora; c.ok = c.pend;
-            if (c.ok) { pose("feliz"); dizer(`${c.model} terminou de ${verbo(c.acao)} para ${c.app}. Próximo!`, 3500); }
-            else { pose("susto"); dizer(`${c.model} falhou ao ${verbo(c.acao)} para ${c.app}`, 3500); }
-          } else if (act && c.model === act.model && c.slot === 0) s.cartoes.delete(id);   // foi ele que entrou na máquina
+            if (c.ok) { pose("feliz"); dizer(`${c.nome} terminou de ${verbo(c.acao)} com ${c.model}. Próximo!`, 3500); }
+            else { pose("susto"); dizer(`${c.nome} falhou ao ${verbo(c.acao)} com ${c.model}`, 3500); }
+          } else if (act && c.agente === agenteDe(act).id) s.cartoes.delete(id);   // foi ele que entrou na máquina
           else { c.fase = "cai"; c.tFase = agora; }
         }
         for (const [id, c] of s.cartoes) if ((c.fase === "saida" || c.fase === "cai") && agora - c.tFase > 2600) s.cartoes.delete(id);
@@ -102,10 +109,11 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         const velhos = new Map<string, number>(); for (const c of s.cartoes.values()) if (c.fase === "fila") velhos.set(c.id, c.slot);
         grupos.slice(0, MAX_FILA).forEach((t, i) => {
           let c = s.cartoes.get(t.task_id);
-          if (c) { c.n = t.n; c.app = t.app; c.prio = t.priority; }
+          if (c) { c.n = t.n; c.app = t.app; c.prio = t.priority; c.model = t.model; c.acao = t.acao || "pensar"; c.titulo = titulo(t.title, t.model); }
           if (!c) {
-            c = { id: t.task_id, app: t.app, model: t.model, acao: t.acao || "pensar", titulo: titulo(t.title, t.model), prio: t.priority, fase: "fila", slot: i, deSlot: -1, tMov: agora, tEntra: agora, tFase: agora, n: t.n };
+            c = { id: t.task_id, agente: t.ag.id, nome: t.ag.nome, app: t.app, model: t.model, acao: t.acao || "pensar", titulo: titulo(t.title, t.model), prio: t.priority, fase: "fila", slot: i, deSlot: -1, tMov: agora, tEntra: agora, tFase: agora, n: t.n };
             if ([...velhos.values()].some((j) => j >= i) && !primeira) c.vip = agora;
+            if (!primeira && t.ag.guardiao && t.ag.id !== "prometeu") { c.tForja = agora; delete c.vip; dizer(`Prometeu entrega ${t.model} para ${t.ag.nome}`, 2200); }
             s.cartoes.set(t.task_id, c);
           } else if (c.slot !== i) { if (!primeira && i < c.slot && [...velhos.entries()].some(([o, j]) => o !== c!.id && j < c!.slot && j >= i)) c.vip = agora; c.deSlot = c.slot; c.slot = i; c.tMov = agora; }
         });
@@ -113,18 +121,24 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         s.mais = grupos.slice(MAX_FILA).reduce((a, t) => a + t.n, 0);
         // a ativa atravessa a cancela
         if (act) {
-          let c = s.cartoes.get(act.task_id);
-          if (!c) { c = { id: act.task_id, app: act.app, model: act.model, acao: act.acao || "pensar", titulo: titulo(act.title, act.model), prio: act.priority, fase: "fila", slot: 0, deSlot: 0, tMov: agora, tEntra: agora - 2000, tFase: agora }; s.cartoes.set(act.task_id, c); }
+          let c = s.cartoes.get(act.task_id), novato = false;
+          if (!c) { const ag = agenteDe(act); novato = !primeira && ag.guardiao && ag.id !== "prometeu" && !naEspera.has(ag.id); c = { id: act.task_id, agente: ag.id, nome: ag.nome, app: act.app, model: act.model, acao: act.acao || "pensar", titulo: titulo(act.title, act.model), prio: act.priority, fase: "fila", slot: 0, deSlot: 0, tMov: agora, tEntra: agora - 2000, tFase: agora }; s.cartoes.set(act.task_id, c); }
           if (c.fase !== "maquina") {
-            c.fase = "maquina"; c.tMov = agora; c.tFase = agora;
+            // fila vazia: ele nem esperou, mas passou no Prometeu; mostra a entrega da arma antes do Cérbero
+            const atraso = novato ? VISITA_MS : 0;
+            if (novato) c.tForja = agora;
+            c.fase = "maquina"; c.tMov = agora + atraso; c.tFase = agora + atraso;
+            const cc = c;
             // a cancela só abre com o Cérbero já dormindo, e fecha depois que ele passou (PASSE em FilaAoVivo: ~1,1 s a ~2,8 s)
-            setTimeout(() => { st.current.aberta = true; st.current.tCancela = Date.now(); render((n) => n + 1); }, 1150);
-            setTimeout(() => { st.current.aberta = false; st.current.tCancela = Date.now(); render((n) => n + 1); }, 2800);
+            setTimeout(() => { st.current.aberta = true; st.current.tCancela = Date.now(); render((n) => n + 1); }, atraso + 1150);
+            setTimeout(() => { st.current.aberta = false; st.current.tCancela = Date.now(); render((n) => n + 1); }, atraso + 2800);
             placa("SIGA");
-            dizer(`${act.model} ${NINAR_NOME[ninarDe(act.model)]} e passa na ponta dos pés`, 2800);
+            if (novato) dizer(`Prometeu entrega ${act.model} para ${c.nome}`, atraso);
+            const passa = () => { dizer(`${cc.nome} ${NINAR_NOME[ninarDe(cc.agente)]} e passa na ponta dos pés`, 2800); render((n) => n + 1); };
+            if (atraso) setTimeout(passa, atraso); else passa();
             const tit = titulo(act.title, act.model);
             // depois de passar pelo Cérbero, diz QUAL é a tarefa (se ela ainda não acabou)
-            if (tit) setTimeout(() => { if (c.pend !== undefined) return; dizer(`${act.model} vai ${verbo(c.acao)} para ${act.app}: ${tit}`, 4000); render((n) => n + 1); }, 2900);
+            if (tit) setTimeout(() => { if (cc.pend !== undefined) return; dizer(`${cc.nome} vai ${verbo(cc.acao)} com ${act.model}: ${tit}`, 4000); render((n) => n + 1); }, atraso + 2900);
           }
           s.seg = { base: act.duration_s || 0, desde: agora, on: true }; s.modelo = act.model;
         } else { s.seg = { base: 0, desde: agora, on: false }; s.modelo = stt.ollama_online ? "livre" : "fora do ar"; }
@@ -138,11 +152,11 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         }
         const descendo = new Set(bxs.map((b) => b.model));
         for (const [m, p] of s.pqs) {
-          if (!descendo.has(m) && !p.fim) { p.pct = 100; p.fim = agora; pose("feliz"); dizer(`${m} pousou na fila!`, 3500); }
+          if (!descendo.has(m) && !p.fim) { p.pct = 100; p.fim = agora; pose("feliz"); dizer(`Arma nova na forja do Prometeu: ${m}`, 3500); }
           else if (p.fim && agora - p.fim > 3200) s.pqs.delete(m);
         }
         if (bxs.length === 1) dizer(`${bxs[0].model} vem de paraquedas: ${Math.floor(bxs[0].pct || 0)}%${bxs[0].gb ? ` de ${Number(bxs[0].gb).toFixed(1)} GB` : ""}`, 2100);
-        else if (bxs.length > 1) dizer(`${bxs.length} modelos vêm de paraquedas: ${bxs.map((b) => b.model).join(", ")}`, 2100);   // o % fica na vela de cada um
+        else if (bxs.length > 1) dizer(`${bxs.length} armas vêm de paraquedas: ${bxs.map((b) => b.model).join(", ")}`, 2100);   // o % fica na vela de cada um
         // placa, pose e fala de estado
         const pare = stt.paused || stt.vram_frozen || !stt.ollama_online;
         if (pare) placa("PARE"); else if (!s.aberta) placa(act ? "AGUARDE" : q.length ? "SIGA" : "LIVRE");
@@ -150,10 +164,10 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         if (stt.paused) dizer("Fila pausada. A cancela fica fechada até mandarem seguir");
         else if (stt.vram_frozen) dizer("VRAM congelada. Ninguém passa");
         else if (!stt.ollama_online) dizer("A máquina não responde. Cancela fechada");
-        else if (evs.length && !primeira && !act) dizer(fala(evs[evs.length - 1]));
-        else if (act) { const c = s.cartoes.get(act.task_id)!; dizer(`${act.model} está ${gerundio(c.acao)} para ${act.app}: ${c.titulo || act.category}`); }
+        else if (evs.length && !primeira && !act) dizer(dizEv(evs[evs.length - 1]));
+        else if (act) { const c = s.cartoes.get(act.task_id)!; dizer(`${c.nome} está ${gerundio(c.acao)} com ${act.model}: ${c.titulo || act.category}`); }
         else if (!q.length) dizer("Ninguém na fila. Cochilando na cancela");
-        else dizer(`${q[0].app} é o próximo: vai ${verbo(q[0].acao || "pensar")}`);
+        else dizer(`${agenteDe(q[0]).nome} é o próximo: vai ${verbo(q[0].acao || "pensar")} com ${q[0].model}`);
         if (vivo) render((n) => n + 1);
       } catch { /* painel mostra erros nas outras partes */ }
     };
@@ -172,18 +186,22 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         }
       } catch { /* sem permissão ou fora do ar: a cena segue sem o texto real */ }
     };
+    // que arma é cada modelo (placar da arena); sem ela a cena segue com a espada padrão
+    const lerArmas = async () => { try { const m = armasDaArena(await api("/v1/prometeu/arena")); if (Object.keys(m).length && vivo) { st.current.armas = m; render((n) => n + 1); } } catch { /* sem placar */ } };
+    lerArmas();
+    const ida = setInterval(() => { if (!document.hidden && location.hash.startsWith("#ai")) lerArmas(); }, 300000);
     passo();
     const id = setInterval(() => { if (!document.hidden && location.hash.startsWith("#ai")) passo(); }, 2000);
     const idv = setInterval(lerVivo, 800);
-    return () => { vivo = false; clearInterval(id); clearInterval(idv); };
+    return () => { vivo = false; clearInterval(id); clearInterval(idv); clearInterval(ida); };
   }, [api]);
 
   const s = st.current;
   const props: PropsFila = useMemo(() => (vis.current.mudou = Date.now(), {
     t0, estilo, cartoes: [...s.cartoes.values()].map((c) => ({ ...c })), placa: s.placa, tPlaca: s.tPlaca, cancelaAberta: s.aberta, tCancela: s.tCancela,
     frase: s.frase, tFrase: s.tFrase, feed: [...s.feed], pose: s.pose, tPose: s.tPose, segundos: { ...s.seg }, maquinaModelo: s.modelo, vivo: s.vivo ? { ...s.vivo } : undefined,
-    paraquedas: [...s.pqs.values()].map((p) => ({ ...p })), mais: s.mais,
-  }), [[...s.pqs.values()].map((p) => `${p.model}${p.pct}${p.fim}`).join(), s.mais, s.vivo?.t, estilo, s.tFrase, s.tPlaca, s.tCancela, s.tPose, s.feed[0], s.modelo, s.seg.on, s.seg.desde, s.aberta, [...s.cartoes.values()].map((c) => `${c.id}${c.fase}${c.slot}${c.tMov}${c.n}${c.app}`).join()]);
+    paraquedas: [...s.pqs.values()].map((p) => ({ ...p })), mais: s.mais, armas: s.armas,
+  }), [s.armas, [...s.pqs.values()].map((p) => `${p.model}${p.pct}${p.fim}`).join(), s.mais, s.vivo?.t, estilo, s.tFrase, s.tPlaca, s.tCancela, s.tPose, s.feed[0], s.modelo, s.seg.on, s.seg.desde, s.aberta, [...s.cartoes.values()].map((c) => `${c.id}${c.fase}${c.slot}${c.tMov}${c.n}${c.app}${c.model}${c.prio}`).join()]);
 
   return (
     <div>

@@ -11,8 +11,8 @@ import { P as cartazAntigo, cartazAntigo as cartazAntigoDef } from "../vendor/st
 import { P as maquete, maquete as maqueteDef } from "../vendor/styles/maquete";
 import { P as animacao3d, animacao3d as animacao3dDef } from "../vendor/styles/animacao3d";
 import type { Tema } from "../vendor/types";
-import { perfil, tamanhoPorParams } from "./avatares";
-import { montar } from "./corpos";
+import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, trajeDoAgente, type ArmaReal } from "./agentes";
+import { Busto } from "./mito/oficios/Heroi";
 import { Cerbero } from "./cerbero";
 import { PeleDefs, pele, peleJanela } from "./pele";
 import { ATUACOES, CENA_H, CENA_W, Reacao, pareceCodigo, type Vivo } from "./atores";
@@ -32,9 +32,10 @@ export const ESTILOS: Record<string, { P: Pincel; tema: Tema; nome: string }> = 
 
 export type Fase = "fila" | "maquina" | "saida" | "cai";
 export type Cartao = {
-  id: string; app: string; model: string; acao: string; titulo: string; prio: number;
+  id: string; agente: string; nome: string; app: string; model: string; acao: string; titulo: string; prio: number;
   fase: Fase; slot: number; deSlot: number; tMov: number; tEntra: number; tFase: number; ok?: boolean; vip?: number;
-  n?: number;                        // tarefas do mesmo modelo esperando (um bonequinho só, com "×N")
+  tForja?: number;                   // quando chegou ao balcão do Prometeu (só guardião que acabou de chegar)
+  n?: number;                        // tarefas do mesmo agente esperando (um boneco só, com "×N")
   pend?: boolean;                    // a tarefa já acabou (ok?), mas ele ainda está entrando na oficina
 };
 export type PropsFila = {
@@ -49,10 +50,11 @@ export type PropsFila = {
   // download de modelo pelo Gateway: o modelo "cai de paraquedas" até a fila (pedido do Felipe, 02/12/2026)
   // vários downloads ao mesmo tempo: um paraquedas para cada (03/12/2026)
   paraquedas?: Paraquedas[];
+  armas?: Record<string, ArmaReal>;  // modelo → arma, do placar da arena
   mais?: number;                     // quantos esperam além dos MAX_FILA desenhados
 };
 export type Paraquedas = { model: string; pct: number; gb?: number | null; t: number; fim?: number; ok?: boolean };
-export const MAX_FILA = 8;           // cartões desenhados na fila; o resto vira "+N"
+export const MAX_FILA = 6;           // cartões desenhados na fila; o resto vira "+N"
 
 
 export const W = 1280, H = 620;
@@ -77,9 +79,9 @@ const molaEntre = (fr: number, de: number, ate: number, damping = 13) => {
   const p = spring({ frame: Math.max(0, fr), fps: FPS, config: { damping, stiffness: 150, mass: 0.9 } });
   return de + (ate - de) * p;
 };
-const X0 = GATE - 26 - CW / 2, XMIN = CW / 2 + 8;   // 1º da fila (na cancela) e o mais à esquerda que cabe na tela
+const X0 = GATE - 26 - CW / 2, XMIN = 222;   // 1º da fila (na cancela) e o último, logo depois da forja do Prometeu
 // espaço entre cartões: sobrando lugar, um ao lado do outro; com muitos, eles se encavalam para todos caberem
-const espaco = (n: number) => (n <= 1 ? CW + 16 : Math.min(CW + 16, (X0 - XMIN) / (n - 1)));
+const espaco = (n: number) => (n <= 1 ? CW + 16 : Math.min(118, (X0 - XMIN) / (n - 1)));
 
 // ---------------- a passagem pelo Cérbero (quadros desde que a tarefa entrou na máquina) ----------------
 // Como no mito, ninguém passa por ele acordado: chega na cancela, joga um bolinho de mel, as três cabeças comem e
@@ -92,21 +94,16 @@ const PASSE = { chega: 14, joga: 16, come: 26, dorme: 32, passa: 44, porta: 80, 
 // tempo mínimo na fase "máquina": passar pelo Cérbero, entrar pela porta e trabalhar ~1 s lá dentro
 export const ENTRAR_MS = ((PASSE.porta + 12) / FPS) * 1000 + 1000;
 
-// Cada espécie nina o Cérbero do seu jeito: uns tocam (como Orfeu, com a lira), outros levam o bolinho de mel (Sibila).
+// Cada agente nina o Cérbero do seu jeito: uns tocam (como Orfeu, com a lira), outros levam o bolinho de mel (Sibila).
 export type Ninar = "bolinho" | "lira" | "flauta" | "violao" | "tambor" | "xilofone" | "teclado" | "sino" | "canto";
 export const NINAR_NOME: Record<Ninar, string> = {
   bolinho: "dá um bolinho de mel ao Cérbero", lira: "toca lira para o Cérbero", flauta: "toca flauta de pã para o Cérbero",
   violao: "toca violão para o Cérbero", tambor: "toca um tambor de ninar para o Cérbero", xilofone: "toca xilofone para o Cérbero",
   teclado: "toca teclado para o Cérbero", sino: "toca um sininho para o Cérbero", canto: "canta para o Cérbero",
 };
-export const ninarDe = (model: string): Ninar => {
-  const p = perfil(model);
-  if (p.var === "granito") return "tambor";
-  if (p.var === "falcao" || p.var === "gota") return "bolinho";
-  if (p.var === "golfinho" || p.var === "orca" || p.var === "baleia") return "canto";
-  return ({ sabio: "lira", fantasma: "lira", ovelha: "flauta", arvore: "flauta", gato: "violao", dragao: "tambor", cristal: "xilofone",
-    mergulhador: "xilofone", bibliotecario: "lira", robo: "teclado", pintinho: "bolinho", cetaceo: "canto" } as Record<string, Ninar>)[p.arq] ?? "sino";
-};
+const NINAR_DE: Record<string, Ninar> = { atlas: "tambor", odisseu: "lira", socrates: "canto", hermes: "flauta", hestia: "bolinho", demeter: "bolinho", egide: "sino",
+  argos: "violao", mnemosine: "xilofone", nemesis: "sino", arquimedes: "teclado", prometeu: "tambor", olimpo: "canto", semideuses: "violao" };
+export const ninarDe = (agente: string): Ninar => NINAR_DE[agente] ?? (["bolinho", "flauta", "violao", "lira"] as const)[hash(agente) % 4];
 const NOTA_COR: Record<Ninar, string> = { bolinho: "#6b5bd6", lira: "#c9962a", flauta: "#3f9b5a", violao: "#c2562e", tambor: "#b3132b", xilofone: "#2f7fd0", teclado: "#8a2be2", sino: "#d4a017", canto: "#2a6fb0" };
 // mãos e o instrumento (coordenadas do corpo: pés em 0,0) para quem está tocando; k = quadros desde que começou
 const tocando = (n: Ninar, k: number): Tique => {
@@ -142,50 +139,7 @@ const tocando = (n: Ninar, k: number): Tique => {
   }
 };
 
-// ---------------- o tique de cada espécie enquanto espera na fila ----------------
-// k = quadro dentro do ciclo de 170 (o tique roda nos primeiros ~50; no resto, parado balançando os braços).
-// Coordenadas do corpo do montar (pés em 0,0; cabeça em ~-190). extra = efeito desenhado junto (fogo, livro, folhas…).
 type Tique = { maoD?: { x: number; y: number }; maoE?: { x: number; y: number }; pulo?: number; rot?: number; boca?: number; olhos?: "abertos" | "fechados" | "foco" | "susto"; extra?: React.ReactNode };
-const tique = (p: ReturnType<typeof perfil>, k: number, g: number): Tique | undefined => {
-  const on = k < 50, s = Math.sin, PI = Math.PI;
-  switch (p.arq) {
-    case "ovelha":   // lhama: rumina sempre e dá dois pinotes
-      return { boca: 0.1 + 0.15 * Math.abs(s(g / 3)), pulo: k < 30 ? -Math.abs(s((k / 30) * PI * 2)) * 26 : 0 };
-    case "gato":     // gato: lambe a pata
-      return on ? { maoD: { x: 16, y: -128 + s(k / 2) * 5 }, olhos: "fechados", boca: k % 8 < 4 ? 0.35 : 0 } : undefined;
-    case "cetaceo":
-      if (p.var === "golfinho") return k < 36 ? { pulo: -s((k / 36) * PI) * 70, rot: (k / 36) * 360 } : undefined;   // cambalhota
-      if (p.var === "orca") return on ? { maoD: { x: 70, y: -200 + s(k / 2.5) * 22 }, boca: 0.5 } : undefined;          // dá tchau
-      return on ? { maoD: { x: 22, y: -70 + (k % 10 < 5 ? -8 : 4) }, maoE: { x: -22, y: -70 + (k % 10 < 5 ? 4 : -8) }, boca: 0.4 } : undefined;  // baleia: batuca a barriga
-    case "cristal":
-      if (p.var === "granito") return on ? { maoD: { x: 50, y: k < 25 ? -170 : -40 }, maoE: { x: -50, y: k < 25 ? -170 : -40 }, pulo: k >= 25 && k < 31 ? 6 : 0,
-        extra: k >= 25 && k < 45 ? [-1, 1].map((d) => <circle key={d} cx={d * (50 + (k - 25) * 3)} cy={-6} r={12 - (k - 25) / 2} fill="#9a948a" opacity={0.6} />) : null } : undefined;   // pisão
-      return on ? { maoD: { x: 14, y: -92 }, maoE: { x: -14, y: -92 }, olhos: "foco",
-        extra: <circle cx={0} cy={-92} r={14 + s(k / 3) * 6} fill="#bff4ff" opacity={0.55} /> } : undefined;   // carrega a gema
-    case "sabio":
-      if (p.var === "falcao") return on ? { maoD: { x: 74, y: -130 + s(k / 1.6) * 50 }, maoE: { x: -74, y: -130 + s(k / 1.6) * 50 }, pulo: -Math.abs(s(k / 3.2)) * 10 } : undefined;   // bate as asas
-      return on ? { maoD: { x: 20, y: -136 }, olhos: "foco" } : undefined;   // coruja: ajeita os óculos
-    case "dragao":   // cospe uma labareda
-      return k < 34 ? { boca: 0.9, olhos: "fechados", extra: <g>{[0, 1, 2, 3].map((j) => { const d = (k - j * 4) * 4; return d > 0 && d < 110 ? <circle key={j} cx={44 + d} cy={-126 - j * 3} r={6 + d / 10} fill={j % 2 ? "#ffd84a" : "#ff6a1a"} opacity={1 - d / 110} /> : null; })}</g> } : undefined;
-    case "mergulhador":   // polvo arquivista: faz malabarismo com as fichas que está guardando
-      return on ? { maoD: { x: 58, y: -150 + s(k / 3) * 30 }, maoE: { x: -58, y: -150 - s(k / 3) * 30 }, olhos: "foco",
-        extra: <g>{[0, 1, 2].map((j) => { const a = k / 6 + (j * PI * 2) / 3; return <rect key={j} x={Math.cos(a) * 52 - 9} y={-236 + Math.sin(a) * 16 - 6} width={18} height={12} rx={2} fill={["#f2c94c", "#ff7a59", "#7fd0ff"][j]} stroke="#222" strokeWidth={2} />; })}</g> } : undefined;
-    case "bibliotecario":   // lê um livrinho
-      return on ? { maoD: { x: 22, y: -96 }, maoE: { x: -22, y: -96 }, olhos: "foco",
-        extra: <g transform={`translate(0 -100) rotate(${s(k / 6) * 3})`}><path d="M-24,-14 L0,-10 L24,-14 L24,12 L0,16 L-24,12 Z" fill="#3a7ca5" stroke="#222" strokeWidth={2.5} /><line x1={0} y1={-10} x2={0} y2={16} stroke="#fff" strokeWidth={2} /></g> } : undefined;
-    case "pintinho":   // pula na casca e pia
-      return k < 40 ? { pulo: -Math.abs(s((k / 40) * PI * 3)) * 18, boca: 0.8,
-        extra: k > 6 ? <text x={50} y={-170} fontFamily='"Press Start 2P", monospace' fontSize={22} fill="#f2873a" opacity={1 - k / 40}>piu!</text> : null } : undefined;
-    case "fantasma":
-      if (p.var === "gota") return k < 30 ? { pulo: k < 15 ? -k * 2 : -(30 - k) * 2, extra: k > 18 ? [-1, 1].map((d) => <circle key={d} cx={d * (40 + (k - 18) * 4)} cy={-10 - (k - 18) * 2} r={6} fill="#7fd0ff" opacity={1 - (k - 18) / 12} />) : null } : undefined;   // quica
-      return on ? { maoD: { x: 52, y: -176 }, maoE: { x: -52, y: -176 }, boca: 0.9, olhos: "susto",
-        extra: k < 30 ? <text x={0} y={-214} textAnchor="middle" fontFamily='"Press Start 2P", monospace' fontSize={24} fill="#6b5bd6" opacity={1 - k / 30}>BU!</text> : null } : undefined;   // dá um susto
-    case "arvore":   // chacoalha e caem folhas
-      return on ? { rot: s(k / 2) * 6, extra: <g>{[0, 1, 2, 3].map((j) => <ellipse key={j} cx={-40 + j * 26 + s(k / 5 + j) * 10} cy={-170 + ((k * 3 + j * 25) % 170)} rx={6} ry={3} fill="#5aa844" transform={`rotate(${k * 6 + j * 40})`} opacity={0.85} />)}</g> } : undefined;
-    default:   // robô: dança robótica
-      return on ? { maoD: { x: 62, y: Math.floor(k / 10) % 2 ? -150 : -70 }, maoE: { x: -62, y: Math.floor(k / 10) % 2 ? -70 : -150 }, olhos: "foco", boca: 0.6 } : undefined;
-  }
-};
 
 export const FilaAoVivo: React.FC<PropsFila> = (props) => {
   const frame = useCurrentFrame();
@@ -207,53 +161,65 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
   const esp = espaco(naFila + (props.mais ? 1 : 0));
   const posFila = (slot: number) => Math.max(XMIN, X0 - slot * esp);
 
-  // ---------- quem está na fila: o bonequinho da espécie de cada modelo (não mais um cartão) ----------
-  const SCF0 = 0.55, SCF = SCF0;                                  // escala do bonequinho de 7B (corpo ~190 de altura)
+  // ---------- quem está na fila: o agente, com a arma (o modelo) que o Prometeu deu ----------
+  const SCF = ESC_AGENTE;
+  const naForja = (c: Cartao) => c.tForja !== undefined && agora < c.tForja + (VISITA.fim / FPS) * 1000;
+  const XF = FORJA.agente;                           // onde o agente para, de frente para o Prometeu
   const desenhaCartao = (c: Cartao, i: number) => {
     const tm = desde(c.tMov), tf = desde(c.tFase);
     const sai = (a: number[], b: number[]) => interpolate(tf, a, b, { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
     let x: number, y = PISO, op = 1, rot = 0;
-    if (c.fase === "fila") x = molaEntre(tm, c.deSlot < 0 ? -60 : posFila(c.deSlot), posFila(c.slot));
+    const v = c.tForja === undefined ? 999 : desde(c.tForja), visita = naForja(c);
+    const veioDaForja = c.tForja !== undefined && c.tMov <= c.tForja + (VISITA.fim / FPS) * 1000;
+    if (visita) x = interpolate(v, [0, VISITA.chega], [-50, XF], { extrapolateRight: "clamp" });
+    else if (c.fase === "fila" && veioDaForja) x = molaEntre(v - VISITA.fim, XF, posFila(c.slot));
+    else if (c.fase === "fila") x = molaEntre(tm, c.deSlot < 0 ? -60 : posFila(c.deSlot), posFila(c.slot));
     // a vez dele: vai até a cancela, nina o Cérbero com um bolinho de mel e passa na ponta dos pés até a porta da máquina
-    else if (c.fase === "maquina") { x = tm < PASSE.chega ? interpolate(tm, [0, PASSE.chega], [posFila(0), PASSE.xEspera]) : interpolate(tm, [PASSE.passa, PASSE.porta], [PASSE.xEspera, PASSE.xPorta], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+    else if (c.fase === "maquina") { x = tm < PASSE.chega ? interpolate(tm, [0, PASSE.chega], [veioDaForja ? XF : posFila(0), PASSE.xEspera]) : interpolate(tm, [PASSE.passa, PASSE.porta], [PASSE.xEspera, PASSE.xPorta], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
       op = interpolate(tm, [PASSE.porta, PASSE.porta + 12], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }); }
     // sai pelo outro lado da máquina comemorando (ou assustado, se falhou)
     else if (c.fase === "saida") { x = molaEntre(tm, MAQ.x + MAQ.w / 2 - 38, SAIDA, 14); op = sai([0, 8, 40, 60], [0, 1, 1, 0]); }
     else { x = posFila(c.slot); y = PISO + Math.pow(tf, 1.7) * 2; op = sai([0, 18], [1, 0]); rot = tf * 2.5; }   // cancelado: cai
-    const maq = c.fase === "maquina";
+    const maq = c.fase === "maquina" && !visita;
     const ponta = maq && tm >= PASSE.passa && tm < PASSE.porta;      // na ponta dos pés: passinho curto e devagar
-    const anda = maq ? tm < PASSE.chega || ponta : tm < 22 && c.fase !== "cai";
+    const anda = visita ? v < VISITA.chega : maq ? tm < PASSE.chega || ponta : (tm < 22 || (veioDaForja && v < VISITA.fim + 22)) && c.fase !== "cai";
     const pulo = ponta ? -Math.abs(Math.sin(tm / 3.5)) * 5 : anda ? -Math.abs(Math.sin(tm / 2.5)) * 8 : 0;
     const te = desde(c.tEntra);
     const e = P.entra(Math.floor(te / passo) * passo, { ...ctx, w: CW, h: CH, i });
-    const cor = corApp(c.app);
+    const cor = corApp(c.agente);
     const fim = c.fase === "saida", falhou = fim && c.ok === false;
     const g = frame + i * 7, bal = Math.sin(g / 9) * 6;
-    const pf = perfil(c.model);
-    const SCF = SCF0 * tamanhoPorParams(pf.params);                 // maior o modelo, maior o bonequinho
-    // esperando parado na fila, cada espécie tem o seu tique (de tempos em tempos, fora de sincronia com os vizinhos)
-    const t: Tique | undefined = c.fase === "fila" && !anda ? tique(pf, (frame + (hash(c.id) % 157)) % 170, g)
-      : maq && tm >= PASSE.chega && tm < PASSE.porta ? (ninarDe(c.model) !== "bolinho" ? { ...tocando(ninarDe(c.model), tm - PASSE.chega), rot: ponta ? 4 : 0 }   // toca até entrar
+    const t: Tique | undefined = maq && tm >= PASSE.chega && tm < PASSE.porta ? (ninarDe(c.agente) !== "bolinho" ? { ...tocando(ninarDe(c.agente), tm - PASSE.chega), rot: ponta ? 4 : 0 }   // toca até entrar
         : tm < PASSE.dorme ? { maoD: { x: 50, y: interpolate(tm, [PASSE.chega, PASSE.chega + 4], [-60, -205], { extrapolateRight: "clamp" }) }, boca: 0.5 }   // joga o bolinho
         : { maoD: { x: 14, y: -128 }, maoE: { x: -54, y: -96 }, olhos: "foco" as const, boca: 0, rot: ponta ? 5 : 0 })                // "shhh…"
       : undefined;
-    const B = montar({ p: pf, f: g, x: 0, chao: 0, pulo: pulo + (t?.pulo ?? 0),
-      maoD: fim && !falhou ? { x: 66, y: -215 + Math.sin(g / 3) * 12 } : t?.maoD ?? { x: 42, y: -36 + bal },
-      maoE: fim && !falhou ? { x: -66, y: -215 + Math.cos(g / 3) * 12 } : t?.maoE ?? { x: -42, y: -36 - bal },
-      olhos: c.fase === "cai" || falhou ? "susto" : fim ? "fechados" : t?.olhos ?? "abertos", boca: fim && !falhou ? 0.8 : t?.boca ?? 0.15,
-      olhar: { x: 400, y: -150 } });
+    const festa = fim && !falhou, assusta = c.fase === "cai" || falhou;
+    const recebe = visita && v >= VISITA.chega;
+    const base = { mao: { x: 58, y: -112 + bal * 0.5 }, maoE: { x: -44, y: -84 - bal }, testa: 0, boca: 0, inclina: anda ? 3 : 0, olhar: 1 };
+    const jeito = c.fase === "fila" && !visita && !anda ? esperando(c.agente, (frame + (hash(c.id) % 157)) % 170, g) : {};
+    const at = festa ? { ...base, mao: { x: 66, y: -215 + Math.sin(g / 3) * 12 }, maoE: { x: -66, y: -215 + Math.cos(g / 3) * 12 }, boca: 0.8, feliz: true }
+      : assusta ? { ...base, testa: 1.2, boca: 0.6 }
+      : recebe ? { ...base, olhar: v < VISITA.passa ? -1 : 1, mao: v < VISITA.passa ? { x: 30, y: -120 } : { x: 62, y: -168 }, maoE: v < VISITA.passa ? { x: -70, y: -138 } : base.maoE, feliz: v >= VISITA.passa, testa: 0.5 }
+      : t ? { ...base, mao: t.maoD ?? base.mao, maoE: t.maoE ?? base.maoE, boca: t.boca ?? 0, dorme: t.olhos === "fechados", testa: 0.5 }
+      : { ...base, ...jeito };
+    // a arma: na mão enquanto anda e espera; nas costas enquanto as mãos estão ocupadas com o Cérbero
+    const armado = !visita || v >= VISITA.passa;
+    const arma = armado ? <ArmaLLM model={c.model} mapa={props.armas} f={g} /> : null;
+    const ocupado = !!t;
     rot += t?.rot ?? 0;
     // plaquinha com a app em cima da cabeça; com a fila apertada só o primeiro leva a inteira, os outros uma bolinha
     // da cor da app com a prioridade (passando o mouse aparece tudo)
-    const yTag = -190 * SCF - 22 + pulo * SCF;
-    const curta = c.fase === "fila" && esp < 130 && c.slot > 0;
-    const larg = Math.max(70, c.app.length * 11 + 44);
+    const sobe = c.fase === "fila" && !visita && naFila > 2 && c.slot % 2 ? 28 : 0;   // placas vizinhas em dois andares
+    const yTag = -256 * SCF - 20 - sobe + pulo * SCF;
+    const curta = c.fase === "fila" && !visita && esp < 92 && c.slot > 0;
+    const larg = Math.max(70, c.nome.length * 10 + 44);
+    const modelo = c.model.length > 20 ? c.model.slice(0, 19) + "…" : c.model, lm = modelo.length * 6.3 + 12;
     const vip = c.vip ? desde(c.vip) : 999;
     return (
       <g key={c.id} opacity={op * e.op} transform={`translate(${x + e.tx} ${y + e.ty}) rotate(${rot + e.rot} 0 ${t?.rot ? -100 * SCF : 0}) scale(${e.sx} ${e.sy})`}>
-        <title>{`${c.app} · ${c.model} · ${verbo(c.acao)}${c.titulo ? `: ${c.titulo}` : ""} · P${c.prio}`}</title>
-        <ellipse cx={0} cy={0} rx={30 * SCF / SCF0} ry={5} fill="#000" opacity={0.16} />
-        <g filter={PELE}><g transform={`scale(${SCF})`}>{B.costas}{B.corpo}{B.frente}{t?.extra}</g></g>
+        <title>{`${c.nome} com ${c.model} · ${c.app} · ${verbo(c.acao)}${c.titulo ? `: ${c.titulo}` : ""} · P${c.prio}`}</title>
+        <ellipse cx={0} cy={0} rx={30} ry={5} fill="#000" opacity={0.16} />
+        <g filter={PELE}><g transform={`translate(0 ${pulo * SCF}) scale(${SCF})`}><FiguraAgente id={c.agente} f={g} a={at} naMao={ocupado ? null : arma} nasCostas={ocupado ? arma : null} />{t?.extra}</g></g>
         {(c.n ?? 1) > 1 ? (
           <g transform={`translate(-62 -64)`}>{/* à esquerda: o da frente na fila cobre o lado direito */}
             <rect x={-4} y={-12} width={34} height={22} rx={8} fill={T.acento} stroke={T.texto} strokeWidth={2} />
@@ -267,11 +233,17 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
           </g>
         ) : <g transform={`translate(0 ${yTag})`}>
           <rect x={-larg / 2} y={-13} width={larg} height={26} rx={9} fill={cor} stroke={T.texto} strokeWidth={2} />
-          <Txt P={P} x={-10} y={0} s={14} cor={corTxt(cor)}>{c.app}</Txt>
+          <Txt P={P} x={-10} y={0} s={14} cor={corTxt(cor)}>{c.nome}</Txt>
           <g transform={`translate(${larg / 2 - 15} 0)`}>
             <circle r={11} fill={T.acento} /><text y={4} textAnchor="middle" fontFamily='"Press Start 2P", monospace' fontSize={8} fill="#fff">P{c.prio}</text>
           </g>
         </g>}
+        {!curta && armado && c.fase !== "cai" ? (
+          <g transform={`translate(0 ${18 + (c.fase === "fila" && !visita ? (c.slot % 2) * 17 : 0)})`}>
+            <rect x={-lm / 2} y={-8} width={lm} height={16} rx={5} fill="#fffaf2" stroke={T.texto} strokeWidth={1.5} />
+            <text y={4} textAnchor="middle" fontFamily='"JetBrains Mono", monospace' fontSize={10.5} fontWeight={700} fill="#1e2a4a">{modelo}</text>
+          </g>
+        ) : null}
         {vip < 75 ? (
           <g transform={`translate(0 ${yTag - 34}) scale(${molaEntre(vip, 0.4, 1)})`} opacity={interpolate(vip, [55, 75], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}>
             <rect x={-82} y={-15} width={164} height={26} rx={6} fill={T.acento} />
@@ -307,9 +279,9 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
   const saindo = props.cartoes.filter((c) => c.fase === "saida");
 
   // ---------- passagem pelo Cérbero ----------
-  const passando = props.cartoes.filter((c) => c.fase === "maquina" && desde(c.tMov) < PASSE.acorda).sort((a, b) => a.tMov - b.tMov).slice(-1)[0];
+  const passando = props.cartoes.filter((c) => c.fase === "maquina" && c.tMov <= agora && desde(c.tMov) < PASSE.acorda).sort((a, b) => a.tMov - b.tMov).slice(-1)[0];
   const tn = passando ? desde(passando.tMov) : -1;
-  const modo: Ninar = passando ? ninarDe(passando.model) : "bolinho";
+  const modo: Ninar = passando ? ninarDe(passando.agente) : "bolinho";
   // com bolinho ele come (feliz) e dorme; com música ele escuta e vai pegando no sono
   const poseCerb: PropsFila["pose"] = tn < 0 ? props.pose : tn >= PASSE.dorme ? "dormindo" : modo === "bolinho" && tn >= PASSE.come ? "feliz" : "normal";
   const BOCA = { x: GATE + 104, y: PISO - 108 };                     // boca da cabeça do meio do Cérbero
@@ -337,31 +309,27 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
     );
   };
 
-  // ---------- paraquedas: cada modelo baixando cai até o fim da fila ----------
+  // ---------- paraquedas: cada modelo baixando é uma arma nova que cai na forja do Prometeu ----------
   const pqs = props.paraquedas ?? [];
   const escPq = pqs.length > 1 ? Math.min(0.7, 2.1 / pqs.length) : 1;   // vários ao mesmo tempo: menores, todos no céu
   const desenhaParaquedas = (pq: Paraquedas, k: number) => {
     const pouso = pq.fim ? desde(pq.fim) : -1;                    // frames desde que pousou
-    const xFim = posFila(naFila);
+    const xFim = FORJA.x + 62;                                    // a arma nova cai na forja do Prometeu
     // no ar, cada um na sua faixa do céu entre a borda e a máquina; ao pousar vai para o fim da fila
-    const xAr = pqs.length === 1 ? xFim : 130 + (k * (MAQ.x - MAQ.w / 2 - 260)) / (pqs.length - 1);
+    const xAr = pqs.length === 1 ? 250 : 130 + (k * (MAQ.x - MAQ.w / 2 - 260)) / (pqs.length - 1);
     // um só entra de cima da tela; vários começam com a vela (e o %) à vista, um mais alto e o outro mais baixo
     // (y = pés do bonequinho)
-    const yChao = PISO - 2, yTopo = pqs.length === 1 ? -40 : 290 * escPq + 20 + (k % 2) * 35;
-    const alvoY = yTopo + (yChao - yTopo) * Math.min(1, Math.max(0, pq.pct / 100));
+    const yChao = PISO - 2, yTopo = pqs.length === 1 ? 250 : 290 * escPq + 20 + (k % 2) * 35;
+    const yCeu = Math.max(yTopo + 20, 325);                        // no ar fica acima da fila; só pousa quando termina
+    const alvoY = yTopo + (yCeu - yTopo) * Math.min(1, Math.max(0, pq.pct / 100));
     const y = pouso >= 0 ? molaEntre(pouso, alvoY, yChao, 8) : alvoY + Math.sin(frame / 18 + k) * 6;
     const x = pouso >= 0 ? molaEntre(pouso, xAr, xFim, 12) : xAr + Math.sin(frame / 27 + k * 2) * 22 * escPq;
     const fecha = pouso >= 0 ? interpolate(pouso, [0, 18], [1, 0], { extrapolateRight: "clamp" }) : 1;   // a vela recolhe
     const some = pouso >= 0 ? interpolate(pouso, [55, 80], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1;
     const ginga = pouso >= 0 ? 0 : Math.sin(frame / 18 + k) * 7;
     const cor2 = T.acento;
-    // o próprio bonequinho da espécie (o mesmo que trabalha na máquina), pendurado nas cordas; ao pousar, comemora
-    const no = pouso >= 0, SC = 0.62 * tamanhoPorParams(perfil(pq.model).params);
-    const B = montar({ p: perfil(pq.model), f: frame, x: 0, chao: 0,
-      maoD: no ? { x: 70, y: -215 + Math.sin(frame / 3) * 12 } : { x: 44, y: -232 },
-      maoE: no ? { x: -70, y: -215 + Math.cos(frame / 3) * 12 } : { x: -44, y: -232 },
-      olhos: no ? "fechados" : "foco", boca: no ? 0.8 : 0.2, olhar: { x: 0, y: 200 },
-      pulo: no ? -Math.abs(Math.sin(pouso / 4)) * 14 * Math.max(0, 1 - pouso / 45) : 0 });
+    // a arma nova (o modelo baixando) pendurada nas cordas, do tamanho dele
+    const no = pouso >= 0, SC = 0.62;
     const nome = pq.model.length > 18 ? pq.model.slice(0, 17) + "…" : pq.model;
     return (
       <g key={`pq${pq.model}`} opacity={some} transform={`translate(${x} ${y}) rotate(${ginga}) scale(${escPq})`}>
@@ -376,9 +344,9 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
           <rect x={-46} y={-30} width={92} height={24} rx={8} fill={T.painelBg} stroke={T.texto} strokeWidth={2} />
           <text y={-12} textAnchor="middle" fontFamily='"Press Start 2P", monospace' fontSize={11} fill={T.painelTexto}>{`${Math.floor(pq.pct)}%`}</text>
         </g>
-        {/* bonequinho do modelo (no lugar do caixote) e a plaquinha com nome e tamanho embaixo dos pés */}
+        {/* a arma e a plaquinha com nome e tamanho embaixo dos pés */}
         {no ? <ellipse cx={0} cy={0} rx={36} ry={6} fill="#000" opacity={0.18} /> : null}
-        <g filter={PELE}><g transform={`scale(${SC})`}>{B.costas}{B.corpo}{B.frente}</g></g>
+        <g filter={PELE}><g transform={`translate(0 ${no ? -22 : -44}) rotate(${no ? 0 : Math.sin(frame / 14) * 6})`}><ArmaLLM model={pq.model} mapa={props.armas} f={frame} s={1.15} /></g></g>
         <g transform="translate(0 22)">
           <rect x={-74} y={-13} width={148} height={pq.gb ? 36 : 22} rx={7} fill={T.painelBg} stroke={T.texto} strokeWidth={2} opacity={0.92} />
           <text y={2} textAnchor="middle" fontFamily='"JetBrains Mono", monospace' fontSize={12} fill={T.painelTexto}>{no ? `${nome} pousou!` : nome}</text>
@@ -471,6 +439,11 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
                     : !ativo && lembranca ? <Reacao model={lembranca.model} f={frame} a={T.acento} tinta="#2a2a2e" estado={lembranca.ok === false ? "susto" : "feliz"} />
                     : null}
                 </g></g></g>
+                {/* o agente que está usando a arma, na frente do palco */}
+                {(() => { const q = dentro ?? (!ativo ? lembranca : undefined); if (!q) return null;
+                  const ruim = !dentro && q.ok === false;
+                  return <g transform={`translate(62 ${CENA_H - 60})`}><rect x={-56} y={-58} width={112} height={118} rx={10} fill="#fffaf2" stroke="#2a2a2e" strokeWidth={3} />
+                    <g transform="translate(0 -6)"><Busto tr={trajeDoAgente(q.agente)} f={frame} a={{ olhar: 1, testa: ruim ? 1.2 : 0.4, boca: ruim ? 0.6 : 0, feliz: !dentro && !ruim }} /></g></g>; })()}
                 {/* cortinas */}
                 {[0, 1].map((k) => { const w = CENA_W * cort, x0 = k ? CENA_W - w : 0;
                   return <g key={k}><rect x={x0} y={0} width={w} height={CENA_H} fill="#a8263a" />
@@ -489,7 +462,7 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
                   <rect x={-128} y={0} width={256} height={68} rx={3} fill="#fffaf2" stroke={T.texto} strokeWidth={2} />
                   <circle cx={0} cy={4} r={4} fill="#c0392b" stroke={T.texto} strokeWidth={1.5} />
                   <text x={-118} y={17} fontFamily='"Press Start 2P", monospace' fontSize={7} fill="#8a8a96">TAREFA</text>
-                  <text x={118} y={17} textAnchor="end" fontFamily='"JetBrains Mono", monospace' fontSize={10} fill="#8a8a96">{`para ${os.app}`}</text>
+                  <text x={118} y={17} textAnchor="end" fontFamily='"JetBrains Mono", monospace' fontSize={10} fill="#8a8a96">{`${os.nome} com ${os.model}`}</text>
                   {ls.map((l, k) => <text key={k} x={-118} y={36 + k * 16} fontFamily='"JetBrains Mono", monospace' fontSize={13} fontWeight={700} fill="#1e2a4a">{l}</text>)}
                 </g>;
               })()}
@@ -499,8 +472,12 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
             </g>
           );
         })()}
+        {/* Prometeu no começo do caminho: entrega a arma antes da fila do Cérbero */}
+        {(() => { const c = props.cartoes.filter(naForja).sort((a, b) => a.tForja! - b.tForja!).slice(-1)[0];
+          return <Forja f={frame} piso={PISO} v={c ? desde(c.tForja!) : -1} filtro={PELE} />; })()}
         {/* cartões (fila, máquina, saída, caindo); na fila, o mais longe primeiro: encavalados, a cabeça de cada um aparece */}
         {props.cartoes.map((c, i) => [c, i] as const).filter(([c]) => c.fase !== "maquina").sort(([a], [b]) => (b.fase === "fila" ? b.slot : -1) - (a.fase === "fila" ? a.slot : -1)).map(([c, i]) => desenhaCartao(c, i))}
+        {props.cartoes.filter(naForja).map((c) => <Entrega key={`e${c.id}`} f={frame} piso={PISO} v={desde(c.tForja!)} model={c.model} mapa={props.armas} />)}
         {props.mais ? (
           <g transform={`translate(${XMIN - CW / 2 + 30} ${PISO - CH - 30})`}>
             <rect x={-26} y={-16} width={72} height={30} rx={8} fill={T.acento} stroke={T.texto} strokeWidth={2} />
