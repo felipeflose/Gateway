@@ -37,7 +37,7 @@ export const Templo: React.FC<{ x: number; y: number; s?: number; cor: string; a
 );
 export const Papiro: React.FC<{ x?: number; y?: number; giro?: number; s?: number; texto?: string; cor?: string }> = ({ x = 0, y = 0, giro = 0, s = 1, texto, cor = "#b3243f" }) => (
   <g transform={`translate(${x} ${y}) rotate(${giro}) scale(${s})`} {...L} strokeWidth={2.6}>
-    <rect x={-30} y={-20} width={60} height={40} fill="#f4e2b4" />{texto ? <text y={4.5} textAnchor="middle" fontFamily={SANS} fontWeight={800} fontSize={12} fill={LINHA} stroke="none">{texto}</text> : [-9, 0, 9].map((q) => <line key={q} x1={-20} x2={q ? 18 : 10} y1={q} y2={q} stroke="#a27c3c" strokeWidth={2.4} />)}
+    <rect x={-30} y={-20} width={60} height={40} fill="#f4e2b4" />{texto ? <text y={4.5} textAnchor="middle" fontFamily={SANS} fontWeight={800} fontSize={Math.min(12, 50 / (texto.length * 0.62))} fill={LINHA} stroke="none">{texto}</text> : [-9, 0, 9].map((q) => <line key={q} x1={-20} x2={q ? 18 : 10} y1={q} y2={q} stroke="#a27c3c" strokeWidth={2.4} />)}
     {[-1, 1].map((d) => <rect key={d} x={d * 32 - 5} y={-25} width={10} height={50} rx={5} fill="#cfa860" />)}<circle cx={20} cy={14} r={6} fill={cor} strokeWidth={2} />
   </g>
 );
