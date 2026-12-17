@@ -17,7 +17,7 @@ export type Atuacao = {
 
 const CASACO = "#b48a58", CASACO_S = "#8a6438", PELE = "#f1c9a0", BARBA = "#eef2f7", BARBA_S = "#c3ccd8", FELTRO = "#4a3428", TOGA = "#e11d48";
 
-function cotovelo(o: Pt, h: Pt, lado: number, L1 = 54, L2 = 52): { c: Pt; h: Pt } {
+export function cotovelo(o: Pt, h: Pt, lado: number, L1 = 54, L2 = 52): { c: Pt; h: Pt } {
   const dx = h.x - o.x, dy = h.y - o.y, bruto = Math.hypot(dx, dy) || 1, d = Math.min(bruto, L1 + L2 - 1);
   const fim = { x: o.x + (dx / bruto) * d, y: o.y + (dy / bruto) * d };
   const a = Math.atan2(dy, dx) + lado * Math.acos(Math.min(1, Math.max(-1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d))));

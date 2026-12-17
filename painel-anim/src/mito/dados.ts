@@ -34,12 +34,14 @@ export function cenaDaAba(aba: string): Cena | null {
 
 export const PANTEAO = "/v1/admin/panteao", ARQUITETURA = "/v1/admin/arquitetura";
 export const INTERROGATORIOS = "/v1/socrates/interrogatorios?limit=80";
+export const ARENA = "/v1/prometeu/arena";
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
   if (c === null) return [];
   if (c.tipo === "rede") return [ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
+  if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA];
   return [PANTEAO];
 }
 
