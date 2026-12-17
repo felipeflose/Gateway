@@ -26,7 +26,6 @@ export const ROTAS: Record<string, Parada[]> = {
   nemesis: [{ x: 420, pose: "segurando", q: 160 }, { x: 640, pose: "apontando", q: 90 }],
   arquimedes: [{ x: 360, pose: "apontando", q: 120 }, { x: 520, pose: "apontando", q: 120 }],
   demeter: [{ x: 380, pose: "segurando", q: 90 }, { x: 615, pose: "segurando", q: 90 }, { x: 835, pose: "segurando", q: 90 }, { x: 1055, pose: "segurando", q: 90 }],
-  socrates: [{ x: 320, pose: "segurando", q: 80 }, { x: 560, pose: "apontando", q: 90 }, { x: 800, pose: "apontando", q: 90 }, { x: 1040, pose: "apontando", q: 90 }],
 };
 
 /** Parada atual da rota (o ciclo se repete). */
@@ -397,26 +396,6 @@ export function oficina(id: string, f: number, g: Guardiao, i: number, chegou: b
           {Array.from({ length: Math.min(Math.ceil(orfaos / 15), 60) }, (_, k) => <ellipse key={"g" + k} cx={300 + ((k * 97) % 900)} cy={PISO + 8 + ((k * 13) % 30)} rx={3} ry={5} fill="#eab308" transform={`rotate(${k * 40} ${300 + ((k * 97) % 900)} ${PISO + 8 + ((k * 13) % 30)})`} />)}
           <text x={860} y={PISO - 176} textAnchor="middle" fontFamily={SANS} fontSize={12} fill={LINHA}>{`${nBancos} bancos · ${semPk} sem PK · ${semFk} colunas sem FK · ${orfaos} órfãos`}</text>
           {n2 ? <circle cx={900} cy={PISO + 30} r={30} fill="#eab308" opacity={0.3 + 0.3 * Math.sin(f / 8)} /> : null}
-        </g>
-      );
-    }
-    case "socrates": { // a ágora: uma lâmpada por KPI (verde, atenção, ruim); ele passa com a lanterna e pergunta "Por quê?" aos vermelhos
-      const verdes = Number((detalhe(g, "kpis_no_verde").match(/(\d+)\/(\d+)/) || [])[1] || 48);
-      const total = Number((detalhe(g, "kpis_no_verde").match(/(\d+)\/(\d+)/) || [])[2] || 111);
-      const ruins = Math.round(n0(meta(g, "kpis_ruins"), 0));
-      const cols = 28, lado = 13;
-      const xAtual = [320, 560, 800, 1040][i] ?? 560;
-      return (
-        <g>
-          <rect x={460} y={PISO - 230} width={cols * (lado + 5) + 20} height={Math.ceil(total / cols) * (lado + 5) + 24} rx={6} fill="#fafaf9" stroke={LINHA} strokeWidth={3} />
-          {Array.from({ length: total }, (_, k) => {
-            const sev = k < verdes ? "ok" : k < total - ruins ? "warn" : "bad";
-            const x = 472 + (k % cols) * (lado + 5), y = PISO - 218 + Math.floor(k / cols) * (lado + 5);
-            const perto = Math.abs(x - xAtual) < 80 && sev === "bad";
-            return <rect key={k} x={x} y={y} width={lado} height={lado} rx={3} fill={SEV[sev]} opacity={perto ? 0.6 + 0.4 * Math.sin(f / 3) : 0.9} />;
-          })}
-          {chegou ? <text x={xAtual} y={PISO - 250 - (f % 40) * 0.6} textAnchor="middle" fontFamily={PX} fontSize={12} fill="#f43f5e" opacity={1 - (f % 40) / 40}>Por quê?</text> : null}
-          <text x={460 + (cols * (lado + 5) + 20) / 2} y={PISO - 64} textAnchor="middle" fontFamily={SANS} fontSize={12} fill={LINHA}>{`${verdes}/${total} KPIs no verde · ${ruins} ruins`}</text>
         </g>
       );
     }

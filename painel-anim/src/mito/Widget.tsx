@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, guardiaoDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARQUITETURA, PANTEAO } from "./dados";
+import { cenaDaAba, guardiaoDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARQUITETURA, INTERROGATORIOS, PANTEAO } from "./dados";
 import { CenaGuardiao } from "./CenaGuardiao";
 import { CenaOlimpo, CenaPanteao, CenaSemideuses } from "./CenasGerais";
 import { CenaRede } from "./rede";
+import { CenaSocrates } from "./socrates/CenaSocrates";
+import { quadroDe } from "./socrates/dados";
 
 // Palco mitológico no topo de cada aba do painel, no formato da Fila de IA (Remotion Player).
 // Montado uma vez fora do #view (o render das abas não encosta nele) e segue a aba pelo location.hash.
@@ -35,7 +37,10 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados, carregando }) => {
     return semideusesDe(pan);
   }, [cena, pan, arq]);
   const pilares = useMemo(() => (arq === null ? [] : pilaresDe(arq)), [arq]);
+  const casos = dados[INTERROGATORIOS] ?? null;
+  const quadro = useMemo(() => quadroDe(casos), [casos]);
   if (cena === null) return null;
+  if (cena.tipo === "guardiao" && cena.id === "socrates") return <CenaSocrates g={(props as ReturnType<typeof guardiaoDe>) ?? null} quadro={quadro} />;
   if (cena.tipo === "rede") { const r = props as ReturnType<typeof redeDe> | null; return <CenaRede rede={r?.rede ?? null} score={r?.score ?? null} />; }
   if (cena.tipo === "olimpo") return <CenaOlimpo o={pan === null ? null : (props as ReturnType<typeof olimpoDe>)} />;
   if (cena.tipo === "panteao") return <CenaPanteao guardioes={(props as ReturnType<typeof olimpoDe>["guardioes"]) ?? []} />;
@@ -70,7 +75,7 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
     const tick = () => {
       const cache = cacheGw();
       const novos: Dados = {};
-      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA)) { visto[rota] = c.t; novos[rota] = c.d; }
+      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS)) { visto[rota] = c.t; novos[rota] = c.d; }
       if (Object.keys(novos).length) { setDados((d) => ({ ...d, ...novos })); setCarregando(false); }
       if (document.hidden) return;
       for (const rota of rotasDaCena(cenaDaAba(abaDoHash()))) {
