@@ -35,19 +35,22 @@ export function cenaDaAba(aba: string): Cena | null {
 export const PANTEAO = "/v1/admin/panteao", ARQUITETURA = "/v1/admin/arquitetura";
 export const INTERROGATORIOS = "/v1/socrates/interrogatorios?limit=80";
 export const ARENA = "/v1/prometeu/arena";
+/** A esteira SDLC: execuções, etapa de agora e métricas (para o Atlas, que a sustenta). */
+export const SDLC = "/v1/sdlc";
 export const SEMIDEUSES = "/v1/semideuses";
 /** O log de um guardião: ações, passos, metas e estado. O do Arquimedes e o do Sócrates passam de 1 min: usam o Panteão. */
 export const logDe = (id: string) => `/v1/panteao/${id}`;
 /** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
 export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates" };
-export const ehLog = (rota: string) => rota === SEMIDEUSES || rota.startsWith("/v1/panteao/");
+export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota.startsWith("/v1/panteao/");
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
   if (c === null) return [];
   if (c.tipo === "rede") return [ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
-  if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA];
+  if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA, logDe("prometeu")];
+  if (c.tipo === "guardiao" && c.id === "atlas") return [logDe("atlas"), SDLC];
   if (c.tipo === "guardiao") return [logDe(c.id), SEMIDEUSES];
   if (c.tipo === "semideuses") return [SEMIDEUSES];
   return [PANTEAO];

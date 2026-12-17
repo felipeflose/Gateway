@@ -26,7 +26,7 @@ export const Fogo: React.FC<{ f: number; s?: number; semente?: number }> = ({ f,
 );
 
 // ---------------------------------------------------------------- armas (o punho fica em 0,0; a lâmina sobe)
-const NaMao: React.FC<{ a: Arma; f: number; puxa: number }> = ({ a, f, puxa }) => {
+export const NaMao: React.FC<{ a: Arma; f: number; puxa: number }> = ({ a, f, puxa }) => {
   const c = { stroke: LINHA, strokeWidth: 3, strokeLinejoin: "round" as const };
   const cabo = (h: number, base = 14) => <rect x={-3.5} y={-h} width={7} height={h + base} rx={2} fill={MADEIRA} {...c} />;
   switch (a) {

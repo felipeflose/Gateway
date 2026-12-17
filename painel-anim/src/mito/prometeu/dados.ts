@@ -67,3 +67,26 @@ export function veredito(p: Prova): string {
   const casa = c.instalado ? "" : t ? ` Mas não está instalado: aqui o titular é ${t.modelo}.` : " Mas não está instalado neste Mac.";
   return `${c.modelo} venceu: ${por}.${casa}`;
 }
+
+/** Uma arma do arsenal: um modelo de IA medido ou em uso. `instalado` null = o Ollama não respondeu a lista. */
+export type ArmaDoArsenal = { modelo: string; armaNome: string; arma: Arma; gb: number | null; nota: number | null; usos7d: number | null; instalado: boolean | null };
+/** Todas as LLMs conhecidas: o placar da arena e o ranking de uso dos últimos 7 dias. Leitor de voz e de índice não é LLM. */
+export function arsenalDe(arena: unknown, log: unknown): ArmaDoArsenal[] {
+  const pl = arr(obj(arena).placar).map(obj), m = new Map<string, ArmaDoArsenal>(), sabe = pl.some((p) => p.instalado === true);
+  for (const p of pl) {
+    const modelo = str(p.model), nome = str(obj(p.arma).nome).split(" · ")[0];
+    if (modelo) m.set(modelo, { modelo, armaNome: nome, arma: armaDe(nome), gb: num(p.size_gb), nota: num(p.nota_media_pct), usos7d: null, instalado: sabe ? p.instalado === true : null });
+  }
+  const sd = obj(obj(log).saude);
+  for (const r of [...arr(sd.ranking), ...arr(sd.fracos), ...arr(sd.quarentena), ...arr(sd.tartaro)].map(obj)) {
+    const modelo = str(r.model), v = m.get(modelo);
+    if (!modelo || /embed|whisper/.test(modelo)) continue;
+    if (v) v.usos7d = num(r.total); else m.set(modelo, { modelo, armaNome: "", arma: "espada", gb: null, nota: null, usos7d: num(r.total), instalado: null });
+  }
+  return [...m.values()];
+}
+/** O que Prometeu diz de cada arma: só o que foi medido. */
+export function fichaDe(a: ArmaDoArsenal): string {
+  const p = [a.nota === null ? "ainda sem prova na arena" : `acertou ${pct(a.nota)} nas provas`, ...(a.gb === null ? [] : [`ocupa ${a.gb.toFixed(1).replace(".", ",")} GB`]), ...(a.usos7d ? [`usada ${a.usos7d.toLocaleString("pt-BR")} vezes em 7 dias`] : []), ...(a.instalado === null ? [] : [a.instalado ? "instalada" : "fora deste Mac"])];
+  return `${a.armaNome ? `${a.armaNome}: ` : ""}${p.join(", ")}.`;
+}

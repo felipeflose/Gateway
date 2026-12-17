@@ -11,7 +11,7 @@ import { pct, segundos, veredito, type Arena, type Lutador, type Prova } from ".
 // reais entram e cada um enfrenta o golem da prova. O golem racha pelo acerto medido e a luta dura a latência medida
 // (o mais rápido termina antes). Quem venceu sobe no pódio. Com a arena rodando, mostra a luta que está acontecendo.
 
-export type PropsPrometeu = { g: Guardiao | null; arena: Arena };
+export type PropsPrometeu = { g: Guardiao | null; arena: Arena; /** quadro da arena, quando ela reveza com o arsenal */ quadro?: number };
 
 export const T = { lanca: 34, acende: 62, entra: 74, chega: 140, luta: 156, rapido: 276, lento: 334, veredito: 352, podio: 372, recuo: 500, fim: 540 };
 const RUNA: Record<string, string> = { triagem_json: "{ }", codigo_patch: "</>", sdd_spec: "SPEC", sql_dados: "SQL", devsecops: "SEC", juiz_kpi: "KPI" };
@@ -143,8 +143,8 @@ function atuar(t: number, f: number, p: Prova | null, bica: number): AtuacaoTita
 }
 
 // ---------------------------------------------------------------- a cena
-export const CenaPrometeu: React.FC<PropsPrometeu> = ({ g, arena: nova }) => {
-  const f = useCurrentFrame();
+export const CenaPrometeu: React.FC<PropsPrometeu> = ({ g, arena: nova, quadro }) => {
+  const agora = useCurrentFrame(), f = quadro ?? agora;
   const dorme = g !== null && (g.pausado || !g.ativo);
   // o dado novo só entra na virada de uma luta
   const volta = Math.floor(f / T.fim), t = f % T.fim;

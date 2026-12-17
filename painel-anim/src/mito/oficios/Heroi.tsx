@@ -8,7 +8,7 @@ import { cotovelo } from "../socrates/Detetive";
 
 export type Traje = {
   manto: string; pele?: string; cabelo: string; estilo?: "curto" | "longo" | "coque"; barba?: boolean; nu?: boolean; tunica?: string;
-  cabeca?: "louro" | "raios" | "estrelas" | "petaso" | "diadema" | "espigas" | "elmo" | "veu"; cemOlhos?: boolean;
+  cabeca?: "louro" | "raios" | "estrelas" | "petaso" | "diadema" | "espigas" | "elmo" | "veu" | "chamas"; cemOlhos?: boolean;
 };
 export type Atuacao = { mao: Pt; maoE: Pt; testa: number; boca: number; inclina: number; olhar: number; feliz?: boolean; dorme?: boolean };
 
@@ -36,31 +36,19 @@ const Enfeite: React.FC<{ q: Traje["cabeca"]; f: number }> = ({ q, f }) => {
     case "diadema": return <g><path d="M-28,-14 Q0,-30 28,-14 L24,-22 Q0,-38 -24,-22 Z" fill={OURO} {...c} /><circle cy={-28} r={5} fill="#ef4444" {...c} strokeWidth={2} /></g>;
     case "espigas": return <g>{[-26, -15, -4, 8, 19, 28].map((x, k) => <g key={x} transform={`translate(${x} ${-16 - (3 - Math.abs(k - 2.5)) * 4}) rotate(${(k - 2.5) * 17 + Math.sin(f / 16 + k) * 3})`}>{[0, 1, 2, 3].map((j) => <ellipse key={j} cx={j % 2 ? 3.4 : -3.4} cy={-j * 6} rx={3.6} ry={6} fill="#eab308" stroke={LINHA} strokeWidth={1.4} />)}</g>)}<circle cx={-20} cy={-13} r={5} fill="#dc2626" {...c} strokeWidth={1.8} /><circle cx={20} cy={-13} r={5} fill="#dc2626" {...c} strokeWidth={1.8} /></g>;
     case "elmo": return <g><path d="M-18,-30 C-34,-70 10,-84 36,-40 C22,-52 4,-50 -4,-34 Z" fill="#e2e8f0" {...c} /><path d="M-31,4 C-36,-46 36,-46 31,4 L24,4 C22,-10 12,-14 0,-14 C-12,-14 -22,-10 -24,4 Z" fill={OURO} {...c} strokeWidth={3} /><path d="M-19,-24 Q-10,-33 2,-33" fill="none" stroke="#fff7d6" strokeWidth={3.5} strokeLinecap="round" /></g>;
+    case "chamas": return <g>{[-26, -13, 0, 13, 26].map((x, k) => { const h = 20 + (k % 2) * 8 + Math.sin(f / 4 + k * 1.3) * 5; return <path key={x} d={`M${x - 11},-16 Q${x - 9},${-22 - h * 0.6} ${x + Math.sin(f / 5 + k) * 4},${-24 - h} Q${x + 10},${-20 - h * 0.5} ${x + 11},-16 Z`} fill="#f97316" {...c} />; })}</g>;
     case "veu": return <path d="M-30,6 C-40,-48 40,-48 30,6 C26,-16 14,-20 0,-20 C-14,-20 -26,-16 -30,6 Z" fill="#fff3da" {...c} strokeWidth={3} />;
     default: return null;
   }
 };
 
-export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.ReactNode; atras?: React.ReactNode }> = ({ f, tr, a, naMao, atras }) => {
-  const pele = tr.pele ?? "#f1c9a0", m2 = escurece(tr.manto), cab2 = escurece(tr.cabelo, 0.72), resp = Math.sin(f / 16) * 1.8, vento = Math.sin(f / 13) * 3;
-  const pisca = a.dorme || f % 127 < 5, longo = tr.estilo === "longo" || tr.estilo === "coque", OD: Pt = { x: 40, y: -148 }, mao = cotovelo(OD, a.mao, 1, 56, 54).h;
+type Rosto = Pick<Atuacao, "testa" | "boca" | "olhar" | "feliz" | "dorme">;
+/** Só a cabeça, com o centro em 0,0 (~64 de largura). */
+export const Cabeca: React.FC<{ f: number; tr: Traje; a: Rosto }> = ({ f, tr, a }) => {
+  const pele = tr.pele ?? "#f1c9a0", cab2 = escurece(tr.cabelo, 0.72), vento = Math.sin(f / 13) * 3, pisca = a.dorme || f % 127 < 5, longo = tr.estilo === "longo" || tr.estilo === "coque";
   const c = { stroke: LINHA, strokeWidth: 4, strokeLinejoin: "round" as const };
   return (
-    <g transform={`rotate(${a.inclina} 0 -10)`}>
-      {atras}
-      {tr.estilo === "longo" ? <path d={`M-30,-206 C-58,-170 -56,-120 ${-46 + vento},-92 C-20,-84 20,-84 ${48 + vento},-94 C56,-126 56,-172 32,-206 Z`} fill={tr.cabelo} {...c} strokeWidth={3.5} /> : null}
-      <Braco o={{ x: -38, y: -147 }} h={a.maoE} pele={pele} ouro={!tr.nu} />
-      {/* corpo */}
-      <path d={`M-44,-160 Q0,-172 46,-160 L${50 + vento},4 L${-50 + vento},4 Z`} fill={tr.nu ? pele : tr.tunica ?? "#f3ead6"} {...c} />
-      {tr.nu ? <path d="M-24,-134 q13,12 25,0 q13,12 25,0 M1,-130 V-90 M-11,-110 h24" fill="none" stroke="#000" strokeOpacity={0.25} strokeWidth={3.5} strokeLinecap="round" /> : null}
-      <path d={tr.nu ? `M-46,-162 L-14,-168 L44,-86 L${56 + vento},4 L${-54 + vento},4 L-44,-84 L2,-84 Z` : `M-46,-160 Q-26,-171 -6,-165 C8,-130 32,-112 49,-92 L${56 + vento},4 L${-56 + vento},4 Z`} fill={tr.manto} {...c} />
-      <path d={`M-30,-160 C-16,-120 14,-96 ${50 + vento},-76 M-40,-142 C-32,-100 2,-66 ${53 + vento},-48 M${-28 + vento},-70 V2 M${4 + vento},-56 V2 M${32 + vento},-44 V2`} fill="none" stroke={m2} strokeWidth={3.8} strokeLinecap="round" />
-      <path d={`M${-55 + vento},-3 H${55 + vento}`} stroke={OURO} strokeWidth={4} strokeDasharray="7 4" />
-      <circle cx={-32} cy={-156} r={8.5} fill={OURO} {...c} strokeWidth={2.8} />
-      {tr.cemOlhos ? [[-18, -118], [18, -88], [-30, -78], [2, -62], [-34, -40], [30, -38], [-4, -26]].map(([x, y], k) => { const fecha = (f + k * 41) % 132 < 7; return <g key={k} transform={`translate(${x + vento * 0.5} ${y})`}><ellipse rx={10} ry={fecha ? 1.5 : 7} fill="#fff" stroke={LINHA} strokeWidth={2.4} />{fecha ? null : <circle cx={a.olhar * 3.5} r={3.6} fill="#059669" stroke={LINHA} strokeWidth={1.4} />}</g>; }) : null}
-      <rect x={-10} y={-180} width={22} height={21} fill={pele} {...c} strokeWidth={3} />
-      {/* cabeça */}
-      <g transform={`translate(${3 + a.inclina * 0.4} ${-204 + resp}) rotate(${a.olhar * 4 - a.inclina * 0.5})`}>
+    <g>
         {tr.estilo === "coque" ? <circle cx={-26} cy={-20} r={15} fill={tr.cabelo} {...c} strokeWidth={3} /> : null}
         <ellipse cy={-4} rx={32} ry={29} fill={tr.cabelo} {...c} strokeWidth={3} />
         <path d={longo ? "M-24,-8 Q-12,-24 3,-14 Q16,-26 25,-8 L24,8 Q16,28 1,30 Q-16,28 -24,8 Z" : "M-25,-12 Q-14,-24 2,-18 Q16,-24 26,-12 L26,9 Q0,34 -25,9 Z"} fill={pele} stroke={LINHA} strokeWidth={3} />
@@ -77,7 +65,43 @@ export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.R
         </g>)}
         <path d="M2,-2 q6,7 1,9 q-4,1 -5,-2" fill="none" stroke={LINHA} strokeWidth={2.3} strokeLinecap="round" />
         <Enfeite q={tr.cabeca} f={f} />
-      </g>
+    </g>
+  );
+};
+
+/** Busto: cabeça, ombros e manto. Centro da cabeça em 0,0; ombros até y = 62. */
+export const Busto: React.FC<{ f: number; tr: Traje; a: Rosto }> = ({ f, tr, a }) => {
+  const pele = tr.pele ?? "#f1c9a0", c = { stroke: LINHA, strokeWidth: 4, strokeLinejoin: "round" as const };
+  return (
+    <g>
+      {tr.estilo === "longo" ? <path d="M-30,-2 C-50,20 -50,48 -42,60 H42 C50,48 50,20 32,-2 Z" fill={tr.cabelo} {...c} strokeWidth={3} /> : null}
+      <path d="M-46,62 Q-46,40 -14,36 H16 Q46,40 48,62 Z" fill={tr.nu ? pele : tr.tunica ?? "#f3ead6"} {...c} /><path d="M-46,62 Q-46,40 -14,36 Q0,52 28,62 Z" fill={tr.manto} {...c} /><circle cx={-30} cy={46} r={6} fill={OURO} {...c} strokeWidth={2.4} />
+      <rect x={-9} y={22} width={20} height={18} fill={pele} {...c} strokeWidth={3} />
+      <g transform={`translate(0 ${Math.sin(f / 16) * 1.4}) rotate(${a.olhar * 4})`}><Cabeca f={f} tr={tr} a={a} /></g>
+    </g>
+  );
+};
+
+export const Heroi: React.FC<{ f: number; tr: Traje; a: Atuacao; naMao?: React.ReactNode; atras?: React.ReactNode }> = ({ f, tr, a, naMao, atras }) => {
+  const pele = tr.pele ?? "#f1c9a0", m2 = escurece(tr.manto), resp = Math.sin(f / 16) * 1.8, vento = Math.sin(f / 13) * 3;
+  const OD: Pt = { x: 40, y: -148 }, mao = cotovelo(OD, a.mao, 1, 56, 54).h;
+  const c = { stroke: LINHA, strokeWidth: 4, strokeLinejoin: "round" as const };
+  return (
+    <g transform={`rotate(${a.inclina} 0 -10)`}>
+      {atras}
+      {tr.estilo === "longo" ? <path d={`M-30,-206 C-58,-170 -56,-120 ${-46 + vento},-92 C-20,-84 20,-84 ${48 + vento},-94 C56,-126 56,-172 32,-206 Z`} fill={tr.cabelo} {...c} strokeWidth={3.5} /> : null}
+      <Braco o={{ x: -38, y: -147 }} h={a.maoE} pele={pele} ouro={!tr.nu} />
+      {/* corpo */}
+      <path d={`M-44,-160 Q0,-172 46,-160 L${50 + vento},4 L${-50 + vento},4 Z`} fill={tr.nu ? pele : tr.tunica ?? "#f3ead6"} {...c} />
+      {tr.nu ? <path d="M-24,-134 q13,12 25,0 q13,12 25,0 M1,-130 V-90 M-11,-110 h24" fill="none" stroke="#000" strokeOpacity={0.25} strokeWidth={3.5} strokeLinecap="round" /> : null}
+      <path d={tr.nu ? `M-46,-162 L-14,-168 L44,-86 L${56 + vento},4 L${-54 + vento},4 L-44,-84 L2,-84 Z` : `M-46,-160 Q-26,-171 -6,-165 C8,-130 32,-112 49,-92 L${56 + vento},4 L${-56 + vento},4 Z`} fill={tr.manto} {...c} />
+      <path d={`M-30,-160 C-16,-120 14,-96 ${50 + vento},-76 M-40,-142 C-32,-100 2,-66 ${53 + vento},-48 M${-28 + vento},-70 V2 M${4 + vento},-56 V2 M${32 + vento},-44 V2`} fill="none" stroke={m2} strokeWidth={3.8} strokeLinecap="round" />
+      <path d={`M${-55 + vento},-3 H${55 + vento}`} stroke={OURO} strokeWidth={4} strokeDasharray="7 4" />
+      <circle cx={-32} cy={-156} r={8.5} fill={OURO} {...c} strokeWidth={2.8} />
+      {tr.cemOlhos ? [[-18, -118], [18, -88], [-30, -78], [2, -62], [-34, -40], [30, -38], [-4, -26]].map(([x, y], k) => { const fecha = (f + k * 41) % 132 < 7; return <g key={k} transform={`translate(${x + vento * 0.5} ${y})`}><ellipse rx={10} ry={fecha ? 1.5 : 7} fill="#fff" stroke={LINHA} strokeWidth={2.4} />{fecha ? null : <circle cx={a.olhar * 3.5} r={3.6} fill="#059669" stroke={LINHA} strokeWidth={1.4} />}</g>; }) : null}
+      <rect x={-10} y={-180} width={22} height={21} fill={pele} {...c} strokeWidth={3} />
+      {/* cabeça */}
+      <g transform={`translate(${3 + a.inclina * 0.4} ${-204 + resp}) rotate(${a.olhar * 4 - a.inclina * 0.5})`}><Cabeca f={f} tr={tr} a={a} /></g>
       <Braco o={OD} h={a.mao} pele={pele} ouro={!tr.nu} />
       {naMao ? <g transform={`translate(${mao.x} ${mao.y})`}>{naMao}</g> : null}
     </g>

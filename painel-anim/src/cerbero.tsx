@@ -79,14 +79,14 @@ const Cabeca: React.FC<{ e: Expr; f: number; brilho: number }> = ({ e, f, brilho
   );
 };
 
-export const Cerbero: React.FC<{ pose: PoseCerbero; f: number; tp: number; placa: { cor: string; texto: string; esc: number; bal: number } }> = ({ pose, f, tp, placa }) => {
+export const Cerbero: React.FC<{ pose: PoseCerbero; f: number; tp: number; placa: { cor: string; texto: string; esc: number; bal: number }; /** as três cabeças latem, bravas */ late?: boolean; /** para onde as cabeças olham: -1..1 */ mira?: number }> = ({ pose, f, tp, placa, late = false, mira = 0 }) => {
   const SC = 0.78;
   const brilho = 0.55 + 0.45 * Math.sin(f / 8);
-  const rosna = pose === "normal" && f % 170 < 24;           // de vez em quando a cabeça do meio rosna e solta fumaça
+  const rosna = late || (pose === "normal" && f % 170 < 24);           // de vez em quando a cabeça do meio rosna e solta fumaça
   const dorme = pose === "dormindo", feliz = pose === "feliz", susto = pose === "susto";
   const expr = (k: number): Expr => ({
     olhos: dorme ? "dormindo" : feliz ? "feliz" : susto ? "susto" : "bravo",
-    boca: feliz ? "lingua" : susto || (rosna && k === 1) ? "rosna" : "fechada",
+    boca: feliz ? "lingua" : susto || (late && Math.sin(f / 2.1 + k * 2) > -0.35) || (rosna && !late && k === 1) ? "rosna" : "fechada",
     oculos: pose === "oculos" && k === 1,
   });
   // cada cabeça mexe no seu ritmo; trabalhando, as dos lados olham para a máquina; dormindo, caem de lado
@@ -149,7 +149,7 @@ export const Cerbero: React.FC<{ pose: PoseCerbero; f: number; tp: number; placa
         {colar(-50, -128, 38)}{colar(50, -128, -38)}{colar(0, -140, 0)}
         {/* cabeças: as dos lados primeiro, a do meio na frente */}
         {[0, 2, 1].map((k) => { const c = cab[k]; return (
-          <g key={k} transform={`translate(${c.x} ${c.y + c.dy + Math.sin(f / 13 + k * 2) * 2}) rotate(${c.rot}) scale(${c.sc})`}>
+          <g key={k} transform={`translate(${c.x + mira * 9 + (late ? Math.abs(Math.sin(f / 2.1 + k * 2)) * 9 : 0)} ${c.y + c.dy + Math.sin(f / 13 + k * 2) * 2}) rotate(${c.rot + mira * 7}) scale(${c.sc})`}>
             <Cabeca e={expr(k)} f={f + k * 20} brilho={brilho} />
           </g>
         ); })}

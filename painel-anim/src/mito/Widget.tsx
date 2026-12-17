@@ -2,15 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, NOMES, PANTEAO, SEMIDEUSES } from "./dados";
+import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, NOMES, PANTEAO, SDLC, SEMIDEUSES } from "./dados";
 import { CenaOficio } from "./oficios/CenaOficio";
 import { GERAIS, nomeDoEvento, OFICIOS } from "./oficios/gerais";
-import { eventosDoAgente, eventosDoFeed, eventosDosSemideuses, type Evento } from "./oficios/logs";
+import { eventosDaEsteira, eventosDaObra, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, intercala, type Evento } from "./oficios/logs";
 import { CenaRede } from "./rede";
 import { CenaSocrates } from "./socrates/CenaSocrates";
 import { quadroDe } from "./socrates/dados";
-import { CenaPrometeu } from "./prometeu/CenaPrometeu";
-import { arenaDe } from "./prometeu/dados";
+import { PalcoPrometeu } from "./prometeu/Arsenal";
+import { arenaDe, arsenalDe } from "./prometeu/dados";
 
 // Palco mitológico no topo de cada aba do painel, no formato da Fila de IA (Remotion Player).
 // Montado uma vez fora do #view (o render das abas não encosta nele) e segue a aba pelo location.hash.
@@ -36,16 +36,18 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   const apps = useMemo(() => lista.map((s) => s.app).filter((a) => a !== "esteira-demo"), [lista]);
   const ol = useMemo(() => olimpoDe(pan), [pan]);
   const pilares = useMemo(() => pilaresDe(arq), [arq]);
-  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" ? [] : cena.tipo === "guardiao" ? eventosDoAgente(id, log, pan) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi]);
+  const sdlc = dados[SDLC] ?? null, rede = useMemo(() => redeDe(arq).rede, [arq]);
+  const daObra = useMemo(() => eventosDaObra(rede?.nos ?? [], rede?.ligacoes ?? []), [rede]);
+  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" ? [] : cena.tipo === "guardiao" ? intercala(id === "atlas" ? eventosDaEsteira(sdlc) : id === "arquimedes" ? daObra : [], eventosDoAgente(id, log, pan)) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi, sdlc, daObra]);
   const casos = dados[INTERROGATORIOS] ?? null, quadro = useMemo(() => quadroDe(casos), [casos]);
-  const lutas = dados[ARENA] ?? null, arena = useMemo(() => arenaDe(lutas), [lutas]);
+  const lutas = dados[ARENA] ?? null, arena = useMemo(() => arenaDe(lutas), [lutas]), armas = useMemo(() => arsenalDe(lutas, log), [lutas, log]);
   if (cena === null) return null;
   if (cena.tipo === "rede") { const r = arq === null ? null : redeDe(arq); return <CenaRede rede={r?.rede ?? null} score={r?.score ?? null} />; }
-  if (id === "prometeu") return <CenaPrometeu g={g} arena={arena} />;
+  if (id === "prometeu") return <PalcoPrometeu g={g} arena={arena} armas={armas} eventos={eventos} />;
   if (id === "socrates") return <CenaSocrates g={g} quadro={quadro} />;
   // key: cada cena tem o seu roteiro; trocar de aba começa do zero
-  if (cena.tipo === "guardiao") return <CenaOficio key={id} o={OFICIOS[id]} g={g} eventos={eventos} apps={apps} nome={g?.nome ?? NOMES[id]} bruto={id === "arquimedes" ? { pilares } : log} />;
-  if (cena.tipo === "semideuses") return <CenaOficio key="semideuses" o={GERAIS.semideuses} g={null} eventos={eventos} apps={apps} nome="Semideuses" bruto={{ lista }} nomeDe={(e) => `${lista.find((s) => s.app === e.app)?.nome ?? "Herói"} (${e.app})`} corDe={(e) => lista.find((s) => s.app === e.app)?.cor ?? "#b45309"} />;
+  if (cena.tipo === "guardiao") return <CenaOficio key={id} o={OFICIOS[id]} g={g} eventos={eventos} apps={apps} nome={g?.nome ?? NOMES[id]} bruto={id === "arquimedes" ? { pilares, nos: rede?.nos, ligacoes: rede?.ligacoes } : id === "atlas" ? { sdlc } : log} />;
+  if (cena.tipo === "semideuses") return <CenaOficio key="semideuses" o={GERAIS.semideuses} g={null} eventos={eventos} apps={apps} nome="Semideuses" bruto={{ lista }} nomeDe={(e) => (e.app ? `${lista.find((s) => s.app === e.app)?.nome ?? "Herói"}, de ${e.app}` : "Os heróis")} corDe={(e) => lista.find((s) => s.app === e.app)?.cor ?? "#b45309"} />;
   const gs = ol.guardioes, corDe = (e: Evento) => gs.find((x) => x.id === e.agente)?.cor ?? "#b45309";
   return <CenaOficio key={cena.tipo} o={GERAIS[cena.tipo]} g={null} eventos={eventos} apps={apps} nome={cena.tipo === "olimpo" ? "Zeus no Olimpo" : "Panteão"} bruto={ol} nomeDe={nomeDoEvento(gs)} corDe={corDe} />;
 };

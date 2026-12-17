@@ -25,7 +25,7 @@ export type Oficio = {
   ocioso: string;
 };
 
-export const SELO: Record<Exclude<Desfecho, "ronda">, { cor: string; texto: string }> = {
+export const SELO: Record<Exclude<Desfecho, "ronda" | "obra">, { cor: string; texto: string }> = {
   resolvido: { cor: "#15803d", texto: "RESOLVIDO" }, semefeito: { cor: "#b45309", texto: "SEM EFEITO" },
   parceiro: { cor: "#1d4ed8", texto: "COM O PARCEIRO" }, falhou: { cor: "#b91c1c", texto: "FALHOU" }, tarefa: { cor: "#7c3aed", texto: "EM ANDAMENTO" },
 };
@@ -41,6 +41,7 @@ export function atuar(t: number, f: number, e: Evento | null, dorme: boolean): A
   const base: Atuacao = { mao: { x: CALMA.x, y: CALMA.y + Math.sin(f / 15) * 4 }, maoE: QUADRIL, testa: 0, boca: 0, inclina: 0, olhar: 1 };
   if (dorme) return { mao: { x: 58, y: -78 }, maoE: QUADRIL, testa: 0, boca: 0, inclina: -5, olhar: 0, dorme: true };
   if (!e) return base;
+  if (e.desfecho === "obra") { const k = suave(fase(t, 24, 50)) * (1 - suave(fase(t, T.recuo, T.fim))); return { ...base, mao: pt(CALMA, { x: 116, y: -232 + Math.sin(f / 9) * 14 }, k), boca: t < 110 ? boca(f) : 0, testa: 0.4, feliz: t > 350 }; }
   if (e.desfecho === "ronda") {                          // ronda: protege os olhos com a mão e varre o horizonte
     const k = suave(fase(t, 40, 70)) * (1 - suave(fase(t, 360, 400)));
     return { ...base, maoE: pt(QUADRIL, { x: 26, y: -222 }, k), olhar: Math.sin(t / 26), inclina: k * 4, feliz: t > 372 };
@@ -78,12 +79,13 @@ export const CenaOficio: React.FC<{ o: Oficio; g: Guardiao | null; eventos: Even
   const r = useRef<Roteiro>(ROTEIRO_VAZIO());
   if (!dorme) { r.current = dirige(r.current, eventos, f, T.fim); if (!eventos.length && r.current.vistos === null) r.current = { ...r.current, em: f > 0 ? f : 0 }; }
   const e = dorme ? null : r.current.e, t = e ? Math.max(0, f - r.current.em) : f % T.fim;
-  const ronda = !e || e.desfecho === "ronda", ok = e?.desfecho === "resolvido";
+  const obra = e?.desfecho === "obra", ronda = !e || e.desfecho === "ronda" || obra, ok = e?.desfecho === "resolvido";
   const sai = suave(fase(t, T.recuo, T.fim - 6)), ve = ronda ? 0 : suave(fase(t, T.chega, T.chega + 40)), pos = ronda ? 0 : freia(fase(t, T.bate, T.bate + 36));
-  const m: Momento = { ve, arma: suave(fase(t, T.age, T.solta)), b: ronda ? -1 : t - T.bate, pos, sai, ok, mal: ve * (ok ? 1 - pos : 1) * (1 - sai), varre: ronda && !dorme ? fase(t, 50, 370) : 0 };
+  const m: Momento = { ve, arma: suave(fase(t, T.age, T.solta)), b: ronda ? -1 : t - T.bate, pos, sai, ok, mal: ve * (ok ? 1 - pos : 1) * (1 - sai), varre: ronda && !dorme && !obra ? fase(t, 50, 370) : 0 };
   const p: Props = { f, t, e, g, m, bruto, apps }, heroi = o.heroiDe ? o.heroiDe(e) : o.heroi ?? null;
   const A = o.alvo(p), z = o.zoom ?? 1.55, para = { x: entre(770, A.x, 0.75), y: Math.min(224, Math.max(120, A.y)) };
   const tomadas: Tomada[] = !e ? [{ t: 0, ...GERAL }]
+    : obra ? [{ t: 0, ...GERAL }, { t: 70, x: 742, y: 158, z: 1.03 }, { t: T.recuo, x: 742, y: 158, z: 1.05 }, { t: T.fim - 8, ...GERAL }]
     : ronda ? [{ t: 0, ...GERAL }, { t: 50, ...GERAL }, { t: 90, x: 640, y: 190, z: 1.28 }, { t: 350, x: 920, y: 190, z: 1.28 }, { t: T.fim - 14, ...GERAL }]
     : [{ t: 0, ...GERAL }, { t: T.chega + 8, ...GERAL }, { t: T.close, ...para, z }, { t: T.age, ...para, z: z * 1.06 }, { t: T.solta, x: entre(770, para.x, 0.5), y: 180, z: 1.22 }, { t: T.bate, ...para, z: z * 0.95 }, { t: T.selo + 12, ...para, z: z * 1.08 },
       ...(e.desfecho === "parceiro" ? [{ t: T.selo + 44, x: para.x + 60, y: 200, z: 1.25 }, { t: T.recuo - 6, x: para.x + 60, y: 200, z: 1.3 }] : [{ t: T.recuo - 10, ...para, z: z * 1.14 }]), { t: T.fim - 8, ...GERAL }];
@@ -99,8 +101,8 @@ export const CenaOficio: React.FC<{ o: Oficio; g: Guardiao | null; eventos: Even
   const hora = e ? haQuanto(e.quando, agora ?? Date.now() / 1000) : "", quemE = e && nomeDe ? nomeDe(e) : nome, cor = e && corDe ? corDe(e) : g?.cor ?? "#b45309";
   const trocou = e !== null && !ronda && t >= T.selo - 6 && e.acao !== "";
   const texto = dorme ? `${nome} está de folga. Use Retomar na aba para chamar de volta.` : !e ? o.ocioso : trocou ? e.acao : e.fato + (e.vezes > 1 ? ` Aparece ${e.vezes} vezes no log.` : "");
-  const quem = dorme || !e ? nome.toUpperCase() : trocou ? quemE.toUpperCase() : `${nomeDe ? quemE.toUpperCase() + " · " : ronda ? "RONDA · " : ""}${hora}`;
-  const at = atuar(t, f, e, dorme), S = e && !ronda ? SELO[e.desfecho as Exclude<Desfecho, "ronda">] : null, pS = o.seloEm ?? { x: 0, y: -6 };
+  const quem = dorme || !e ? nome.toUpperCase() : trocou ? quemE.toUpperCase() : `${nomeDe ? quemE.toUpperCase() + " · " : obra ? "OBRA DA ARQUITETURA" : ronda ? "RONDA · " : ""}${obra ? "" : hora}`;
+  const at = atuar(t, f, e, dorme), S = e && !ronda ? SELO[e.desfecho as keyof typeof SELO] : null, pS = o.seloEm ?? { x: 0, y: -6 };
   const Mao = o.mao, Atras = o.atras, Voa = o.voa, Frente = o.Frente;
   return (
     <svg viewBox="0 0 1280 400" width="100%" height="100%">

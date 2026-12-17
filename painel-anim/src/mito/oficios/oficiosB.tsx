@@ -6,6 +6,7 @@ import { T, type Oficio, type Props } from "./CenaOficio";
 import { arr, num, obj, str } from "./logs";
 import { apps6, CHAO, daApp, ilumina, lado } from "./oficiosA";
 import { Ceu, Chamas, Coluna, corDaApp, curto, Interroga, L, Nuvem, OURO, Papiro, Rotulo, semente } from "./pecas";
+import { TRAJES } from "./rostos";
 
 const evento = (p: Props) => p.e !== null && p.e.desfecho !== "ronda";
 
@@ -13,7 +14,7 @@ const evento = (p: Props) => p.e !== null && p.e.desfecho !== "ronda";
 const Olho: React.FC<{ f: number }> = ({ f }) => <g {...L}><ellipse rx={26} ry={17} fill="#fff" /><circle r={11} fill="#10b981" strokeWidth={2.6} /><circle r={5} fill={LINHA} stroke="none" /><circle cx={-4} cy={-5} r={3} fill="#fff" stroke="none" /><path d={`M-26,0 Q0,${-26 - Math.sin(f / 4) * 3} 26,0`} fill="none" strokeWidth={4} /></g>;
 const argos: Oficio = {
   placa: "vigia de cem olhos", ocioso: "Os cem olhos estão abertos. Esperando o pulso das apps.", feixe: "#6ee7b7",
-  heroi: { manto: "#047857", cabelo: "#1d1d2b", cemOlhos: true, cabeca: "diadema", tunica: "#d1fae5" }, mao: ({ f }) => <g transform="translate(0 -24)"><Olho f={f} /></g>, voa: ({ f }) => <Olho f={f} />,
+  heroi: TRAJES.argos, mao: ({ f }) => <g transform="translate(0 -24)"><Olho f={f} /></g>, voa: ({ f }) => <Olho f={f} />,
   alvo: (p) => ({ x: lado(daApp(p), apps6(p).length, 380, 1180), y: 150 }),
   Fundo: ({ f }) => <g><Ceu id="arg-c" f={f} cores={["#050b1f", "#0f2f4f", "#2f6f7f"]} estrelas={46} /><circle cx={720} cy={60} r={30} fill="#fef3c7" /></g>,
   Mundo: (p) => {
@@ -44,7 +45,7 @@ const argos: Oficio = {
 // ---------------------------------------------------------------- Mnemósine: a biblioteca (OpenMetadata)
 const mnemosine: Oficio = {
   placa: "memória do catálogo", ocioso: "A biblioteca está em silêncio. Esperando a próxima leitura do catálogo.",
-  heroi: { manto: "#6d28d9", cabelo: "#2a1646", estilo: "longo", cabeca: "estrelas", tunica: "#ede9fe" },
+  heroi: TRAJES.mnemosine,
   mao: ({ f }) => <g transform={`rotate(${Math.sin(f / 14) * 5})`}><Papiro s={0.85} cor="#6d28d9" /></g>, voa: ({ f }) => <g transform={`rotate(${f * 18})`}><polygon points="0,-30 8,-9 30,-8 13,6 19,28 0,15 -19,28 -13,6 -30,-8 -8,-9" fill={OURO} {...L} /></g>,
   alvo: (p) => (/openmetadata/.test(p.e?.tipo ?? "") ? { x: 790, y: 170 } : { x: lado(daApp(p), apps6(p).length, 420, 1160), y: 190 }),
   Fundo: ({ f }) => <g><rect x={-300} y={-200} width={1900} height={800} fill="#2e1a5e" />{Array.from({ length: 12 }, (_, k) => <rect key={k} x={-80 + k * 130} y={-40} width={10} height={460} fill="#3f2780" />)}<circle cx={800} cy={120} r={280 + Math.sin(f / 22) * 8} fill="#a78bfa" opacity={0.15} /></g>,
@@ -73,7 +74,7 @@ const XM = [560, 720, 880, 1040];
 const ateOnde = (p: Props) => { const pr = str(p.e?.extra.problemas), i = pr ? ANEIS.findIndex(([, re]) => re.test(pr)) : -1; return i < 0 ? (p.e?.desfecho === "falhou" ? 0 : 4) : i; };
 const odisseu: Oficio = {
   placa: "portão dos cards", ocioso: "O mar está calmo. Esperando o próximo card do Jira.", zoom: 1.25, seloEm: { x: 0, y: 34 },
-  heroi: { manto: "#0369a1", cabelo: "#5a3210", barba: true, cabeca: "louro", tunica: "#e0f2fe" },
+  heroi: TRAJES.odisseu,
   mao: () => <g {...L} transform="rotate(8)"><path d="M-8,-74 Q46,0 -8,74" fill="none" stroke={LINHA} strokeWidth={13} strokeLinecap="round" /><path d="M-8,-74 Q46,0 -8,74" fill="none" stroke="#b8863b" strokeWidth={7} strokeLinecap="round" /><path d="M-8,-74 L-14,0 L-8,74" fill="none" stroke="#fff" strokeWidth={2} /></g>,
   voa: () => <g {...L} strokeWidth={2.6}><line x1={-50} y1={0} x2={30} y2={0} stroke={LINHA} strokeWidth={7} /><line x1={-50} y1={0} x2={30} y2={0} stroke="#b8863b" strokeWidth={3} /><polygon points="46,0 24,-10 24,10" fill="#e2e8f0" /><path d="M-50,0 l-12,-10 h14 l10,10 l-10,10 h-14 Z" fill="#ef4444" /></g>,
   alvo: (p) => ({ x: evento(p) && p.e!.tipo === "card" ? (ateOnde(p) >= 4 ? 1160 : XM[ateOnde(p)] - 26) : 800, y: 190 }),
@@ -106,41 +107,12 @@ const odisseu: Oficio = {
   },
 };
 
-// ---------------------------------------------------------------- Arquimedes: o templo dos pilares e o guindaste
-export type Pilar = { nome: string; icone: string; score: number };
-const pilares = (p: Props) => (obj(p.bruto).pilares as Pilar[] | undefined) ?? [];
-const pilarDoEvento = (p: Props, l: Pilar[]) => { const s = p.e?.fato ?? "", i = l.findIndex((q) => q.nome && s.includes(q.nome.slice(0, 14))); return i < 0 ? 3 : i; };
-const Engrenagem: React.FC<{ f: number; s?: number }> = ({ f, s = 1 }) => <g transform={`rotate(${f * 7}) scale(${s})`} {...L}>{Array.from({ length: 8 }, (_, k) => <rect key={k} x={-6} y={-30} width={12} height={13} fill="#b8863b" transform={`rotate(${k * 45})`} />)}<circle r={21} fill={OURO} /><circle r={8} fill="#0c4a6e" /></g>;
-const arquimedes: Oficio = {
-  placa: "engenheiro do templo", ocioso: "O canteiro está armado. Esperando a medição dos pilares.",
-  heroi: { manto: "#0284c7", cabelo: "#cbd5e1", barba: true, cabeca: "diadema", tunica: "#f0f9ff" }, mao: ({ f }) => <g transform="translate(0 -16)"><Engrenagem f={f} s={0.9} /></g>, voa: ({ f }) => <Engrenagem f={f * 3} />,
-  alvo: (p) => { const l = pilares(p); return { x: lado(pilarDoEvento(p, l), Math.max(8, l.length), 400, 1180), y: 206 }; },
-  Fundo: ({ f }) => <g><Ceu id="arq-c" f={f} cores={["#3a8fc9", "#b5e3f5", "#fdf0d0"]} /><path d="M-60,330 Q260,200 520,268 T1000,220 T1400,280 V420 H-60 Z" fill="#8fb28a" /><Nuvem x={((f * 0.3) % 1600) - 150} y={50} s={1} op={0.85} /></g>,
-  Mundo: (p) => {
-    const { f, t, m, e } = p, real = pilares(p), l = real.length ? real : Array.from({ length: 8 }, () => ({ nome: "", icone: "", score: 100 })), x = (k: number) => lado(k, l.length, 400, 1180), i = evento(p) ? pilarDoEvento(p, l) : -1, H = 138, xg = i >= 0 ? x(i) : 1230, vem = suave(fase(t, T.chega, T.age)), desce = fase(m.b, -14, 0);
-    return (
-      <g>
-        <rect x={-100} y={CHAO - 2} width={1600} height={200} fill="#d8c08e" {...L} />
-        <g {...L}><rect x={344} y={CHAO - 14} width={892} height={18} fill="#efe6d6" /><rect x={356} y={CHAO - 28} width={868} height={16} fill="#f7f0e2" /></g>
-        {l.map((q, k) => { const eu = k === i, b = ilumina(p, x(k)), h = H * (0.35 + 0.65 * Math.min(1, q.score / 100)), cai = eu ? m.mal : 0; return (
-          <g key={k}><g transform={`rotate(${Math.sin(f / 2.4) * cai * 2} ${x(k)} ${CHAO - 28})`}><Coluna x={x(k)} y={CHAO - 28} h={eu && m.ok ? entre(h, H, m.pos * (1 - m.sai)) : h} w={38} cor={eu && cai > 0.3 ? "#f3c9b4" : "#efe6d6"} />{q.score < 80 || eu ? <path d={`M${x(k) - 8},${CHAO - 60} l8,-16 l-8,-12 l10,-18`} stroke={LINHA} strokeWidth={3.5} fill="none" opacity={eu && m.ok ? 1 - m.pos : 0.8} /> : null}</g>
-            {real.length ? <g><Rotulo x={x(k)} y={CHAO - 8} texto={`${Math.round(q.score)}%`} tam={13} claro cor={q.score >= 80 ? "#15803d" : q.score >= 50 ? "#b45309" : "#b91c1c"} /><text x={x(k)} y={CHAO - 62} textAnchor="middle" fontSize={20}>{q.icone}</text></g> : null}{b > 0.3 ? <circle cx={x(k)} cy={200} r={46 * b} fill="none" stroke="#0284c7" strokeWidth={5} opacity={b} /> : null}</g>); })}
-        {/* frontão */}
-        <g {...L} transform={`translate(0 ${-Math.abs(Math.sin(f / 2)) * (i >= 0 ? m.mal * 2 : 0)})`}><rect x={350} y={110} width={880} height={18} fill="#efe6d6" /><polygon points="342,110 790,28 1238,110" fill="#f7f0e2" /><polygon points="450,100 790,44 1130,100" fill="#0369a1" /><text x={790} y={90} textAnchor="middle" fontFamily="Georgia, serif" fontWeight={900} fontSize={24} fill={OURO} stroke="none">EUREKA</text></g>
-        {/* guindaste com o tambor novo */}
-        {i >= 0 && m.sai < 1 ? <g opacity={1 - m.sai}><g {...L}><path d={`M1262,${CHAO} L${1262},-40`} stroke="#74451f" strokeWidth={15} /><path d={`M1262,-30 H${entre(1262, xg, vem) - 16}`} stroke="#74451f" strokeWidth={13} /></g><g transform="translate(1262 -30)"><Engrenagem f={f} s={0.8} /></g><path d={`M${entre(1262, xg, vem)},-26 V${entre(40, 150, desce)}`} stroke={LINHA} strokeWidth={4} opacity={m.b > 8 ? 0 : 1} />{m.b < 8 || !m.ok ? <g transform={`translate(${entre(1262, xg, vem)} ${entre(58, 170, desce) - (m.ok ? 0 : freia(fase(m.b, 4, 40)) * 120)}) rotate(${m.b < 0 ? Math.sin(t / 12) * 5 : 0})`} {...L}><rect x={-24} y={-18} width={48} height={38} fill="#fff8ea" />{[-12, 0, 12].map((q) => <line key={q} x1={q} x2={q} y1={-14} y2={16} stroke="#c8b99a" strokeWidth={3} />)}</g> : null}</g> : null}
-        {i >= 0 && m.mal > 0.2 ? <Interroga p={{ x: x(i) + 34, y: 150 }} f={f} /> : null}
-      </g>
-    );
-  },
-};
-
 // ---------------------------------------------------------------- Deméter: a fazenda dos bancos (silos, ovelhas órfãs e trigo)
 const Ovelha: React.FC<{ x: number; y: number; f: number; s?: number; vira?: boolean; preta?: boolean }> = ({ x, y, f, s = 1, vira, preta }) => <g transform={`translate(${x} ${y - Math.abs(Math.sin(f / 5)) * 4}) scale(${vira ? -s : s} ${s})`} {...L} strokeWidth={2.6}>{[-10, -3, 8, 14].map((q, k) => <line key={q} x1={q} y1={-8} x2={q + Math.sin(f / 4 + k) * 4} y2={2} strokeWidth={5} />)}<path d="M-20,-14 q-6,-12 6,-14 q4,-10 14,-5 q10,-6 15,4 q10,4 4,14 q-2,10 -14,7 q-10,6 -15,0 q-9,2 -10,-6 Z" fill={preta ? "#cbd5e1" : "#fff"} /><ellipse cx={22} cy={-20} rx={8} ry={10} fill="#3f3a36" /><circle cx={24} cy={-22} r={2} fill="#fff" stroke="none" /></g>;
 const ehOrfao = (p: Props) => /orfao/.test(p.e?.tipo ?? ""), ehSilo = (p: Props) => /pk|backup|diagrama/.test(p.e?.tipo ?? "");
 const demeter: Oficio = {
   placa: "fazenda dos bancos", ocioso: "O campo está pronto. Esperando a ronda dos bancos.",
-  heroi: { manto: "#15803d", cabelo: "#a16207", estilo: "longo", cabeca: "espigas", tunica: "#fef9c3" },
+  heroi: TRAJES.demeter,
   mao: () => <g {...L}><path d="M-2,26 L2,-16" stroke={LINHA} strokeWidth={11} strokeLinecap="round" /><path d="M-2,26 L2,-16" stroke="#8a5a2b" strokeWidth={6} strokeLinecap="round" /><path d="M2,-16 C-6,-64 40,-84 66,-50 C40,-64 18,-50 12,-18 Z" fill="#dbe4ee" /></g>,
   voa: ({ f }) => <g transform={`rotate(${-f * 22})`} {...L}><path d="M-6,20 L-2,-6" strokeWidth={10} /><path d="M-4,-4 C-12,-50 34,-70 58,-38 C34,-50 14,-38 8,-6 Z" fill="#dbe4ee" /></g>, volta: true,
   alvo: (p) => (ehOrfao(p) ? { x: 640, y: 262 } : ehSilo(p) ? { x: 960, y: 200 } : { x: 700, y: 250 }),
@@ -166,4 +138,4 @@ const demeter: Oficio = {
   },
 };
 
-export const OFICIOS_B: Record<string, Oficio> = { argos, mnemosine, odisseu, arquimedes, demeter };
+export const OFICIOS_B: Record<string, Oficio> = { argos, mnemosine, odisseu, demeter };
