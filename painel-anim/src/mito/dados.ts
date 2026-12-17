@@ -5,12 +5,14 @@ export type Cena =
   | { tipo: "olimpo" }
   | { tipo: "panteao" }
   | { tipo: "semideuses" }
-  | { tipo: "rede" };
+  | { tipo: "rede" }
+  | { tipo: "tartaro" };
 
 // Cada aba operacional mostra o guardião que cuida dela (a mesma dupla da barra do painel).
 // "ai" e "esteira" já têm animação própria (fila.js e esteira_anim.js): ficam sem palco.
 const ABAS: Record<string, Cena> = {
   aovivo: { tipo: "olimpo" }, overview: { tipo: "olimpo" }, olimpo: { tipo: "olimpo" },
+  tartaro: { tipo: "tartaro" },
   panteao: { tipo: "panteao" }, semideuses: { tipo: "semideuses" },
   socrates: { tipo: "guardiao", id: "socrates" },
   arquitetura: { tipo: "rede" }, arquimedes: { tipo: "guardiao", id: "arquimedes" },
@@ -38,15 +40,18 @@ export const ARENA = "/v1/prometeu/arena";
 /** A esteira SDLC: execuções, etapa de agora e métricas (para o Atlas, que a sustenta). */
 export const SDLC = "/v1/sdlc";
 export const SEMIDEUSES = "/v1/semideuses";
+/** O abismo dos erros: o resumo (rápido, relido como log) e a lista, que diz quando cada tipo aconteceu. */
+export const TARTARO = "/v1/tartaro", TARTARO_ERROS = "/v1/tartaro/erros?limit=500";
 /** O log de um guardião: ações, passos, metas e estado. O do Arquimedes e o do Sócrates passam de 1 min: usam o Panteão. */
 export const logDe = (id: string) => `/v1/panteao/${id}`;
 /** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
 export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates" };
-export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota.startsWith("/v1/panteao/");
+export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota === TARTARO || rota.startsWith("/v1/panteao/");
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
   if (c === null) return [];
   if (c.tipo === "rede") return [ARQUITETURA];
+  if (c.tipo === "tartaro") return [TARTARO, TARTARO_ERROS, ARENA];
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
   if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA, logDe("prometeu")];

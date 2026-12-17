@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, NOMES, PANTEAO, SDLC, SEMIDEUSES } from "./dados";
+import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, INTERROGATORIOS, NOMES, PANTEAO, SDLC, SEMIDEUSES, TARTARO, TARTARO_ERROS } from "./dados";
 import { CenaOficio } from "./oficios/CenaOficio";
 import { GERAIS, nomeDoEvento, OFICIOS } from "./oficios/gerais";
 import { eventosDaEsteira, eventosDaObra, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, intercala, type Evento } from "./oficios/logs";
@@ -11,6 +11,8 @@ import { CenaSocrates } from "./socrates/CenaSocrates";
 import { quadroDe } from "./socrates/dados";
 import { PalcoPrometeu } from "./prometeu/Arsenal";
 import { arenaDe, arsenalDe } from "./prometeu/dados";
+import { CenaTartaro } from "./tartaro/CenaTartaro";
+import { abismoDe } from "./tartaro/dados";
 
 // Palco mitológico no topo de cada aba do painel, no formato da Fila de IA (Remotion Player).
 // Montado uma vez fora do #view (o render das abas não encosta nele) e segue a aba pelo location.hash.
@@ -38,10 +40,12 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   const pilares = useMemo(() => pilaresDe(arq), [arq]);
   const sdlc = dados[SDLC] ?? null, rede = useMemo(() => redeDe(arq).rede, [arq]);
   const daObra = useMemo(() => eventosDaObra(rede?.nos ?? [], rede?.ligacoes ?? []), [rede]);
-  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" ? [] : cena.tipo === "guardiao" ? intercala(id === "atlas" ? eventosDaEsteira(sdlc) : id === "arquimedes" ? daObra : [], eventosDoAgente(id, log, pan)) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi, sdlc, daObra]);
+  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" || cena.tipo === "tartaro" ? [] : cena.tipo === "guardiao" ? intercala(id === "atlas" ? eventosDaEsteira(sdlc) : id === "arquimedes" ? daObra : [], eventosDoAgente(id, log, pan)) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi, sdlc, daObra]);
   const casos = dados[INTERROGATORIOS] ?? null, quadro = useMemo(() => quadroDe(casos), [casos]);
   const lutas = dados[ARENA] ?? null, arena = useMemo(() => arenaDe(lutas), [lutas]), armas = useMemo(() => arsenalDe(lutas, log), [lutas, log]);
+  const resumo = dados[TARTARO] ?? null, erros = dados[TARTARO_ERROS] ?? null, abismo = useMemo(() => abismoDe(resumo, erros, Date.now() / 1000), [resumo, erros]);
   if (cena === null) return null;
+  if (cena.tipo === "tartaro") return resumo === null && erros === null ? null : <CenaTartaro key="tartaro" ab={abismo} armas={armas} />;
   if (cena.tipo === "rede") { const r = arq === null ? null : redeDe(arq); return <CenaRede rede={r?.rede ?? null} score={r?.score ?? null} />; }
   if (id === "prometeu") return <PalcoPrometeu g={g} arena={arena} armas={armas} eventos={eventos} />;
   if (id === "socrates") return <CenaSocrates g={g} quadro={quadro} />;
@@ -79,7 +83,7 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
     const tick = () => {
       const cache = cacheGw();
       const novos: Dados = {};
-      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA || ehLog(rota))) { visto[rota] = c.t; novos[rota] = c.d; }
+      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA || rota === TARTARO_ERROS || ehLog(rota))) { visto[rota] = c.t; novos[rota] = c.d; }
       if (Object.keys(novos).length) { setDados((d) => ({ ...d, ...novos })); setCarregando(false); }
       if (document.hidden) return;
       for (const rota of rotasDaCena(cenaDaAba(abaDoHash()))) {
