@@ -488,7 +488,7 @@ def _placar_unificado(instalados: list[str] | None = None) -> list[dict[str, Any
         if m not in por_m:
             por_m[m] = {
                 "model": m,
-                "instalado": m in inst_set,
+                "instalado": m in inst_set if inst_set else None,  # lista vazia = não sabemos
                 "size_gb": None,
                 "aptidao": None,
                 "json_card_pct": None,

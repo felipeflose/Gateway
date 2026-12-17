@@ -191,6 +191,8 @@ def _modelos_instalados_fila(max_age_s: float = 60.0) -> list[str]:
                 out = [m["name"] for m in json.load(r).get("models", []) if m.get("name")]
         except Exception:
             out = []
+    if not out and _MODELOS_CACHE["val"]:
+        out = list(_MODELOS_CACHE["val"])  # Ollama não respondeu (ex.: disco preso): vale a última lista conhecida
     _MODELOS_CACHE.update(ts=time.time(), val=list(out))
     return out
 
