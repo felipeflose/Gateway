@@ -89,7 +89,7 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
       for (const rota of rotasDaCena(cenaDaAba(abaDoHash()))) {
         const c = cache[rota], espera = ehLog(rota) ? Math.min(CACHE_MS, Math.max(LOG_MS, 10 * (demora[rota] ?? 0))) : CACHE_MS;
         const velho = !c || Date.now() - c.t > espera;
-        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? (ehLog(rota) ? 0 : largada)) > espera) {
+        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? (ehLog(rota) || rota === TARTARO_ERROS ? 0 : largada)) > espera) {
           const ini = Date.now();
           pedindo[rota] = true; ultimo[rota] = ini;
           api(rota).catch(() => null).finally(() => { pedindo[rota] = false; demora[rota] = Date.now() - ini; if (vivo) setCarregando(false); });
