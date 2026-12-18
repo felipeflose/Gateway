@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Thumbnail } from "@remotion/player";
 import { ESTILOS, FilaAoVivo, MAX_FILA, type Cartao, type PropsFila } from "../../FilaAoVivo";
 import { FACANHAS, facanhaDe, passosDe } from "../../facanhas";
-import { VISITA, VISITA_MS, agenteDe, armaDoModelo, armasDaArena } from "../../agentes";
+import { VISITA, VISITA_MS, agenteDe, armaDoModelo, armasDaArena, missaoDe } from "../../agentes";
 
 // ---- de quem é a tarefa
 assert.deepEqual(agenteDe({ app: "admin", category: "odisseu", caller: "odisseu" }), { id: "odisseu", nome: "Odisseu", guardiao: true });
@@ -46,6 +46,7 @@ const cenas: Record<string, Partial<PropsFila>> = {
   saida: { cartoes: [c("atlas", "Atlas", "phi4:14b", 0, { fase: "saida", ok: true, tMov: ms(24), tFase: ms(24) })], segundos: { base: 0, desde: agora, on: false } },
   cheia: { cartoes: [dentro, ...["atlas", "socrates", "odisseu", "hermes", "hestia", "argos"].slice(0, MAX_FILA).map((a, k) => c(a, a, "qwen2.5-coder:7b", k))], mais: 3 },
   downloads: { cartoes: fila, paraquedas: [{ model: "qwen2.5:3b", pct: 45, gb: 1.9, t: ms(90) }] },
+  zeus: { cartoes: [dentro, c("prometeu", "Prometeu", "phi4:14b", 0, { zeus: "P5→P3, 1869 reclamações do Sócrates", vip: ms(20) }), ...fila.slice(1)], frase: "⚡ Zeus põe Prometeu na frente" },
   vazia: { segundos: { base: 0, desde: agora, on: false }, placa: "LIVRE", pose: "dormindo" },
 };
 // na oficina cada agente faz a façanha dele: preparando, andando, terminando e falhando
@@ -58,6 +59,9 @@ for (const g of GENTE) {
   for (const ok of [true, false]) cenas[`${nome}_${ok ? "ok" : "mal"}`] = { cartoes: [c(g, "Agente", "phi4:14b", 0, { id: "t1", fase: "saida", ok, tMov: ms(22), tFase: ms(22) })], vivo: vivo(7.5), segundos: parado };
 }
 assert.equal(passosDe(undefined), 0);
+assert.equal(missaoDe("odisseu"), "refina os cards");
+assert.equal(missaoDe("app:outra"), "trabalha para a app", "quem não tem missão escrita não quebra");
+{ const h = pinta(cenas.zeus!); assert.ok(h.includes("Prometeu · entrega as LLMs"), "crachá com nome e missão"); assert.ok(h.includes("Zeus adiantou"), "o motivo do Zeus aparece"); assert.ok(!pinta(cenas.fila!).includes(">phi4:14b<"), "o crachá não mostra mais o modelo"); }
 assert.equal(passosDe({ tail: "", chars: 170, prevChars: 0, t: 1000 }, 1400), 1, "anda macio entre duas leituras");
 assert.equal(passosDe({ tail: "", chars: 0, prevChars: 0, t: 0, entradas: ["a", "b"] }), 2, "vetorizar conta entradas");
 assert.notEqual(facanhaDe("app:falador"), facanhaDe("app:outra"));

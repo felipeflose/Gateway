@@ -29,6 +29,7 @@ import httpx
 
 from . import audit, config, db, registry
 from . import macmem
+from . import zeus
 
 log = logging.getLogger("gateway.ai")
 
@@ -186,7 +187,7 @@ class Task:
             "duration_s": round((self.finished_at or time.time()) - self.started_at, 2) if self.started_at else 0,
             "error": self.error, "queued_while_held": self.queued_while_held,
             "has_result": self.result is not None, **{k: v for k, v in self.meta.items() if k in (
-                "eval_count", "prompt_eval_count", "lifecycle_action", "num_ctx", "caller", "acao")},
+                "eval_count", "prompt_eval_count", "lifecycle_action", "num_ctx", "caller", "acao", "zeus")},
         }
 
 
@@ -484,6 +485,9 @@ class AIQueue:
         category = (category or app["manifest"].get("ai", {}).get("category") or app["name"]).lower()
         prio = self._priority_for(app, category, priority)
         meta: dict = {"caller": caller} if caller else {}
+        prio, decisao = zeus.ajustar(app["name"], category, caller, prio)   # quem dá a prioridade é o Zeus
+        if decisao:
+            meta["zeus"] = decisao
         mapa = (app.get("manifest") or {}).get("ai", {}).get("acoes") or {}
         meta["acao"] = inferir_acao(kind, category, title, mapa, acao, model=model)
         if kind in ("generate", "chat"):

@@ -13,6 +13,17 @@ import { tamanhoPorParams, perfil } from "./avatares";
 // o próprio modelo: o semideus dela já chega armado e passa direto, para a cena não contar o que não aconteceu.
 
 export type Agente = { id: string; nome: string; guardiao: boolean };
+
+// Missão de cada um, curta, para o crachá na fila (pedido do Felipe, 18/12/2026: "nome do agente e a missão dele").
+// Tirada do domínio de cada agente no Panteão (gateway/panteao.py).
+export const MISSAO: Record<string, string> = {
+  cerbero: "guarda a fila", odisseu: "refina os cards", atlas: "sustenta a esteira", hestia: "cuida do SSD",
+  egide: "defende o código", hermes: "leva as mensagens", prometeu: "entrega as LLMs", argos: "vigia as apps",
+  mnemosine: "guarda o catálogo", nemesis: "audita tudo", arquimedes: "desenha a arquitetura",
+  demeter: "cuida dos bancos", socrates: "cobra os KPIs", olimpo: "decide no Olimpo", semideuses: "ajuda as apps",
+  "app:falador": "faz os vídeos", "app:investigador": "investiga os vídeos",
+};
+export const missaoDe = (id: string) => MISSAO[id] ?? "trabalha para a app";
 type TarefaDaFila = { app?: string; category?: string; caller?: string };
 
 const APELIDO: Record<string, string> = { sdlc: "atlas", semideus: "semideuses", prometeu_arena: "prometeu", garimpo: "prometeu", ficha_tecnica: "prometeu", model_cards: "prometeu", provas_codigo: "prometeu" };

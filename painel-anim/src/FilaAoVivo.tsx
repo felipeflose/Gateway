@@ -11,7 +11,7 @@ import { P as cartazAntigo, cartazAntigo as cartazAntigoDef } from "../vendor/st
 import { P as maquete, maquete as maqueteDef } from "../vendor/styles/maquete";
 import { P as animacao3d, animacao3d as animacao3dDef } from "../vendor/styles/animacao3d";
 import type { Tema } from "../vendor/types";
-import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, type ArmaReal } from "./agentes";
+import { ArmaLLM, ESC_AGENTE, Entrega, FORJA, FiguraAgente, Forja, VISITA, esperando, missaoDe, type ArmaReal } from "./agentes";
 import { Cerbero } from "./cerbero";
 import { PeleDefs, pele, peleJanela } from "./pele";
 import { CENA_H, CENA_W, Facanha, pareceCodigo, type Vivo } from "./facanhas";
@@ -33,6 +33,7 @@ export type Fase = "fila" | "maquina" | "saida" | "cai";
 export type Cartao = {
   id: string; agente: string; nome: string; app: string; model: string; acao: string; titulo: string; prio: number;
   fase: Fase; slot: number; deSlot: number; tMov: number; tEntra: number; tFase: number; ok?: boolean; vip?: number;
+  zeus?: string;                     // o Zeus adiantou esta tarefa: o motivo (reclamações do Sócrates, erros no Tártaro)
   tForja?: number;                   // quando chegou ao balcão do Prometeu (só guardião que acabou de chegar)
   n?: number;                        // tarefas do mesmo agente esperando (um boneco só, com "×N")
   pend?: boolean;                    // a tarefa já acabou (ok?), mas ele ainda está entrando na oficina
@@ -72,6 +73,13 @@ const ACOES: Record<string, { g: string; v: string }> = {
   analisar: { g: "ANALISANDO", v: "analisar" }, pensar: { g: "PENSANDO", v: "pensar" }, programar: { g: "PROGRAMANDO", v: "programar" },
 };
 export const verbo = (a: string) => (ACOES[a] ?? ACOES.pensar).v;
+
+// raiozinho do Zeus no selo de prioridade: foi ele quem adiantou (pisca de leve)
+const Raio: React.FC<{ x: number; y: number; f: number }> = ({ x, y, f }) => (
+  <g transform={`translate(${x} ${y}) scale(${1 + 0.08 * Math.sin(f / 5)})`}>
+    <path d="M2 -9 L-5 1 L0 1 L-2 9 L6 -2 L1 -2 Z" fill="#ffd43b" stroke="#1e2a4a" strokeWidth={1.6} strokeLinejoin="round" />
+  </g>
+);
 export const gerundio = (a: string) => (ACOES[a] ?? ACOES.pensar).g.toLowerCase();
 
 const molaEntre = (fr: number, de: number, ate: number, damping = 13) => {
@@ -212,11 +220,12 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
     const yTag = -256 * SCF - 20 - sobe + pulo * SCF;
     const curta = c.fase === "fila" && !visita && esp < 92 && c.slot > 0;
     const larg = Math.max(70, c.nome.length * 10 + 44);
-    const modelo = c.model.length > 20 ? c.model.slice(0, 19) + "…" : c.model, lm = modelo.length * 6.3 + 12;
+    // crachá embaixo: nome do agente e a missão dele (o modelo é a arma na mão e aparece passando o mouse)
+    const cracha = `${c.nome} · ${missaoDe(c.agente)}`, lm = cracha.length * 6.3 + 12;
     const vip = c.vip ? desde(c.vip) : 999;
     return (
       <g key={c.id} opacity={op * e.op} transform={`translate(${x + e.tx} ${y + e.ty}) rotate(${rot + e.rot} 0 ${t?.rot ? -100 * SCF : 0}) scale(${e.sx} ${e.sy})`}>
-        <title>{`${c.nome} com ${c.model} · ${c.app} · ${verbo(c.acao)}${c.titulo ? `: ${c.titulo}` : ""} · P${c.prio}`}</title>
+        <title>{`${c.nome} com ${c.model} · ${c.app} · ${verbo(c.acao)}${c.titulo ? `: ${c.titulo}` : ""} · P${c.prio}${c.zeus ? ` · ⚡ Zeus adiantou: ${c.zeus}` : ""}`}</title>
         <ellipse cx={0} cy={0} rx={30} ry={5} fill="#000" opacity={0.16} />
         <g filter={PELE}><g transform={`translate(0 ${pulo * SCF}) scale(${SCF})`}><FiguraAgente id={c.agente} f={g} a={at} naMao={ocupado ? null : arma} nasCostas={ocupado ? arma : null} />{t?.extra}</g></g>
         {(c.n ?? 1) > 1 ? (
@@ -229,18 +238,20 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
           <g transform={`translate(0 ${yTag})`}>
             <circle r={13} fill={cor} stroke={T.texto} strokeWidth={2} />
             <text y={4} textAnchor="middle" fontFamily='"Press Start 2P", monospace' fontSize={8} fill={corTxt(cor)}>P{c.prio}</text>
+            {c.zeus ? <Raio x={11} y={-12} f={frame} /> : null}
           </g>
         ) : <g transform={`translate(0 ${yTag})`}>
           <rect x={-larg / 2} y={-13} width={larg} height={26} rx={9} fill={cor} stroke={T.texto} strokeWidth={2} />
           <Txt P={P} x={-10} y={0} s={14} cor={corTxt(cor)}>{c.nome}</Txt>
           <g transform={`translate(${larg / 2 - 15} 0)`}>
             <circle r={11} fill={T.acento} /><text y={4} textAnchor="middle" fontFamily='"Press Start 2P", monospace' fontSize={8} fill="#fff">P{c.prio}</text>
+            {c.zeus ? <Raio x={10} y={-11} f={frame} /> : null}
           </g>
         </g>}
         {!curta && armado && c.fase !== "cai" ? (
           <g transform={`translate(0 ${18 + (c.fase === "fila" && !visita ? (c.slot % 2) * 17 : 0)})`}>
             <rect x={-lm / 2} y={-8} width={lm} height={16} rx={5} fill="#fffaf2" stroke={T.texto} strokeWidth={1.5} />
-            <text y={4} textAnchor="middle" fontFamily='"JetBrains Mono", monospace' fontSize={10.5} fontWeight={700} fill="#1e2a4a">{modelo}</text>
+            <text y={4} textAnchor="middle" fontFamily='"JetBrains Mono", monospace' fontSize={10.5} fontWeight={700} fill="#1e2a4a">{cracha}</text>
           </g>
         ) : null}
         {vip < 75 ? (

@@ -6,9 +6,12 @@ import { VISITA_MS, agenteDe, armasDaArena, type ArmaReal } from "./agentes";
 
 // Widget do painel: busca o estado da fila no Gateway, transforma mudanças em "momentos" (ms) e entrega ao Player.
 type Api = (path: string) => Promise<any>;
-type Tarefa = { task_id: string; app: string; model: string; acao?: string; title?: string; priority: number; duration_s?: number; category?: string; caller?: string };
+type Tarefa = { task_id: string; app: string; model: string; acao?: string; title?: string; priority: number; duration_s?: number; category?: string; caller?: string; zeus?: { antes?: number; depois?: number; motivo?: string } };
 type Ev = { id: number; ts: number; app?: string; action: string; target?: string; kind?: string; ref?: string; latency_ms?: number };
 
+// o Zeus dá a prioridade (gateway/zeus.py): quando ele adiantou a tarefa, a fila mostra o raio e o motivo
+const zeusDe = (t: { zeus?: { antes?: number; depois?: number; motivo?: string } }) =>
+  t.zeus && (t.zeus.depois ?? 9) < (t.zeus.antes ?? 0) ? `P${t.zeus.antes}→P${t.zeus.depois}, ${t.zeus.motivo}` : undefined;
 const titulo = (t?: string, m?: string) => {
   let s = String(t || "").replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, "").trim().replace(/^\[[^\]]*\]\s*/, "").replace(/\s+-\s+Tentativa\s+\d+$/i, "");
   if (m) s = s.replace(`(${m})`, "");
@@ -111,8 +114,8 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
           let c = s.cartoes.get(t.task_id);
           if (c) { c.n = t.n; c.app = t.app; c.prio = t.priority; c.model = t.model; c.acao = t.acao || "pensar"; c.titulo = titulo(t.title, t.model); }
           if (!c) {
-            c = { id: t.task_id, agente: t.ag.id, nome: t.ag.nome, app: t.app, model: t.model, acao: t.acao || "pensar", titulo: titulo(t.title, t.model), prio: t.priority, fase: "fila", slot: i, deSlot: -1, tMov: agora, tEntra: agora, tFase: agora, n: t.n };
-            if ([...velhos.values()].some((j) => j >= i) && !primeira) c.vip = agora;
+            c = { id: t.task_id, agente: t.ag.id, nome: t.ag.nome, app: t.app, model: t.model, acao: t.acao || "pensar", titulo: titulo(t.title, t.model), prio: t.priority, zeus: zeusDe(t), fase: "fila", slot: i, deSlot: -1, tMov: agora, tEntra: agora, tFase: agora, n: t.n };
+            if ([...velhos.values()].some((j) => j >= i) && !primeira) { c.vip = agora; if (c.zeus) dizer(`⚡ Zeus põe ${c.nome} na frente`, 2600); }
             if (!primeira && t.ag.guardiao && t.ag.id !== "prometeu") { c.tForja = agora; delete c.vip; dizer(`Prometeu entrega ${t.model} para ${t.ag.nome}`, 2200); }
             s.cartoes.set(t.task_id, c);
           } else if (c.slot !== i) { if (!primeira && i < c.slot && [...velhos.entries()].some(([o, j]) => o !== c!.id && j < c!.slot && j >= i)) c.vip = agora; c.deSlot = c.slot; c.slot = i; c.tMov = agora; }
@@ -122,7 +125,7 @@ const Widget: React.FC<{ api: Api; estiloInicial: string; onEstilo: (e: string) 
         // a ativa atravessa a cancela
         if (act) {
           let c = s.cartoes.get(act.task_id), novato = false;
-          if (!c) { const ag = agenteDe(act); novato = !primeira && ag.guardiao && ag.id !== "prometeu" && !naEspera.has(ag.id); c = { id: act.task_id, agente: ag.id, nome: ag.nome, app: act.app, model: act.model, acao: act.acao || "pensar", titulo: titulo(act.title, act.model), prio: act.priority, fase: "fila", slot: 0, deSlot: 0, tMov: agora, tEntra: agora - 2000, tFase: agora }; s.cartoes.set(act.task_id, c); }
+          if (!c) { const ag = agenteDe(act); novato = !primeira && ag.guardiao && ag.id !== "prometeu" && !naEspera.has(ag.id); c = { id: act.task_id, agente: ag.id, nome: ag.nome, app: act.app, model: act.model, acao: act.acao || "pensar", titulo: titulo(act.title, act.model), prio: act.priority, zeus: zeusDe(act), fase: "fila", slot: 0, deSlot: 0, tMov: agora, tEntra: agora - 2000, tFase: agora }; s.cartoes.set(act.task_id, c); }
           if (c.fase !== "maquina") {
             // fila vazia: ele nem esperou, mas passou no Prometeu; mostra a entrega da arma antes do Cérbero
             const atraso = novato ? VISITA_MS : 0;
