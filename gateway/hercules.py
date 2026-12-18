@@ -206,10 +206,37 @@ PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bas
              "Bash(rm:*)", "Bash(curl:*)", "Bash(psql:*)", "WebFetch", "WebSearch"]
 
 
+# Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
+# Claude como API, precisa usar com base no acesso que tenho hoje"). Variáveis que trocariam o login por chave de API
+# ou por outro provedor saem do ambiente, e o login é conferido antes de cada trabalho.
+SEM_API = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
+           "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK")
+
+
+class SemAssinatura(RuntimeError):
+    pass
+
+
+def _env_assinatura() -> dict:
+    return {k: v for k, v in os.environ.items() if k not in SEM_API and not k.startswith("ANTHROPIC_")}
+
+
+def conferir_assinatura() -> None:
+    """Levanta SemAssinatura se o claude não estiver no login do claude.ai."""
+    p = _sh([str(CLAUDE_BIN), "auth", "status"], timeout=60, env=_env_assinatura())
+    try:
+        st = json.loads(p.stdout or "{}")
+    except Exception:
+        st = {}
+    if not (st.get("loggedIn") and st.get("authMethod") == "claude.ai" and st.get("apiProvider", "firstParty") == "firstParty"):
+        raise SemAssinatura(f"o claude não está no login da assinatura (claude.ai): {st.get('authMethod') or 'sem login'}")
+
+
 def chamar_claude(cwd: Path, prompt: str) -> dict:
+    conferir_assinatura()
     cmd = [str(CLAUDE_BIN), "-p", prompt, "--output-format", "json", "--permission-mode", "acceptEdits",
            "--max-turns", "80", "--allowedTools", *FERRAMENTAS, "--disallowedTools", *PROIBIDAS]
-    p = _sh(cmd, cwd=cwd, timeout=TEMPO_CLAUDE_S)
+    p = _sh(cmd, cwd=cwd, timeout=TEMPO_CLAUDE_S, env=_env_assinatura())
     try:
         out = json.loads((p.stdout or "").strip().splitlines()[-1])
     except Exception as e:

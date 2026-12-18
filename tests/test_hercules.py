@@ -161,3 +161,26 @@ def test_rotas_do_painel(repo, monkeypatch):
     r = cl.post("/v1/admin/hercules/rodar", headers=hdr).json()
     assert r["ok"] and abertos and abertos[0][-1] == "gateway.hercules"      # processo separado, não thread
     assert cl.get("/v1/admin/hercules").status_code == 401
+
+
+def test_so_pela_assinatura_nunca_pela_api(monkeypatch):
+    """Felipe, 18/12/2026: o Claude do Hércules usa o login do claude.ai, nunca chave de API."""
+    import types
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://outro")
+    vistos = []
+    def sh(cmd, cwd=None, timeout=600, env=None):
+        vistos.append(env)
+        if "auth" in cmd:
+            return types.SimpleNamespace(stdout=json.dumps(estado_login[0]), stderr="", returncode=0)
+        return types.SimpleNamespace(stdout='{"result": "{}", "total_cost_usd": 0}', stderr="", returncode=0)
+    monkeypatch.setattr(hercules, "_sh", sh)
+    estado_login = [{"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}]
+    hercules.chamar_claude(hercules.ROOT, "oi")
+    assert vistos and all(e is not None and not any(k.startswith("ANTHROPIC_") for k in e) for e in vistos)
+    for ruim in ({"loggedIn": True, "authMethod": "api_key"}, {"loggedIn": False}, {"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "bedrock"}):
+        estado_login[0] = ruim
+        n = len(vistos)
+        with pytest.raises(hercules.SemAssinatura):
+            hercules.chamar_claude(hercules.ROOT, "oi")
+        assert len(vistos) == n + 1, "sem assinatura, nem chama o claude"

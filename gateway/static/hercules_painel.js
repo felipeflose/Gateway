@@ -31,7 +31,7 @@
   window.herAbrir = function (id) { const s = window._herAbertos; s.has(id) ? s.delete(id) : s.add(id); render(true); };
   window.herChamar = function (f) {
     act("Chamar o Hércules", () => post("/v1/admin/hercules/rodar"),
-      `Chamar o Hércules agora contra ${f}?\n\nEle usa o Claude (custa alguns dólares) numa cópia separada do Gateway. Só aplica se passar nas travas, e reinicia o Gateway com a fila parada.`);
+      `Chamar o Hércules agora contra ${f}?\n\nEle usa o Claude da sua assinatura (nada de API paga) numa cópia separada do Gateway. Só aplica se passar nas travas, e reinicia o Gateway com a fila parada.`);
   };
 
   function passos(and, ult) {
@@ -53,7 +53,7 @@
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" onclick="herAbrir('${esc(t.trabalho_id)}')">
         <div><b style="font-size:15px">${esc(monstro(t.categoria))}</b> <span class="muted small">${esc(t.categoria)} · ${esc(nome(t.agente, t.origem))}</span>
           <span class="chip" style="color:${cor};font-weight:700">${rot}</span>
-          <span class="muted small">há ${ago(t.criado_em)} · ${ocorr}${t.custo_usd != null ? ` · US$ ${Number(t.custo_usd).toFixed(2)}` : ""}</span></div>
+          <span class="muted small">há ${ago(t.criado_em)} · ${ocorr}</span></div>
         <span class="muted">${aberto ? "▾" : "▸"}</span></div>
       <div class="small muted" style="margin-top:2px">${expl}${r.o_que_mudei ? ` <span style="color:var(--fg)">${esc(r.o_que_mudei)}</span>` : ""}</div>
       ${aberto ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px">
@@ -89,7 +89,7 @@
     <div class="kpis">
       ${[["🌋", "erros no Tártaro", mil((d.tartaro || {}).abertos), "var(--bad)"], ["🗣️", "elogios do Sócrates", pct + "%", pct >= 50 ? "var(--ok)" : "var(--warn)"],
          ["🏆", "vencidos", conta("vencido"), "#ca8a04"], ["🗡️", "golpes em observação", conta("aplicado", "parcial"), "var(--accent)"],
-         ["🚧", "barrados ou desfeitos", conta("reprovado", "revertido"), "var(--warn)"], ["💵", "gasto em 24 h", "US$ " + Number(d.custo_24h || 0).toFixed(2), "var(--muted)"]]
+         ["🚧", "barrados ou desfeitos", conta("reprovado", "revertido"), "var(--warn)"], ["🎟️", "pela assinatura (sem API)", (d.trabalhos || []).filter((t) => Date.now() / 1000 - t.criado_em < 86400).length + " em 24 h", "var(--muted)"]]
         .map(([i, r, n, c]) => `<div class="card kpi"><div class="v" style="color:${c}">${i} ${n}</div><div class="muted small">${r}</div></div>`).join("")}
     </div>
     <div style="display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr);gap:12px;align-items:start">
