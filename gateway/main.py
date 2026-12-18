@@ -34,6 +34,7 @@ from .odisseu_painel import router as _odisseu_router; app.include_router(_odiss
 from .panteao_painel import router as _panteao_router; app.include_router(_panteao_router)
 from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
 from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
+from .cura_painel import router as _cura_router; app.include_router(_cura_router)   # ⚕️ Templo de Asclépio
 STARTED = time.time()
 
 

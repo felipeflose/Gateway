@@ -39,14 +39,44 @@ DDL = """CREATE TABLE IF NOT EXISTS curas_manuais (
     versao_antes TEXT, versao_depois TEXT, manual_antes TEXT,
     pontos_antes DOUBLE PRECISION, pontos_depois DOUBLE PRECISION, erro TEXT,
     criado_em DOUBLE PRECISION NOT NULL, avaliado_em DOUBLE PRECISION)"""
+NOVAS = ("manual_depois TEXT", "etapa_erro TEXT")
+
+# estado ao vivo (o painel e o palco leem; o launchd roda em outro processo, por isso fica no banco)
+ANDAMENTO, COTA = "cura_andamento", "agy_cota"
 
 
 class AgyErro(RuntimeError):
     pass
 
 
+class AgySemCota(AgyErro):
+    pass
+
+
 def _tabela() -> None:
     db.execute(DDL)
+    for col in NOVAS:
+        try:
+            db.execute(f"ALTER TABLE curas_manuais ADD COLUMN {col}")
+        except Exception:
+            pass  # já existe
+
+
+def _etapa(agente: str | None, etapa: str | None, cura_id: str | None = None) -> None:
+    db.kv_set(ANDAMENTO, {"agente": agente, "etapa": etapa, "cura_id": cura_id, "desde": time.time()} if etapa else None)
+
+
+def sem_cota_ate(agora: float | None = None) -> float | None:
+    c = db.kv_get(COTA, None) or {}
+    ate = float(c.get("ate") or 0)
+    return ate if ate > (agora or time.time()) else None
+
+
+def _anotar_cota(msg: str) -> None:
+    """'Resets in 42h7m1s' -> guarda quando a cota volta, para ninguém gastar chamada antes disso."""
+    m = re.search(r"Resets in\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?", msg)
+    seg = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)) if m else 3600
+    db.kv_set(COTA, {"ate": time.time() + max(60, seg), "msg": msg[:300], "visto_em": time.time()})
 
 
 # ---------- agy ----------
@@ -65,7 +95,11 @@ def chamar_agy(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
     except Exception as e:
         raise AgyErro(f"agy devolveu algo que não é JSON: {(p.stdout or p.stderr or '')[-300:]}") from e
     if out.get("status") == "ERROR" or out.get("error"):
-        raise AgyErro(f"agy: {out.get('error') or 'erro sem mensagem'}")
+        msg = str(out.get("error") or "erro sem mensagem")
+        if "quota" in msg.lower() or "RESOURCE_EXHAUSTED" in msg:
+            _anotar_cota(msg)
+            raise AgySemCota(f"agy sem cota: {msg}")
+        raise AgyErro(f"agy: {msg}")
     resp = out.get("response")
     if isinstance(resp, dict):
         return resp
@@ -160,7 +194,7 @@ def mentor(agente: str, manual: str, regras: list[str], agy: Callable = chamar_a
 # ---------- rodada ----------
 def _gravar(c: dict) -> None:
     cols = ("cura_id", "agente", "status", "diagnostico", "confirmacao", "resumo", "fora_do_manual", "versao_antes",
-            "versao_depois", "manual_antes", "pontos_antes", "erro", "criado_em")
+            "versao_depois", "manual_antes", "manual_depois", "pontos_antes", "erro", "etapa_erro", "criado_em")
     db.execute(f"INSERT INTO curas_manuais({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                tuple(json.dumps(c[k], ensure_ascii=False) if isinstance(c.get(k), (dict, list)) else c.get(k)
                      for k in cols))
@@ -182,17 +216,20 @@ def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_ag
     c: dict[str, Any] = {"cura_id": uuid.uuid4().hex[:16], "agente": agente, "status": "erro", "criado_em": time.time(),
                          "versao_antes": pb["versao_hash"], "manual_antes": pb["conteudo"], "pontos_antes": pts}
     quem = "asclepio"
+    _etapa(agente, quem, c["cura_id"])
     try:
         ev = provas(agente)
         diag = c["diagnostico"] = asclepio(agente, pb["conteudo"], ev, agy)
         c["fora_do_manual"] = diag.get("fora_do_manual") or []
         quem = "palamedes"
+        _etapa(agente, quem, c["cura_id"])
         conf = c["confirmacao"] = palamedes(agente, diag, ev, agy)
         regras = [r for r in conf.get("regras_aprovadas") or [] if str(r).strip()]
         if not conf.get("confirma") or not regras:
             c.update(status="recusada", resumo=str(conf.get("motivo") or "Palamedes não confirmou")[:500])
             return c
         quem = "mentor"
+        _etapa(agente, quem, c["cura_id"])
         exe = mentor(agente, pb["conteudo"], regras, agy)
         novo = str(exe.get("manual") or "").strip()
         if len(novo) > MAX_MANUAL:
@@ -202,15 +239,16 @@ def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_ag
         if "## Enxoval" in pb["conteudo"] and "## Enxoval" not in novo:
             raise AgyErro("manual novo perdeu a seção Enxoval (regra da cadeia N1 -> N2 -> N3)")
         salvo = playbooks.salvar_playbook(agente, novo, autor="mentor")
-        c.update(status="aplicada", versao_depois=salvo["versao_hash"],
+        c.update(status="aplicada", versao_depois=salvo["versao_hash"], manual_depois=salvo["conteudo"],
                  resumo=str(exe.get("resumo") or "")[:500])
         return c
     except Exception as e:
-        c["erro"] = str(e)[:500]
+        c["erro"], c["etapa_erro"] = str(e)[:500], quem
         _tartaro(quem, agente, str(e))
         return c
     finally:
         _gravar(c)
+        _etapa(None, None)
 
 
 def conferir(agora: float | None = None, placar: dict | None = None) -> list[dict]:
@@ -238,14 +276,54 @@ def conferir(agora: float | None = None, placar: dict | None = None) -> list[dic
 def rodada(agy: Callable = chamar_agy) -> dict:
     _tabela()
     conferidas = conferir()
+    ate = sem_cota_ate()
+    if ate and agy is chamar_agy:
+        return {"conferidas": conferidas, "cura": None, "sem_cota_ate": ate}
     ag = escolher_paciente()
     return {"conferidas": conferidas, "cura": tratar(ag, agy=agy) if ag else None}
 
 
+def _json(v: Any) -> Any:
+    try:
+        return json.loads(v) if isinstance(v, str) and v[:1] in "[{" else v
+    except Exception:
+        return v
+
+
 def listar(limit: int = 30) -> list[dict]:
     _tabela()
-    return db.query("SELECT cura_id, agente, status, resumo, fora_do_manual, erro, pontos_antes, pontos_depois, "
-                    "criado_em, avaliado_em FROM curas_manuais ORDER BY criado_em DESC LIMIT ?", (limit,))
+    rows = db.query("SELECT cura_id, agente, status, diagnostico, confirmacao, resumo, fora_do_manual, erro, etapa_erro, "
+                    "versao_antes, versao_depois, pontos_antes, pontos_depois, criado_em, avaliado_em "
+                    "FROM curas_manuais ORDER BY criado_em DESC LIMIT ?", (limit,))
+    return [{**r, "diagnostico": _json(r["diagnostico"]), "confirmacao": _json(r["confirmacao"]),
+             "fora_do_manual": _json(r["fora_do_manual"])} for r in rows]
+
+
+def manuais(cura_id: str) -> dict | None:
+    _tabela()
+    return db.one("SELECT cura_id, agente, status, manual_antes, manual_depois FROM curas_manuais WHERE cura_id=?",
+                  (cura_id,))
+
+
+def estado(placar: dict | None = None) -> dict:
+    """Tudo o que a aba do Templo de Asclépio mostra."""
+    _tabela()
+    placar = zeus.placar() if placar is None else placar
+    andamento = db.kv_get(ANDAMENTO, None)
+    if andamento and time.time() - float(andamento.get("desde") or 0) > 3600:
+        andamento = None                                    # processo morreu no meio: não fica "em consulta" para sempre
+    prox = escolher_paciente(placar)
+    fila = sorted(placar.items(), key=lambda kv: -kv[1]["pontos"])[:12]
+    return {
+        "andamento": andamento,
+        "cota": {"sem_cota_ate": sem_cota_ate(), **{k: v for k, v in (db.kv_get(COTA, None) or {}).items() if k == "msg"}},
+        "agy": AGY_BIN.is_file(),
+        "agenda": "todo dia às 09:30",
+        "proximo": {"agente": prox, **(placar.get("semideuses" if prox == "semideus" else prox or "") or {})} if prox else None,
+        "placar": [{"agente": a, "tem_manual": ("semideus" if a == "semideuses" else a) in playbooks.AGENTES_PLAYBOOK, **i}
+                   for a, i in fila],
+        "curas": listar(30),
+    }
 
 
 if __name__ == "__main__":

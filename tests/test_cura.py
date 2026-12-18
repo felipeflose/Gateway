@@ -80,3 +80,36 @@ def test_zeus_escolhe_o_paciente_e_nao_repete_no_mesmo_dia(tmp_path, monkeypatch
     assert cura.escolher_paciente(placar) == "odisseu"
     db.execute("INSERT INTO curas_manuais(cura_id,agente,status,criado_em) VALUES('b','odisseu','recusada',?)", (time.time() - 2 * 86400,))
     assert cura.escolher_paciente(placar) is None                 # recusado há 2 dias ainda não volta
+
+
+def test_sem_cota_guarda_quando_volta_e_ninguem_gasta_chamada_antes(tmp_path, monkeypatch):
+    _preparar(tmp_path, monkeypatch)
+    cura._anotar_cota("Individual quota reached. Please upgrade. Resets in 42h7m1s.")
+    ate = cura.sem_cota_ate()
+    assert ate and abs(ate - (time.time() + 42 * 3600 + 7 * 60 + 1)) < 5
+    chamou = []
+    monkeypatch.setattr(cura, "escolher_paciente", lambda *a, **k: chamou.append(1) or "odisseu")
+    r = cura.rodada()
+    assert r["sem_cota_ate"] and r["cura"] is None and not chamou
+
+
+def test_painel_mostra_etapa_proximo_paciente_e_historico(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gateway import main
+    _preparar(tmp_path, monkeypatch)
+    vistos = []
+    def agy(prompt, schema, **_):
+        vistos.append(db.kv_get(cura.ANDAMENTO)["etapa"])
+        return [{"diagnostico": "JSON cortado", "causas": [], "mudar_no_manual": ["y"], "fora_do_manual": ["RAM"]},
+                {"confirma": True, "motivo": "ok", "regras_aprovadas": ["y"]},
+                {"manual": NOVO, "resumo": "fecha o JSON"}][len(vistos) - 1]
+    c = cura.tratar("odisseu", placar={"odisseu": {"pontos": 80}}, agy=agy)
+    assert vistos == ["asclepio", "palamedes", "mentor"] and db.kv_get(cura.ANDAMENTO) is None
+    monkeypatch.setattr(cura.zeus, "placar", lambda: {"odisseu": {"pontos": 80}, "atlas": {"pontos": 300, "reclamacoes": 9, "erros": 291}})
+    cl, hdr = TestClient(main.app), {"Authorization": "Bearer admin-test"}
+    st = cl.get("/v1/admin/cura", headers=hdr).json()
+    assert st["proximo"]["agente"] == "atlas" and st["placar"][0]["agente"] == "atlas"
+    assert st["curas"][0]["diagnostico"]["diagnostico"] == "JSON cortado" and st["curas"][0]["fora_do_manual"] == ["RAM"]
+    m = cl.get(f"/v1/admin/cura/{c['cura_id']}", headers=hdr).json()
+    assert m["manual_antes"] == MANUAL and "feche o JSON" in m["manual_depois"]
+    assert cl.get("/v1/admin/cura").status_code == 401
