@@ -31,6 +31,14 @@ class GatewayError(RuntimeError):
     pass
 
 
+class GatewayConnectionError(GatewayError):
+    pass
+
+
+class GatewayTimeoutError(GatewayError):
+    pass
+
+
 class Gateway:
     def __init__(self, url: Optional[str] = None, token: Optional[str] = None, timeout: float = 600):
         self.url = (url or os.getenv("GATEWAY_URL", "http://127.0.0.1:3050")).rstrip("/")
@@ -42,7 +50,12 @@ class Gateway:
         self.s.headers.update({"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
 
     def _call(self, method: str, path: str, body: Any = None, timeout: Optional[float] = None) -> dict:
-        r = self.s.request(method, f"{self.url}{path}", json=body, timeout=timeout or self.timeout)
+        try:
+            r = self.s.request(method, f"{self.url}{path}", json=body, timeout=timeout or self.timeout)
+        except requests.Timeout as e:
+            raise GatewayTimeoutError(f"timeout ({timeout or self.timeout}s) ao chamar {path}") from e
+        except requests.ConnectionError as e:
+            raise GatewayConnectionError(f"conexão recusada ao chamar {path} (Gateway fora do ar?)") from e
         try:
             data = r.json()
         except ValueError:
@@ -60,9 +73,9 @@ class Gateway:
             try:
                 d = self._call("POST", path, {**body, "wait": False}, timeout=30)
                 break
-            except requests.ConnectionError:
+            except (requests.ConnectionError, requests.Timeout, GatewayConnectionError, GatewayTimeoutError):
                 if time.time() > fim:
-                    raise GatewayError("Gateway fora do ar")
+                    raise GatewayError("Gateway fora do ar ou timeout")
                 time.sleep(2)
         if d.get("duplicate") and d.get("status") not in ("queued", "running"):
             return d                                       # mesmo client_ref já concluído: o resultado veio junto
@@ -80,7 +93,7 @@ class Gateway:
                     fim = max(fim, time.time() + timeout + 120)
                 elif t.get("status") == "running" and t.get("started_at"):
                     fim = float(t["started_at"]) + timeout + 120
-            except requests.ConnectionError:
+            except (requests.ConnectionError, requests.Timeout, GatewayConnectionError, GatewayTimeoutError):
                 pass                                       # Gateway reiniciando: a tarefa está no banco
             if time.time() > fim:
                 raise GatewayError(f"tempo esgotado; a tarefa {tid} continua na fila (GET /v1/ai/tasks/{tid})")
@@ -91,7 +104,7 @@ class Gateway:
     def generate(self, model: str, prompt: str, *, category: Optional[str] = None, title: str = "",
                  acao: Optional[str] = None, format: Optional[str] = None, options: Optional[dict] = None,
                  system: Optional[str] = None, client_ref: Optional[str] = None, timeout: float = 600,
-                 images: Optional[list[str]] = None) -> Any:
+                 images: Optional[list[str]] = None, funcao: Optional[str] = None) -> Any:
         """`title` diz o que é a chamada e `acao` o que a LLM vai fazer (julgar, escrever, resumir, traduzir,
         classificar, analisar, diagnosticar, narrar, dirigir, conversar, fazer_prova, jogar, vetorizar, pensar).
         Sem `acao`, o Gateway deduz pelo título/categoria. Os dois aparecem na animação da fila do painel."""
@@ -103,6 +116,8 @@ class Gateway:
             body["system"] = system
         if images:  # base64, para modelos de visão (ex.: qwen2.5vl)
             body["images"] = images
+        if funcao:
+            body["funcao"] = funcao
         d = self._ia("/v1/ai/generate", body, timeout)
         out = d.get("response", "")
         if format == "json":

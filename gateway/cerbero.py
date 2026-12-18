@@ -282,18 +282,25 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
     if ativo_t and ativo_t.started_at and (now - ativo_t.started_at) > STUCK_TASK_S:
         ultimo_ts = float((av or {}).get("ts") or ativo_t.started_at)
         if (now - ultimo_ts) > STUCK_TASK_S:
-            q.cancel(ativo_t.task_id, by_app="cerbero")
-            msg = f"Cancelou tarefa travada {ativo_t.task_id} ({ativo_t.model}, sem progresso há {int((now - ultimo_ts)/60)} min)"
-            _marcar_passo("tarefa_travada", ativo_t.task_id, msg)
-            acoes.append(_registrar_acao(
-                tipo="tarefa_travada",
-                alvo=ativo_t.task_id,
-                severidade="critica",
-                detalhe=f"app={ativo_t.app} model={ativo_t.model}",
-                acao_tomada=msg,
-                app=ativo_t.app,
-                status="autocura",
-            ))
+            motivo = f"Cérbero: tarefa travada sem progresso há {int((now - ultimo_ts)/60)} min"
+            ok_cancel = q.cancel(ativo_t.task_id, by_app="cerbero", reason=motivo)
+            if ok_cancel:
+                if getattr(ativo_t, "kind", "") != "transcribe":
+                    try:
+                        _ejetar_modelo_especifico(q, ativo_t.model)
+                    except Exception:  # noqa: BLE001
+                        pass
+                msg = f"Cancelou tarefa travada {ativo_t.task_id} ({ativo_t.model}, sem progresso há {int((now - ultimo_ts)/60)} min)"
+                _marcar_passo("tarefa_travada", ativo_t.task_id, msg)
+                acoes.append(_registrar_acao(
+                    tipo="tarefa_travada",
+                    alvo=ativo_t.task_id,
+                    severidade="critica",
+                    detalhe=f"app={ativo_t.app} model={ativo_t.model}",
+                    acao_tomada=msg,
+                    app=ativo_t.app,
+                    status="autocura",
+                ))
 
     # D) Proteção de fluxo contra Sócrates (P5): se há tarefa de outra app esperando OU pressão crítica de RAM,
     #    Cérbero derruba tarefas do Sócrates na fila para nunca travar o fluxo (Sócrates volta sozinho no próximo ciclo!)

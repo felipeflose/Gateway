@@ -35,6 +35,7 @@ from .panteao_painel import router as _panteao_router; app.include_router(_pante
 from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
 from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
 from .cura_painel import router as _cura_router; app.include_router(_cura_router)   # ⚕️ Templo de Asclépio
+from .tartaro_painel import router as _tartaro_router; app.include_router(_tartaro_router)
 STARTED = time.time()
 
 
@@ -268,13 +269,19 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
     modelo_req = str(body.get("model") or "").strip()
     if kind in ("generate", "chat") and modelo_req.lower() in ("", "auto", "prometeu"):
         from . import prometeu
+        permitidos = ((a.get("manifest") or {}).get("ai") or {}).get("models") or None
         esc = prometeu.escolher_arma_para_tarefa(
             body.get("funcao") or body.get("task_type"),
             categoria=body.get("category") or body.get("acao"),
+            tem_imagens=bool(payload.get("images")),
+            modelos_permitidos=permitidos,
         )
         modelo_req = esc["model"]
         opts = payload.setdefault("options", {})
-        opts.setdefault("num_ctx", esc["num_ctx"])
+        if opts.get("num_ctx"):
+            opts["num_ctx"] = min(int(opts["num_ctx"]), int(esc["num_ctx"]))
+        else:
+            opts["num_ctx"] = esc["num_ctx"]
         opts.setdefault("temperature", esc["temperature"])
     t = _q().submit(a, kind=kind, model=modelo_req, payload=payload, category=body.get("category"),
                     title=body.get("title", ""), priority=body.get("priority"),
@@ -1184,6 +1191,10 @@ def _startup():
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
     from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, playbooks, prometeu, semideuses, socrates
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
+    try:
+        playbooks.sincronizar_enxoval_playbooks()
+    except Exception:
+        log.warning("falha ao sincronizar enxoval nos playbooks", exc_info=True)
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC

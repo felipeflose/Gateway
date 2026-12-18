@@ -381,6 +381,22 @@ def registrar_acao(
          modelo, task_id, delegacao_id, status, aid, agora, agora),
     )
     audit.record(agente, tipo, app=app_fk, target=alvo[:120], kind=status, status="ok" if status != "erro" else "erro")
+    if status == "erro":
+        try:
+            from . import tartaro
+            tartaro.registrar_erro(
+                origem="panteao",
+                agente=agente,
+                app=app_fk,
+                modelo=modelo,
+                task_id=task_id,
+                delegacao_id=delegacao_id,
+                acao_origem=f"{tipo}:{alvo}",
+                erro_bruto=detalhe,
+                severidade=severidade,
+            )
+        except Exception:
+            pass
     return {"acao_id": aid, "agente": agente, "tipo": tipo, "alvo": alvo, "status": status, "acao_tomada": acao_tomada, "delegacao_id": delegacao_id}
 
 
@@ -431,6 +447,19 @@ def pedir_llm(
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
                 err_txt = getattr(task, "error", None) or "resposta vazia"
+                try:
+                    from . import tartaro
+                    tartaro.registrar_erro(
+                        origem="panteao",
+                        agente=agente,
+                        modelo=m,
+                        task_id=task.task_id,
+                        acao_origem=f"pedir_llm:{titulo[:60]}",
+                        erro_bruto=err_txt,
+                        playbook_versao=combate.get("playbook_versao"),
+                    )
+                except Exception:
+                    pass
                 if agente != "prometeu":
                     try:
                         from . import prometeu
@@ -451,9 +480,34 @@ def pedir_llm(
             data = json.load(r)
         txt = data.get("response", "")
         if not txt.strip():
+            try:
+                from . import tartaro
+                tartaro.registrar_erro(
+                    origem="panteao",
+                    agente=agente,
+                    modelo=m,
+                    task_id=data.get("task_id"),
+                    acao_origem=f"pedir_llm_http:{titulo[:60]}",
+                    erro_bruto="resposta vazia",
+                    playbook_versao=combate.get("playbook_versao"),
+                )
+            except Exception:
+                pass
             return {"ok": False, "error": "resposta vazia", "response": "", "model": m, "task_id": data.get("task_id"), "priority": prio}
         return {"ok": True, "response": txt, "model": m, "task_id": data.get("task_id"), "priority": prio}
     except Exception as e:
+        try:
+            from . import tartaro
+            tartaro.registrar_erro(
+                origem="panteao",
+                agente=agente,
+                modelo=m,
+                acao_origem=f"pedir_llm_http:{titulo[:60]}",
+                erro_bruto=str(e)[:300],
+                playbook_versao=combate.get("playbook_versao"),
+            )
+        except Exception:
+            pass
         return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": prio}
 
 

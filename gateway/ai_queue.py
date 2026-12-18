@@ -255,6 +255,7 @@ class AIQueue:
         self._tasks: dict[str, Task] = {}
         self._seq = 0
         self._active: Optional[Task] = None
+        self._active_resp: Any = None
         self._paused = False
         self._frozen = False
         self._reservas: dict[str, dict] = {}   # trabalho pesado fora da fila (render, lip-sync): id -> {app, gb, label, ate}
@@ -546,19 +547,32 @@ class AIQueue:
                     raise
 
     # ---------- controle ----------
-    def cancel(self, task_id: str, by_app: Optional[str] = None) -> bool:
+    def cancel(self, task_id: str, by_app: Optional[str] = None, *, reason: str = "cancelada") -> bool:
+        resp_to_close = None
         with self._lock:
             t = self._tasks.get(task_id)
-            if not t or t.status != "queued" or (by_app and by_app != "admin" and t.app != by_app):
+            if not t or t.status not in ("queued", "running"):
                 return False
+            if by_app and by_app not in ("admin", "cerbero") and t.app != by_app:
+                return False
+            was_queued = t.status == "queued"
             t.status = "cancelled"
-            t.error = "cancelada"
-            self._heap = [x for x in self._heap if x.task_id != task_id]
-            heapq.heapify(self._heap)
+            t.error = reason
+            t.finished_at = time.time()
+            if was_queued:
+                self._heap = [x for x in self._heap if x.task_id != task_id]
+                heapq.heapify(self._heap)
+            else:
+                resp_to_close = self._active_resp
+        if resp_to_close is not None:
+            try:
+                resp_to_close.close()
+            except Exception:  # noqa: BLE001
+                pass
         if not t.future.done():
-            t.future.set_exception(RuntimeError("tarefa cancelada"))
+            t.future.set_exception(RuntimeError(reason))
         self._persist(t)
-        audit.record("ai", "cancelled", app=t.app, ref=task_id, direction="admin")
+        audit.record("ai", "cancelled", app=t.app, ref=task_id, direction="admin", error=reason)
         return True
 
     def cancel_app(self, app_name: str) -> int:
@@ -826,6 +840,11 @@ class AIQueue:
     def _execute(self, t: Task, model: str) -> Any:
         if t.kind == "transcribe":
             from . import whisper
+            self._aovivo = {
+                "task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
+                "tail": "(transcrevendo áudio no Whisper…)", "chars": 0, "pedacos": 0,
+                "inicio": t.started_at, "ts": time.time(),
+            }
             out = whisper.transcrever(model, t.payload)
             t.meta["audio_chars"] = len(out.get("text", ""))
             return out
@@ -880,65 +899,71 @@ class AIQueue:
         url = f"{self.ollama_url}{endpoint}"
         for tentativa in (1, 2):
             with self._http.stream("POST", url, json=body) as r:
-                if r.status_code >= 400:
-                    r.read()
-                    err = r.text
-                    if r.status_code == 400 and body.get("format") and tentativa == 1 and any(
-                            k in err.lower() for k in ("format", "json", "grammar", "schema", "template")):
-                        body = {k: v for k, v in body.items() if k != "format"}
-                        continue
-                    try:
-                        msg = json.loads(err).get("error", err)
-                    except Exception:
-                        msg = err
-                    raise RuntimeError(f"Ollama {r.status_code} [{model}]: {str(msg)[:300]}")
-                partes: list[str] = []
-                pensou: list[str] = []
-                tools: list = []
-                final: dict = {}
-                n = 0
-                for linha in r.iter_lines():
-                    if self._deve_ceder(t):
-                        raise Interrompida(t.task_id)   # fechar o stream faz o Ollama parar de gerar
-                    if not linha:
-                        continue
-                    ch = json.loads(linha)
-                    if ch.get("error"):
-                        raise RuntimeError(f"Ollama [{model}]: {str(ch['error'])[:300]}")
+                self._active_resp = r
+                try:
+                    if r.status_code >= 400:
+                        r.read()
+                        err = r.text
+                        if r.status_code == 400 and body.get("format") and tentativa == 1 and any(
+                                k in err.lower() for k in ("format", "json", "grammar", "schema", "template")):
+                            body = {k: v for k, v in body.items() if k != "format"}
+                            continue
+                        try:
+                            msg = json.loads(err).get("error", err)
+                        except Exception:
+                            msg = err
+                        raise RuntimeError(f"Ollama {r.status_code} [{model}]: {str(msg)[:300]}")
+                    partes: list[str] = []
+                    pensou: list[str] = []
+                    tools: list = []
+                    final: dict = {}
+                    n = 0
+                    for linha in r.iter_lines():
+                        if t.status == "cancelled":
+                            raise RuntimeError(t.error or "cancelada")
+                        if self._deve_ceder(t):
+                            raise Interrompida(t.task_id)   # fechar o stream faz o Ollama parar de gerar
+                        if not linha:
+                            continue
+                        ch = json.loads(linha)
+                        if ch.get("error"):
+                            raise RuntimeError(f"Ollama [{model}]: {str(ch['error'])[:300]}")
+                        if t.kind == "chat":
+                            msg = ch.get("message") or {}
+                            partes.append(msg.get("content") or "")
+                            if msg.get("thinking"):
+                                pensou.append(msg["thinking"])
+                            if msg.get("tool_calls"):
+                                tools.extend(msg["tool_calls"])
+                        else:
+                            partes.append(ch.get("response") or "")
+                            if ch.get("thinking"):
+                                pensou.append(ch["thinking"])
+                        n += 1
+                        final = ch
+                        if n % 3 == 0 or ch.get("done"):
+                            texto = "".join(partes)
+                            self._aovivo = {"task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
+                                            "tail": texto[-1500:], "chars": len(texto), "pedacos": n,
+                                            "pensando": ("".join(pensou))[-300:] if pensou and not texto else "",
+                                            "inicio": t.started_at, "ts": time.time()}
+                    texto = "".join(partes)
+                    out = {k: v for k, v in final.items() if k not in ("response", "message", "thinking")}
                     if t.kind == "chat":
-                        msg = ch.get("message") or {}
-                        partes.append(msg.get("content") or "")
-                        if msg.get("thinking"):
-                            pensou.append(msg["thinking"])
-                        if msg.get("tool_calls"):
-                            tools.extend(msg["tool_calls"])
+                        m = {"role": "assistant", "content": texto}
+                        if pensou:
+                            m["thinking"] = "".join(pensou)
+                        if tools:
+                            m["tool_calls"] = tools
+                        out["message"] = m
                     else:
-                        partes.append(ch.get("response") or "")
-                        if ch.get("thinking"):
-                            pensou.append(ch["thinking"])
-                    n += 1
-                    final = ch
-                    if n % 3 == 0 or ch.get("done"):
-                        texto = "".join(partes)
-                        self._aovivo = {"task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
-                                        "tail": texto[-1500:], "chars": len(texto), "pedacos": n,
-                                        "pensando": ("".join(pensou))[-300:] if pensou and not texto else "",
-                                        "inicio": t.started_at, "ts": time.time()}
-                texto = "".join(partes)
-                out = {k: v for k, v in final.items() if k not in ("response", "message", "thinking")}
-                if t.kind == "chat":
-                    m = {"role": "assistant", "content": texto}
-                    if pensou:
-                        m["thinking"] = "".join(pensou)
-                    if tools:
-                        m["tool_calls"] = tools
-                    out["message"] = m
-                else:
-                    out["response"] = texto
-                    if pensou:
-                        out["thinking"] = "".join(pensou)
-                out.setdefault("done", True)
-                return out
+                        out["response"] = texto
+                        if pensou:
+                            out["thinking"] = "".join(pensou)
+                    out.setdefault("done", True)
+                    return out
+                finally:
+                    self._active_resp = None
         raise RuntimeError(f"Ollama [{model}]: sem resposta")
 
     def ao_vivo(self) -> Optional[dict]:
@@ -981,6 +1006,25 @@ class AIQueue:
                 self._persist(t)
                 audit.record("ai", "timeout_memoria", app=t.app, target=t.model, ref=t.task_id,
                              status="failed", error=t.error)
+                try:
+                    from . import tartaro
+                    opts = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else {}
+                    dur = round(t.finished_at - t.started_at, 3) if t.finished_at and t.started_at else None
+                    pchars = len(str(t.payload.get("prompt") or "")) if isinstance(t.payload, dict) and t.payload.get("prompt") else None
+                    tartaro.registrar_erro(
+                        origem="ai_queue",
+                        agente=t.meta.get("caller") or t.category,
+                        app=t.app,
+                        modelo=t.model,
+                        task_id=t.task_id,
+                        acao_origem=f"{t.category}:{t.meta.get('acao', 'timeout_memoria')}",
+                        erro_bruto=t.error,
+                        prompt_chars=pchars,
+                        num_ctx=opts.get("num_ctx"),
+                        duracao_s=dur,
+                    )
+                except Exception:
+                    pass
                 if not t.future.done():
                     t.future.set_exception(RuntimeError(t.error))
         if not self._heap:
@@ -1041,8 +1085,9 @@ class AIQueue:
                 except Interrompida:
                     devolver = True
                 except Exception as e:  # noqa: BLE001
-                    t.status = "failed"
-                    t.error = str(e)[:500]
+                    if t.status != "cancelled":
+                        t.status = "failed"
+                        t.error = str(e)[:500]
                     exc = e
                 finally:
                     if devolver:
@@ -1053,9 +1098,30 @@ class AIQueue:
                         t.finished_at = time.time()
                         try:
                             self._persist(t)
-                            audit.record("ai", "executed" if t.status == "completed" else "failed", app=t.app,
+                            acao_audit = "executed" if t.status == "completed" else ("cancelled" if t.status == "cancelled" else "failed")
+                            audit.record("ai", acao_audit, app=t.app,
                                          target=model, ref=t.task_id, kind=f"{t.category}:{t.meta.get('acao', 'pensar')}", status=t.status,
                                          error=t.error, latency_ms=int((t.finished_at - t.started_at) * 1000))
+                            if t.status == "failed":
+                                try:
+                                    from . import tartaro
+                                    opts = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else {}
+                                    dur = round(t.finished_at - t.started_at, 3) if t.finished_at and t.started_at else None
+                                    pchars = len(str(t.payload.get("prompt") or "")) if isinstance(t.payload, dict) and t.payload.get("prompt") else None
+                                    tartaro.registrar_erro(
+                                        origem="ai_queue",
+                                        agente=t.meta.get("caller") or t.category,
+                                        app=t.app,
+                                        modelo=model,
+                                        task_id=t.task_id,
+                                        acao_origem=f"{t.category}:{t.meta.get('acao', 'pensar')}",
+                                        erro_bruto=t.error,
+                                        prompt_chars=pchars,
+                                        num_ctx=opts.get("num_ctx"),
+                                        duracao_s=dur,
+                                    )
+                                except Exception:
+                                    pass
                         finally:
                             # quem espera é liberado já com a tarefa gravada; ejetar/apagar modelo vem depois
                             if not t.future.done():

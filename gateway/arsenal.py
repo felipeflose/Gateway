@@ -2,7 +2,7 @@
 
 Na mitologia do Gateway, os Guardiões e Semideuses não "chamam modelos": eles empunham Armas forjadas
 em parâmetros (0.5B a 14B+) conforme o peso da batalha e o fôlego do Mac Mini de 16 GB.
-O Prometeu calibra continuamente qual arma fica titular e qual vai para quarentena.
+O Prometeu calibra continuamente qual arma fica titular e qual é banida para o 🌋 Tártaro.
 """
 from __future__ import annotations
 
@@ -218,27 +218,36 @@ def descrever_arma(modelo: str | None) -> dict[str, Any]:
     }
 
 
-def inventario_arsenal(instalados: list[str] | None = None, titular: str | None = None, quarentena: list[str] | None = None) -> dict[str, Any]:
-    """Lista todas as armas (modelos) atualmente forjadas no Mac com status de titular/quarentena."""
+def inventario_arsenal(
+    instalados: list[str] | None = None,
+    titular: str | None = None,
+    quarentena: list[str] | None = None,
+    *,
+    tartaro: list[str] | None = None,
+) -> dict[str, Any]:
+    """Lista todas as armas (modelos) atualmente forjadas no Mac com status de titular/Tártaro."""
     if instalados is None:
         try:
             from . import atlas
             instalados = atlas._modelos_instalados_fila()
         except Exception:
             instalados = []
+    banidos = tartaro if tartaro is not None else quarentena
     if titular is None:
         try:
             from . import prometeu
             esc = prometeu.db.kv_get(prometeu.KV_ESCOLHA) or {}
             titular = esc.get("modelo_guardioes")
-            quarentena = list(esc.get("quarentena") or [])
+            if banidos is None:
+                banidos = list(esc.get("tartaro") or esc.get("quarentena") or [])
         except Exception:
-            quarentena = quarentena or []
-    qset = set(quarentena or [])
+            banidos = banidos or []
+    qset = set(banidos or [])
     armas = []
     for m in instalados:
         ficha = descrever_arma(m)
         ficha["eh_titular"] = (m == titular)
+        ficha["no_tartaro"] = (m in qset)
         ficha["em_quarentena"] = (m in qset)
         armas.append(ficha)
     return {

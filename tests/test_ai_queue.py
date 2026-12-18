@@ -296,20 +296,28 @@ def test_transcribe_exige_provedor_whisper():
         q.submit(registry.get("demo"), kind="transcribe", model="whisper-large-v3-turbo", payload={"file_path": "/x"})
 
 
-def test_guardiao_de_memoria_recusa_quando_nao_cabe(monkeypatch):
+def test_guardiao_de_memoria_bloqueia_quando_nao_cabe(monkeypatch):
+    """Novo comportamento: não falha, bloqueia a tarefa com blocked_reason=waiting_memory."""
     from gateway import macmem
     monkeypatch.setenv("GATEWAY_MEM_GUARD", "1")
-    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (False, {"livre_gb": 0.5, "nome": "crítico", "nivel": 4}))
-    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 0.5, "nome": "crítico", "nivel": 4})
+    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (False, {"livre_gb": 0.5, "nome": "crítico", "nivel": 4, "total_gb": 16.0}))
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 0.5, "nome": "crítico", "nivel": 4, "total_gb": 16.0})
     fake = FakeOllama()
     q = make_queue(fake)
     q.GUARDA_ESPERA_S = 0
     registry.register(manifest())
     t = q.submit(registry.get("demo"), kind="generate", model="qwen2.5:7b", payload={"prompt": "oi"})
-    with pytest.raises(Exception):
-        q.wait(t, 10)
-    assert t.status == "failed" and "memória do Mac" in t.error
+    # Dá tempo ao worker processar e bloquear a tarefa
+    time.sleep(0.5)
+    # A tarefa não falha, é bloqueada na fila
+    assert t.status == "queued"
+    assert t.blocked_reason == "waiting_memory"
+    assert t.mem_wait_start is not None
+    # Não chegou a chamar o Ollama
     assert not any(p == "/api/generate" and "prompt" in b for p, b in fake.calls)
+    # Métrica mem_estado mostra fila_bloqueada = 1
+    mem = q.mem_estado()
+    assert mem["fila_bloqueada"] == 1
 
 
 def test_guardiao_reduz_num_ctx_sob_pressao(monkeypatch):
@@ -339,20 +347,23 @@ def test_guardiao_deixa_passar_com_pressao_normal(monkeypatch):
     assert q.wait(t, 10)["response"].startswith("eco:")
 
 
-def test_pressao_normal_com_quase_nada_livre_nao_carrega(monkeypatch):
-    """26/11: a pressão 'normal' piscou com 0.9 GB livres e o phi4 entrou em cima de um Wav2Lip de 11 GB."""
+def test_pressao_normal_com_quase_nada_livre_bloqueia(monkeypatch):
+    """26/11: a pressão 'normal' piscou com 0.9 GB livres. Novo comportamento: bloqueia em vez de falhar."""
     from gateway import macmem
     monkeypatch.setenv("GATEWAY_MEM_GUARD", "1")
-    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (False, {"livre_gb": 0.9, "nome": "normal", "nivel": 1}))
-    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 0.9, "nome": "normal", "nivel": 1})
+    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (False, {"livre_gb": 0.9, "nome": "normal", "nivel": 1, "total_gb": 16.0}))
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 0.9, "nome": "normal", "nivel": 1, "total_gb": 16.0})
     fake = FakeOllama()
     q = make_queue(fake)
     q.GUARDA_ESPERA_S = 0
     registry.register(manifest())
     t = q.submit(registry.get("demo"), kind="generate", model="qwen2.5:7b", payload={"prompt": "oi"})
-    with pytest.raises(Exception):
-        q.wait(t, 10)
-    assert "memória do Mac" in t.error
+    # Dá tempo ao worker processar e bloquear a tarefa
+    time.sleep(0.5)
+    # Novo comportamento: bloqueia na fila
+    assert t.status == "queued"
+    assert t.blocked_reason == "waiting_memory"
+    assert not any(p == "/api/generate" and "prompt" in b for p, b in fake.calls)
 
 
 def test_reserva_de_memoria_segura_modelo_que_nao_cabe(monkeypatch):
@@ -433,9 +444,9 @@ def test_modelo_grande_tem_contexto_limitado_para_caber_na_gpu(monkeypatch):
 def test_app_nao_apaga_modelo_de_outra_app():
     from gateway import db
     q = make_queue(FakeOllama(), start=False)
-    registry.register(manifest("investiga", ai={"providers": ["ollama"], "models": ["phi4:14b"]}))
+    registry.register(manifest("investiga", ai={"providers": ["ollama"], "models": ["mistral:7b"]}))
     registry.register(manifest("copa", ai={"providers": ["ollama"], "models": ["*"]}))
-    ok, why = q.delete_model("phi4:14b", app="copa")
+    ok, why = q.delete_model("mistral:7b", app="copa")   # phi4:14b virou core (13/12): usa outro modelo
     assert not ok and "investiga" in why
     pais(apps=["investiga"], modelos=["gemma2:9b"])
     db.execute("INSERT INTO ai_tasks(task_id, app, model, created_at) VALUES('u1','investiga','gemma2:9b',?)",
@@ -455,6 +466,8 @@ def test_download_que_nao_tem_como_dar_certo_nao_e_tentado_de_novo(monkeypatch):
     monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: faxinas.append(a) or {})
     monkeypatch.setattr(ai_queue, "_versao_cache", {})
     monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 * 1024 ** 3})())
+    from gateway import hestia
+    monkeypatch.setattr(hestia, "espaco_modelos_ollama", lambda: {"externo": False})   # não depende do /Volumes real
 
     class Pull(FakeOllama):
         def __call__(self, req):
@@ -637,6 +650,8 @@ def test_dois_downloads_ao_mesmo_tempo_nao_quebram(monkeypatch):
     monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: {})
     monkeypatch.setattr(ai_queue, "_versao_cache", {})
     monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 * 1024 ** 3})())
+    from gateway import hestia
+    monkeypatch.setattr(hestia, "espaco_modelos_ollama", lambda: {"externo": False})   # não depende do /Volumes real
 
     class Pull(FakeOllama):
         def __call__(self, req):
@@ -812,6 +827,6 @@ def test_download_que_cai_por_rede_tenta_de_novo(monkeypatch):
 def test_qwen_coder_fica_no_ssd():
     """09/12/2026 (Felipe): o qwen2.5-coder:7b fica sempre no SSD para a esteira de código não esperar download."""
     q = make_queue(FakeOllama())
-    assert q.is_protected("qwen2.5-coder:7b") == (True, "modelo base protegido")
+    assert q.is_protected("qwen2.5-coder:7b")[0] is False        # 13/12: só phi4 e coder 14b ficam fixos
     assert q.is_protected("qwen2.5-coder:14b") == (True, "modelo base protegido")   # 10/12 (Felipe): "Fixa só o coder 14b"
     assert q.is_protected("qwen2.5-coder:32b")[0] is False      # os outros tamanhos seguem a regra normal

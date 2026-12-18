@@ -257,3 +257,43 @@ def test_cerbero_6_metricas_fila_ia_e_cuidar_das_metricas(monkeypatch):
     res = cerbero.cuidar_das_metricas(agora=now, prometeu_fn=lambda: (chamou_prometeu.append(1) or {"calibracao": {"novo": "qwen2.5-coder:7b"}}))
     assert len(chamou_prometeu) >= 1
     assert any(d["origem"] == "cerbero" and "slo:" in d["alvo"] for d in atlas.listar_delegacoes(origem="cerbero"))
+
+
+def test_cerbero_cancela_tarefa_running_travada_e_fecha_stream(monkeypatch):
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', '{}', 'active', 0, 0)")
+    db.garantir_modelo("qwen2.5vl:7b")
+    now = time.time()
+    q = ai_queue.AIQueue(start_worker=False)
+
+    class _FakeResp:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    t = ai_queue.Task(
+        priority=4, seq=1, task_id="ai_travada_vis", app="investigador", category="investigador",
+        title="ver frames", model="qwen2.5vl:7b", kind="generate", payload={"prompt": "x"},
+        status="running", created_at=now - 5000, started_at=now - 4000,
+    )
+    db.execute(
+        "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, started_at) "
+        "VALUES('ai_travada_vis', 'investigador', 'investigador', 'ver frames', 'qwen2.5vl:7b', 'generate', 4, 'running', ?, ?)",
+        (now - 5000, now - 4000),
+    )
+    resp = _FakeResp()
+    q._tasks[t.task_id] = t
+    q._active = t
+    q._active_resp = resp
+    q._aovivo = {"task_id": t.task_id, "app": "investigador", "model": "qwen2.5vl:7b", "ts": now - (cerbero.STUCK_TASK_S + 120)}
+
+    monkeypatch.setattr(cerbero.ai_queue, "get_queue", lambda: q)
+    monkeypatch.setattr(cerbero, "_ejetar_modelo_especifico", lambda q_, m_: True)
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=5: {"nivel": 1, "livre_gb": 6.0, "total_gb": 16.0, "swap_gb": 0.5})
+
+    acoes = cerbero.limpar_zumbis_fila(agora=now)
+    assert resp.closed is True
+    assert t.status == "cancelled"
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='ai_travada_vis'")["status"] == "cancelled"
+    assert any(a["tipo"] == "tarefa_travada" and a["alvo"] == "ai_travada_vis" for a in acoes)

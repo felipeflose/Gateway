@@ -46,7 +46,7 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
     "taxa_sucesso_24h": {
         "o_que_e": "Porcentagem de tarefas na Fila de IA que terminaram com sucesso nas últimas 24 horas.",
         "por_que_importa": "Se cair abaixo de 85%, as apps e guardiões estão perdendo respostas de IA.",
-        "quem_age": "🐺 Cérbero aciona 🔥 Prometeu para recalibrar ou colocar modelos ruins em quarentena.",
+        "quem_age": "🐺 Cérbero aciona 🔥 Prometeu para recalibrar ou enviar modelos ruins ao 🌋 Tártaro.",
     },
     "taxa_timeout_24h": {
         "o_que_e": "Porcentagem de chamadas de IA que estouraram o tempo limite nas últimas 24 horas.",
@@ -161,7 +161,7 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
     "acerto_titular": {
         "o_que_e": "Taxa de sucesso nos últimos 7 dias do modelo titular escolhido pelo Prometeu.",
         "por_que_importa": "Se o titular começar a errar demais, todos os agentes que dependem dele perdem qualidade.",
-        "quem_age": "🔥 Prometeu coloca modelos instáveis em quarentena e promove outra arma >= 75%.",
+        "quem_age": "🔥 Prometeu envia modelos instáveis para o 🌋 Tártaro e promove outra arma >= 75%.",
     },
     "timeouts_titular": {
         "o_que_e": "Número de timeouts sofridos pelo modelo titular nos últimos 7 dias.",
@@ -171,7 +171,7 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
     "modelos_quarentena": {
         "o_que_e": "Quantidade de modelos locais afastados temporariamente por excesso de erros ou timeouts.",
         "por_que_importa": "Evita que os agentes insistam num modelo quebrado ou lento.",
-        "quem_age": "🔥 Prometeu gerencia a quarentena e testa substitutas na Arena (P5).",
+        "quem_age": "🔥 Prometeu gerencia os banimentos no 🌋 Tártaro e testa substitutas na Arena (P5).",
     },
     "modelos_fracos": {
         "o_que_e": "Quantos modelos ativos estão com taxa de sucesso abaixo de 50% nos últimos 7 dias.",

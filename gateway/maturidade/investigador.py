@@ -55,10 +55,10 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
         ana_tot = pg.count("analises")
         ana_meta = pg.count("analises", "meta IS NOT NULL AND meta::text != '{}' AND meta::text != ''")
-        ana_trans = pg.count("analises", "COALESCE(transcricao,'') != ''")
+        ana_trans = pg.count("analises", "COALESCE(transcricao->>'text', '') != ''")
         ana_frames = pg.count("analises", "frames IS NOT NULL AND frames::text NOT IN ('[]','{}','','null')")
-        ana_texto = pg.count("analises", "COALESCE(analise,'') != ''")
-        trans_med = round(float(pg.scalar("SELECT AVG(LENGTH(transcricao)) FROM analises WHERE COALESCE(transcricao,'') != ''", default=0) or 0), 0) if pg.table_exists("analises") else 0
+        ana_texto = pg.count("analises", "analise IS NOT NULL AND analise::text NOT IN ('{}','null','')")
+        trans_med = round(float(pg.scalar("SELECT AVG(LENGTH(COALESCE(transcricao->>'text', ''))) FROM analises WHERE COALESCE(transcricao->>'text', '') != ''", default=0) or 0), 0) if pg.table_exists("analises") else 0
 
         ver_tot = pg.count("verificacoes")
         ver_ok = pg.count("verificacoes", "COALESCE(veredito,'') != ''")
@@ -70,10 +70,10 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         exp_tent_med = round(float(pg.scalar("SELECT AVG(tentativas) FROM experimentos WHERE tentativas IS NOT NULL", default=0) or 0), 1) if pg.table_exists("experimentos") else 0.0
 
         bib_tot = pg.count("biblioteca")
-        bib_res = pg.count("biblioteca", "COALESCE(resenha,'') != '' AND COALESCE(evidencia,'') != ''")
+        bib_res = pg.count("biblioteca", "COALESCE(resenha,'') != '' AND evidencia IS NOT NULL AND evidencia::text NOT IN ('{}','null','')")
         bib_test = pg.count("biblioteca", "testado_no_nosso IS TRUE OR COALESCE(nosso_status,'') != ''")
         bib_sentido = pg.count("biblioteca", "faz_sentido IS NOT NULL")
-        bib_aplic = pg.count("biblioteca", "aplicado IS TRUE")
+        bib_aplic = pg.count("biblioteca", "LOWER(COALESCE(aplicado,'')) IN ('aplicada','true','sim','1')")
         bib_passos = pg.count("biblioteca", "passos IS NOT NULL AND COALESCE(como_medir,'') != ''")
         bib_mod = pg.count("biblioteca", "modelos IS NOT NULL OR COALESCE(prompt,'') != ''")
         bib_jobs = pg.count("biblioteca", "COALESCE(job_id,'') != ''")

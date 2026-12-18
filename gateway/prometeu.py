@@ -70,6 +70,10 @@ PERFIS_ARMAS_AGENTE: dict[str, dict] = {
     "socrates":   {"funcao": "juiz_kpi",     "missao": "Julgar KPI (BOM/ATENCAO/RUIM)",   "faixa_ideal": "0.5B–3B","preferencia": _PREF_MICRO_KPI,  "num_ctx": 2048, "temperature": 0.0,  "por_que": "LLM pequena e ultrarrápida treinada só para julgar se um KPI está bom ou ruim e cobrar o Olimpo sem parar."},
 }
 
+# Modelos de visão para quadros/imagens e regras de contexto seguro nos 16 GB
+CANDIDATOS_VISAO: tuple[tuple[str, float], ...] = (("qwen2.5vl:7b", 6.0), ("qwen2.5vl:3b", 3.2))
+_BONUS_VISAO = (("qwen2.5vl:3b", 8.0), ("qwen2.5vl:7b", 5.0))
+
 # Modelos adequados para raciocínio/código estruturado dos Guardiões e Semideuses no Mac 16 GB
 _EXCLUIR_GUARDIAO = ("embed", "vl", "whisper", "135m", "0.5b", "1.3b", "1.7b", "2b")
 _BONUS_FAMILIA = (
@@ -87,6 +91,42 @@ _worker: threading.Thread | None = None
 
 def _instalados_ollama() -> list[str]:
     return atlas._modelos_instalados_fila()
+
+
+def _eh_modelo_visao(nome: str) -> bool:
+    low = (nome or "").lower()
+    return any(tok in low for tok in ("vl", "vision", "llava"))
+
+
+def _ctx_seguro_modelo(model: str, funcao: str, *, pressao_ram: bool = False) -> int:
+    low = (model or "").lower()
+    if _eh_modelo_visao(low) or funcao == "visao":
+        eh_leve = any(tok in low for tok in (":3b", ":2b", ":1.5b", ":0.5b"))
+        if not eh_leve:
+            return 4096
+        return 4096 if pressao_ram else 8192
+    if funcao == "juiz_kpi":
+        return 2048
+    if funcao == "triagem_json":
+        return 4096
+    if funcao == "sdd_spec":
+        return 4096 if (pressao_ram and (":14b" in low or ":12b" in low or "phi4" in low)) else 6144
+    if pressao_ram and (":14b" in low or ":12b" in low or "phi4" in low):
+        return 4096
+    return 8192
+
+
+def _ram_apertada() -> bool:
+    try:
+        from . import macmem
+        e = macmem.estado()
+        return (
+            float(e.get("livre_gb") or 8.0) < 5.5
+            or float(e.get("swap_gb") or 0.0) >= 2.0
+            or int(e.get("nivel") or 0) >= macmem.AVISO
+        )
+    except Exception:
+        return False
 
 
 def _eh_candidato_guardiao(nome: str) -> bool:
@@ -150,6 +190,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         penal_lat = min(20.0, max(0.0, (dur_ok - 45.0) / 10.0))
         score = round(max(0.0, taxa + bonus - penal_to - penal_lat), 1)
 
+        no_tartaro = to24 >= TIMEOUTS_QUARENTENA_24H or (denom >= MIN_AMOSTRA and taxa < 50.0)
         item = {
             "model": modelo,
             "total": tot,
@@ -161,7 +202,8 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
             "ok_24h": o24,
             "falhas_24h": f24,
             "score_16gb": score,
-            "em_quarentena": to24 >= TIMEOUTS_QUARENTENA_24H or (denom >= MIN_AMOSTRA and taxa < 50.0),
+            "no_tartaro": no_tartaro,
+            "em_quarentena": no_tartaro,
         }
         ranking.append(item)
         por_modelo[modelo] = item
@@ -184,7 +226,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
             it = {
                 "model": m, "total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": 100.0,
                 "duracao_media_s": 0.0, "timeouts_24h": 0, "ok_24h": 0, "falhas_24h": 0,
-                "score_16gb": round(80.0 + bonus, 1), "em_quarentena": False,
+                "score_16gb": round(80.0 + bonus, 1), "no_tartaro": False, "em_quarentena": False,
             }
         melhores_ord.append(it)
 
@@ -192,16 +234,39 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
     if melhores_ord:
         melhor_item = melhores_ord[0]
 
+    visao_cands = [m for m in instalados if _eh_modelo_visao(m)]
+    for m_vis, _ in CANDIDATOS_VISAO:
+        if m_vis not in visao_cands and m_vis in por_modelo:
+            visao_cands.append(m_vis)
+    visao_ord: list[dict] = []
+    for m in visao_cands:
+        if m in por_modelo:
+            it = dict(por_modelo[m])
+        else:
+            bonus = next((b for pref, b in _BONUS_VISAO if m.startswith(pref)), 0.0)
+            it = {
+                "model": m, "total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": 100.0,
+                "duracao_media_s": 0.0, "timeouts_24h": 0, "ok_24h": 0, "falhas_24h": 0,
+                "score_16gb": round(80.0 + bonus, 1), "no_tartaro": False, "em_quarentena": False,
+            }
+        visao_ord.append(it)
+    visao_ord.sort(key=lambda x: (1 if x["em_quarentena"] else 0, -x["score_16gb"]))
+    melhor_visao = visao_ord[0]["model"] if visao_ord else None
+
     escolha_atual = db.kv_get(KV_ESCOLHA) or {}
     return {
         "modelos_ativos_7d": len(ranking),
         "modelos_fracos": len(fracos),
+        "modelos_tartaro": len(quarentena),
         "modelos_quarentena": len(quarentena),
         "fracos": fracos,
+        "tartaro": quarentena,
         "quarentena": quarentena,
         "ranking": ranking[:12],
         "candidatos_guardiao": melhores_ord[:8],
         "recomendado_guardiao": melhor_item["model"] if melhor_item else escolha_atual.get("modelo_guardioes"),
+        "candidatos_visao": visao_ord[:6],
+        "recomendado_visao": melhor_visao or escolha_atual.get("modelo_visao"),
         "escolha_atual": escolha_atual,
         "quando": now,
     }
@@ -330,7 +395,7 @@ def arma_para_agente(
                 motivo = (
                     f"Fallback global 16GB (score={top.get('score_16gb', '-')})"
                     if nao_q
-                    else f"Todos em quarentena — usando melhor disponível ({top.get('score_16gb', '-')})"
+                    else f"Todos no Tártaro — usando melhor disponível ({top.get('score_16gb', '-')})"
                 )
             else:
                 escolhido = modelo_recomendado() or atlas.modelo_preferido()
@@ -349,6 +414,7 @@ def arma_para_agente(
         "arma": arsenal.descrever_arma(escolhido),
         "num_ctx": perfil["num_ctx"],
         "temperature": perfil["temperature"],
+        "no_tartaro": bool(info_esc.get("em_quarentena")),
         "em_quarentena": bool(info_esc.get("em_quarentena")),
         "score_16gb": info_esc.get("score_16gb"),
         "ia_agente_7d": st_ag_esc,
@@ -367,6 +433,8 @@ def escolher_arma_para_tarefa(
     *,
     categoria: str | None = None,
     instalados: list[str] | None = None,
+    tem_imagens: bool = False,
+    modelos_permitidos: list[str] | None = None,
 ) -> dict:
     """Roteador oficial do 🔥 Prometeu: entrega a melhor arma comprovada na Arena para qualquer tipo de tarefa."""
     from . import arena_prometeu
@@ -379,16 +447,109 @@ def escolher_arma_para_tarefa(
         "socrates": "juiz_kpi", "kpi": "juiz_kpi",
         "cerbero": "triagem_json", "hestia": "triagem_json", "hermes": "triagem_json", "argos": "triagem_json",
         "nemesis": "triagem_json", "olimpo": "triagem_json", "triagem": "triagem_json",
+        "investigador": "analise", "analisar": "analise", "sintese": "analise", "analise": "analise", "conversar": "analise",
+        "visao": "visao", "vision": "visao", "frames": "visao", "imagens": "visao",
     }
     fn = (funcao or "").strip().lower()
-    if fn not in arena_prometeu.FUNCOES:
+    if tem_imagens or fn in ("visao", "vision", "frames", "imagens"):
+        fn = "visao"
+    elif fn not in arena_prometeu.FUNCOES and fn != "analise":
         cat_k = (categoria or "").strip().lower()
         fn = mapa_cat.get(fn) or mapa_cat.get(cat_k) or "codigo_patch"
 
     s = coletar_saude(instalados_override=instalados)
+    ram_apertada = _ram_apertada()
+    permitidos = [m.strip() for m in (modelos_permitidos or []) if str(m or "").strip()]
+    ranking_map = {r["model"]: r for r in (s.get("ranking") or [])}
+
+    if fn == "visao":
+        vis_inst = [c["model"] for c in (s.get("candidatos_visao") or []) if _eh_modelo_visao(c["model"])]
+        if instalados is not None:
+            vis_inst = [m for m in instalados if _eh_modelo_visao(m)]
+        universo_vis = [m for m in permitidos if _eh_modelo_visao(m)] if permitidos else []
+        if not universo_vis:
+            universo_vis = list(dict.fromkeys([*[m for m, _ in CANDIDATOS_VISAO], *vis_inst]))
+        quarentena_vis = {
+            c["model"] for c in (s.get("candidatos_visao") or []) if c.get("em_quarentena")
+        } | {
+            m for m, info in ranking_map.items() if _eh_modelo_visao(m) and info.get("em_quarentena")
+        }
+        # Se RAM apertada ou o 7B/maior está em quarentena, prioriza modelos de visão mais leves (ex.: 3b)
+        ordenados_vis = sorted(
+            universo_vis,
+            key=lambda m: (
+                0 if (m in vis_inst or not vis_inst) else 1,
+                1 if m in quarentena_vis else 0,
+                0 if (ram_apertada and any(tok in m.lower() for tok in (":3b", ":2b"))) else (
+                    1 if ram_apertada else (0 if ":7b" in m.lower() else 1)
+                ),
+            ),
+        )
+        saudaveis_vis = [m for m in ordenados_vis if m not in quarentena_vis]
+        mod = (saudaveis_vis[0] if saudaveis_vis else (ordenados_vis[0] if ordenados_vis else "qwen2.5vl:3b"))
+        ctx = _ctx_seguro_modelo(mod, "visao", pressao_ram=ram_apertada)
+        motivo = (
+            f"Prometeu (visão): {mod} (num_ctx={ctx}"
+            + (", RAM apertada" if ram_apertada else "")
+            + (", alternativa ao Tártaro" if quarentena_vis else "")
+            + ")"
+        )
+        return {
+            "funcao": "visao",
+            "model": mod,
+            "arma": arsenal.descrever_arma(mod),
+            "qualidade": "visao",
+            "nota_arena_pct": None,
+            "num_ctx": ctx,
+            "temperature": 0.2,
+            "motivo": motivo,
+        }
+
     cands = list(s.get("candidatos_guardiao") or [])
+    if permitidos:
+        perm_txt = {m for m in permitidos if not _eh_modelo_visao(m) and "whisper" not in m.lower() and "embed" not in m.lower()}
+        if perm_txt:
+            cands = [c for c in cands if c["model"] in perm_txt]
+            for pm in perm_txt:
+                if pm not in {c["model"] for c in cands}:
+                    r_info = ranking_map.get(pm) or {}
+                    cands.append({
+                        "model": pm,
+                        "score_16gb": r_info.get("score_16gb", 80.0),
+                        "em_quarentena": bool(r_info.get("em_quarentena")),
+                    })
+
     nomes_inst = [c["model"] for c in cands]
     quarentenados = {c["model"] for c in cands if c.get("em_quarentena")}
+
+    if fn == "analise":
+        pref_analise = ("phi4:14b", "gemma2:9b", "qwen2.5:7b", "qwen2.5-coder:7b", "llama3:8b", "qwen2.5:3b", "qwen2.5-coder:3b")
+        nao_q = [c["model"] for c in cands if not c.get("em_quarentena")]
+        mod = None
+        if ram_apertada:
+            leves = [m for m in ("qwen2.5:3b", "qwen2.5-coder:3b", "gemma2:9b", "qwen2.5:7b", "qwen2.5-coder:7b") if m in nao_q]
+            if leves:
+                mod = leves[0]
+        if not mod:
+            mod = next((m for m in pref_analise if m in nao_q), None)
+        if not mod:
+            mod = (nao_q[0] if nao_q else None)
+        if not mod:
+            # Todos em quarentena: prefere o menor permitido para evitar timeout/swap
+            todos = [c["model"] for c in cands] or [m for m in permitidos if not _eh_modelo_visao(m) and "whisper" not in m.lower()]
+            todos.sort(key=lambda m: (0 if ":3b" in m.lower() or ":1.5b" in m.lower() else (1 if ":7b" in m.lower() or ":9b" in m.lower() else 2)))
+            mod = todos[0] if todos else (modelo_recomendado() or atlas.modelo_preferido())
+        ctx = _ctx_seguro_modelo(mod, "analise", pressao_ram=ram_apertada)
+        return {
+            "funcao": "analise",
+            "model": mod,
+            "arma": arsenal.descrever_arma(mod),
+            "qualidade": "analise",
+            "nota_arena_pct": None,
+            "num_ctx": ctx,
+            "temperature": 0.25,
+            "motivo": f"Prometeu (análise): {mod} (num_ctx={ctx}" + (", RAM apertada" if ram_apertada else "") + ")",
+        }
 
     melhor = arena_prometeu.melhor_modelo_para_funcao(fn, instalados=nomes_inst, excluir=quarentenados) if nomes_inst else None
     if melhor:
@@ -410,7 +571,7 @@ def escolher_arma_para_tarefa(
         nota = None
         motivo = f"Fallback especialista para {fn} (aguardando prova na Arena)"
 
-    ctx = 2048 if fn == "juiz_kpi" else (4096 if fn == "triagem_json" else (6144 if fn == "sdd_spec" else 8192))
+    ctx = _ctx_seguro_modelo(mod, fn, pressao_ram=ram_apertada)
     temp = 0.05 if fn == "juiz_kpi" else (0.1 if fn in ("triagem_json", "devsecops", "sql_dados") else 0.15)
     return {
         "funcao": fn,
@@ -446,6 +607,16 @@ def preparar_combate(agente: str, prompt: str, *, modelo_override: str | None = 
             ficha = arma_para_agente(ag)
             mod = ficha["modelo"]
     prompt_final, pb_meta = playbooks.aplicar_playbook(ag, prompt)
+    tartaro_inj = False
+    try:
+        from . import tartaro
+        if "[DOSSIÊ DO 🌋 TÁRTARO" not in prompt_final:
+            ctx_tar = tartaro.contexto_llms_para_agente(ag, modelo_atual=mod, max_chars=900)
+            if ctx_tar:
+                prompt_final = f"{ctx_tar}\n\n{prompt_final}"
+                tartaro_inj = True
+    except Exception:
+        pass
     options = {
         "temperature": float(ficha.get("temperature", perfil["temperature"])),
         "num_ctx": int(ficha.get("num_ctx", perfil["num_ctx"])),
@@ -456,6 +627,7 @@ def preparar_combate(agente: str, prompt: str, *, modelo_override: str | None = 
         "modelo": mod,
         "playbook_versao": pb_meta.get("versao_hash"),
         "playbook_injetado": bool(pb_meta.get("injetado")),
+        "tartaro_injetado": tartaro_inj,
     }
     return mod, prompt_final, options, meta
 
@@ -560,7 +732,7 @@ def refinar_playbook_com_ia(agente: str, *, pedir: Callable[..., dict] | None = 
 
 
 def calibrar_modelo_titular(saude: dict, now: float) -> dict | None:
-    """Prometeu promove o melhor modelo estável para os 16 GB e coloca modelos com timeout recorrente em quarentena."""
+    """Prometeu promove o melhor modelo estável para os 16 GB e bane modelos com timeout recorrente para o 🌋 Tártaro."""
     cands = list(saude.get("candidatos_guardiao") or [])
     if not cands:
         return None
@@ -570,13 +742,16 @@ def calibrar_modelo_titular(saude: dict, now: float) -> dict | None:
     quarentena_nomes = [x["model"] for x in cands if x.get("em_quarentena")]
     motivo = (
         f"Score 16GB={escolhido['score_16gb']} (ok={escolhido['taxa_ok_pct']}%, timeouts 24h={escolhido['timeouts_24h']}, lat={escolhido['duracao_media_s']}s)"
-        + (f"; em quarentena por timeout/falha: {', '.join(quarentena_nomes)}" if quarentena_nomes else "")
+        + (f"; no Tártaro por timeout/falha: {', '.join(quarentena_nomes)}" if quarentena_nomes else "")
     )
     nova_esc = {
         "modelo_guardioes": modelo_novo,
+        "modelo_visao": saude.get("recomendado_visao"),
         "score_16gb": escolhido["score_16gb"],
+        "tartaro": quarentena_nomes,
         "quarentena": quarentena_nomes,
         "motivo": motivo,
+        "todos_no_tartaro": bool(escolhido.get("em_quarentena")),
         "todos_em_quarentena": bool(escolhido.get("em_quarentena")),
         "atualizado_em": now,
     }
@@ -586,6 +761,7 @@ def calibrar_modelo_titular(saude: dict, now: float) -> dict | None:
         "anterior": ant.get("modelo_guardioes"),
         "novo": modelo_novo,
         "motivo": motivo,
+        "todos_no_tartaro": bool(escolhido.get("em_quarentena")),
         "todos_em_quarentena": bool(escolhido.get("em_quarentena")),
     }
 
@@ -625,7 +801,7 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 status="autocura",
             ))
 
-        # 2. Quarentena por timeouts recorrentes (swap/llama-server nos 16 GB)
+        # 2. Tártaro (ex-quarentena) por timeouts recorrentes (swap/llama-server nos 16 GB)
         for qm in saude["quarentena"]:
             modelo = qm["model"]
             sdlc_perfil.avisar(
@@ -633,18 +809,32 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 f"Prometeu: {qm['timeouts_24h']} timeouts em 24h (pressão de RAM nos 16 GB); preferir modelo mais leve ou menor num_ctx",
                 f"prometeu_timeout_24h_{qm['timeouts_24h']}",
             )
+            try:
+                from . import tartaro
+                tartaro.banir_modelo(
+                    modelo,
+                    motivo=f"{qm['timeouts_24h']} timeouts em 24h (ok={qm['taxa_ok_pct']}%, lat={qm['duracao_media_s']}s)",
+                    categoria_principal="timeout",
+                    agente_afetado="prometeu",
+                    falhas_24h=int(qm.get("falhas_24h") or 0),
+                    timeouts_24h=int(qm.get("timeouts_24h") or 0),
+                    taxa_ok_7d=float(qm.get("taxa_ok_pct") or 0.0),
+                    erros_comuns=[f"timeout ({qm['timeouts_24h']}x em 24h)"],
+                )
+            except Exception:
+                pass
             acoes.append(panteao.registrar_acao(
                 agente=AGENTE,
                 tipo="quarentena_timeout",
                 alvo=modelo,
                 severidade="alta",
                 detalhe=f"{modelo} teve {qm['timeouts_24h']} timeouts em 24h (lat ok={qm['duracao_media_s']}s)",
-                acao_tomada=f"Rebaixado para quarentena; titular ativo agora é {(cal or {}).get('novo') or 'alternativo'}",
+                acao_tomada=f"Banido para o 🌋 Tártaro; titular ativo agora é {(cal or {}).get('novo') or 'alternativo'}",
                 modelo=modelo,
                 status="autocura",
             ))
 
-        # 3. Modelos abaixo de 50% de acerto -> reforça perfil e delega revisão da escada para 🧠 Métis (N2)
+        # 3. Modelos abaixo de 50% de acerto -> reforça perfil, registra no Tártaro e delega revisão para 🧠 Métis (N2)
         for m in saude["fracos"]:
             modelo = m["model"]
             taxa = m["taxa_ok_pct"]
@@ -653,6 +843,20 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 f"Prometeu: taxa de acerto em {taxa}% nos últimos 7d ({m['ok']}/{m['ok'] + m['falhas']}); seguir formato estrito",
                 f"prometeu_7d_{taxa}pct",
             )
+            try:
+                from . import tartaro
+                tartaro.banir_modelo(
+                    modelo,
+                    motivo=f"Taxa 7d em {taxa}% ({m['ok']} ok / {m['falhas']} falhas)",
+                    categoria_principal="json_invalido",
+                    agente_afetado="prometeu",
+                    falhas_24h=int(m.get("falhas_24h") or 0),
+                    timeouts_24h=int(m.get("timeouts_24h") or 0),
+                    taxa_ok_7d=float(taxa),
+                    erros_comuns=[f"taxa_ok_7d={taxa}%"],
+                )
+            except Exception:
+                pass
             acoes.append(panteao.registrar_acao(
                 agente=AGENTE, tipo="calibracao_perfil", alvo=modelo, severidade="media",
                 detalhe=f"Taxa 7d={taxa}% ({m['ok']} ok / {m['falhas']} falhas)",
@@ -676,11 +880,11 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                     modelo=modelo, delegacao_id=d["delegacao_id"], status="delegado",
                 ))
 
-        # 4. Se TODOS os modelos candidatos estiverem em quarentena -> delega para 🧠 Métis
+        # 4. Se TODOS os modelos candidatos estiverem no Tártaro -> delega para 🧠 Métis
         if cal and cal.get("todos_em_quarentena"):
             d = atlas.criar_delegacao(
                 alvo="prometeu:todos_modelos_instaveis",
-                titulo="Todos os modelos locais instalados estão em quarentena por timeout/falha",
+                titulo="Todos os modelos locais instalados estão no 🌋 Tártaro por timeout/falha",
                 acao_pedida=f"Nenhum modelo de código estável disponível nos 16 GB ({cal['motivo']}). Avaliar troca/instalação de modelo leve.",
                 contexto=json.dumps(saude.get("candidatos_guardiao") or [], ensure_ascii=False)[:1400],
                 prioridade="critica",
@@ -725,9 +929,15 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
             except Exception as e:
                 log.debug("Prometeu auto-equipamento ignorado: %s", e)
 
+        try:
+            from . import tartaro
+            tartaro.gerar_documento_tartaro_llms()
+        except Exception:
+            pass
+
         fim = time.time()
         titular = (cal or {}).get("novo") or saude.get("recomendado_guardiao") or "-"
-        resumo = f"Titular: {titular} · {saude['modelos_ativos_7d']} modelos · {mat['precisam_melhorar_md']} .md a melhorar · {saude['modelos_quarentena']} quarentena"
+        resumo = f"Titular: {titular} · {saude['modelos_ativos_7d']} modelos · {mat['precisam_melhorar_md']} .md a melhorar · {saude['modelos_quarentena']} no Tártaro"
         panteao.marcar_passo(AGENTE, "vigiando", titular, resumo)
         return {"ok": True, "saude": saude, "calibracao": cal, "matriz_agentes": mat, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
     finally:
@@ -1042,8 +1252,8 @@ def slos_agente(saude: dict | None = None) -> dict:
                     acerto_tit >= 85.0, critica=(acerto_tit < 65.0), detalhe=f"titular={titular_nome or '-'}"),
         panteao.slo("timeouts_titular", "Timeouts do Titular (24h)", to_tit, "", "= 0",
                     to_tit == 0, critica=(to_tit >= TIMEOUTS_QUARENTENA_24H), detalhe="swap/llama-server"),
-        panteao.slo("modelos_quarentena", "Modelos em Quarentena", quar, "", "<= 1",
-                    quar <= 1, critica=(quar >= 3), detalhe="rebaixados por timeout"),
+        panteao.slo("modelos_quarentena", "Modelos no Tártaro", quar, "", "<= 1",
+                    quar <= 1, critica=(quar >= 3), detalhe="banidos no Tártaro por timeout/falha"),
         panteao.slo("modelos_fracos", "Modelos < 50%", fracos, "", "= 0",
                     fracos == 0, critica=(fracos >= 2), detalhe="abaixo do mínimo SDLC"),
     ]

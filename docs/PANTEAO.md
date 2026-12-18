@@ -38,8 +38,17 @@ Os projetos do Mac (**🎵 Orfeu** / `falador`, **🔭 Perseu** / `investigador`
 - **Guias centrais:** [MITOLOGIA.md](MITOLOGIA.md) · [ARQUITETURA_TECNICA.md](ARQUITETURA_TECNICA.md) · [ARSENAL.md](ARSENAL.md) · [OLIMPO.md](OLIMPO.md) · [SEMIDEUSES.md](SEMIDEUSES.md)
 - **Os 13 Guardiões:** [CERBERO.md](CERBERO.md) · [ODISSEU.md](ODISSEU.md) · [ATLAS.md](ATLAS.md) · [HESTIA.md](HESTIA.md) · [EGIDE.md](EGIDE.md) · [HERMES.md](HERMES.md) · [PROMETEU.md](PROMETEU.md) · [ARGOS.md](ARGOS.md) · [MNEMOSINE.md](MNEMOSINE.md) · [NEMESIS.md](NEMESIS.md) · [ARQUIMEDES.md](ARQUIMEDES.md) · [DEMETER.md](DEMETER.md) · [SOCRATES.md](SOCRATES.md)
 
-## Endpoints Unificados (`gateway/panteao_painel.py`)
-- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 12 pares + 5 Semideuses + N2 offline + delegações globais.
+## Cadeia Oficial & 🌋 Tártaro (`gateway/enxoval.py`, `gateway/tartaro.py`, `gateway/tartaro_metricas.py`)
+- **Enxoval N1 -> N2 (`agy`) -> N3 (`claude-code`):**
+  - **N1 (Local / Fila IA):** 👑 Olimpo, 13 Guardiões e 5 Semideuses recebem o dossiê vivo do 🌋 Tártaro em cada prompt e delegam exclusivamente para o N2 (`agy`).
+  - **N2 (`agy`, `scripts/rodar_n2.sh`):** única camada autorizada a escalar casos insolúveis para o N3 (`claude-code`).
+  - **N3 (`claude-code`, `scripts/rodar_n3.sh`):** exclusivo do N2 (`agy`); chamadas diretas do N1 são bloqueadas (HTTP 403) e registradas no Tártaro.
+- **🌋 Tártaro (ex-Quarentena) & 700 Métricas:** guarda todo erro completo (`tartaro_erros`), modelos banidos (`tartaro_modelos`), o Dossiê das LLMs ([TARTARO_LLMS.md](TARTARO_LLMS.md)) e **700 métricas** (`TAR-001`..`TAR-700`).
+
+## Endpoints Unificados (`gateway/panteao_painel.py` + `gateway/tartaro_painel.py`)
+- `GET /v1/panteao` / `GET /v1/admin/panteao` — snapshot ao vivo dos 13 pares + 5 Semideuses + N2 offline + delegações globais.
+- `GET /v1/tartaro` · `GET /v1/tartaro/metricas` · `GET /v1/tartaro/contexto-llms` — erros completos, 700 métricas e dossiê de LLMs.
+- `GET /v1/enxoval` · `GET /v1/n3/escalonamentos` · `POST /v1/admin/n3/escalonar` — enxoval completo e fila N3 exclusiva do N2 (`agy`).
 - `GET /v1/bancos/resumo` · `GET /v1/admin/bancos/{banco}/diagrama.svg` · `POST /v1/admin/bancos/auditar-todos` — gestão completa dos bancos PostgreSQL.
 - `GET /v1/arquitetura` / `GET /v1/admin/arquitetura` — mapa arquitetural + validação `%` dos 8 pilares.
 - `GET /v1/panteao/n2-status` · `POST /v1/admin/panteao/chamar-n2` — status e disparo do Conselho N2 offline (`com.flose.panteao-n2`).

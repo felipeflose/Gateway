@@ -145,7 +145,7 @@ def coletar_kpis_modelos_arsenal(
                 "detalhe": f"{ok30}/{tot30} OK em 30d · {ok7}/{tot7} OK em 7d",
                 "pergunta_custom": (
                     f"🔥 Prometeu, olhando os resultados antigos de `{mod}` ({taxa7}% em 7d vs {taxa30}% em 30d em {tot30} execuções), "
-                    f"por que essa LLM tem taxa baixa ou perdeu rendimento? Deve entrar em quarentena ou trocar de função?"
+                    f"por que essa LLM tem taxa baixa ou perdeu rendimento? Deve ir para o 🌋 Tártaro ou trocar de função?"
                 ),
                 "ok": False,
                 "severidade": "critica" if taxa7 < 50.0 else "atencao",

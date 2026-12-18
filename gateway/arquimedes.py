@@ -85,6 +85,7 @@ def status_n2_offline() -> dict[str, Any]:
     dels = atlas.listar_delegacoes(limit=60)
     pend = sum(1 for d in dels if d.get("status") in ("pendente", "em_andamento"))
     ok = sum(1 for d in dels if d.get("status") == "concluida")
+    from . import enxoval
     return {
         "plist_instalado": N2_PLIST.is_file(),
         "launchd_carregado": _n2_launchd_carregado(),
@@ -96,7 +97,14 @@ def status_n2_offline() -> dict[str, Any]:
         "delegacoes_concluidas": ok,
         "delegacoes_total": len(dels),
         "ultima_execucao": estado_arquivo,
+        "n3_claude": enxoval.status_n3_claude(),
     }
+
+
+def status_n3_claude() -> dict[str, Any]:
+    """Estado do Oráculo N3 (`claude-code`), exclusivo do Conselho N2 (`agy`)."""
+    from . import enxoval
+    return enxoval.status_n3_claude()
 
 
 def chamar_n2_agora(*, forcar: bool = False) -> dict[str, Any]:

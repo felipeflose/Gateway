@@ -598,6 +598,211 @@ def pedir_milagre(app: str, titulo: str, descricao: str, *, jira=None) -> dict[s
     }
 
 
+def _arquivos_para_metrica(pasta: Path | None, metrica: dict[str, Any], extras: list[str] | None = None) -> list[str]:
+    """Localiza arquivos reais do repositório citados na métrica/pedido (com fallback pelo odisseu)."""
+    if not pasta or not pasta.is_dir():
+        return ["README.md"]
+    candidatos: list[str] = []
+    for x in (extras or []):
+        s = str(x or "").strip()
+        if s and s not in candidatos:
+            candidatos.append(s)
+    texto = "\n".join(
+        str(metrica.get(k) or "") for k in ("nome", "o_que_e", "como_subir")
+    )
+    for m in re.findall(r"`([a-zA-Z0-9_./-]+\.[a-zA-Z0-9]+)`", texto):
+        if m not in candidatos:
+            candidatos.append(m)
+    for m in re.findall(r"\b((?:app|tests|gateway|scripts|context|docs)/[a-zA-Z0-9_./-]+)", texto):
+        limpo = m.rstrip(".,;:)")
+        if limpo not in candidatos:
+            candidatos.append(limpo)
+    if "gateway.app.json" in texto and "gateway.app.json" not in candidatos:
+        candidatos.append("gateway.app.json")
+
+    reais = [p for p in candidatos if (pasta / p).is_file()]
+    if not reais:
+        ctx_linhas = odisseu._contexto_repo(
+            pasta, str(metrica.get("nome") or ""), str(metrica.get("como_subir") or ""), limite=3
+        ).splitlines()
+        for ln in ctx_linhas:
+            ln = ln.strip()
+            if ln and not ln.startswith("(") and (pasta / ln).is_file() and ln not in reais:
+                reais.append(ln)
+    if not reais:
+        for fb in ("app/main.py", "app/painel.py", "README.md"):
+            if (pasta / fb).is_file():
+                reais.append(fb)
+                break
+    return reais[:3] or ["README.md"]
+
+
+def _montar_rascunho_ajuste_sdd(
+    app: str,
+    manifest: dict[str, Any],
+    *,
+    titulo: str,
+    objetivo: str,
+    arquivos: list[str],
+    detalhes: list[str],
+    codigo: str = "",
+) -> dict[str, Any]:
+    """Monta um rascunho SDD completo auditado pelo Odisseu para envio à Esteira SDLC."""
+    testes = str((manifest.get("sdlc") or {}).get("testes") or "pytest -q")
+    tit = titulo.strip()
+    if codigo and f"[{codigo}]" not in tit:
+        tit = f"[{codigo}] {tit}"
+    bullets = "\n".join(f"- {d}" for d in detalhes if str(d or "").strip()) or f"- {objetivo}"
+    arqs_txt = ", ".join(arquivos[:3]) or "README.md"
+    desc = (
+        f"Pedido: {objetivo}\n"
+        "Spec: card\n"
+        "Nível: 2\n"
+        f"Arquivos: {arqs_txt}\n"
+        f"Aceite: {testes}\n\n"
+        f"O QUE:\n{bullets}\n\n"
+        "ASSINATURA:\n"
+        "Manter interfaces públicas existentes e contratos atuais da aplicação; aplicar ajuste cirúrgico apenas nos arquivos listados.\n\n"
+        "EXEMPLOS:\n"
+        "- Entrada/estado antes do ajuste -> comportamento esperado conforme a meta verificável.\n\n"
+        "CASOS-LIMITE:\n"
+        "- Não quebrar rotas/testes existentes nem aumentar uso de memória além dos 16 GB do Mac.\n"
+        "- Tratar valores vazios, None ou erros transitórios sem derrubar o worker/painel.\n\n"
+        "PASSOS:\n"
+        "1. Inspecionar os arquivos listados e implementar o ajuste necessário.\n"
+        "2. Adicionar ou atualizar testes unitários cobrindo o cenário e casos-limite.\n"
+        f"3. Rodar `{testes}` garantindo 100% dos testes passando.\n\n"
+        "NÃO FAÇA:\n"
+        "- Não alterar arquivos fora do campo Arquivos\n"
+        "- Não chamar LLM fora da fila oficial do Gateway"
+    )
+    return _auditar_rascunho(app, manifest, tit[:180], desc)
+
+
+def delegar_ajustes_esteira(
+    app: str,
+    *,
+    codigos: list[str] | None = None,
+    limite: int = 10,
+    simular: bool = False,
+    ajuste_livre: dict[str, Any] | None = None,
+    jira=None,
+) -> dict[str, Any]:
+    """Cria (ou simula) cards SDD no Jira para a Esteira resolver métricas pendentes ou um ajuste customizado."""
+    from . import maturidade_semideuses
+
+    apps = odisseu._apps_com_sdlc()
+    if app not in apps:
+        raise ValueError(f"app '{app}' não encontrada ou sem bloco sdlc")
+    manifest = apps[app]
+    pasta_str = os.path.expanduser(str((manifest.get("sdlc") or {}).get("pasta") or ""))
+    pasta = Path(pasta_str) if pasta_str else None
+
+    ativos = db.query(
+        "SELECT card_key, titulo, status FROM semideuses_milagres "
+        "WHERE app = ? AND status IN ('enviado_jira', 'em_esteira') ORDER BY atualizado_em DESC",
+        (app,),
+    )
+    criados: list[dict[str, Any]] = []
+    existentes: list[dict[str, Any]] = []
+    previas: list[dict[str, Any]] = []
+    erros: list[dict[str, Any]] = []
+
+    if ajuste_livre and (str(ajuste_livre.get("titulo") or "").strip() or str(ajuste_livre.get("pedido") or "").strip()):
+        tit_l = str(ajuste_livre.get("titulo") or "Ajuste técnico no Investigador").strip()
+        ped_l = str(ajuste_livre.get("pedido") or tit_l).strip()
+        extras_l = ajuste_livre.get("arquivos")
+        if isinstance(extras_l, str):
+            extras_l = [x.strip() for x in extras_l.split(",") if x.strip()]
+        arqs = _arquivos_para_metrica(pasta, {"nome": tit_l, "como_subir": ped_l}, extras=extras_l)
+        rasc = _montar_rascunho_ajuste_sdd(
+            app, manifest, titulo=tit_l, objetivo=ped_l, arquivos=arqs, detalhes=[ped_l],
+        )
+        if simular:
+            previas.append({"codigo": "LIVRE", **rasc})
+        else:
+            try:
+                mil = pedir_milagre(app, rasc["titulo"], rasc["descricao"], jira=jira)
+                criados.append({"codigo": "LIVRE", **mil})
+            except Exception as e:  # noqa: BLE001
+                erros.append({"codigo": "LIVRE", "erro": str(e)[:200]})
+        return {
+            "ok": True, "app": app, "simular": bool(simular),
+            "total_selecionados": 1, "criados": criados, "existentes": existentes,
+            "previas": previas, "erros": erros,
+        }
+
+    mat = maturidade_semideuses.obter_maturidade_completa(app, forcar=False)
+    metricas = list(mat.get("metricas") or [])
+    if codigos:
+        alvos = {str(c).strip().upper() for c in codigos if str(c).strip()}
+        selecionadas = [m for m in metricas if str(m.get("codigo") or "").upper() in alvos]
+    else:
+        selecionadas = [m for m in metricas if m.get("status") != "ok"]
+    selecionadas.sort(key=lambda m: (0 if m.get("status") == "bad" else (1 if m.get("status") == "warn" else 2), m.get("codigo", "")))
+    lim = max(1, min(int(limite or 10), 30))
+    selecionadas = selecionadas[:lim]
+
+    for m in selecionadas:
+        cod = str(m.get("codigo") or "").upper()
+        ja = next((a for a in ativos if f"[{cod}]" in str(a.get("titulo") or "").upper()), None)
+        if ja:
+            existentes.append({
+                "codigo": cod,
+                "card_key": ja["card_key"],
+                "url_jira": _url_jira(ja["card_key"]),
+                "titulo": ja["titulo"],
+                "status": ja["status"],
+            })
+            continue
+        arqs = _arquivos_para_metrica(pasta, m)
+        rasc = _montar_rascunho_ajuste_sdd(
+            app,
+            manifest,
+            codigo=cod,
+            titulo=str(m.get("nome") or cod),
+            objetivo=f"Subir métrica {cod} ({m.get('nome')}) de '{m.get('valor')}' para a meta '{m.get('meta')}'",
+            arquivos=arqs,
+            detalhes=[
+                f"Métrica {cod} ({m.get('dimensao')}): valor atual '{m.get('valor')}' vs meta '{m.get('meta')}'",
+                f"O que é: {m.get('o_que_e')}",
+                f"Como subir: {m.get('como_subir')}",
+            ],
+        )
+        if simular:
+            previas.append({"codigo": cod, **rasc})
+        else:
+            try:
+                mil = pedir_milagre(app, rasc["titulo"], rasc["descricao"], jira=jira)
+                criados.append({"codigo": cod, **mil})
+            except Exception as e:  # noqa: BLE001
+                erros.append({"codigo": cod, "erro": str(e)[:200]})
+
+    if not simular and criados:
+        chaves = ", ".join(c["card_key"] for c in criados)
+        panteao.registrar_acao(
+            agente="semideus",
+            tipo="delegar_esteira_lote",
+            alvo=app,
+            severidade="baixa",
+            detalhe=f"Cards criados para a Esteira SDLC: {chaves}",
+            acao_tomada=f"Delegou {len(criados)} ajuste(s) à Esteira ({chaves})",
+            app=app,
+            status="tratado",
+        )
+
+    return {
+        "ok": True,
+        "app": app,
+        "simular": bool(simular),
+        "total_selecionados": len(selecionadas),
+        "criados": criados,
+        "existentes": existentes,
+        "previas": previas,
+        "erros": erros,
+    }
+
+
 def _sincronizar_status_milagres() -> None:
     """Atualiza o status dos milagres comparando `card_key` com `sdlc_execucoes` e `odisseu_cards`."""
     pendentes = db.query(

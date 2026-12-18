@@ -58,6 +58,23 @@ def _chamar_maturidade(app: str, forcar: bool = False) -> dict:
         raise HTTPException(404, str(e)) from e
 
 
+def _chamar_delegar_esteira(app: str, body: dict) -> dict:
+    b = body or {}
+    try:
+        return semideuses.delegar_ajustes_esteira(
+            app,
+            codigos=b.get("codigos"),
+            limite=int(b.get("limite") or 10),
+            simular=bool(b.get("simular")),
+            ajuste_livre=b.get("ajuste_livre"),
+        )
+    except ValueError as e:
+        code = 404 if "não encontrada" in str(e) else 400
+        raise HTTPException(code, str(e)) from e
+    except Exception as e:
+        raise HTTPException(502, f"falha ao delegar ajustes para a esteira: {e}") from e
+
+
 # ======================= Painel Gateway (Admin / Público) =======================
 
 @router.get("/v1/semideuses")
@@ -121,6 +138,11 @@ def semideus_diagnosticar(app: str, _: str = Depends(auth.require_admin)):
     return _chamar_diagnosticar(app)
 
 
+@router.post("/v1/admin/semideuses/{app}/delegar-esteira")
+def semideus_delegar_esteira_admin(app: str, body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    return _chamar_delegar_esteira(app, body)
+
+
 # ======================= API por App (usada pelos endpoints `/semideus` de cada aplicação) =======================
 
 @router.get("/v1/meu-semideus")
@@ -177,6 +199,11 @@ def meu_semideus_maturidade(forcar: bool = Query(default=False), a: dict = Depen
     return _chamar_maturidade(a["name"], forcar=forcar)
 
 
+@router.post("/v1/meu-semideus/delegar-esteira")
+def meu_semideus_delegar_esteira(body: dict = Body(...), a: dict = Depends(auth.require_app)):
+    return _chamar_delegar_esteira(a["name"], body)
+
+
 # ======================= Endpoint do próprio Gateway (🏹 Quíron) =======================
 
 @router.get("/semideus", response_class=HTMLResponse)
@@ -215,3 +242,8 @@ def gateway_semideus_diagnosticar():
 @router.get("/api/semideus/maturidade")
 def gateway_semideus_maturidade(forcar: bool = Query(default=False)):
     return _chamar_maturidade("gateway", forcar=forcar)
+
+
+@router.post("/api/semideus/delegar-esteira")
+def gateway_semideus_delegar_esteira(body: dict = Body(...)):
+    return _chamar_delegar_esteira("gateway", body)

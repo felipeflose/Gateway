@@ -47,8 +47,9 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
         "checklist": [
             "Se swap > 2 GB ou RAM livre < 4.5 GB: priorize ejetar modelos ociosos e recomendar arma 7B/3B em vez de 14B.",
             "Se houver mais de 1 modelo carregado na VRAM: derrube imediatamente o ocioso.",
+            "Se uma tarefa `running` ficar travada sem progresso (ex.: `qwen2.5vl:7b` em loop): cancele fechando o stream do Ollama, ejete o modelo travado e avise o Prometeu.",
             "Se houver processos `ollama runner` / `llama-server` órfãos: recomende limpeza segura.",
-            "Se a taxa de timeout 24h > 10%: aponte o modelo culpado para o Prometeu colocar em quarentena.",
+            "Se a taxa de timeout 24h > 10%: aponte o modelo culpado para o Prometeu banir no 🌋 Tártaro.",
         ],
         "anti_n2": "NÃO delegue para Hades (N2) se ejeção de modelo, destrave de fila ou troca de arma para 7B/3B resolve em N1.",
     },
@@ -109,8 +110,10 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
         "missao": "Escolher a melhor Arma (LLM local) para cada agente nos 16 GB e refinar os Manuais `.md` para maximizar solução em N1.",
         "checklist": [
             "Antes de trocar um modelo bom ou mandar para N2, verifique se o problema é falta de instrução clara no `.md` do agente.",
-            "Coloque em quarentena modelos com >= 3 timeouts em 24h ou taxa < 50%.",
+            "Coloque no 🌋 Tártaro modelos com >= 3 timeouts em 24h ou taxa < 50%.",
             "Atribua modelos mais leves (7B/3B) para triagem/roteamento e modelos mais fortes de código para SDD/diagnóstico.",
+            "Para tarefas com imagens/visão (`tem_imagens=true` ou `funcao=visao`): nunca atribua modelo sem visão; limite `qwen2.5vl:7b` a `num_ctx <= 4096` e desvie para `qwen2.5vl:3b` (até 8192) se o 7B estiver no Tártaro ou houver pressão de RAM.",
+            "Respeite sempre os modelos declarados no manifesto `ai.models` da app solicitante.",
         ],
         "anti_n2": "NÃO delegue para Métis (N2) ajustes que podem ser feitos trocando a arma do agente ou refinando o `.md` dele.",
     },
@@ -210,6 +213,18 @@ def caminho_playbook(agente: str) -> Path:
     return PLAYBOOKS_DIR / f"{ag}.md"
 
 
+def _bloco_enxoval(agente: str) -> str:
+    try:
+        from . import enxoval
+        return enxoval.regra_cadeia_markdown(agente).rstrip()
+    except Exception:
+        return (
+            "## Enxoval & Cadeia N1 -> N2 (agy) -> N3 (claude-code)\n"
+            "- Delegação exclusivamente para o N2 (`agy`); acesso ao N3 (`claude-code`) é exclusivo do N2 (`agy`).\n"
+            "- Consulte o dossiê do 🌋 Tártaro injetado no prompt sobre as LLMs e o que elas erram."
+        )
+
+
 def _render_padrao(agente: str) -> str:
     tpl = _TEMPLATES_PADRAO.get(agente) or {
         "titulo": f"⚡ {agente} — Manual de Combate",
@@ -218,17 +233,43 @@ def _render_padrao(agente: str) -> str:
         "anti_n2": "Só delegue ao N2 quando a autocura N1 realmente não resolver.",
     }
     checks = "\n".join(f"- {c}" for c in tpl["checklist"])
+    enx_txt = _bloco_enxoval(agente)
     return (
         f"# {tpl['titulo']}\n\n"
         f"## Missão em N1\n{tpl['missao']}\n\n"
         f"## Checklist de Decisão Local\n{checks}\n\n"
         f"## Regra Anti-Delegação Prematura\n{tpl['anti_n2']}\n\n"
+        f"{enx_txt}\n\n"
         "## Contrato de Saída (Obrigatório)\n"
         "- Responda SOMENTE JSON válido em Português do Brasil, sem cercas ```markdown extras e sem texto fora do JSON.\n"
         "- Seja direto, curto e cite apenas fatos presentes nos dados recebidos.\n\n"
         "## Lições Aprendidas (Calibração do Prometeu)\n"
         "- (Nenhuma lição extra registrada ainda — o Prometeu atualiza esta seção conforme o desempenho real.)\n"
     )
+
+
+def sincronizar_enxoval_playbooks() -> list[str]:
+    """Garante seção Enxoval + cadeia N1->N2(agy)->N3(claude-code) e termo Tártaro em todos os 15 playbooks."""
+    garantir_playbooks()
+    atualizados: list[str] = []
+    for ag in AGENTES_PLAYBOOK:
+        arq = caminho_playbook(ag)
+        txt = arq.read_text(encoding="utf-8")
+        orig = txt
+        txt = re.sub(r"\bquarentena\b", "Tártaro", txt, flags=re.I)
+        bloco = _bloco_enxoval(ag)
+        if "## Enxoval" in txt:
+            txt = re.sub(r"## Enxoval.*?(?=\n## |\Z)", bloco + "\n", txt, flags=re.S)
+        elif "## Contrato de Saída" in txt:
+            txt = txt.replace("## Contrato de Saída", f"{bloco}\n\n## Contrato de Saída", 1)
+        elif "## Lições Aprendidas" in txt:
+            txt = txt.replace("## Lições Aprendidas", f"{bloco}\n\n## Lições Aprendidas", 1)
+        else:
+            txt = txt.rstrip() + "\n\n" + bloco + "\n"
+        if txt != orig:
+            arq.write_text(txt.rstrip() + "\n", encoding="utf-8")
+            atualizados.append(ag)
+    return atualizados
 
 
 def garantir_playbooks() -> list[str]:

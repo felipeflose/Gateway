@@ -18,5 +18,5 @@
 
 ## Regra de Seleção Dinâmica (🔥 Prometeu)
 1. Calcula o `score_16gb` de cada arma instalada: `taxa_ok_7d + bônus_família − (timeouts_24h × 12) − penalidade_latência`.
-2. Arma com **≥ 3 timeouts em 24h** ou **taxa 7d < 50%** entra em **quarentena** automática.
-3. A melhor arma fora de quarentena vira **Titular** em `kv["prometeu_escolha"]` e passa a ser empunhada por Atlas, Odisseu, Semideuses, Olimpo e todos os Guardiões via `atlas.modelo_preferido()`.
+2. Arma com **≥ 3 timeouts em 24h** ou **taxa 7d < 50%** entra no **🌋 Tártaro** automático.
+3. A melhor arma fora do 🌋 Tártaro vira **Titular** em `kv["prometeu_escolha"]` e passa a ser empunhada por Atlas, Odisseu, Semideuses, Olimpo e todos os Guardiões via `atlas.modelo_preferido()`.

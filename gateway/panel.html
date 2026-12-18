@@ -14,6 +14,7 @@
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:2;flex-wrap:wrap}
 header b{font-size:16px}nav{display:flex;gap:4px;flex-wrap:wrap}
 nav a{padding:5px 8px;border-radius:8px;color:var(--muted);text-decoration:none;cursor:pointer;font-size:13px}nav a.on{background:var(--chip);color:var(--fg);font-weight:600}nav a.ag{border:1px dashed var(--line);margin-right:4px}
+nav a[data-k="tartaro"]{border-color:var(--bad);color:var(--bad);font-weight:600}nav a[data-k="tartaro"].on{background:var(--bad);color:#fff}
 .app-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center;width:100%;padding-top:6px;border-top:1px dashed var(--line);font-size:12px}
 .app-links a{padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--fg);text-decoration:none;border:1px solid var(--line)}
 .app-links a:hover{border-color:var(--accent);color:var(--accent)}
@@ -58,9 +59,10 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <main id="view"></main>
 </div>
 <div id="toast"></div>
+<script src="/static/cura_painel.js"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["aovivo","📡 Ao Vivo"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["tartaro","cura","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -78,12 +80,13 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates"].includes(k))?3000:8000;timer=setInterval(()=>{if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado))render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+cura:v=>window.VIEW_CURA(v),   // ⚕️ Templo de Asclépio: /static/cura_painel.js
 async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
  const corSt=s=>s==="ok"?"var(--ok)":s==="warn"?"var(--warn)":"var(--bad)";
  const icoSt=s=>s==="ok"?"🟢":s==="warn"?"🟡":"🔴";
@@ -190,6 +193,215 @@ async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pul
    </div>`).join("")||'<div class="muted small">Nenhuma métrica encontrada com este filtro.</div>'}
   </div>
  </div>`;
+},
+async tartaro(v){
+ window._tar=window._tar||{sub:"erros",q:"",cat:"",sev:"",mod:"",ag:"",app:"",orig:"",st:"",metDom:"ALL",metSt:"bad",metQ:"",metDados:null,ctxAg:"atlas",ctxTxt:""};
+ const T=window._tar;
+ const [tar,errosRes,met,dossie,enx,n3]=await Promise.all([
+  api("/v1/admin/tartaro"),
+  api("/v1/tartaro/erros?limit=500"),
+  api("/v1/tartaro/metricas?incluir_metricas=false").catch(()=>null),
+  api("/v1/tartaro/contexto-llms?dias=30").catch(()=>null),
+  api("/v1/admin/enxoval").catch(()=>null),
+  api("/v1/n3/escalonamentos?limit=50").catch(()=>null),
+ ]);
+ const erros=(errosRes&&errosRes.erros)||[];
+ window._tarDados={tar,erros,met,dossie,enx,n3};
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const sevMap={};(tar.por_severidade||[]).forEach(x=>{sevMap[x.severidade]=x});
+ const critAlta=(Number((sevMap.critica||{}).unicos||0)+Number((sevMap.alta||{}).unicos||0))||erros.filter(e=>e.severidade==="critica"||e.severidade==="alta").length;
+ const critAltaOc=(Number((sevMap.critica||{}).ocorr||0)+Number((sevMap.alta||{}).ocorr||0))||erros.filter(e=>e.severidade==="critica"||e.severidade==="alta").reduce((s,e)=>s+Number(e.ocorrencias||1),0);
+ const modsTodos=(tar.modelos_todos&&tar.modelos_todos.length)?tar.modelos_todos:(tar.modelos_tartaro||[]);
+ const metNv=(met&&met.nivel)||{};
+ const n3Lista=(n3&&n3.escalonamentos)||[];
+ const n3Pend=enx&&enx.n3_claude&&enx.n3_claude.pendentes!=null?enx.n3_claude.pendentes:n3Lista.filter(x=>x.status==="pendente").length;
+
+ const uniq=(fn)=>[...new Set(erros.map(fn).filter(Boolean))].sort();
+ const cats=uniq(e=>e.categoria_erro);
+ const sevs=["critica","alta","media","baixa"].filter(s=>erros.some(e=>e.severidade===s)||s==="critica"||s==="alta");
+ const origs=uniq(e=>e.origem);
+ const mods=uniq(e=>e.modelo);
+ const ags=uniq(e=>e.agente);
+ const apps=uniq(e=>e.app);
+
+ const chipRank=(arr,key,prop,ativo)=>arr.slice(0,10).map(x=>{const val=String(x[key]||"");const on=ativo===val&&val!=="";return `<button class="small ${on?"primary":""}" data-prop="${prop}" data-val="${esc(val)}" onclick="const p=this.dataset.prop,vl=this.dataset.val;window._tar[p]=(window._tar[p]===vl?'':vl);render(true)" style="margin:2px 4px 2px 0">${esc(val)} <b>(${x.ocorr}x)</b></button>`}).join("")||'<span class="muted small">sem registros</span>';
+
+ let corpo="";
+ if(T.sub==="erros"){
+  corpo=`<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-bottom:12px">
+   <div class="card"><h3>📂 Por Categoria</h3><div>${chipRank(tar.por_categoria||[],"categoria_erro","cat",T.cat)}</div></div>
+   <div class="card"><h3>🤖 Por Modelo LLM</h3><div>${chipRank((tar.por_modelo||[]).filter(x=>x.modelo!=="sem_modelo"),"modelo","mod",T.mod)}</div></div>
+   <div class="card"><h3>🛡️ Por Agente</h3><div>${chipRank(tar.por_agente||[],"agente","ag",T.ag)}</div></div>
+   <div class="card"><h3>📦 Por App</h3><div>${chipRank((tar.por_app||[]).filter(x=>x.app!=="sem_app"),"app","app",T.app)}</div></div>
+  </div>
+  <div class="card">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <h3 style="margin:0">🔥 Todos os Erros Catalogados (${erros.length})</h3>
+    <span id="tarCont" class="chip">${erros.length} erros</span>
+   </div>
+   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+    <input id="tarQ" style="flex:1;min-width:200px" value="${esc(T.q)}" placeholder="Buscar motivo, erro bruto, modelo, agente, ação…" oninput="window._tar.q=this.value;tarAplicarFiltros()">
+    <select id="tarCat" onchange="window._tar.cat=this.value;tarAplicarFiltros()"><option value="">Todas categorias</option>${cats.map(c=>`<option value="${esc(c)}" ${T.cat===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
+    <select id="tarSev" onchange="window._tar.sev=this.value;tarAplicarFiltros()"><option value="">Todas severidades</option>${sevs.map(s=>`<option value="${esc(s)}" ${T.sev===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
+    <select id="tarOrig" onchange="window._tar.orig=this.value;tarAplicarFiltros()"><option value="">Todas origens</option>${origs.map(o=>`<option value="${esc(o)}" ${T.orig===o?"selected":""}>${esc(o)}</option>`).join("")}</select>
+    <select id="tarMod" onchange="window._tar.mod=this.value;tarAplicarFiltros()"><option value="">Todos modelos</option>${mods.map(m=>`<option value="${esc(m)}" ${T.mod===m?"selected":""}>${esc(m)}</option>`).join("")}</select>
+    <select id="tarAg" onchange="window._tar.ag=this.value;tarAplicarFiltros()"><option value="">Todos agentes</option>${ags.map(a=>`<option value="${esc(a)}" ${T.ag===a?"selected":""}>${esc(a)}</option>`).join("")}</select>
+    <select id="tarApp" onchange="window._tar.app=this.value;tarAplicarFiltros()"><option value="">Todos apps</option>${apps.map(a=>`<option value="${esc(a)}" ${T.app===a?"selected":""}>${esc(a)}</option>`).join("")}</select>
+    <select id="tarSt" onchange="window._tar.st=this.value;tarAplicarFiltros()"><option value="">Todos status</option>${["aberto","resolvido","escalado_n3"].map(s=>`<option value="${s}" ${T.st===s?"selected":""}>${s}</option>`).join("")}</select>
+    <button class="small" onclick="Object.assign(window._tar,{q:'',cat:'',sev:'',mod:'',ag:'',app:'',orig:'',st:''});render(true)">Limpar</button>
+   </div>
+   <div class="tbl" style="max-height:62vh;margin-top:8px"><table id="tarErrTbl"></table></div>
+  </div>`;
+ }else if(T.sub==="modelos"){
+  const agOpts=(enx&&enx.agentes?enx.agentes.map(a=>a.id):["atlas","prometeu","socrates","cerbero","orfeu"]).filter(Boolean);
+  corpo=`<div class="card" style="margin-bottom:12px">
+   <h3>🚫 Modelos no Tártaro (${modsTodos.length}) <span class="muted small">banidos, em observação e reabilitados</span></h3>
+   <div class="tbl" style="max-height:32vh;margin-top:8px"><table>
+    <tr><th>Modelo</th><th>Status</th><th>Motivo</th><th>Categoria</th><th>Agente</th><th>24h (falhas / to)</th><th>Acerto 7d</th><th>Ação</th></tr>
+    ${modsTodos.map(m=>{const cSt=m.status==="banido"?"var(--bad)":m.status==="reabilitado"?"var(--ok)":"var(--warn)";return `<tr>
+     <td><code>${esc(m.model)}</code></td>
+     <td><span class="chip" style="color:${cSt}">${esc(m.status)}</span></td>
+     <td class="small">${esc(m.motivo)}</td>
+     <td class="small"><span class="chip">${esc(m.categoria_principal||"-")}</span></td>
+     <td class="small">${esc(m.agente_afetado||"-")}</td>
+     <td class="small">${m.falhas_24h??0} / ${m.timeouts_24h??0}</td>
+     <td class="small">${m.taxa_ok_7d??0}%</td>
+     <td>${m.status!=="reabilitado"?`<button class="small" data-mod="${esc(m.model)}" onclick="const md=this.dataset.mod;act('Reabilitar '+md,()=>post('/v1/admin/tartaro/modelos/'+md.split('/').map(encodeURIComponent).join('/')+'/reabilitar'))">♻️ Reabilitar</button>`:'<span class="muted small">ativo</span>'}</td>
+    </tr>`}).join("")||'<tr><td colspan="8" class="muted">Nenhum modelo banido ou em observação no Tártaro.</td></tr>'}
+   </table></div>
+  </div>
+  <div class="card" style="margin-bottom:12px">
+   <h3>📋 Dossiê Vivo das LLMs (últimos ${(dossie&&dossie.janela_dias)||30} dias) <span class="muted small">${(dossie&&dossie.total_modelos_com_erro)||0} modelos com falhas ou alertas</span></h3>
+   <div class="tbl" style="max-height:42vh;margin-top:8px"><table>
+    <tr><th>Modelo</th><th>Chamadas</th><th>Acerto</th><th>Erros Tártaro</th><th>Tempo falha</th><th>Principais falhas</th><th>Agentes afetados</th><th>Recomendação</th></tr>
+    ${((dossie&&dossie.modelos)||[]).map(m=>{const cOk=m.taxa_ok_pct>=90?"var(--ok)":m.taxa_ok_pct>=70?"var(--warn)":"var(--bad)";return `<tr>
+     <td class="small"><code>${esc(m.model)}</code> ${m.no_tartaro?'<span class="chip" style="color:var(--bad)">🌋 banido</span>':""}</td>
+     <td class="small">${m.total_chamadas} (${m.ok} ok / ${m.falhas_fila} fal)</td>
+     <td><b style="color:${cOk}">${m.taxa_ok_pct}%</b></td>
+     <td class="small">${m.erros_tartaro}</td>
+     <td class="small">${m.duracao_media_falha_s||0}s</td>
+     <td class="small">${(m.principais_categorias||[]).map(c=>`<span class="chip">${esc(c.categoria)} (${c.qtd})</span>`).join("")||"-"}</td>
+     <td class="small">${(m.agentes_afetados||[]).map(a=>`<span class="chip">${esc(a.agente)} (${a.qtd})</span>`).join("")||"-"}</td>
+     <td class="small">${esc(m.recomendacao||"-")}</td>
+    </tr>`}).join("")||'<tr><td colspan="8" class="muted">Sem falhas registradas na janela.</td></tr>'}
+   </table></div>
+  </div>
+  <div class="card">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <h3 style="margin:0">🧪 Prévia do Contexto Injetado no Prompt dos Agentes</h3>
+    <div class="row" style="margin-top:0">
+     <select id="tarCtxAg" onchange="window._tar.ctxAg=this.value">${agOpts.map(a=>`<option value="${esc(a)}" ${T.ctxAg===a?"selected":""}>${esc(a)}</option>`).join("")}</select>
+     <button class="small primary" onclick="tarVerContextoAgente()">Ver contexto</button>
+    </div>
+   </div>
+   <pre id="tarCtxPre" style="margin:8px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:pre-wrap;word-break:break-word">${esc(T.ctxTxt||"Clique em 'Ver contexto' para inspecionar o dossiê que o Prometeu injeta antes da chamada LLM.")}</pre>
+  </div>`;
+ }else if(T.sub==="metricas"){
+  const doms=(met&&met.dominios)||[];
+  corpo=`<div class="card" style="margin-bottom:12px">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">📊 700 Métricas do Tártaro — 7 Domínios × 70 Dimensões</h3>
+    <div class="muted small">${met?`Nível ${met.nivel_int}/5 (${esc(met.nivel_nome)}) · Nota ${met.nota_pct}% · ${met.metricas_ok}/700 ok · ${met.metricas_bad} falhando`:"Carregando resumo…"}</div></div>
+    <button class="small" onclick="window._tar.metDados=null;tarCarregarMetricas(true)">↻ Recarregar 700 métricas</button>
+   </div>
+   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px">
+    ${doms.map(dm=>{const sel=T.metDom===dm.id;const cd=dm.nota_pct>=90?"var(--ok)":dm.nota_pct>=75?"var(--warn)":"var(--bad)";return `<div data-dom="${esc(dm.id)}" onclick="const d=this.dataset.dom;window._tar.metDom=(window._tar.metDom===d?'ALL':d);tarFiltrarMetricas()" style="cursor:pointer;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid ${sel?"var(--accent)":"var(--line)"}">
+     <div class="row" style="justify-content:space-between;margin-top:0;font-size:12px"><b>${esc(dm.id)} · ${esc(dm.prefixo)}</b><b style="color:${cd}">${dm.nota_pct}% (${dm.ok}/100)</b></div>
+     <div class="small" style="margin-top:3px">${esc(dm.nome)}</div>
+     <div style="height:4px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${Math.min(100,dm.nota_pct)}%;background:${cd}"></div></div>
+    </div>`}).join("")}
+   </div>
+  </div>
+  <div class="card">
+   <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:0">
+    <select id="tarMetDom" onchange="window._tar.metDom=this.value;tarFiltrarMetricas()">
+     <option value="ALL" ${T.metDom==="ALL"?"selected":""}>Todos os 7 domínios (700)</option>
+     ${doms.map(dm=>`<option value="${esc(dm.id)}" ${T.metDom===dm.id?"selected":""}>${esc(dm.id)} — ${esc(dm.nome)} (${dm.ok}/100)</option>`).join("")}
+    </select>
+    <select id="tarMetSt" onchange="window._tar.metSt=this.value;tarFiltrarMetricas()">
+     <option value="bad" ${T.metSt==="bad"?"selected":""}>🔴 Só falhando</option>
+     <option value="warn" ${T.metSt==="warn"?"selected":""}>🟡 Só atenção</option>
+     <option value="ok" ${T.metSt==="ok"?"selected":""}>🟢 Só OK</option>
+     <option value="ALL" ${T.metSt==="ALL"?"selected":""}>Todos status (700)</option>
+    </select>
+    <input id="tarMetQ" style="flex:1;min-width:200px" value="${esc(T.metQ)}" placeholder="Buscar código (TAR-...), nome, descrição ou como subir…" oninput="window._tar.metQ=this.value;tarFiltrarMetricas()">
+    <span id="tarMetCont" class="chip">carregando…</span>
+   </div>
+   <div class="tbl" style="max-height:56vh;margin-top:8px"><table id="tarMetTbl"><tr><td class="muted">Carregando as 700 métricas…</td></tr></table></div>
+  </div>`;
+ }else{
+  const sr=(n3&&n3.status_runner)||{};const agEnx=(enx&&enx.agentes)||[];
+  corpo=`<div class="card" style="margin-bottom:12px">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">🧰 Cadeia Oficial de Escalonamento</h3>
+    <div class="small" style="margin-top:4px"><b>${esc((enx&&enx.cadeia)||"N1 (Local / Fila IA) -> N2 (agy) -> N3 (claude-code, exclusivo do N2 agy)")}</b></div>
+    <div class="muted small" style="margin-top:2px">${esc((enx&&enx.regra_n3)||"")}</div></div>
+    <div class="row" style="margin-top:0">
+     <span class="chip">Runner N3: ${sr.disponivel?"disponível":"indisponível"} · ${sr.pendentes??n3Pend} pend.</span>
+     <button class="primary small" onclick="act('Chamar N3 agora',()=>post('/v1/admin/n3/chamar?forcar=true'))">⚡ Chamar N3 agora</button>
+    </div>
+   </div>
+  </div>
+  <div class="card" style="margin-bottom:12px">
+   <h3>🔺 Escalonamentos N3 (<code>claude-code</code>) (${n3Lista.length})</h3>
+   <div class="tbl" style="max-height:32vh;margin-top:8px"><table>
+    <tr><th>ID</th><th>Delegação</th><th>Solicitante</th><th>Status</th><th>Motivo / Tentativas N2</th><th>Resolução N3</th><th>Quando</th></tr>
+    ${n3Lista.map(x=>`<tr>
+     <td class="small"><code>${esc(x.escalonamento_id)}</code></td>
+     <td class="small"><code>${esc(x.delegacao_id)}</code></td>
+     <td class="small">${esc(x.solicitante_nivel)} (${esc(x.solicitante_executor)})</td>
+     <td><span class="chip">${esc(x.status)}</span></td>
+     <td class="small"><b>${esc(x.titulo||"-")}</b><div>${esc(x.motivo_escalonamento)}</div><div class="muted">N2: ${esc(x.tentativas_n2)}</div></td>
+     <td class="small">${esc(x.resolucao_n3||"-")}</td>
+     <td class="small">${ago(x.atualizado_em)}</td>
+    </tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhum escalonamento N3 registrado ainda.</td></tr>'}
+   </table></div>
+  </div>
+  <div class="card">
+   <h3>📜 Enxoval dos ${agEnx.length} Agentes do Ecossistema</h3>
+   <div class="tbl" style="max-height:46vh;margin-top:8px"><table>
+    <tr><th>Agente</th><th>Camada</th><th>Nível</th><th>Executor N2</th><th>Escala N3?</th><th>Playbook / Responsabilidade</th></tr>
+    ${agEnx.map(a=>`<tr>
+     <td class="small">${a.icone||""} <b>${esc(a.nome||a.id)}</b> <code>${esc(a.id)}</code></td>
+     <td class="small">${esc(a.categoria||"-")}</td>
+     <td class="small"><span class="chip">${esc(a.nivel||"-")}</span></td>
+     <td class="small"><code>${esc(a.executor_n2||a.executor||"-")}</code></td>
+     <td class="small">${a.pode_escalar_n3?'<span class="chip" style="color:var(--ok)">✓ Sim</span>':'<span class="chip" style="color:var(--muted)">Não</span>'}</td>
+     <td class="small">${esc(a.papel||a.descricao||"-")}</td>
+    </tr>`).join("")||'<tr><td colspan="6" class="muted">Sem fichas do Enxoval.</td></tr>'}
+   </table></div>
+  </div>`;
+ }
+
+ v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid var(--bad)">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🌋 Tártaro — Central de Erros, Modelos Banidos, 700 Métricas &amp; Enxoval</h3>
+   <div class="muted small">Todo erro do Gateway e das apps em um lugar só · N1 (Local / Fila IA) → N2 (<code>agy</code>) → N3 (<code>claude-code</code> exclusivo)</div></div>
+   <div class="row" style="margin-top:0">
+    <button class="primary small" onclick="act('Sincronizar Tártaro',()=>post('/v1/admin/tartaro/sincronizar'))">🔄 Sincronizar histórico</button>
+    <button class="small" onclick="act('Recalcular 700 métricas',async()=>{window._tar.metDados=null;return await api('/v1/tartaro/metricas?forcar=true')})">📊 Recalcular 700 métricas</button>
+    <button class="small" onclick="window._tartaroPausado=!window._tartaroPausado;render(true)">${window._tartaroPausado?"▶ Retomar ao vivo":"⏸ Pausar"}</button>
+   </div>
+  </div>
+ </div>
+ <div class="kpis">
+  <div class="card kpi"><div class="muted small">Erros Únicos / Ocorrências</div><div class="v" style="color:${(tar.erros_abertos||0)>0?"var(--bad)":"var(--ok)"}">${tar.total_erros_unicos??0} <span class="muted small">(${tar.total_ocorrencias??0} ocorr. · ${tar.erros_abertos??0} abertos)</span></div></div>
+  <div class="card kpi"><div class="muted small">Críticos + Altos</div><div class="v" style="color:${critAlta>0?"var(--bad)":"var(--ok)"}">${critAlta} <span class="muted small">(${critAltaOc} ocorr.)</span></div></div>
+  <div class="card kpi"><div class="muted small">Modelos Banidos</div><div class="v" style="color:${(tar.modelos_banidos||0)>0?"var(--bad)":"var(--ok)"}">${tar.modelos_banidos??0}</div></div>
+  <div class="card kpi"><div class="muted small">Maturidade 700 Métricas</div><div class="v" style="color:${esc(metNv.cor||"var(--accent)")}">${met?`Nv.${met.nivel_int}/5 · ${met.nota_pct}%`:"-"} <span class="muted small">${met?`(${met.metricas_ok}/700 ok · ${met.metricas_bad} bad)`:""}</span></div></div>
+  <div class="card kpi"><div class="muted small">Enxoval &amp; N3</div><div class="v">${(enx&&enx.total_agentes)??21} <span class="muted small">fichas · ${n3Pend} N3 pend.</span></div></div>
+ </div>
+ <div class="row" style="margin:0 0 12px">
+  ${[
+   ["erros",`🔥 Todos os Erros (${erros.length})`],
+   ["modelos",`🚫 Modelos & Dossiê LLMs (${tar.modelos_banidos??0} banidos / ${(dossie&&dossie.total_modelos_com_erro)??0} LLMs)`],
+   ["metricas",`📊 700 Métricas (${(met&&met.metricas_ok)??0}/700 · ${(met&&met.metricas_bad)??0} bad)`],
+   ["enxoval",`🧰 Enxoval (${(enx&&enx.total_agentes)??21}) & N3 (${n3Lista.length})`],
+  ].map(([k,lbl])=>`<button class="${T.sub===k?"primary":""}" data-sub="${k}" onclick="window._tar.sub=this.dataset.sub;render(true)">${lbl}</button>`).join("")}
+ </div>
+ ${corpo}`;
+ if(T.sub==="erros")tarAplicarFiltros();
+ if(T.sub==="metricas")tarCarregarMetricas(false);
 },
 async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
@@ -518,7 +730,7 @@ async odisseu(v){const d=await api("/v1/admin/odisseu");const est=d.estado||{};c
  ${(d.cards||[]).map(c=>`<tr><td>${linkKey(c.card_key)}<div class="muted small">${esc((c.titulo||"").slice(0,55))}</div></td><td>${esc(c.app||"-")}</td><td class="small"><b>${c.nota_antes}</b> → <b style="color:${c.nota_depois>=80?"var(--ok)":"var(--warn)"}">${c.nota_depois}</b></td><td><span class="chip" style="color:${corSt[c.status]||"var(--muted)"}">${esc(c.status)}</span><div class="muted small">${esc(c.modelo||"")}</div></td><td class="small">${esc(c.problemas||"-")}</td><td class="small">${esc(c.resumo_acao||"-")}</td><td class="small">${ago(c.atualizado_em)}</td><td><button class="small" onclick="act('Reavaliar ${esc(c.card_key)}',()=>post('/v1/admin/odisseu/cards/${esc(c.card_key)}/reavaliar'))">reavaliar</button></td></tr>`).join("")||'<tr><td colspan="8" class="muted">Nenhum card avaliado ainda. Clique em “Auditar &amp; ajustar Jira”.</td></tr>'}</table></div></div>
  <div class="card"><h3>📋 Delegações do Odisseu → Agente N2 (${(d.delegacoes||[]).length}) <span class="muted small">atendidas na rotina diária das 08:00</span></h3><div class="tbl" style="max-height:36vh"><table><tr><th>Prioridade</th><th>Card</th><th>Status</th><th>Tarefa</th><th>Ação pedida / Resolução N2</th><th>Quando</th></tr>
  ${(d.delegacoes||[]).map(x=>{const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td>${linkKey(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>N2:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Nenhuma delegação do Odisseu ainda.</td></tr>'}</table></div></div>`},
-async panteao(v){const [d,matRank]=await Promise.all([api("/v1/admin/panteao"),api("/v1/admin/panteao/maturidade").catch(()=>null)]);const rg=d.resumo_global||{};const ags=d.agentes||[];const dels=d.delegacoes||[];
+async panteao(v){const [d,matRank,tar,tarMet,enx]=await Promise.all([api("/v1/admin/panteao"),api("/v1/admin/panteao/maturidade").catch(()=>null),api("/v1/admin/tartaro").catch(()=>null),api("/v1/tartaro/metricas?incluir_metricas=false").catch(()=>null),api("/v1/admin/enxoval").catch(()=>null)]);const rg=d.resumo_global||{};const ags=d.agentes||[];const dels=d.delegacoes||[];
  const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
  const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
  const mapaPares=Object.fromEntries(ags.map(a=>[a.id,a]));
@@ -642,7 +854,21 @@ async panteao(v){const [d,matRank]=await Promise.all([api("/v1/admin/panteao"),a
   </div>`}).join("")}
  </div>
  ${(d.feed_autonomo&&d.feed_autonomo.length)?`<div class="card" style="margin-bottom:12px"><h3>🤖 Trabalho Autônomo ao Vivo — Últimas Ações dos 12 Guardiões &amp; 5 Semideuses (${d.feed_autonomo.length})</h3><div class="tbl" style="max-height:32vh"><table><tr><th>Quando</th><th>Agente</th><th>Tipo</th><th>Alvo</th><th>Status</th><th>Ação tomada automaticamente</th></tr>${d.feed_autonomo.map(f=>{const metaA=mapaPares[f.agente]||(f.agente==="semideus"?{icone:"⚔️",nome:"Semideus"+(f.app?" ("+f.app+")":"")}:{icone:"⚡",nome:f.agente});const cSt=f.status==="autocura"||f.status==="tratado"?"var(--ok)":f.status==="delegado"?"var(--accent)":"var(--warn)";return `<tr><td class="small">há ${ago(f.atualizado_em)}</td><td class="small">${metaA.icone} <b>${esc(metaA.nome)}</b></td><td class="small"><code>${esc(f.tipo)}</code></td><td class="small">${esc(f.alvo||f.app||"-")}</td><td><span class="chip" style="color:${cSt}">${esc(f.status)}</span></td><td class="small">${esc(f.acao_tomada||f.detalhe||"-")}</td></tr>`}).join("")}</table></div></div>`:""}
- ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":w.em_quarentena?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":w.em_quarentena?"⛔ Quarentena":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
+ ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":(w.no_tartaro||w.em_quarentena)?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":(w.no_tartaro||w.em_quarentena)?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":(w.no_tartaro||w.em_quarentena)?"🌋 Tártaro":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
+ ${tar?`<div class="card" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">🌋 Tártaro &amp; Enxoval (N1 → N2 <code>agy</code> → N3 <code>claude-code</code> exclusivo)</h3>
+   <div class="muted small">Repositório completo de erros, modelos banidos, dossiê vivo das LLMs e ${tarMet?`${tarMet.total_metricas} métricas (${tarMet.nota_pct}% · ${tarMet.metricas_ok}/700 ok)`:"700 métricas"}</div></div>
+   <div class="row" style="margin-top:0">
+    <span class="chip">${tar.total_erros_unicos??0} erros (${tar.total_ocorrencias??0} ocorr.)</span>
+    <span class="chip" style="color:${(tar.modelos_banidos||0)>0?"var(--bad)":"var(--ok)"}">${tar.modelos_banidos??0} modelos no Tártaro</span>
+    ${enx?`<span class="chip" style="color:var(--accent)">Enxoval: ${enx.total_agentes??21} fichas · N3 claude-code: ${(enx.n3_claude||{}).pendentes??0} pend.</span>`:""}
+    <button class="small" onclick="act('Sincronizar Tártaro',()=>post('/v1/admin/tartaro/sincronizar'))">🔄 Sincronizar Tártaro</button>
+    <button class="primary small" onclick="go('tartaro')">🌋 Abrir aba Tártaro →</button>
+   </div>
+  </div>
+  ${(tar.recentes&&tar.recentes.length)?`<div class="tbl" style="max-height:24vh;margin-top:8px"><table><tr><th>Agente</th><th>Modelo</th><th>Categoria</th><th>App</th><th>Motivo completo</th><th>Ocorr.</th></tr>${tar.recentes.slice(0,10).map(e=>`<tr><td class="small"><b>${esc(e.agente||"-")}</b></td><td class="small"><code>${esc(e.modelo||"-")}</code></td><td class="small"><span class="chip">${esc(e.categoria_erro)}</span></td><td class="small">${esc(e.app||"-")}</td><td class="small">${esc(e.motivo)}</td><td class="small">${e.ocorrencias}x</td></tr>`).join("")}</table></div>`:""}
+ </div>`:""}
  <div class="card"><h3>📋 Fila Unificada de Delegações do Panteão → N2 (${dels.length}) <span class="muted small">todos os 12 pares · launchd diário 08:00</span></h3><div class="tbl" style="max-height:42vh"><table><tr><th>Par N1 → N2</th><th>Prioridade</th><th>Alvo</th><th>Status</th><th>Tarefa</th><th>Ação / Resolução N2</th><th>Quando</th></tr>
  ${dels.map(x=>{const p=x.origem==="semideus"?{icone:"⚔️",nome:"Semideus ("+(x.app||"?")+")",n2_icone:"⚖️",n2_nome:"N2"}:(mapaPares[x.origem||"atlas"]||{icone:"🏛️",nome:x.origem||"atlas",n2_icone:"⚖️",n2_nome:"Têmis"});const corD={pendente:"var(--warn)",em_andamento:"var(--accent)",concluida:"var(--ok)",rejeitada:"var(--muted)"};return `<tr><td class="small">${p.icone} ${esc(p.nome)} → ${p.n2_icone} ${esc(p.n2_nome)}</td><td><span class="chip" style="color:${corSev[x.prioridade]||"var(--muted)"}">${esc(x.prioridade)}</span></td><td class="small">${esc(x.alvo)}</td><td><span class="chip" style="color:${corD[x.status]||"var(--muted)"}">${esc(x.status)}</span></td><td class="small"><b>${esc(x.titulo)}</b></td><td class="small">${esc(x.acao_pedida)}${x.resolucao?`<div style="margin-top:4px;color:var(--ok)"><b>${p.n2_icone} ${esc(p.n2_nome)}:</b> ${esc(x.resolucao)}</div>`:""}</td><td class="small">${ago(x.atualizado_em)}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Nenhuma delegação na fila ainda.</td></tr>'}</table></div></div>`;if(window._panMatMetricas&&window._panMatMetricas.length)panFiltrarMetricas()},
 async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideuses"),api("/v1/admin/semideuses/maturidade").catch(()=>null)]);const lista=d.semideuses||[];const mg=d.metricas_globais||{};
@@ -1410,6 +1636,121 @@ function semiFiltrarMetricas(){
    <td><span class="chip" style="color:${corSt[m.status]||"var(--muted)"}">${icSt[m.status]||"⚪"} ${esc(m.status)}</span></td>
    <td class="small">${m.ok?'<span style="color:var(--ok)">✓ Meta atendida</span>':esc(m.como_subir)}</td>
   </tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhuma métrica corresponde ao filtro.</td></tr>')}
+function tarAplicarFiltros(){
+ const tbl=document.getElementById("tarErrTbl");if(!tbl)return;
+ const T=window._tar||{};const todos=(window._tarDados&&window._tarDados.erros)||[];
+ const q=(T.q||"").trim().toLowerCase();
+ const filt=todos.filter(e=>{
+  if(T.cat&&e.categoria_erro!==T.cat)return false;
+  if(T.sev&&e.severidade!==T.sev)return false;
+  if(T.orig&&e.origem!==T.orig)return false;
+  if(T.mod&&e.modelo!==T.mod)return false;
+  if(T.ag&&e.agente!==T.ag)return false;
+  if(T.app&&e.app!==T.app)return false;
+  if(T.st&&e.status!==T.st)return false;
+  if(q){const txt=((e.motivo||"")+" "+(e.erro_bruto||"")+" "+(e.modelo||"")+" "+(e.agente||"")+" "+(e.app||"")+" "+(e.acao_origem||"")+" "+(e.categoria_erro||"")).toLowerCase();if(!txt.includes(q))return false}
+  return true;
+ });
+ const ocTot=filt.reduce((s,e)=>s+Number(e.ocorrencias||1),0);
+ const cont=document.getElementById("tarCont");if(cont)cont.textContent=filt.length+" de "+todos.length+" erros · "+ocTot+" ocorr.";
+ const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
+ const corSt={aberto:"var(--bad)",resolvido:"var(--ok)",escalado_n3:"var(--warn)"};
+ tbl.innerHTML='<tr><th>Quando</th><th>Sev.</th><th>Categoria</th><th>Agente / Origem</th><th>App</th><th>Modelo</th><th>Motivo completo</th><th>Ocorr.</th><th>Status</th><th>Ações</th></tr>'
+  +(filt.map(e=>`<tr>
+   <td class="small muted" style="white-space:nowrap">${ago(e.atualizado_em)}</td>
+   <td><span class="chip" style="color:${corSev[e.severidade]||"var(--muted)"}">${esc(e.severidade||"media")}</span></td>
+   <td class="small"><span class="chip">${esc(e.categoria_erro||"-")}</span></td>
+   <td class="small"><b>${esc(e.agente||"-")}</b><div class="muted">${esc(e.origem||"-")}</div></td>
+   <td class="small">${esc(e.app||"-")}</td>
+   <td class="small"><code>${esc(e.modelo||"-")}</code></td>
+   <td class="small" title="${esc(e.erro_bruto||"")}">${esc(e.motivo||e.erro_bruto||"-")}${e.acao_origem?`<div class="muted" style="font-size:11px"><code>${esc(e.acao_origem)}</code></div>`:""}</td>
+   <td class="small"><b>${e.ocorrencias??1}x</b></td>
+   <td><span class="chip" style="color:${corSt[e.status]||"var(--muted)"}">${esc(e.status||"aberto")}</span></td>
+   <td style="white-space:nowrap">
+    <button class="small" data-id="${esc(e.erro_id)}" onclick="tarVerErro(this.dataset.id)" title="Ver erro bruto e telemetria completa">🔍 Detalhe</button>
+    ${e.status!=="resolvido"?`<button class="small" data-id="${esc(e.erro_id)}" onclick="const id=this.dataset.id;act('Resolver erro',()=>post('/v1/admin/tartaro/erros/'+encodeURIComponent(id)+'/resolver'))" title="Marcar resolvido">✓</button>`:""}
+   </td>
+  </tr>`).join("")||'<tr><td colspan="10" class="muted">Nenhum erro corresponde aos filtros atuais.</td></tr>');
+}
+async function tarVerErro(erroId){
+ let d=document.getElementById("tarErrDlg");
+ if(!d){d=document.createElement("dialog");d.id="tarErrDlg";d.style.cssText="width:min(980px,96vw);max-height:90vh;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);padding:0";document.body.appendChild(d)}
+ d.innerHTML=`<div style="padding:12px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)"><b>🌋 Erro · ${esc(erroId)}</b><button onclick="this.closest('dialog').close()">Fechar</button></div><div style="padding:14px" class="muted">carregando…</div>`;
+ if(!d.open)d.showModal();
+ try{
+  const e=await api("/v1/tartaro/erros/"+encodeURIComponent(erroId));
+  const ctxHtml=e.contexto?`<div style="margin-top:10px"><div class="small muted">Contexto JSON:</div><pre style="margin:4px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;white-space:pre-wrap;word-break:break-word">${esc(JSON.stringify(e.contexto,null,2))}</pre></div>`:"";
+  d.lastElementChild.outerHTML=`<div style="padding:12px 14px;overflow:auto;max-height:78vh">
+   <div style="margin-bottom:8px">
+    <span class="chip">${esc(e.categoria_erro)}</span>
+    <span class="chip">${esc(e.severidade)}</span>
+    <span class="chip">${esc(e.status)}</span>
+    <span class="chip">${e.ocorrencias??1}x ocorrências</span>
+    <span class="chip">origem: ${esc(e.origem||"-")}</span>
+    <span class="chip">agente: ${esc(e.agente||"-")}</span>
+    <span class="chip">app: ${esc(e.app||"-")}</span>
+    <span class="chip">modelo: ${esc(e.modelo||"-")}</span>
+   </div>
+   <div class="small muted" style="margin-bottom:8px">
+    RAM livre: <code>${e.ram_livre_gb??"-"} GB</code> · Swap: <code>${e.swap_gb??"-"} GB</code> · SSD livre: <code>${e.ssd_livre_gb??"-"} GB</code> ·
+    Prompt: <code>${e.prompt_chars??"-"} chars</code> · num_ctx: <code>${e.num_ctx??"-"}</code> · Duração: <code>${e.duracao_s??"-"}s</code><br>
+    task_id: <code>${esc(e.task_id||"-")}</code> · delegacao_id: <code>${esc(e.delegacao_id||"-")}</code> · playbook: <code>${esc(e.playbook_versao||"-")}</code>
+   </div>
+   <div class="small"><b>Motivo:</b> ${esc(e.motivo||"-")}</div>
+   <div class="small" style="margin-top:4px"><b>Ação de origem:</b> <code>${esc(e.acao_origem||"-")}</code></div>
+   <div style="margin-top:10px"><div class="small muted">Erro bruto completo:</div><pre style="margin:4px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;max-height:36vh;overflow:auto">${esc(e.erro_bruto||"(vazio)")}</pre></div>
+   ${ctxHtml}
+   <div class="row" style="margin-top:12px;justify-content:flex-end">
+    ${e.status!=="resolvido"?`<button class="primary" data-id="${esc(e.erro_id)}" onclick="const id=this.dataset.id;this.closest('dialog').close();act('Resolver erro',()=>post('/v1/admin/tartaro/erros/'+encodeURIComponent(id)+'/resolver'))">✓ Marcar resolvido</button>`:""}
+    <button onclick="this.closest('dialog').close()">Fechar</button>
+   </div>
+  </div>`;
+ }catch(err){d.lastElementChild.innerHTML=`<div class="alert">${esc(err.message)}</div>`}
+}
+async function tarCarregarMetricas(forcar){
+ const T=window._tar;
+ if(forcar||!T.metDados){
+  try{T.metDados=await api("/v1/tartaro/metricas?incluir_metricas=true"+(forcar?"&forcar=true":""))}
+  catch(e){const tbl=document.getElementById("tarMetTbl");if(tbl)tbl.innerHTML=`<tr><td class="alert">${esc(e.message)}</td></tr>`;return}
+ }
+ tarFiltrarMetricas();
+}
+function tarFiltrarMetricas(){
+ const tbl=document.getElementById("tarMetTbl");if(!tbl)return;
+ const T=window._tar||{};const dados=T.metDados;
+ if(!dados||!dados.metricas){tbl.innerHTML='<tr><td class="muted">Carregando as 700 métricas…</td></tr>';return}
+ const domSel=document.getElementById("tarMetDom");if(domSel&&domSel.value!==T.metDom)domSel.value=T.metDom||"ALL";
+ const dom=T.metDom||"ALL",st=T.metSt||"ALL",q=(T.metQ||"").trim().toLowerCase();
+ const todos=dados.metricas||[];
+ const filt=todos.filter(m=>{
+  if(dom!=="ALL"&&m.dominio!==dom)return false;
+  if(st!=="ALL"&&m.status!==st)return false;
+  if(q){const txt=(m.codigo+" "+m.dimensao+" "+m.dominio+" "+m.nome+" "+m.o_que_e+" "+m.como_subir+" "+m.valor+" "+m.meta).toLowerCase();if(!txt.includes(q))return false}
+  return true;
+ });
+ const cont=document.getElementById("tarMetCont");if(cont)cont.textContent=filt.length+" de "+todos.length+" métricas";
+ const icSt={ok:"🟢",warn:"🟡",bad:"🔴"};const corSt={ok:"var(--ok)",warn:"var(--warn)",bad:"var(--bad)"};
+ tbl.innerHTML='<tr><th>Cód.</th><th>Dom./Dim.</th><th>Métrica &amp; Explicação</th><th>Valor</th><th>Meta</th><th>Status</th><th>Como subir</th></tr>'
+  +(filt.map(m=>`<tr>
+   <td class="small"><code>${esc(m.codigo)}</code></td>
+   <td class="small"><span class="chip">${esc(m.dominio)} · ${esc(m.dimensao)}</span></td>
+   <td class="small"><b>${esc(m.nome)}</b><div class="muted" style="margin-top:2px">${esc(m.o_que_e)} <i>(${esc(m.por_que_importa)})</i></div></td>
+   <td class="small"><code>${esc(m.valor)}</code></td>
+   <td class="small"><code>${esc(m.meta)}</code></td>
+   <td><span class="chip" style="color:${corSt[m.status]||"var(--muted)"}">${icSt[m.status]||"⚪"} ${esc(m.status)}</span></td>
+   <td class="small">${m.ok?'<span style="color:var(--ok)">✓ Meta atendida</span>':esc(m.como_subir)}</td>
+  </tr>`).join("")||'<tr><td colspan="7" class="muted">Nenhuma métrica corresponde ao filtro.</td></tr>');
+}
+async function tarVerContextoAgente(){
+ const ag=(document.getElementById("tarCtxAg")&&document.getElementById("tarCtxAg").value)||window._tar.ctxAg||"atlas";
+ window._tar.ctxAg=ag;
+ const pre=document.getElementById("tarCtxPre");if(pre)pre.textContent="Carregando contexto de "+ag+"…";
+ try{
+  const r=await api("/v1/tartaro/contexto-llms/"+encodeURIComponent(ag));
+  window._tar.ctxTxt=r.bloco_contexto||"(vazio)";
+  if(pre)pre.textContent=window._tar.ctxTxt;
+ }catch(e){if(pre)pre.textContent="Erro: "+e.message}
+}
 function doraBloco(d7,d30){
  const x=d7||{};const y=d30||null;
  const fmtT=s=>{s=Number(s||0);if(!s)return "-";return s<60?Math.round(s)+"s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(1)+" h"};

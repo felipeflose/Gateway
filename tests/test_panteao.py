@@ -198,3 +198,55 @@ def test_todos_os_7_guardioes_tem_slos_e_prometheus():
     assert "socrates_nota_slos_pct " in prom
     assert "arquitetura_score_pct " in prom
     assert "bancos_saude_pct " in prom
+
+
+def test_prometeu_escolhe_visao_respeita_quarentena_ctx_e_manifesto(monkeypatch):
+    from gateway import macmem
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', '{}', 'active', 0, 0)")
+    for m in ("qwen2.5-coder:1.5b", "qwen2.5vl:7b", "qwen2.5vl:3b", "phi4:14b", "gemma2:9b", "qwen2.5:3b"):
+        db.garantir_modelo(m)
+
+    monkeypatch.setattr(macmem, "estado", lambda **k: {"nivel": 1, "livre_gb": 7.5, "total_gb": 16.0, "swap_gb": 0.5})
+    permitidos_inv = ["phi4:14b", "gemma2:9b", "qwen2.5:3b", "qwen2.5vl:7b", "qwen2.5vl:3b"]
+
+    # 1. Visão com imagens nunca devolve modelo de código; limita 7B a num_ctx 4096
+    e1 = prometeu.escolher_arma_para_tarefa(
+        tem_imagens=True,
+        instalados=["qwen2.5-coder:1.5b", "qwen2.5vl:7b", "qwen2.5vl:3b"],
+        modelos_permitidos=permitidos_inv,
+    )
+    assert e1["funcao"] == "visao"
+    assert e1["model"] == "qwen2.5vl:7b"
+    assert e1["num_ctx"] == 4096
+
+    # 2. Se qwen2.5vl:7b entra em quarentena por timeouts, desvia para qwen2.5vl:3b (num_ctx 8192)
+    now = time.time()
+    for i in range(3):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'investigador', 'ver frames', 'qwen2.5vl:7b', 'generate', 4, 'failed', ?, 900.0, 'timed out')",
+            (f"tv7_{i}", now - 120 - i * 60),
+        )
+    e2 = prometeu.escolher_arma_para_tarefa(
+        funcao="visao",
+        tem_imagens=True,
+        instalados=["qwen2.5-coder:1.5b", "qwen2.5vl:7b", "qwen2.5vl:3b"],
+        modelos_permitidos=permitidos_inv,
+    )
+    assert e2["model"] == "qwen2.5vl:3b"
+    assert e2["num_ctx"] == 8192
+
+    # 3. Para análise com phi4:14b em quarentena, escolhe modelo permitido saudável (nunca fora do manifesto)
+    for i in range(3):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'investigador', 'sintese', 'phi4:14b', 'generate', 4, 'failed', ?, 900.0, 'timed out')",
+            (f"tp14_{i}", now - 120 - i * 60),
+        )
+    e3 = prometeu.escolher_arma_para_tarefa(
+        funcao="analise",
+        instalados=["qwen2.5-coder:1.5b", "phi4:14b", "gemma2:9b", "qwen2.5:3b"],
+        modelos_permitidos=permitidos_inv,
+    )
+    assert e3["model"] in ("gemma2:9b", "qwen2.5:3b")
+    assert e3["model"] in permitidos_inv

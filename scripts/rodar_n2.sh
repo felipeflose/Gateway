@@ -61,16 +61,18 @@ fi
 log "Iniciando rodada autônoma do Conselho N2 (${PENDENTES} delegação(ões) pendente(s))..."
 gravar_estado "rodando" "Atendendo ${PENDENTES} delegação(ões) pendente(s) via agy headless"
 
-PROMPT="Você é o Conselho N2 do Panteão do Gateway (Hades, Têmis, Atena, Hefesto, Zeus, Apolo, Métis, Ártemis, Clio, Dike e Euclides).
+PROMPT="Você é o Conselho N2 do Panteão do Gateway (Hades, Têmis, Atena, Hefesto, Zeus, Apolo, Métis, Ártemis, Clio, Dike, Euclides, Perséfone e Platão), rodando via agy.
+REGRA DA CADEIA: N1 -> N2 (agy) -> N3 (claude-code). SOMENTE você (N2 agy) pode escalar casos insolúveis para o N3 (claude-code).
 Execute a rotina autônoma N2 agora:
-1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente.
+1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente e também GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/contexto-llms para entender todos os erros recentes e o que as LLMs estão errando.
 2. Se não houver nenhuma delegação pendente, registre um resumo curto e encerre.
 3. Para cada delegação pendente (ordem: critica -> alta -> media -> baixa, até 5 por rodada):
    a) Leia ADMIN_TOKEN de ${GATEWAY_DIR}/.env (nunca imprima o token) e marque em_andamento via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id}.
    b) Confira git status --porcelain no repositório alvo; nunca edite arquivos com mudanças não commitadas de outra sessão.
-   c) Investigue a causa raiz real no código, aplique a menor mudança cirúrgica possível, escreva/rode testes verificáveis (pytest) e rode o gate de segurança (sdlc_seguranca.scan_seguranca_completo).
+   c) Investigue a causa raiz real no código (cruzando com o 🌋 Tártaro), aplique a menor mudança cirúrgica possível, escreva/rode testes verificáveis (pytest) e rode o gate de segurança (sdlc_seguranca.scan_seguranca_completo).
    d) Se alterar código do Gateway, reinicie com.flose.gateway apenas com /health HTTP 200; se alterar Falador, nunca mate vídeo nem prova da Copa (use scripts/deploy_no_intervalo.sh).
-   e) Se resolver com testes verdes, marque concluida via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id} informando a resolução (arquivos alterados + testes). Se depender de decisão do Felipe ou arquivo estiver sujo de outra sessão, deixe pendente/rejeitada explicando claramente o motivo na resolução.
+   e) Se resolver com testes verdes, marque concluida via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id} informando a resolução (arquivos alterados + testes).
+   f) SOMENTE se você (agy) esgotar suas tentativas técnicas em N2 e ainda houver bloqueio arquitetural grave, escale exclusivamente para o N3 (claude-code) via POST ${GATEWAY_URL}/v1/admin/n3/escalonar com JSON {\"delegacao_id\": \"...\", \"solicitante_nivel\": \"N2\", \"solicitante_executor\": \"agy\", \"motivo_escalonamento\": \"...\", \"tentativas_n2\": \"...\"}. Se depender de decisão do Felipe ou arquivo estiver sujo de outra sessão, deixe pendente/rejeitada explicando claramente.
 4. Ao final, escreva um resumo curto em Português do Brasil das delegações tratadas."
 
 cd "${GATEWAY_DIR}"

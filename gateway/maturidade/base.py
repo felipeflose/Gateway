@@ -179,7 +179,10 @@ class PgAppReader:
             return self._tables
         try:
             with self._conn.cursor() as cur:
-                cur.execute("SELECT tablename FROM pg_tables WHERE schemaname='public'")
+                cur.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname='public' "
+                    "UNION SELECT viewname FROM pg_views WHERE schemaname='public'"
+                )
                 self._tables = {str(r[0]) for r in cur.fetchall()}
         except Exception:
             self._tables = set()

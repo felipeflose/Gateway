@@ -123,14 +123,19 @@ Quando o modelo erra, a spec estava errada ou faltava algo. Antes de pôr `pront
     principal, então teste de outra branch não chega. Grave o teste como objeto do git
     (`git hash-object -w teste.py` e `git update-ref refs/sdlc/<KAN>-teste <blob>`) e comece o Aceite com
     `git cat-file -p refs/sdlc/<KAN>-teste > tests/x.py && pytest ... && test "$(git hash-object tests/x.py)" = <blob>`.
-    O modelo só escreve o código e o teste não pode ser afrouxado. (Falador KAN-2003, 15/12/2026: card pedia para
-    copiar um teste de 100 linhas; o 7b e o 14b não devolveram o arquivo nas 4 voltas: "file not found".)
+    O modelo só escreve o código e o teste não pode ser afrouxado. (A técnica vale; a prova antiga, o KAN-2003, não:
+    naquelas 4 voltas os modelos nunca receberam o card, ver item 35.)
 34. **O Aceite cabe numa linha só.** `sdlc_quebrar.tarefas` e `sdlc._campo` leem o campo até o fim da linha: um
     `python3 -c "` com o código nas linhas de baixo vira só `python3 -c "`, e o shell responde `unexpected EOF while
     looking for matching`. Nenhum modelo passa, porque o comando nem roda. Verificação de várias linhas vai num
     arquivo de teste, e o Aceite chama `pytest -q tests/test_x.py` (o teste chega como no item 33). Antes de mandar,
     rode o Aceite copiado do card: ele tem de falhar por causa do código, não do shell. (Investigador
     `fix-filtro-veredito-testes.md`, 13/12: 6 cards, KAN-1899, 1903, 1915, 1923, 1928 e 1938; 34 falhas, 216 min.)
+35. **Antes de culpar a spec, confira se o modelo rodou.** Quando a fila não atende, `pedir()` devolve `(a fila falhou: …)`,
+    nada é escrito e o Aceite roda assim mesmo: "file or directory not found" no teste novo, com ~670 s em toda volta.
+    Veja em `ai_tasks` (categoria `sdlc`, no horário da volta): `started_at` vazio = ninguém leu o card. Aí não mude a
+    spec nem mande de novo; espere a fila andar. Se a spec mudar e o card passar, essas falhas viram `falhas_claude`
+    sem a spec ter culpa. (14 a 16/12: 27 cards, KAN-79 a 2004; 106 de 107 voltas sem nenhum pedido iniciado, ~1.200 min.)
 
 ## Como falar com cada modelo (pesquisa de 10/12/2026)
 - **qwen2.5-coder 3b/7b:** são bons para copiar blocos prontos. Erram ao inventar o trecho antigo de um EDITAR. A

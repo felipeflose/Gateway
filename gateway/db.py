@@ -377,6 +377,104 @@ CREATE TABLE IF NOT EXISTS agente_maturidade_hist (
     calculado_em REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agente_mat_hist_ag ON agente_maturidade_hist(agente, calculado_em DESC);
+
+-- 🌋 Tártaro: repositório completo de erros, modelos banidos, maturidade (700 métricas) e escalonamentos N3 (exclusivo N2 agy -> claude-code)
+CREATE TABLE IF NOT EXISTS tartaro_erros (
+    erro_id TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    origem TEXT NOT NULL,              -- ai_queue | panteao | atlas | cerbero | odisseu | semideus | audit | webhook | wa_outbox | sdlc | enxoval | manual
+    agente TEXT,                       -- guardião, semideus, olimpo ou executor
+    app TEXT,
+    modelo TEXT,
+    task_id TEXT,
+    delegacao_id TEXT,
+    categoria_erro TEXT NOT NULL,      -- timeout | ram_oom | ssd_disco | modelo_incompativel_400 | download_modelo | json_invalido | loop_repeticao | contexto_estouro | gateway_reinicio | rede_http | auth_permissao | codigo_teste | git_worktree | escalonamento_bloqueado | desconhecido
+    severidade TEXT NOT NULL,          -- critica | alta | media | baixa
+    motivo TEXT NOT NULL,
+    erro_bruto TEXT,
+    acao_origem TEXT,
+    prompt_chars INTEGER,
+    num_ctx INTEGER,
+    duracao_s REAL,
+    ram_livre_gb REAL,
+    swap_gb REAL,
+    ssd_livre_gb REAL,
+    playbook_versao TEXT,
+    contexto_json TEXT,
+    ocorrencias INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'aberto',      -- aberto | mitigado_n1 | delegado_n2 | escalado_n3 | resolvido
+    nivel_atual TEXT NOT NULL DEFAULT 'N1',     -- N1 | N2 | N3
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL,
+    resolvido_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_tartaro_erros_atualizado ON tartaro_erros(atualizado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_tartaro_erros_modelo ON tartaro_erros(modelo);
+CREATE INDEX IF NOT EXISTS idx_tartaro_erros_agente ON tartaro_erros(agente);
+CREATE INDEX IF NOT EXISTS idx_tartaro_erros_cat ON tartaro_erros(categoria_erro);
+CREATE INDEX IF NOT EXISTS idx_tartaro_erros_fp ON tartaro_erros(fingerprint);
+
+CREATE TABLE IF NOT EXISTS tartaro_modelos (
+    model TEXT PRIMARY KEY,
+    status TEXT NOT NULL,              -- banido | observacao | reabilitado
+    motivo TEXT NOT NULL,
+    categoria_principal TEXT,
+    agente_afetado TEXT,
+    falhas_24h INTEGER NOT NULL DEFAULT 0,
+    timeouts_24h INTEGER NOT NULL DEFAULT 0,
+    taxa_ok_7d REAL NOT NULL DEFAULT 100.0,
+    erros_comuns_json TEXT,
+    banido_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL,
+    reabilitado_em REAL
+);
+
+CREATE TABLE IF NOT EXISTS tartaro_maturidade (
+    escopo TEXT PRIMARY KEY,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    total_metricas INTEGER NOT NULL DEFAULT 700,
+    dominios_json TEXT NOT NULL,
+    dimensoes_json TEXT NOT NULL,
+    metricas_json TEXT NOT NULL,
+    alavancas_json TEXT NOT NULL,
+    calculado_em REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tartaro_maturidade_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escopo TEXT NOT NULL,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    calculado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tartaro_mat_hist ON tartaro_maturidade_hist(escopo, calculado_em DESC);
+
+CREATE TABLE IF NOT EXISTS n3_escalonamentos (
+    escalonamento_id TEXT PRIMARY KEY,
+    delegacao_id TEXT NOT NULL,
+    erro_id TEXT,
+    solicitante_nivel TEXT NOT NULL,            -- sempre N2
+    solicitante_executor TEXT NOT NULL,         -- sempre agy
+    destino_executor TEXT NOT NULL DEFAULT 'claude-code',
+    agente_origem TEXT NOT NULL,
+    n2_parceiro TEXT NOT NULL,
+    app TEXT,
+    titulo TEXT NOT NULL,
+    motivo_escalonamento TEXT NOT NULL,
+    tentativas_n2 TEXT NOT NULL,
+    dossie_erro TEXT,
+    status TEXT NOT NULL DEFAULT 'pendente',    -- pendente | em_andamento | concluido | rejeitado
+    resolucao_n3 TEXT,
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL,
+    concluido_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_n3_esc_status ON n3_escalonamentos(status, atualizado_em DESC);
 """
 
 
@@ -394,7 +492,10 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "semideuses_chat": ["id"], "semideuses_milagres": ["milagre_id"], "olimpo_conversas": ["id"],
        "prometeu_provas": ["model", "funcao"], "socrates_interrogatorios": ["interrogatorio_id"],
        "semideus_maturidade": ["app"], "semideus_maturidade_hist": ["id"],
-       "agente_maturidade": ["agente"], "agente_maturidade_hist": ["id"]}
+       "agente_maturidade": ["agente"], "agente_maturidade_hist": ["id"],
+       "tartaro_erros": ["erro_id"], "tartaro_modelos": ["model"],
+       "tartaro_maturidade": ["escopo"], "tartaro_maturidade_hist": ["id"],
+       "n3_escalonamentos": ["escalonamento_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -436,6 +537,15 @@ FKS = [
     ("semideus_maturidade", "app", "apps", "name", None),
     ("semideus_maturidade_hist", "app", "apps", "name", None),
     ("agente_maturidade_hist", "agente", "agente_maturidade", "agente", "CASCADE"),
+    ("tartaro_erros", "app", "apps", "name", None),
+    ("tartaro_erros", "modelo", "modelos", "nome", None),
+    ("tartaro_erros", "task_id", "ai_tasks", "task_id", "SET NULL"),
+    ("tartaro_erros", "delegacao_id", "atlas_delegacoes", "delegacao_id", "SET NULL"),
+    ("tartaro_modelos", "model", "modelos", "nome", None),
+    ("tartaro_maturidade_hist", "escopo", "tartaro_maturidade", "escopo", "CASCADE"),
+    ("n3_escalonamentos", "delegacao_id", "atlas_delegacoes", "delegacao_id", None),
+    ("n3_escalonamentos", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
+    ("n3_escalonamentos", "app", "apps", "name", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -451,6 +561,10 @@ _PAI_NOVO = {
     "atlas_ocorrencias": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
                          "AND NOT EXISTS (SELECT 1 FROM atlas_ocorrencias p WHERE p.erro_id = c.{col})",
     "agente_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM agente_maturidade p WHERE p.agente = c.{col})",
+    "atlas_delegacoes": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM atlas_delegacoes p WHERE p.delegacao_id = c.{col})",
+    "tartaro_erros": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
+                     "AND NOT EXISTS (SELECT 1 FROM tartaro_erros p WHERE p.erro_id = c.{col})",
+    "tartaro_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM tartaro_maturidade p WHERE p.escopo = c.{col})",
 }
 
 

@@ -48,7 +48,7 @@ Enquanto os Guardiões governam o Olimpo da infraestrutura, os **Semideuses** vi
 
 ## 4. O Arsenal do Olimpo — As LLMs como Armas
 
-Nenhum Guardião ou Semideus luta de mãos vazias: **cada modelo de LLM é uma Arma**, e seu **número de parâmetros (B)** define seu peso, alcance e custo de fôlego (RAM nos 16 GB). Quem decide qual arma é titular e qual vai para quarentena é o **🔥 Prometeu**:
+Nenhum Guardião ou Semideus luta de mãos vazias: **cada modelo de LLM é uma Arma**, e seu **número de parâmetros (B)** define seu peso, alcance e custo de fôlego (RAM nos 16 GB). Quem decide qual arma é titular e qual é banida para o **🌋 Tártaro** é o **🔥 Prometeu**:
 
 - **🗡️ Adaga Relâmpago (≤ 0.5B · ~0.4 GB):** golpe instantâneo (<1s) para triagem em massa (`qwen2.5:0.5b`, `smollm2:135m`).
 - **🏹 Arco Curto de Bronze (1B–3B · ~1.8 GB):** ágil e econômico, nunca causa swap (`qwen2.5-coder:3b`, `qwen2.5:3b`).

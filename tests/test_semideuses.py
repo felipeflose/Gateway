@@ -443,3 +443,77 @@ def test_semideus_chat_multimensagem_dedup_e_trabalho_autonomo(tmp_path):
     from gateway import panteao
     pan = panteao.estado_completo_panteao()
     assert "feed_autonomo" in pan
+
+
+def test_delegar_ajustes_esteira_simula_cria_e_deduplica(monkeypatch, tmp_path):
+    from gateway import maturidade_semideuses
+    repo = tmp_path / "inv_est"
+    (repo / "app").mkdir(parents=True)
+    (repo / "app" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+    (repo / "app" / "analyzer.py").write_text("num_ctx = 8192\n", encoding="utf-8")
+    manifest = {
+        "name": "investigador",
+        "description": "Inv",
+        "owner": "felipe",
+        "jira_epic": "KAN-24",
+        "sdlc": {"pasta": str(repo), "testes": "pytest -q"},
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', ?, 'active', 0, 0)",
+        (json.dumps(manifest),),
+    )
+
+    mat_fake = {
+        "app": "investigador",
+        "metricas": [
+            {
+                "codigo": "INV-028", "dimensao": "I03", "status": "bad",
+                "nome": "Contexto seguro nas chamadas (`app/analyzer.py`)",
+                "valor": "alto", "meta": "ok",
+                "o_que_e": "Limita num_ctx", "como_subir": "Ajustar `app/analyzer.py` para <= 8192.",
+            },
+            {
+                "codigo": "INV-048", "dimensao": "I05", "status": "warn",
+                "nome": "Tempo médio de execução", "valor": "150s", "meta": "<= 120s",
+                "o_que_e": "Tempo na sandbox", "como_subir": "Reduzir timeout em `app/main.py`.",
+            },
+            {
+                "codigo": "INV-001", "dimensao": "I01", "status": "ok",
+                "nome": "Volume ok", "valor": "100", "meta": ">= 50",
+                "o_que_e": "Jobs", "como_subir": "-",
+            },
+        ],
+    }
+    monkeypatch.setattr(maturidade_semideuses, "obter_maturidade_completa", lambda app, forcar=False: mat_fake)
+
+    chamadas_jira = []
+
+    class JiraFake:
+        def criar(self, epico, tit, desc, labels):
+            chamadas_jira.append((epico, tit, labels))
+            return f"KAN-{100 + len(chamadas_jira)}"
+
+    # 1. Simulação não chama Jira e gera prévias com nota >= 80
+    sim = semideuses.delegar_ajustes_esteira("investigador", simular=True, jira=JiraFake())
+    assert sim["ok"] is True and len(sim["previas"]) == 2
+    assert all(p["nota_odisseu"] >= 80 for p in sim["previas"])
+    assert chamadas_jira == []
+
+    # 2. Envio real cria 2 cards no Jira
+    res = semideuses.delegar_ajustes_esteira("investigador", simular=False, jira=JiraFake())
+    assert len(res["criados"]) == 2
+    assert [c["card_key"] for c in res["criados"]] == ["KAN-101", "KAN-102"]
+    assert all(lbl == ["investigador", "sdlc", "pronto-para-ia"] for _, _, lbl in chamadas_jira)
+
+    # 3. Segunda chamada deduplica os 2 cards já abertos
+    res2 = semideuses.delegar_ajustes_esteira("investigador", simular=False, jira=JiraFake())
+    assert res2["criados"] == [] and len(res2["existentes"]) == 2
+    assert len(chamadas_jira) == 2
+
+    # 4. Ajuste livre cria card auditado
+    livre = semideuses.delegar_ajustes_esteira(
+        "investigador",
+        ajuste_livre={"titulo": "Melhorar sandbox", "pedido": "Adicionar rota de saúde em app/main.py", "arquivos": "app/main.py"},
+        jira=JiraFake(),
+    )
+    assert len(livre["criados"]) == 1 and livre["criados"][0]["nota_odisseu"] >= 80
