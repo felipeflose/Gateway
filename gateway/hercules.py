@@ -92,7 +92,8 @@ def _git(*args: str, cwd: Path | str | None = None, timeout: int = 120) -> subpr
 def familias(desde: float | None = None) -> list[dict]:
     """Famílias de erro abertas no Tártaro, das que mais pesam para as que menos (últimas 24 h)."""
     desde = desde or time.time() - DIA
-    rows = db.query("SELECT categoria_erro c, origem o, COALESCE(agente,'') a, severidade s, SUM(ocorrencias) n, COUNT(*) q "
+    rows = db.query("SELECT categoria_erro c, origem o, COALESCE(agente,'') a, severidade s, SUM(ocorrencias) n, COUNT(*) q, "
+                    "MAX(atualizado_em) u "
                     "FROM tartaro_erros WHERE status='aberto' AND atualizado_em>? GROUP BY categoria_erro, origem, agente, severidade",
                     (desde,))
     fam: dict[tuple, dict] = {}
@@ -100,15 +101,18 @@ def familias(desde: float | None = None) -> list[dict]:
         if r["o"] in NAO_PERSEGUE:
             continue
         k = (r["c"], r["o"], r["a"])
-        f = fam.setdefault(k, {"categoria": r["c"], "origem": r["o"], "agente": r["a"], "pontos": 0.0, "ocorrencias": 0, "erros": 0})
+        f = fam.setdefault(k, {"categoria": r["c"], "origem": r["o"], "agente": r["a"], "pontos": 0.0, "ocorrencias": 0, "erros": 0, "ultima": 0.0})
         f["pontos"] += PESO.get(r["s"], 1.0) * float(r["n"] or 0)
         f["ocorrencias"] += int(r["n"] or 0)
         f["erros"] += int(r["q"] or 0)
-    return sorted(fam.values(), key=lambda f: -f["pontos"])
+        f["ultima"] = max(f["ultima"], float(r["u"] or 0))
+    # quem dá a ordem é o Olimpo (Felipe, 18/12/2026)
+    from . import olimpo
+    return olimpo.pauta_hercules(list(fam.values()))
 
 
 def escolher(fams: list[dict] | None = None, agora: float | None = None) -> dict | None:
-    """A família que mais pesa, menos as tentadas: 1 dia de espera depois de uma tentativa, 3 dias se não deu em nada."""
+    """A primeira da pauta do Olimpo, menos as tentadas: 1 dia de espera depois de uma tentativa, 3 dias se não deu em nada."""
     agora = agora or time.time()
     fams = familias() if fams is None else fams
     tentou = db.query("SELECT categoria, origem, agente, status, criado_em FROM hercules_trabalhos WHERE criado_em>?",

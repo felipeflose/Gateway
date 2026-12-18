@@ -75,7 +75,7 @@
     const and = d.andamento, ts = d.trabalhos || [], prox = d.proximo, fams = d.familias || [];
     const conta = (...s) => ts.filter((t) => s.includes(t.status)).length;
     const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
-    const maxPts = Math.max(1, ...fams.map((f) => f.pontos));
+    const maxPts = Math.max(1, ...fams.map((f) => f.ordem ?? f.pontos));
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
     const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "Kimi (NVIDIA)") : ""}</span>`
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
@@ -96,13 +96,13 @@
         .map(([i, r, n, c]) => `<div class="card kpi"><div class="v" style="color:${c}">${i} ${n}</div><div class="muted small">${r}</div></div>`).join("")}
     </div>
     <div style="display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr);gap:12px;align-items:start">
-      <div class="card"><h3>👹 Monstros do Tártaro <span class="muted small">últimas 24 h</span></h3>
-        <div class="small muted" style="margin-bottom:6px">Cada família de erro (tipo + quem errou) é um monstro. Pontos = ocorrências, os graves valem mais.</div>
+      <div class="card"><h3>👑 Pauta do Olimpo <span class="muted small">últimas 24 h</span></h3>
+        <div class="small muted" style="margin-bottom:6px">Cada família de erro (tipo + quem errou) é um monstro. Quem dá a ordem é o <b>Olimpo</b>: peso do erro × lei do projeto (fila, esteira e roteiro primeiro, valem o dobro) × cobranças do Sócrates × erro ainda acontecendo.</div>
         <table><tr><th>Monstro</th><th>Pontos</th><th></th></tr>
         ${fams.map((f) => {
           const eh = prox && f.categoria === prox.categoria && f.origem === prox.origem && f.agente === prox.agente;
-          return `<tr><td><b>${esc(monstro(f.categoria))}</b><div class="muted small">${esc(f.categoria)} · ${esc(nome(f.agente, f.origem))} · ${mil(f.ocorrencias)}×</div></td>
-            <td style="min-width:120px"><div style="height:8px;border-radius:4px;background:var(--chip)"><div style="height:8px;border-radius:4px;width:${Math.max(3, (100 * f.pontos) / maxPts)}%;background:var(--bad)"></div></div><div class="small muted">${mil(f.pontos)}</div></td>
+          return `<tr><td><b>${esc(monstro(f.categoria))}</b><div class="muted small">${esc(f.categoria)} · ${esc(nome(f.agente, f.origem))} · ${mil(f.ocorrencias)}×</div><div class="small" style="color:#a16207">👑 ${esc(f.motivo || "")}</div></td>
+            <td style="min-width:120px"><div style="height:8px;border-radius:4px;background:var(--chip)"><div style="height:8px;border-radius:4px;width:${Math.max(3, (100 * (f.ordem ?? f.pontos)) / maxPts)}%;background:var(--bad)"></div></div><div class="small muted">${mil(f.ordem ?? f.pontos)}</div></td>
             <td>${eh ? '<span class="chip" style="color:var(--ok);font-weight:700">próximo</span>' : ""}</td></tr>`;
         }).join("") || '<tr><td colspan="3" class="muted">O Tártaro está vazio. 🏆</td></tr>'}</table></div>
       <div><h3 style="margin:4px 0 8px;font-size:15px">⚔️ Trabalhos</h3>

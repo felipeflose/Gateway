@@ -235,3 +235,22 @@ def test_opencode_travado_sem_rm_commit_nem_rede():
     c = hercules.CONFIG_OPENCODE["permission"]
     assert c["bash"]["*"] == "deny" and c["webfetch"] == "deny" and c["websearch"] == "deny"
     assert not any(k.startswith(("rm", "git commit", "git push", "curl")) for k, v in c["bash"].items() if v == "allow")
+
+
+def test_quem_da_a_ordem_e_o_olimpo():
+    """Felipe, 18/12/2026: o Olimpo ordena. Lei (fila/esteira/roteiro primeiro), cobrança do Sócrates e erro vivo."""
+    from gateway import olimpo
+    agora = time.time()
+    fams = [
+        {"categoria": "rede_http", "origem": "panteao", "agente": "socrates", "pontos": 100, "ultima": agora - 60},
+        {"categoria": "timeout", "origem": "ai_queue", "agente": "investigador", "pontos": 60, "ultima": agora - 60},
+        {"categoria": "ssd_disco", "origem": "core", "agente": "hestia", "pontos": 120, "ultima": agora - 3 * 86400},
+    ]
+    p = olimpo.pauta_hercules(fams, agora)
+    assert [f["agente"] for f in p] == ["investigador", "socrates", "hestia"]
+    assert "a fila primeiro" in p[0]["motivo"] and "parado" in p[2]["motivo"]
+    for _ in range(100):
+        db.execute("INSERT INTO socrates_interrogatorios(interrogatorio_id, kpi_id, kpi_nome, alvo_agente, veredito, pergunta_socrates, "
+                   "status, criado_em) VALUES(?,?,?,?,?,?,?,?)", (f"i{_}", "k", "k", "socrates", "RUIM", "por quê?", "aberto", agora - 10))
+    p = olimpo.pauta_hercules(fams, agora)
+    assert p[0]["agente"] == "socrates" and "Sócrates cobrou 100×" in p[0]["motivo"]

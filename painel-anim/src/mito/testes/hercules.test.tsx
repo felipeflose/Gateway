@@ -11,7 +11,7 @@ import { Raiz } from "../Widget";
 
 const agora = 1_800_000_000;
 const fams = [
-  { categoria: "rede_http", origem: "panteao", agente: "socrates", pontos: 1471, ocorrencias: 1471, erros: 4 },
+  { categoria: "rede_http", origem: "panteao", agente: "socrates", pontos: 1471, ocorrencias: 1471, erros: 4, ordem: 3300, motivo: "Sócrates cobrou 34× em 24 h · ainda acontecendo (6 h)" },
   { categoria: "ssd_disco", origem: "core", agente: "hestia", pontos: 1372, ocorrencias: 686, erros: 3 },
   { categoria: "download_modelo", origem: "cerbero", agente: "cerbero", pontos: 448, ocorrencias: 224, erros: 2 },
   { categoria: "modelo_incompativel_400", origem: "ai_queue", agente: "investigador", pontos: 216, ocorrencias: 72, erros: 2 },
@@ -54,7 +54,7 @@ assert.ok(cenas.vivo_claude.includes("com a ajuda do Claude"));
 assert.ok(cenas.vivo_kimi.includes("com o Kimi da NVIDIA") && !cenas.vivo_kimi.includes("IOLAU"));
 cenas.vazio = pinta(lutaDe({ tartaro: { abertos: 0 }, familias: [], trabalhos: [] }, agora), 400, 0);
 // o texto real aparece
-assert.ok(cenas.pronto.includes("Próximo trabalho: Caronte"));
+assert.ok(cenas.pronto.includes("O Olimpo manda: próximo trabalho é Caronte") && cenas.pronto.includes("Sócrates cobrou 34×"));
 assert.ok(cenas.vivo_trabalhando_31.includes("POW"), "o golpe da clava acerta");
 assert.ok(cenas.vivo_trabalhando_31.includes("Há 5 min"));
 assert.ok(cenas.vencido_90.includes("VENCIDO") && cenas.vencido_90.includes("Espera o Gateway voltar"));

@@ -3,7 +3,7 @@ import { MORADORES } from "../tartaro/dados";
 
 export type Etapa = "testando_antes" | "trabalhando" | "testando" | "aplicando" | "reiniciando";
 export type Fim = "aplicado" | "vencido" | "parcial" | "sem_efeito" | "revertido" | "reprovado" | "sem_mudanca" | "esperando" | "erro";
-export type Monstro = { tipo: string; nome: string; erro: string; quem: string; pontos: number; estado: "vivo" | "lutando" | "vencido" | "ferido" };
+export type Monstro = { tipo: string; nome: string; erro: string; quem: string; pontos: number; estado: "vivo" | "lutando" | "vencido" | "ferido"; motivo: string };
 export type Luta = {
   modo: "ao_vivo" | "replay" | "pronto" | "vazio";
   chave: string;
@@ -31,7 +31,7 @@ const FINS: Fim[] = ["aplicado", "vencido", "parcial", "sem_efeito", "revertido"
 
 const monstro = (f: O, estado: Monstro["estado"]): Monstro => {
   const tipo = String(f.categoria ?? "desconhecido"), ficha = MORADORES[tipo] ?? MORADORES.desconhecido;
-  return { tipo, nome: ficha.nome, erro: ficha.erro, quem: quemDe(String(f.agente ?? ""), String(f.origem ?? "")), pontos: num(f.pontos), estado };
+  return { tipo, nome: ficha.nome, erro: ficha.erro, quem: quemDe(String(f.agente ?? ""), String(f.origem ?? "")), pontos: num(f.ordem ?? f.pontos), estado, motivo: txt(f.motivo, 90) };
 };
 const chaveF = (f: O) => `${f.categoria}|${f.origem}|${f.agente}`;
 

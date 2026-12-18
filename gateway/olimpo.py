@@ -654,3 +654,47 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str, *, jira=None) -> dict
         "card_key": ck,
         "status": "cobrado_n2",
     }
+
+
+# ---------------------------------------------------------------- 💪 pauta do Hércules
+# Felipe, 18/12/2026: "quem escolhe a ordem das tarefas do Hércules é o Olimpo". Regra em código (a LLM só explica,
+# como na Fila negociadora): peso do erro × lei do projeto × cobrança do Sócrates × erro ainda vivo.
+LEI_FILA = {"ai_queue", "cerbero", "prometeu", "ai", "nemesis"}
+LEI_ESTEIRA = {"atlas", "sdlc"}
+LEI_ROTEIRO = {"orfeu", "agente_roteirista", "falador"}
+VIVO_S = 6 * 3600
+
+
+def _lei(f: dict[str, Any]) -> tuple[float, str]:
+    quem = {str(f.get("origem") or ""), str(f.get("agente") or "")}
+    if quem & LEI_FILA:
+        return 2.0, "lei: a fila primeiro"
+    if quem & LEI_ESTEIRA:
+        return 2.0, "lei: a esteira primeiro"
+    if quem & LEI_ROTEIRO:
+        return 2.0, "lei: o roteiro primeiro"
+    return 1.0, ""
+
+
+def pauta_hercules(familias: list[dict[str, Any]], agora: float | None = None) -> list[dict[str, Any]]:
+    """Ordena as famílias de erro do Tártaro para o Hércules. Cada uma ganha `ordem` (pontos do Olimpo) e `motivo`."""
+    agora = agora or time.time()
+    cobra: dict[str, int] = {}
+    try:
+        for r in db.query("SELECT alvo_agente a, COUNT(*) n FROM socrates_interrogatorios WHERE criado_em>? "
+                          "AND veredito<>'OK' AND status NOT LIKE 'resolvido%' GROUP BY alvo_agente", (agora - 86400,)):
+            cobra[str(r["a"] or "")] = int(r["n"] or 0)
+    except Exception:
+        pass
+    out = []
+    for f in familias:
+        lei, por_lei = _lei(f)
+        n_soc = cobra.get(str(f.get("agente") or ""), 0)
+        soc = 1.0 + min(1.0, n_soc / 200.0)                        # até o dobro para o agente mais cobrado
+        ult = float(f.get("ultima") or 0)
+        vivo = 1.5 if ult and agora - ult < VIVO_S else 0.5 if ult else 1.0
+        motivos = [m for m in (por_lei, f"Sócrates cobrou {n_soc}× em 24 h" if n_soc else "",
+                               "ainda acontecendo (6 h)" if vivo > 1 else "parado há mais de 6 h" if vivo < 1 else "") if m]
+        out.append({**f, "ordem": round(float(f.get("pontos") or 0) * lei * soc * vivo, 1),
+                    "motivo": " · ".join(motivos) or "só o peso do erro"})
+    return sorted(out, key=lambda x: -x["ordem"])
