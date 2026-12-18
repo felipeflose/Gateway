@@ -1,0 +1,163 @@
+"""💪 Hércules: escolhe o erro que mais pesa, conserta numa cópia, passa nas travas, aplica, confere e desfaz se piorar."""
+import json
+import subprocess
+import time
+
+import pytest
+
+from gateway import db, hercules, tartaro
+
+
+def _git(repo, *a):
+    return subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
+REAL = hercules.ROOT
+
+
+def _estado_real():
+    return _git(REAL, "rev-parse", "HEAD"), _git(REAL, "branch", "--list", "hercules/*"), _git(REAL, "worktree", "list")
+
+
+@pytest.fixture(autouse=True)
+def nunca_mexe_no_gateway_real():
+    antes = _estado_real()
+    yield
+    assert _estado_real() == antes, "o teste mexeu no git do Gateway real"
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    r = tmp_path / "gw"
+    (r / "gateway").mkdir(parents=True)
+    (r / "tests").mkdir()
+    (r / "gateway" / "fila.py").write_text("def limite():\n    return 1\n")
+    (r / "tests" / "test_fila.py").write_text("def test_x():\n    assert True\n")
+    _git(r, "init", "-q", "-b", "main")
+    _git(r, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    _git(r, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+    monkeypatch.setattr(hercules, "ROOT", r)
+    monkeypatch.setattr(hercules, "OBRA", tmp_path / "obra")
+    monkeypatch.setattr(hercules, "LOCK", tmp_path / "obra" / "h.lock")
+    hercules._tabela()
+    for _ in range(30):
+        tartaro.registrar_erro(origem="panteao", agente="socrates", erro_bruto="HTTP Error 502: Bad Gateway", capturar_infra=False)
+    tartaro.registrar_erro(origem="core", agente="hestia", erro_bruto="disk_cleanup: 24.4 → 24.4 GB livres (alvo 25)", capturar_infra=False)
+    return r
+
+
+def _claude(arquivos=None):
+    arquivos = arquivos or {"gateway/fila.py": "def limite():\n    return 2\n", "tests/test_fila.py": "def test_x():\n    assert 2 == 2\n"}
+    chamadas = []
+    def f(cwd, prompt):
+        chamadas.append(prompt)
+        for nome, txt in arquivos.items():
+            (cwd / nome).parent.mkdir(parents=True, exist_ok=True)
+            (cwd / nome).write_text(txt)
+        return {"result": '{"causa": "retry sem espera", "o_que_mudei": "espera entre tentativas", "arquivos": ["gateway/fila.py"], "teste": "tests/test_fila.py::test_x"}', "total_cost_usd": 0.42}
+    f.chamadas = chamadas
+    return f
+
+
+def ok_testes(_):
+    return set(), ""
+
+
+def test_escolhe_o_que_mais_pesa_conserta_e_aplica(repo):
+    f = hercules.escolher()
+    assert (f["categoria"], f["agente"]) == ("rede_http", "socrates")
+    reinicios = []
+    cl = _claude()
+    t = hercules.trabalhar(f, claude=cl, reinicia=lambda: reinicios.append(1) or 0, rodar_testes=ok_testes)
+    assert t["status"] == "aplicado", t.get("erro")
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 2\n")      # chegou no Gateway real
+    assert "Hércules" in _git(repo, "log", "-1", "--format=%an") and reinicios == [1]
+    assert "502" in cl.chamadas[0] and "EXCEÇÃO À REGRA DA ESTEIRA" in cl.chamadas[0]
+    assert not list((hercules.OBRA).glob("*/gateway"))                              # a cópia foi embora
+    linha = db.one("SELECT status, custo_usd, arquivos FROM hercules_trabalhos WHERE trabalho_id=?", (t["trabalho_id"],))
+    assert linha["status"] == "aplicado" and linha["custo_usd"] == 0.42 and "gateway/fila.py" in linha["arquivos"]
+    assert hercules.escolher()["agente"] == "hestia", "a mesma família não volta no mesmo dia"
+
+
+@pytest.mark.parametrize("arquivos,antes,depois,motivo", [
+    ({"gateway/fila.py": "x = 1\n"}, set(), set(), "sem teste"),
+    ({".env": "TOKEN=1\n", "tests/test_fila.py": "def test_x(): pass\n"}, set(), set(), "fora do permitido"),
+    (None, {"tests/test_a.py::velho"}, {"tests/test_a.py::velho", "tests/test_b.py::novo"}, "agora falham"),
+])
+def test_travas_seguram_o_que_nao_presta(repo, arquivos, antes, depois, motivo):
+    seq = iter([(antes, ""), (depois, "")])
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(arquivos), reinicia=lambda: 0, rodar_testes=lambda _: next(seq))
+    assert t["status"] == "reprovado" and motivo in t["erro"]
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 1\n")      # nada chegou no Gateway real
+
+
+def test_sem_mudanca_quando_a_causa_nao_e_codigo(repo):
+    def nada(cwd, prompt):
+        return {"result": '{"causa": "o Ollama caiu", "o_que_mudei": "nada"}', "total_cost_usd": 0.1}
+    t = hercules.trabalhar(hercules.escolher(), claude=nada, reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "sem_mudanca"
+
+
+def test_arquivo_de_outra_sessao_espera_e_depois_aplica(repo):
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 1  # outra sessão\n")
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "esperando" and "outra sessão" in t["erro"]
+    assert "outra sessão" in (repo / "gateway" / "fila.py").read_text()            # não atropelou
+    _git(repo, "checkout", "--", "gateway/fila.py")                                 # a outra sessão terminou
+    assert hercules.tentar_esperando(reinicia=lambda: 0)[0]["status"] == "aplicado"
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 2\n")
+
+
+def test_gateway_doente_depois_da_mudanca_desfaz(repo):
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 2, rodar_testes=ok_testes)
+    assert t["status"] == "revertido"
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 1\n")
+
+
+def test_um_dia_depois_vencido_ou_desfeito(repo):
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    depois = time.time() + 2 * 86400
+    # nada novo na família: vencido, e os erros dela saem do Tártaro
+    r = hercules.conferir(agora=depois, reinicia=lambda: 0)
+    assert r[0]["status"] == "vencido"
+    assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE status='aberto' AND agente='socrates'")["n"] == 0
+
+
+def test_nada_mudou_e_tudo_piorou_desfaz(repo, monkeypatch):
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    db.execute("UPDATE hercules_trabalhos SET taxa_antes=1, taxa_global=1 WHERE trabalho_id=?", (t["trabalho_id"],))
+    for _ in range(40):
+        tartaro.registrar_erro(origem="panteao", agente="socrates", erro_bruto="HTTP Error 502: Bad Gateway", capturar_infra=False)
+    r = hercules.conferir(agora=time.time() + 86400 + 60, reinicia=lambda: 0)
+    assert r[0]["status"] == "revertido"
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 1\n")
+
+
+def test_erro_do_claude_vai_pro_tartaro_e_ele_nao_persegue_o_proprio(repo):
+    def quebra(cwd, prompt):
+        raise RuntimeError("claude: limite de uso")
+    t = hercules.trabalhar(hercules.escolher(), claude=quebra, reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "erro"
+    assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='hercules'")["n"] == 1
+    assert all(f["origem"] != "hercules" for f in hercules.familias())
+
+
+def test_estado_para_o_painel(repo):
+    hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    st = hercules.estado()
+    assert st["tartaro"]["abertos"] >= 1 and st["trabalhos"][0]["resumo"]["causa"] == "retry sem espera"
+    assert st["familias"][0]["agente"] in ("socrates", "hestia") and st["custo_24h"] == 0.42
+
+
+def test_rotas_do_painel(repo, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gateway import hercules_painel, main
+    abertos = []
+    monkeypatch.setattr(hercules_painel.subprocess, "Popen", lambda *a, **k: abertos.append(a[0]))
+    (repo / "logs").mkdir()
+    cl, hdr = TestClient(main.app), {"Authorization": "Bearer admin-test"}
+    st = cl.get("/v1/admin/hercules", headers=hdr).json()
+    assert st["proximo"]["agente"] == "socrates" and st["tartaro"]["abertos"] >= 2
+    r = cl.post("/v1/admin/hercules/rodar", headers=hdr).json()
+    assert r["ok"] and abertos and abertos[0][-1] == "gateway.hercules"      # processo separado, não thread
+    assert cl.get("/v1/admin/hercules").status_code == 401

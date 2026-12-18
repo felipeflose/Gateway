@@ -1,0 +1,469 @@
+"""💪 Hércules: um Claude que conserta a infraestrutura do Gateway até o Tártaro ficar vazio (Felipe, 18/12/2026).
+
+"ele vai do Olimpo ao Tártaro... o foco dele é ajustar o código base, ele vai ajustar o que for necessário para os
+erros não acontecerem... às vezes o problema é um bug do código da fila... você cuida da infra, não do que roda dentro
+dela... os 12 trabalhos dele serão zerar TODOS OS ERROS: o Tártaro precisa ficar vazio e o Sócrates elogiar."
+
+Decisões do Felipe: aplica sozinho, com travas; um trabalho a cada 2 h; o Oráculo N3 continua separado.
+
+Um trabalho:
+  1. escolhe a família de erro que mais pesa no Tártaro (tipo + origem + agente, últimas 24 h), menos as que ele já
+     tentou há pouco e as dele mesmo;
+  2. abre uma cópia separada do Gateway (git worktree, ramo hercules/<id>) e roda a suíte: são os testes que já falham;
+  3. chama o Claude (`claude -p`) nessa cópia com o dossiê do erro, só com ferramentas de ler, editar e testar;
+  4. travas: só arquivos de código/teste/script do Gateway, até 600 linhas, um teste novo ou mudado, e NENHUM teste
+     que passava pode falhar;
+  5. salva no ramo e aplica no Gateway real (cherry-pick) só se os arquivos não tiverem mudança de outra sessão;
+     senão espera e tenta de novo na próxima rodada;
+  6. reinicia o Gateway com a fila parada (até 2 h); se ele não voltar saudável, desfaz e reinicia de novo;
+  7. um dia depois confere: a família parou? (vencido: os erros dela saem do Tártaro). Melhorou? (parcial).
+     Nada mudou e o Tártaro todo piorou mais de 10%? Desfaz sozinho.
+Erro do próprio Hércules vai para o Tártaro com origem "hercules" (ele não persegue o próprio erro).
+
+Rodar: .venv/bin/python -m gateway.hercules        (launchd/com.flose.gateway-hercules.plist, a cada 2 h)
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+from . import db
+
+ROOT = Path(__file__).resolve().parent.parent
+PY = ROOT / ".venv" / "bin" / "python"
+CLAUDE_BIN = Path.home() / ".local" / "bin" / "claude"
+OBRA = Path.home() / ".hercules"                          # as cópias de trabalho ficam aqui, fora do Gateway
+LOCK = OBRA / "hercules.lock"
+
+DIA = 86400
+TEMPO_CLAUDE_S = 50 * 60
+MAX_LINHAS = 600
+PERMITIDO = ("gateway/", "tests/", "scripts/", "docs/", "painel-anim/src/")
+PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
+PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
+NAO_PERSEGUE = ("hercules",)                              # origens que ele não ataca (o erro é dele)
+PIORA = 1.10
+
+ANDAMENTO = "hercules_andamento"
+DDL = """CREATE TABLE IF NOT EXISTS hercules_trabalhos (
+    trabalho_id TEXT PRIMARY KEY, categoria TEXT NOT NULL, origem TEXT NOT NULL, agente TEXT NOT NULL,
+    status TEXT NOT NULL, pontos DOUBLE PRECISION, ocorr_antes DOUBLE PRECISION, taxa_antes DOUBLE PRECISION,
+    global_antes DOUBLE PRECISION, taxa_global DOUBLE PRECISION, ocorr_depois DOUBLE PRECISION,
+    global_depois DOUBLE PRECISION, dossie TEXT, resumo TEXT, arquivos TEXT, linhas BIGINT, ramo TEXT,
+    commit_sha TEXT, testes_antes TEXT, testes_depois TEXT, custo_usd DOUBLE PRECISION, erro TEXT,
+    criado_em DOUBLE PRECISION NOT NULL, aplicado_em DOUBLE PRECISION, avaliado_em DOUBLE PRECISION)"""
+
+# os estados de um trabalho
+FIM = ("sem_mudanca", "reprovado", "erro", "vencido", "parcial", "sem_efeito", "revertido")
+
+
+def _tabela() -> None:
+    db.execute(DDL)
+
+
+def _etapa(etapa: str | None, **mais: Any) -> None:
+    db.kv_set(ANDAMENTO, {"etapa": etapa, "desde": time.time(), **mais} if etapa else None)
+
+
+# a pasta padrão é lida na hora da chamada (nunca como valor padrão do argumento): os testes trocam ROOT
+def _sh(cmd: list[str], cwd: Path | str | None = None, timeout: int = 600, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(cwd or ROOT), capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def _git(*args: str, cwd: Path | str | None = None, timeout: int = 120) -> subprocess.CompletedProcess:
+    return _sh(["git", *args], cwd=cwd or ROOT, timeout=timeout)
+
+
+# ---------------------------------------------------------------- escolher
+def familias(desde: float | None = None) -> list[dict]:
+    """Famílias de erro abertas no Tártaro, das que mais pesam para as que menos (últimas 24 h)."""
+    desde = desde or time.time() - DIA
+    rows = db.query("SELECT categoria_erro c, origem o, COALESCE(agente,'') a, severidade s, SUM(ocorrencias) n, COUNT(*) q "
+                    "FROM tartaro_erros WHERE status='aberto' AND atualizado_em>? GROUP BY categoria_erro, origem, agente, severidade",
+                    (desde,))
+    fam: dict[tuple, dict] = {}
+    for r in rows:
+        if r["o"] in NAO_PERSEGUE:
+            continue
+        k = (r["c"], r["o"], r["a"])
+        f = fam.setdefault(k, {"categoria": r["c"], "origem": r["o"], "agente": r["a"], "pontos": 0.0, "ocorrencias": 0, "erros": 0})
+        f["pontos"] += PESO.get(r["s"], 1.0) * float(r["n"] or 0)
+        f["ocorrencias"] += int(r["n"] or 0)
+        f["erros"] += int(r["q"] or 0)
+    return sorted(fam.values(), key=lambda f: -f["pontos"])
+
+
+def escolher(fams: list[dict] | None = None, agora: float | None = None) -> dict | None:
+    """A família que mais pesa, menos as tentadas: 1 dia de espera depois de uma tentativa, 3 dias se não deu em nada."""
+    agora = agora or time.time()
+    fams = familias() if fams is None else fams
+    tentou = db.query("SELECT categoria, origem, agente, status, criado_em FROM hercules_trabalhos WHERE criado_em>?",
+                      (agora - 3 * DIA,))
+    def bloqueada(f: dict) -> bool:
+        for t in tentou:
+            if (t["categoria"], t["origem"], t["agente"]) != (f["categoria"], f["origem"], f["agente"]):
+                continue
+            if t["status"] not in FIM or t["criado_em"] > agora - DIA:
+                return True                                    # em andamento, esperando ou tentada hoje
+            if t["status"] in ("sem_mudanca", "reprovado", "sem_efeito", "revertido"):
+                return True                                    # não deu em nada: 3 dias
+        return False
+    return next((f for f in fams if not bloqueada(f)), None)
+
+
+def _soma(cat: str, org: str, ag: str) -> tuple[float, float]:
+    """Ocorrências da família (qualquer status) e a taxa por dia desde o primeiro registro."""
+    r = db.one("SELECT COALESCE(SUM(ocorrencias),0) n, MIN(criado_em) ini FROM tartaro_erros "
+               "WHERE categoria_erro=? AND origem=? AND COALESCE(agente,'')=?", (cat, org, ag)) or {}
+    n, ini = float(r.get("n") or 0), float(r.get("ini") or time.time())
+    return n, n / max(1.0, (time.time() - ini) / DIA)
+
+
+def _soma_global() -> tuple[float, float]:
+    r = db.one("SELECT COALESCE(SUM(ocorrencias),0) n, MIN(criado_em) ini FROM tartaro_erros WHERE origem<>'hercules'") or {}
+    n, ini = float(r.get("n") or 0), float(r.get("ini") or time.time())
+    return n, n / max(1.0, (time.time() - ini) / DIA)
+
+
+def dossie(f: dict) -> dict:
+    corta = lambda s, n: " ".join(str(s or "").split())[:n]
+    erros = db.query(
+        "SELECT erro_id, fingerprint, severidade, ocorrencias, modelo, app, task_id, acao_origem, motivo, erro_bruto, "
+        "contexto_json, prompt_chars, num_ctx, ram_livre_gb, ssd_livre_gb, criado_em, atualizado_em FROM tartaro_erros "
+        "WHERE status='aberto' AND categoria_erro=? AND origem=? AND COALESCE(agente,'')=? "
+        "ORDER BY ocorrencias DESC LIMIT 15", (f["categoria"], f["origem"], f["agente"]))
+    soc = db.query("SELECT kpi_nome, valor_atual, meta, COUNT(*) n FROM socrates_interrogatorios WHERE veredito<>'OK' "
+                   "AND status NOT LIKE 'resolvido%' AND criado_em>? GROUP BY kpi_nome, valor_atual, meta ORDER BY n DESC LIMIT 8",
+                   (time.time() - DIA,))
+    return {
+        "familia": f,
+        "erros": [{**{k: e[k] for k in ("erro_id", "severidade", "ocorrencias", "modelo", "app", "task_id", "acao_origem",
+                                          "prompt_chars", "num_ctx", "ram_livre_gb", "ssd_livre_gb")},
+                   "motivo": corta(e["motivo"], 300), "erro_bruto": corta(e["erro_bruto"], 900),
+                   "contexto": corta(e["contexto_json"], 500),
+                   "primeira_vez": time.strftime("%d/%m %H:%M", time.localtime(e["criado_em"])),
+                   "ultima_vez": time.strftime("%d/%m %H:%M", time.localtime(e["atualizado_em"]))} for e in erros],
+        "reclamacoes_socrates": [dict(r) for r in soc],
+    }
+
+
+# ---------------------------------------------------------------- testar
+_FALHA = re.compile(r"^(FAILED|ERROR) (\S+)", re.M)
+
+
+def testes(cwd: Path) -> tuple[set[str], str]:  # noqa: D401
+    """Os testes que falham na cópia (nome de cada um) e o fim da saída."""
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    p = _sh([str(PY), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfE", "tests"], cwd=cwd, timeout=1500, env=env)
+    falhas = {m.group(2).split(" - ")[0] for m in _FALHA.finditer(p.stdout or "")}
+    if p.returncode not in (0, 1) and not falhas:
+        falhas = {f"<suíte não rodou: código {p.returncode}>"}
+    return falhas, "\n".join((p.stdout or p.stderr or "").strip().splitlines()[-4:])
+
+
+# ---------------------------------------------------------------- o Claude
+PROMPT = """Você é 💪 Hércules, o agente que conserta a INFRAESTRUTURA do Gateway (o hub em ~/Gateway: fila de IA,
+monitores, guardiões, Tártaro, banco, painel). Seus 12 trabalhos: zerar TODOS os erros do 🌋 Tártaro e fazer o
+🗣️ Sócrates elogiar em vez de questionar.
+
+Você está numa CÓPIA SEPARADA do Gateway (git worktree, ramo {ramo}), idêntica ao que está rodando. O que você mudar aqui
+só vai para o Gateway real depois das travas: a suíte inteira roda, NENHUM teste que passava pode falhar, e um dia
+depois o Tártaro diz se a família de erro parou. Se piorar, a sua mudança é desfeita sozinha.
+
+EXCEÇÃO À REGRA DA ESTEIRA (decisão do Felipe, 18/12/2026): a regra "o Claude não escreve código de produção, o código
+nasce na esteira SDLC" vale para as apps. A infraestrutura do Gateway é sua: você corrige direto, aqui.
+
+TRABALHO DE AGORA: a família de erro que mais pesa no Tártaro.
+{dossie}
+
+Como trabalhar (é o jeito do Felipe, siga à risca):
+1. Leia o CLAUDE.md desta pasta e o código em volta. Ache a CAUSA no código do Gateway: por que esse erro acontece?
+   Às vezes é bug da fila, do monitor, do jeito que o erro é registrado (falso alarme, erro contado 1000 vezes).
+2. Você cuida da infra, NÃO do que roda dentro dela: não mexa em prompt de agente, manual (.md) de agente, escolha de
+   modelo, nem no código das apps (Falador, Investigador). Isso é de Prometeu, Asclépio e da esteira SDLC.
+3. A menor mudança que resolve. Cirúrgica: nada de reformatar, renomear ou "aproveitar para arrumar" vizinho.
+4. Escreva um teste em tests/ que falha sem a mudança e passa com ela. Rode os testes do que mexeu com:
+   {py} -m pytest -q -p no:cacheprovider tests/<arquivo>.py
+5. Nunca: apagar dados, mexer em .env, data/, logs/, launchd/, chamar rede, git commit/push/stash.
+6. Se a causa NÃO está no código do Gateway (ex.: um serviço de fora caiu, o disco está cheio de verdade), não invente
+   mudança: deixe a cópia como está e explique.
+
+No fim, responda SÓ com um JSON numa linha, em português do Brasil, frases curtas:
+{{"causa": "...", "o_que_mudei": "...", "arquivos": ["..."], "teste": "tests/...::nome", "confianca": "alta|media|baixa"}}
+"""
+
+FERRAMENTAS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git log:*)",
+               "Bash(git show:*)", "Bash(ls:*)", "Bash(grep:*)", "Bash(rg:*)", "Bash(wc:*)",
+               f"Bash({PY} -m pytest:*)"]
+PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bash(git reset:*)", "Bash(git checkout:*)",
+             "Bash(rm:*)", "Bash(curl:*)", "Bash(psql:*)", "WebFetch", "WebSearch"]
+
+
+def chamar_claude(cwd: Path, prompt: str) -> dict:
+    cmd = [str(CLAUDE_BIN), "-p", prompt, "--output-format", "json", "--permission-mode", "acceptEdits",
+           "--max-turns", "80", "--allowedTools", *FERRAMENTAS, "--disallowedTools", *PROIBIDAS]
+    p = _sh(cmd, cwd=cwd, timeout=TEMPO_CLAUDE_S)
+    try:
+        out = json.loads((p.stdout or "").strip().splitlines()[-1])
+    except Exception as e:
+        raise RuntimeError(f"claude não devolveu JSON (código {p.returncode}): {(p.stderr or p.stdout or '')[-400:]}") from e
+    if out.get("is_error"):
+        raise RuntimeError(f"claude: {str(out.get('result') or out.get('subtype'))[:400]}")
+    return out
+
+
+def _resumo(texto: str) -> dict:
+    m = re.search(r"\{.*\}", texto or "", flags=re.S)
+    try:
+        return json.loads(m.group(0)) if m else {"o_que_mudei": (texto or "")[:600]}
+    except Exception:
+        return {"o_que_mudei": (texto or "")[:600]}
+
+
+# ---------------------------------------------------------------- travas
+def mudancas(cwd: Path) -> tuple[list[str], int]:
+    """Arquivos mudados na cópia (inclusive novos) e linhas mexidas."""
+    _git("add", "-A", "-N", ".", cwd=cwd)                       # novos entram no diff sem ir para o índice de vez
+    nomes = [ln for ln in _git("diff", "--name-only", cwd=cwd).stdout.splitlines() if ln.strip()]
+    num = _git("diff", "--numstat", cwd=cwd).stdout.splitlines()
+    linhas = sum(int(a) + int(b) for a, b, *_ in (ln.split("\t") for ln in num) if a.isdigit() and b.isdigit())
+    return nomes, linhas
+
+
+def travas(arquivos: list[str], linhas: int, antes: set[str], depois: set[str]) -> list[str]:
+    """O que impede a mudança de ir para o Gateway real (vazio = pode)."""
+    motivos = []
+    fora = [a for a in arquivos if not a.startswith(PERMITIDO) or any(a.startswith(p) or f"/{p}" in a for p in PROIBIDO)]
+    if fora:
+        motivos.append(f"mexeu fora do permitido: {', '.join(fora[:5])}")
+    if linhas > MAX_LINHAS:
+        motivos.append(f"{linhas} linhas mexidas (máximo {MAX_LINHAS})")
+    if not any(a.startswith("tests/") for a in arquivos):
+        motivos.append("sem teste novo ou mudado")
+    novas = sorted(depois - antes)
+    if novas:
+        motivos.append(f"{len(novas)} teste(s) que passavam agora falham: {', '.join(novas[:4])}")
+    return motivos
+
+
+# ---------------------------------------------------------------- aplicar e reiniciar
+def sujos(arquivos: list[str]) -> list[str]:
+    """Arquivos que têm mudança não salva no Gateway real (de outra sessão): o Hércules não atropela."""
+    st = _git("status", "--porcelain", "--", *arquivos).stdout.splitlines() if arquivos else []
+    return [ln[3:] for ln in st if ln.strip()]
+
+
+def reiniciar() -> int:
+    """Reinicia com a fila parada (espera até 2 h). 0 = voltou saudável; 1 = não ficou ocioso; 2 = voltou doente."""
+    p = _sh([str(PY), "-c", "import runpy,sys; g=runpy.run_path('scripts/reiniciar_ocioso.py'); sys.exit(g['main'](7200))"],
+            timeout=7200 + 600)
+    return p.returncode
+
+
+def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
+    """Leva o commit do ramo para o Gateway real. Devolve os campos que mudam no trabalho."""
+    arquivos = json.loads(t["arquivos"] or "[]")
+    if sujos(arquivos):
+        return {"status": "esperando", "erro": "arquivo com mudança de outra sessão: " + ", ".join(sujos(arquivos)[:4])}
+    _etapa("aplicando", trabalho_id=t["trabalho_id"])
+    p = _git("cherry-pick", t["commit_sha"])
+    if p.returncode != 0:
+        _git("cherry-pick", "--abort")
+        return {"status": "esperando", "erro": f"não aplicou: {(p.stderr or p.stdout)[-300:]}"}
+    sha = _git("rev-parse", "HEAD").stdout.strip()
+    ocorr, taxa = _soma(t["categoria"], t["origem"], t["agente"])
+    glob, taxa_g = _soma_global()
+    campos = {"commit_sha": sha, "aplicado_em": time.time(), "ocorr_antes": ocorr, "taxa_antes": taxa,
+              "global_antes": glob, "taxa_global": taxa_g}
+    _etapa("reiniciando", trabalho_id=t["trabalho_id"])
+    rc = reinicia()
+    if rc == 2:
+        _git("revert", "--no-edit", sha)
+        reinicia()
+        return {**campos, "status": "revertido", "erro": "o Gateway não voltou saudável depois da mudança: desfeito"}
+    return {**campos, "status": "aplicado", "erro": None if rc == 0 else "aplicado no código; vale no próximo reinício (a fila não parou)"}
+
+
+def _atualizar(tid: str, campos: dict) -> None:
+    if not campos:
+        return
+    sets = ", ".join(f"{k}=?" for k in campos)
+    db.execute(f"UPDATE hercules_trabalhos SET {sets} WHERE trabalho_id=?", (*campos.values(), tid))
+
+
+# ---------------------------------------------------------------- conferir (1 dia depois)
+def conferir(agora: float | None = None, *, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
+    agora = agora or time.time()
+    out = []
+    for t in db.query("SELECT * FROM hercules_trabalhos WHERE status='aplicado' AND aplicado_em<?", (agora - DIA,)):
+        dias = max(1.0, (agora - float(t["aplicado_em"])) / DIA)
+        ocorr, _ = _soma(t["categoria"], t["origem"], t["agente"])
+        glob, _ = _soma_global()
+        novas = (ocorr - float(t["ocorr_antes"] or 0)) / dias
+        novas_g = (glob - float(t["global_antes"] or 0)) / dias
+        taxa, taxa_g = float(t["taxa_antes"] or 0), float(t["taxa_global"] or 0)
+        if novas <= 0:
+            status = "vencido"
+            for e in db.query("SELECT erro_id FROM tartaro_erros WHERE status='aberto' AND categoria_erro=? AND origem=? "
+                              "AND COALESCE(agente,'')=? AND atualizado_em<?", (t["categoria"], t["origem"], t["agente"], t["aplicado_em"])):
+                try:
+                    from . import tartaro
+                    tartaro.resolver_erro(e["erro_id"], f"Hércules (trabalho {t['trabalho_id']}, commit {str(t['commit_sha'])[:8]})")
+                except Exception:
+                    pass
+        elif novas < taxa * 0.5:
+            status = "parcial"
+        elif novas_g > taxa_g * PIORA and not sujos(json.loads(t["arquivos"] or "[]")):
+            r = _git("revert", "--no-edit", str(t["commit_sha"]))
+            status = "revertido" if r.returncode == 0 else "sem_efeito"
+            if r.returncode == 0:
+                reinicia()
+        else:
+            status = "sem_efeito"
+        _atualizar(t["trabalho_id"], {"status": status, "ocorr_depois": ocorr, "global_depois": glob, "avaliado_em": agora})
+        out.append({"trabalho_id": t["trabalho_id"], "status": status})
+    return out
+
+
+# ---------------------------------------------------------------- um trabalho
+def _tartaro(erro: str, tid: str) -> None:
+    try:
+        from . import tartaro
+        tartaro.registrar_erro(origem="hercules", agente="hercules", erro_bruto=f"Hércules (trabalho {tid}): {erro}",
+                               acao_origem="hercules:trabalho", capturar_infra=False)
+    except Exception:
+        pass
+
+
+def trabalhar(f: dict, *, claude: Callable[[Path, str], dict] = chamar_claude,
+              reinicia: Callable[[], int] = reiniciar, rodar_testes: Callable[[Path], tuple[set[str], str]] = testes) -> dict:
+    tid = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]
+    ramo, pasta = f"hercules/{tid}", OBRA / tid
+    dos = dossie(f)
+    t: dict[str, Any] = {"trabalho_id": tid, "categoria": f["categoria"], "origem": f["origem"], "agente": f["agente"],
+                         "status": "trabalhando", "pontos": f["pontos"], "dossie": json.dumps(dos, ensure_ascii=False, default=str),
+                         "ramo": ramo, "criado_em": time.time()}
+    cols = list(t)
+    db.execute(f"INSERT INTO hercules_trabalhos({','.join(cols)}) VALUES({','.join('?' * len(cols))})", tuple(t.values()))
+    campos: dict[str, Any] = {}
+    try:
+        OBRA.mkdir(parents=True, exist_ok=True)
+        p = _git("worktree", "add", "-b", ramo, str(pasta), "HEAD")
+        if p.returncode != 0:
+            raise RuntimeError(f"não abriu a cópia: {p.stderr[-300:]}")
+        _etapa("testando_antes", trabalho_id=tid, familia=f)
+        antes, _ = rodar_testes(pasta)
+        campos["testes_antes"] = json.dumps(sorted(antes), ensure_ascii=False)
+        _etapa("trabalhando", trabalho_id=tid, familia=f)
+        out = claude(pasta, PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str)))
+        campos["custo_usd"] = out.get("total_cost_usd")
+        res = _resumo(str(out.get("result") or ""))
+        campos["resumo"] = json.dumps(res, ensure_ascii=False)
+        arquivos, linhas = mudancas(pasta)
+        campos.update(arquivos=json.dumps(arquivos, ensure_ascii=False), linhas=linhas)
+        if not arquivos:
+            campos["status"] = "sem_mudanca"
+            return {**t, **campos}
+        _etapa("testando", trabalho_id=tid, familia=f)
+        depois, _ = rodar_testes(pasta)
+        campos["testes_depois"] = json.dumps(sorted(depois), ensure_ascii=False)
+        motivos = travas(arquivos, linhas, antes, depois)
+        if motivos:
+            campos.update(status="reprovado", erro="; ".join(motivos))
+            return {**t, **campos}
+        _git("add", "-A", cwd=pasta)
+        msg = (f"hercules: {f['categoria']} de {f['agente'] or f['origem']} ({tid})\n\n"
+               f"Causa: {res.get('causa', '-')}\nMudança: {res.get('o_que_mudei', '-')}\nTeste: {res.get('teste', '-')}\n\n"
+               "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+        c = _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local", "commit", "-q", "-m", msg, cwd=pasta)
+        if c.returncode != 0:
+            raise RuntimeError(f"commit no ramo falhou: {c.stderr[-300:]}")
+        campos["commit_sha"] = _git("rev-parse", "HEAD", cwd=pasta).stdout.strip()
+        campos.update(aplicar({**t, **campos}, reinicia=reinicia))
+        return {**t, **campos}
+    except Exception as e:
+        campos.update(status="erro", erro=str(e)[:600])
+        _tartaro(str(e), tid)
+        return {**t, **campos}
+    finally:
+        _atualizar(tid, campos)
+        if pasta.exists():
+            _git("worktree", "remove", "--force", str(pasta))
+        _etapa(None)
+
+
+def tentar_esperando(*, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
+    """Correções prontas que esperavam arquivo de outra sessão: tenta aplicar de novo."""
+    out = []
+    for t in db.query("SELECT * FROM hercules_trabalhos WHERE status='esperando' ORDER BY criado_em"):
+        campos = aplicar(t, reinicia=reinicia)
+        _atualizar(t["trabalho_id"], campos)
+        out.append({"trabalho_id": t["trabalho_id"], "status": campos.get("status")})
+    return out
+
+
+def rodada(**kw: Any) -> dict:
+    """Uma rodada (o launchd chama a cada 2 h): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
+    _tabela()
+    OBRA.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"pulou": "já tem um trabalho em andamento"}
+        try:
+            r: dict[str, Any] = {"conferidos": conferir(reinicia=kw.get("reinicia", reiniciar)),
+                                 "esperando": tentar_esperando(reinicia=kw.get("reinicia", reiniciar))}
+            f = escolher()
+            r["trabalho"] = trabalhar(f, **kw) if f else None
+            return r
+        finally:
+            _etapa(None)
+
+
+# ---------------------------------------------------------------- para o painel
+def _j(v: Any) -> Any:
+    try:
+        return json.loads(v) if isinstance(v, str) and v[:1] in "[{" else v
+    except Exception:
+        return v
+
+
+def estado() -> dict:
+    _tabela()
+    and_ = db.kv_get(ANDAMENTO, None)
+    if and_ and time.time() - float(and_.get("desde") or 0) > 4 * 3600:
+        and_ = None
+    trabs = db.query("SELECT trabalho_id, categoria, origem, agente, status, pontos, ocorr_antes, ocorr_depois, resumo, "
+                     "arquivos, linhas, commit_sha, erro, custo_usd, criado_em, aplicado_em, avaliado_em "
+                     "FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 40")
+    abertos = db.one("SELECT COUNT(*) n, COALESCE(SUM(ocorrencias),0) o FROM tartaro_erros WHERE status='aberto'") or {}
+    soc = db.one("SELECT COUNT(*) n, SUM(CASE WHEN veredito IN ('OK','BOM') THEN 1 ELSE 0 END) bons "
+                 "FROM socrates_interrogatorios WHERE criado_em>?", (time.time() - DIA,)) or {}
+    fams = familias()
+    return {
+        "andamento": and_,
+        "tartaro": {"abertos": int(abertos.get("n") or 0), "ocorrencias": int(abertos.get("o") or 0)},
+        "socrates": {"perguntas": int(soc.get("n") or 0), "elogios": int(soc.get("bons") or 0)},
+        "familias": fams[:12],
+        "proximo": escolher(fams),
+        "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"])} for t in trabs],
+        "agenda": "a cada 2 h",
+        "claude": CLAUDE_BIN.is_file(),
+        "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
+    }
+
+
+if __name__ == "__main__":
+    r = rodada()
+    t = r.get("trabalho") or {}
+    print(json.dumps({"conferidos": r.get("conferidos"), "esperando": r.get("esperando"), "pulou": r.get("pulou"),
+                      "trabalho": t.get("trabalho_id"), "familia": [t.get("categoria"), t.get("origem"), t.get("agente")],
+                      "status": t.get("status"), "erro": t.get("erro")}, ensure_ascii=False))

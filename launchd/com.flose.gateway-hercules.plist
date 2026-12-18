@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 💪 Hércules (gateway/hercules.py): a cada 2 h enfrenta a família de erro que mais pesa no Tártaro.
+     Um Claude conserta a infraestrutura do Gateway numa cópia separada; só aplica se passar nas travas. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.flose.gateway-hercules</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/felipeflose/Gateway/.venv/bin/python</string>
+        <string>-m</string>
+        <string>gateway.hercules</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/felipeflose/Gateway</string>
+    <key>StartInterval</key>
+    <integer>7200</integer>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key>
+        <string>/Users/felipeflose</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/felipeflose/Gateway/logs/hercules.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/felipeflose/Gateway/logs/hercules.log</string>
+</dict>
+</plist>

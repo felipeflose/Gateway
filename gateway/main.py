@@ -35,6 +35,7 @@ from .panteao_painel import router as _panteao_router; app.include_router(_pante
 from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
 from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
 from .cura_painel import router as _cura_router; app.include_router(_cura_router)   # ⚕️ Templo de Asclépio
+from .hercules_painel import router as _hercules_router; app.include_router(_hercules_router)   # 💪 Hércules
 from .tartaro_painel import router as _tartaro_router; app.include_router(_tartaro_router)
 STARTED = time.time()
 

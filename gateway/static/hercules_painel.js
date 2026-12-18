@@ -1,0 +1,110 @@
+// 💪 Aba "Hércules" do painel do Gateway (fonte: gateway/hercules.py, rotas em gateway/hercules_painel.py).
+// O palco animado fica em cima (mito_anim.js, cena "hercules"); aqui embaixo vão o estado, os monstros e os trabalhos.
+// Usa as funções do painel (api, post, act, esc, ago, toast, render), que existem quando a aba é desenhada.
+(function () {
+  const ETAPAS = [
+    ["testando_antes", "🧪", "aquece", "Roda a suíte antes de mexer: o que já falhava não conta contra ele."],
+    ["trabalhando", "⚔️", "luta", "O Claude lê o código do Gateway numa cópia separada, acha a causa e conserta, com teste."],
+    ["testando", "✅", "confere", "Suíte inteira de novo: nenhum teste que passava pode falhar."],
+    ["aplicando", "📦", "aplica", "Leva o conserto para o Gateway real, se ninguém estiver mexendo nos mesmos arquivos."],
+    ["reiniciando", "🔄", "reinicia", "Reinicia com a fila parada. Se o Gateway não voltar bem, desfaz."],
+  ];
+  const ST = {
+    aplicado: ["var(--accent)", "🗡️ golpe dado", "Conserto no ar. Em 1 dia o Tártaro diz se o monstro caiu."],
+    vencido: ["#ca8a04", "🏆 vencido", "A família de erro parou de acontecer. Os erros dela saíram do Tártaro."],
+    parcial: ["var(--ok)", "🩹 ferido", "O erro caiu pela metade ou mais, mas ainda acontece."],
+    sem_efeito: ["var(--warn)", "💨 escapou", "O conserto não mudou o erro. Ele tenta de novo em 3 dias."],
+    revertido: ["#7c3aed", "↩️ desfeito", "Piorou o Gateway: o conserto foi desfeito sozinho."],
+    reprovado: ["var(--bad)", "🚧 barrado nas travas", "O conserto não passou nas travas e não foi aplicado."],
+    sem_mudanca: ["var(--muted)", "🤷 não é código", "A causa está fora do Gateway: ele não inventou mudança."],
+    esperando: ["var(--warn)", "⏳ esperando", "Conserto pronto, esperando outra sessão largar o arquivo."],
+    erro: ["var(--bad)", "🌋 erro", "Deu erro no trabalho e foi para o Tártaro."],
+    trabalhando: ["var(--ok)", "⚔️ lutando", "Trabalho em andamento."],
+  };
+  const MONSTRO = { ssd_disco: "Cronos", ram_oom: "Tifão", timeout: "Sísifo", loop_repeticao: "Íxion", download_modelo: "Tântalo", modelo_incompativel_400: "Pirítoo", auth_permissao: "Campe", escalonamento_bloqueado: "Alóadas", contexto_estouro: "Danaides", json_invalido: "Quimera", git_worktree: "Hidra", codigo_teste: "Fúrias", rede_http: "Caronte", gateway_reinicio: "Tício" };
+  const NOMES = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", socrates: "Sócrates", prometeu: "Prometeu", investigador: "Investigador" };
+  const nome = (a, o) => NOMES[a] || (a ? a.charAt(0).toUpperCase() + a.slice(1) : o || "-");
+  const monstro = (c) => MONSTRO[c] || "Nix";
+  const mil = (n) => (n == null ? "-" : Math.round(n).toLocaleString("pt-BR"));
+  window._herAbertos = window._herAbertos || new Set();
+
+  window.herAbrir = function (id) { const s = window._herAbertos; s.has(id) ? s.delete(id) : s.add(id); render(true); };
+  window.herChamar = function (f) {
+    act("Chamar o Hércules", () => post("/v1/admin/hercules/rodar"),
+      `Chamar o Hércules agora contra ${f}?\n\nEle usa o Claude (custa alguns dólares) numa cópia separada do Gateway. Só aplica se passar nas travas, e reinicia o Gateway com a fila parada.`);
+  };
+
+  function passos(and, ult) {
+    const idx = and ? ETAPAS.findIndex((e) => e[0] === and.etapa) : -1;
+    return `<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px">${ETAPAS.map(([id, ico, papel, txt], k) => {
+      let cor = "var(--line)", rot = "aguardando", bg = "var(--card)";
+      if (and) { if (k < idx) { cor = "var(--ok)"; rot = "✓ feito"; } else if (k === idx) { cor = "var(--accent)"; rot = `<span class="dot ok pulse"></span>há ${ago(and.desde)}`; bg = "var(--chip)"; } }
+      return `<div style="border:2px solid ${cor};border-radius:12px;padding:8px;background:${bg}">
+        <b style="font-size:14px">${ico} ${k + 1}. ${papel}</b>
+        <div class="small muted" style="margin:4px 0 6px">${txt}</div><div class="small" style="color:${cor === "var(--line)" ? "var(--muted)" : cor};font-weight:600">${rot}</div></div>`;
+    }).join("")}</div>`;
+  }
+
+  function cartao(t) {
+    const [cor, rot, expl] = ST[t.status] || ST.erro;
+    const aberto = window._herAbertos.has(t.trabalho_id), r = t.resumo || {}, arqs = t.arquivos || [];
+    const ocorr = t.ocorr_depois != null ? `${mil(t.ocorr_antes)} → <b>${mil(t.ocorr_depois)}</b> ocorrências` : `${mil(t.pontos)} pts`;
+    return `<div class="card" style="border-left:5px solid ${cor};margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" onclick="herAbrir('${esc(t.trabalho_id)}')">
+        <div><b style="font-size:15px">${esc(monstro(t.categoria))}</b> <span class="muted small">${esc(t.categoria)} · ${esc(nome(t.agente, t.origem))}</span>
+          <span class="chip" style="color:${cor};font-weight:700">${rot}</span>
+          <span class="muted small">há ${ago(t.criado_em)} · ${ocorr}${t.custo_usd != null ? ` · US$ ${Number(t.custo_usd).toFixed(2)}` : ""}</span></div>
+        <span class="muted">${aberto ? "▾" : "▸"}</span></div>
+      <div class="small muted" style="margin-top:2px">${expl}${r.o_que_mudei ? ` <span style="color:var(--fg)">${esc(r.o_que_mudei)}</span>` : ""}</div>
+      ${aberto ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px">
+        <div><div class="small"><b>🔎 Causa</b></div><div class="small" style="margin-top:2px">${esc(r.causa || "-")}</div></div>
+        <div><div class="small"><b>🔧 Mudança</b> ${t.linhas ? `<span class="muted">${t.linhas} linhas</span>` : ""}</div>
+          ${arqs.length ? `<ul class="small" style="margin:4px 0 0;padding-left:18px">${arqs.map((a) => `<li><code>${esc(a)}</code></li>`).join("")}</ul>` : '<div class="small muted">nenhum arquivo</div>'}
+          ${r.teste ? `<div class="small muted" style="margin-top:4px">teste: <code>${esc(r.teste)}</code></div>` : ""}
+          ${t.commit_sha ? `<div class="small muted">commit <code>${esc(String(t.commit_sha).slice(0, 8))}</code></div>` : ""}</div>
+      </div>
+      ${t.erro ? `<div class="alert small" style="margin-top:10px;border-color:${cor};color:${cor}">${esc(t.erro)}</div>` : ""}` : ""}
+    </div>`;
+  }
+
+  window.VIEW_HERCULES = async function (v) {
+    const d = await api("/v1/admin/hercules");
+    const and = d.andamento, ts = d.trabalhos || [], prox = d.proximo, fams = d.familias || [];
+    const conta = (...s) => ts.filter((t) => s.includes(t.status)).length;
+    const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
+    const maxPts = Math.max(1, ...fams.map((f) => f.pontos));
+    const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
+    const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}</span>`
+      : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
+    const pode = !and && d.claude && (prox || conta("esperando"));
+    v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
+      <div class="row" style="justify-content:space-between;margin-top:0">
+        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado}</h3>
+          <div class="muted small" style="max-width:780px">Um <b>Claude</b> que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. A cada 2 h ele enfrenta a família de erro que mais pesa no Tártaro. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
+        <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
+          <div class="small muted" style="margin-top:4px">${!d.claude ? "claude não instalado" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
+      </div>
+      ${passos(and)}
+    </div>
+    <div class="kpis">
+      ${[["🌋", "erros no Tártaro", mil((d.tartaro || {}).abertos), "var(--bad)"], ["🗣️", "elogios do Sócrates", pct + "%", pct >= 50 ? "var(--ok)" : "var(--warn)"],
+         ["🏆", "vencidos", conta("vencido"), "#ca8a04"], ["🗡️", "golpes em observação", conta("aplicado", "parcial"), "var(--accent)"],
+         ["🚧", "barrados ou desfeitos", conta("reprovado", "revertido"), "var(--warn)"], ["💵", "gasto em 24 h", "US$ " + Number(d.custo_24h || 0).toFixed(2), "var(--muted)"]]
+        .map(([i, r, n, c]) => `<div class="card kpi"><div class="v" style="color:${c}">${i} ${n}</div><div class="muted small">${r}</div></div>`).join("")}
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr);gap:12px;align-items:start">
+      <div class="card"><h3>👹 Monstros do Tártaro <span class="muted small">últimas 24 h</span></h3>
+        <div class="small muted" style="margin-bottom:6px">Cada família de erro (tipo + quem errou) é um monstro. Pontos = ocorrências, os graves valem mais.</div>
+        <table><tr><th>Monstro</th><th>Pontos</th><th></th></tr>
+        ${fams.map((f) => {
+          const eh = prox && f.categoria === prox.categoria && f.origem === prox.origem && f.agente === prox.agente;
+          return `<tr><td><b>${esc(monstro(f.categoria))}</b><div class="muted small">${esc(f.categoria)} · ${esc(nome(f.agente, f.origem))} · ${mil(f.ocorrencias)}×</div></td>
+            <td style="min-width:120px"><div style="height:8px;border-radius:4px;background:var(--chip)"><div style="height:8px;border-radius:4px;width:${Math.max(3, (100 * f.pontos) / maxPts)}%;background:var(--bad)"></div></div><div class="small muted">${mil(f.pontos)}</div></td>
+            <td>${eh ? '<span class="chip" style="color:var(--ok);font-weight:700">próximo</span>' : ""}</td></tr>`;
+        }).join("") || '<tr><td colspan="3" class="muted">O Tártaro está vazio. 🏆</td></tr>'}</table></div>
+      <div><h3 style="margin:4px 0 8px;font-size:15px">⚔️ Trabalhos</h3>
+        ${ts.map(cartao).join("") || '<div class="card muted">Nenhum trabalho ainda. O primeiro roda na próxima volta do relógio (a cada 2 h).</div>'}
+      </div>
+    </div>`;
+  };
+})();
