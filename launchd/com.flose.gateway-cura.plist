@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Asclépio, Palamedes e Mentor curam o manual (.md) do agente que mais erra, pelo agy (gateway/cura.py).
+     Todo dia às 09:30, depois da rodada do Conselho N2 das 08:00 (os dois usam a mesma cota do agy). -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.flose.gateway-cura</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/felipeflose/Gateway/.venv/bin/python</string>
+        <string>-m</string>
+        <string>gateway.cura</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/felipeflose/Gateway</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key>
+        <string>/Users/felipeflose</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/felipeflose/Gateway/logs/cura.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/felipeflose/Gateway/logs/cura.log</string>
+</dict>
+</plist>

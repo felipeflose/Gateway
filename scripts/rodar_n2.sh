@@ -74,16 +74,16 @@ Execute a rotina autônoma N2 agora:
 4. Ao final, escreva um resumo curto em Português do Brasil das delegações tratadas."
 
 cd "${GATEWAY_DIR}"
+# o agy novo exige o pedido colado na opção (--print="..."): solto, ele lia "--print-timeout" como pedido (18/12/2026)
 if "${AGY_BIN}" \
-  --print \
-  --print-timeout 25m \
+  --print-timeout=25m \
   --dangerously-skip-permissions \
   --add-dir /Users/felipeflose/Gateway \
   --add-dir /Users/felipeflose/Falador \
   --add-dir /Users/felipeflose/Investigador \
   --add-dir "/Users/felipeflose/Claude Code/Instagram" \
   --add-dir /Users/felipeflose/obsidian_graph_app \
-  "${PROMPT}" >> "${LOG_FILE}" 2>&1; then
+  --print="${PROMPT}" >> "${LOG_FILE}" 2>&1; then
   log "Rodada N2 concluída com sucesso."
   gravar_estado "ok" "Última rodada concluída com sucesso"
 else
