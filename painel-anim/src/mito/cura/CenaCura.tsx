@@ -238,7 +238,7 @@ export const CenaCura: React.FC<PropsCura> = ({ c, inicio }) => {
     const min = Math.floor(seg0 / 60), seg = Math.floor(seg0 % 60);
     texto = (c.etapa === "asclepio" ? `examina o manual de ${pac}, os erros dele no Tártaro e as reclamações do Sócrates`
       : c.etapa === "palamedes" ? `confere o diagnóstico de ${pac}: só passa a regra que a prova sustenta`
-      : `reescreve o manual de ${pac} com as regras confirmadas`) + ` (pelo agy, há ${min ? `${min} min ` : ""}${seg} s)`;
+      : `reescreve o manual de ${pac} com as regras confirmadas`) + ` (pel${c.motor === "agy" ? "o agy" : "a NVIDIA"}, há ${min ? `${min} min ` : ""}${seg} s)`;
   } else if (c.modo === "replay" && t >= 0) {
     if (t < T.a1) { quem = "ASCLÉPIO"; cor = COR.asclepio; texto = c.diagnostico || `examinou ${pac}`; }
     else if (t < T.b1) { quem = "PALAMEDES"; cor = COR.palamedes; texto = c.motivo || (c.desfecho === "recusada" ? "sem prova, não passa" : `${c.regras.length} regra(s) confirmada(s)`); }
@@ -266,7 +266,7 @@ export const CenaCura: React.FC<PropsCura> = ({ c, inicio }) => {
         <rect x={0} y={0} width={290} height={52} rx={10} fill="#fffaf0" stroke={LINHA} strokeWidth={3} />
         <rect x={0} y={0} width={10} height={52} rx={4} fill="#0f766e" stroke={LINHA} strokeWidth={3} />
         <text x={24} y={24} fontFamily={PX} fontSize={12} fill={LINHA}>TEMPLO DE ASCLÉPIO</text>
-        <text x={24} y={43} fontFamily={SANS} fontSize={13} fill="#4b4453">cura o manual de quem erra · agy</text>
+        <text x={24} y={43} fontFamily={SANS} fontSize={13} fill="#4b4453">{`cura o manual de quem erra · ${c.motor}`}</text>
       </g>
       {/* estado, no canto */}
       <g transform="translate(1048 44)">

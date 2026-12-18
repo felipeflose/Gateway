@@ -3,7 +3,10 @@
 "precisamos de um agente que ajuda os .md dos agentes, para parar de errar... ele não vai usar LLM local, ele precisa
 usar o agy" e "1 analisa o problema, 2 confirma e o 3 executa".
 
-O Zeus aponta o paciente (gateway/zeus.py: mais reclamações do Sócrates e erros no Tártaro). Depois, sempre pelo agy:
+Motor (Felipe, 18/12/2026, "NVIDIA principal"): o Kimi da NVIDIA pelo opencode, sem ferramenta nenhuma
+(gateway/nvidia.py); se a NVIDIA falhar, o agy, como era antes. Nenhuma LLM local.
+
+O Zeus aponta o paciente (gateway/zeus.py: mais reclamações do Sócrates e erros no Tártaro). Depois:
   1. ⚕️ Asclépio, deus da medicina, ANALISA: lê o manual, os erros e as reclamações e diz o que causa o problema;
   2. 🎲 Palamedes, que desmascarou a falsa loucura de Odisseu, CONFIRMA: só passa o diagnóstico que as provas sustentam;
   3. 🏛️ Mentor, a quem Odisseu deixou a casa, EXECUTA: reescreve o manual com o que foi confirmado.
@@ -24,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db, playbooks, zeus
+from . import db, nvidia, playbooks, zeus
 
 AGY_BIN = Path.home() / ".local" / "bin" / "agy"
 MAX_MANUAL = playbooks.MAX_CHARS_INJECAO          # o que passar disso é cortado antes de chegar ao modelo
@@ -39,7 +42,7 @@ DDL = """CREATE TABLE IF NOT EXISTS curas_manuais (
     versao_antes TEXT, versao_depois TEXT, manual_antes TEXT,
     pontos_antes DOUBLE PRECISION, pontos_depois DOUBLE PRECISION, erro TEXT,
     criado_em DOUBLE PRECISION NOT NULL, avaliado_em DOUBLE PRECISION)"""
-NOVAS = ("manual_depois TEXT", "etapa_erro TEXT")
+NOVAS = ("manual_depois TEXT", "etapa_erro TEXT", "motor TEXT")
 
 # estado ao vivo (o painel e o palco leem; o launchd roda em outro processo, por isso fica no banco)
 ANDAMENTO, COTA = "cura_andamento", "agy_cota"
@@ -109,6 +112,30 @@ def chamar_agy(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
     return json.loads(m.group(0))
 
 
+# ---------- motor: NVIDIA, e o agy de reserva ----------
+_USADOS: list[str] = []                     # quem respondeu em cada etapa da cura em andamento (vai para a coluna motor)
+
+
+def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
+    """NVIDIA primeiro (sem ferramentas); se ela falhar, o agy (se tiver cota). Anota quem respondeu."""
+    erro_nv = None
+    if nvidia.disponivel():
+        try:
+            out = nvidia.pedir_json(prompt, schema, timeout_s=timeout_s)
+            _USADOS.append("nvidia")
+            return out
+        except Exception as e:
+            erro_nv = str(e)[:300]
+    if sem_cota_ate():
+        raise AgySemCota(f"NVIDIA falhou ({erro_nv or 'opencode não instalado'}) e o agy está sem cota")
+    try:
+        out = chamar_agy(prompt, schema, timeout_s=timeout_s)
+    except AgyErro as e:
+        raise type(e)(f"NVIDIA falhou ({erro_nv}) e {e}") if erro_nv else e
+    _USADOS.append("agy")
+    return out
+
+
 # ---------- o paciente e as provas ----------
 def escolher_paciente(placar: dict | None = None, agora: float | None = None) -> str | None:
     """O agente com mais pontos no placar do Zeus que tem manual e não foi tratado no último dia."""
@@ -161,7 +188,7 @@ SCHEMA_MENTOR = {"type": "object", "required": ["manual", "resumo"],
                  "properties": {"manual": {"type": "string"}, "resumo": {"type": "string"}}}
 
 
-def asclepio(agente: str, manual: str, ev: dict, agy: Callable = chamar_agy) -> dict:
+def asclepio(agente: str, manual: str, ev: dict, agy: Callable = chamar_motor) -> dict:
     return agy(
         "Você é Asclépio, que cura agentes de IA doentes. O agente "
         f"`{agente}` roda num modelo local pequeno (3B a 14B) e erra muito. O manual dele vai no começo de cada pedido.\n"
@@ -171,7 +198,7 @@ def asclepio(agente: str, manual: str, ev: dict, agy: Callable = chamar_agy) -> 
         f"MANUAL ATUAL:\n{manual}\n\nERROS E RECLAMAÇÕES:\n{json.dumps(ev, ensure_ascii=False)}", SCHEMA_ASCLEPIO)
 
 
-def palamedes(agente: str, diag: dict, ev: dict, agy: Callable = chamar_agy) -> dict:
+def palamedes(agente: str, diag: dict, ev: dict, agy: Callable = chamar_motor) -> dict:
     return agy(
         "Você é Palamedes, que desmascarou a falsa loucura de Odisseu: você não aceita nada sem prova. "
         f"Asclépio diagnosticou o agente `{agente}`. CONFIRME só as mudanças de manual sustentadas pelos erros e "
@@ -181,7 +208,7 @@ def palamedes(agente: str, diag: dict, ev: dict, agy: Callable = chamar_agy) -> 
         SCHEMA_PALAMEDES)
 
 
-def mentor(agente: str, manual: str, regras: list[str], agy: Callable = chamar_agy) -> dict:
+def mentor(agente: str, manual: str, regras: list[str], agy: Callable = chamar_motor) -> dict:
     return agy(
         "Você é Mentor, a quem Odisseu deixou a casa: você executa com cuidado. Reescreva o manual (Markdown) do agente "
         f"`{agente}` aplicando SÓ as regras aprovadas abaixo. Mantenha as seções que já existem (inclusive "
@@ -194,7 +221,7 @@ def mentor(agente: str, manual: str, regras: list[str], agy: Callable = chamar_a
 # ---------- rodada ----------
 def _gravar(c: dict) -> None:
     cols = ("cura_id", "agente", "status", "diagnostico", "confirmacao", "resumo", "fora_do_manual", "versao_antes",
-            "versao_depois", "manual_antes", "manual_depois", "pontos_antes", "erro", "etapa_erro", "criado_em")
+            "versao_depois", "manual_antes", "manual_depois", "pontos_antes", "erro", "etapa_erro", "criado_em", "motor")
     db.execute(f"INSERT INTO curas_manuais({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                tuple(json.dumps(c[k], ensure_ascii=False) if isinstance(c.get(k), (dict, list)) else c.get(k)
                      for k in cols))
@@ -209,13 +236,14 @@ def _tartaro(quem: str, agente: str, erro: str) -> None:
         pass
 
 
-def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_agy) -> dict:
+def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_motor) -> dict:
     placar = zeus.placar() if placar is None else placar
     pb = playbooks.ler_playbook(agente)
     pts = (placar.get("semideuses" if agente == "semideus" else agente) or {}).get("pontos", 0)
     c: dict[str, Any] = {"cura_id": uuid.uuid4().hex[:16], "agente": agente, "status": "erro", "criado_em": time.time(),
                          "versao_antes": pb["versao_hash"], "manual_antes": pb["conteudo"], "pontos_antes": pts}
     quem = "asclepio"
+    _USADOS.clear()
     _etapa(agente, quem, c["cura_id"])
     try:
         ev = provas(agente)
@@ -247,6 +275,7 @@ def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_ag
         _tartaro(quem, agente, str(e))
         return c
     finally:
+        c["motor"] = ",".join(dict.fromkeys(_USADOS)) or None
         _gravar(c)
         _etapa(None, None)
 
@@ -273,11 +302,11 @@ def conferir(agora: float | None = None, placar: dict | None = None) -> list[dic
     return out
 
 
-def rodada(agy: Callable = chamar_agy) -> dict:
+def rodada(agy: Callable = chamar_motor) -> dict:
     _tabela()
     conferidas = conferir()
     ate = sem_cota_ate()
-    if ate and agy is chamar_agy:
+    if ate and (agy is chamar_agy or (agy is chamar_motor and not nvidia.disponivel())):
         return {"conferidas": conferidas, "cura": None, "sem_cota_ate": ate}
     ag = escolher_paciente()
     return {"conferidas": conferidas, "cura": tratar(ag, agy=agy) if ag else None}
@@ -293,7 +322,7 @@ def _json(v: Any) -> Any:
 def listar(limit: int = 30) -> list[dict]:
     _tabela()
     rows = db.query("SELECT cura_id, agente, status, diagnostico, confirmacao, resumo, fora_do_manual, erro, etapa_erro, "
-                    "versao_antes, versao_depois, pontos_antes, pontos_depois, criado_em, avaliado_em "
+                    "versao_antes, versao_depois, pontos_antes, pontos_depois, criado_em, avaliado_em, motor "
                     "FROM curas_manuais ORDER BY criado_em DESC LIMIT ?", (limit,))
     return [{**r, "diagnostico": _json(r["diagnostico"]), "confirmacao": _json(r["confirmacao"]),
              "fora_do_manual": _json(r["fora_do_manual"])} for r in rows]
@@ -317,7 +346,8 @@ def estado(placar: dict | None = None) -> dict:
     return {
         "andamento": andamento,
         "cota": {"sem_cota_ate": sem_cota_ate(), **{k: v for k, v in (db.kv_get(COTA, None) or {}).items() if k == "msg"}},
-        "agy": AGY_BIN.is_file(),
+        "agy": AGY_BIN.is_file() or nvidia.disponivel(),
+        "nvidia": nvidia.disponivel(),
         "agenda": "todo dia às 09:30",
         "proximo": {"agente": prox, **(placar.get("semideuses" if prox == "semideus" else prox or "") or {})} if prox else None,
         "placar": [{"agente": a, "tem_manual": ("semideus" if a == "semideuses" else a) in playbooks.AGENTES_PLAYBOOK, **i}

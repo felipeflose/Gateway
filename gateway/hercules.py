@@ -34,7 +34,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db
+from . import db, nvidia
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / ".venv" / "bin" / "python"
@@ -219,13 +219,15 @@ PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bas
 
 # ---- N1: modelo da NVIDIA pelo opencode (Felipe, 18/12/2026: "usar a LLM da NVIDIA como motor principal do Hércules
 # e o Claude como N2, para ele pedir ajuda"). A chave fica no opencode (login do app); o Hércules nunca a lê.
-OPENCODE_BIN = Path("/Applications/OpenCode.app/Contents/Resources/opencode-cli")
-MOTOR_N1 = "nvidia/moonshotai/kimi-k3.1-pro"
+OPENCODE_BIN = nvidia.OPENCODE_BIN
+MOTOR_N1 = nvidia.MODELO
+# Ferramentas travadas: lê, procura e edita SÓ dentro da cópia (external_directory negado: nada de ~/.ssh nem .env de
+# fora), terminal só para git de leitura e pytest. Sem rm, commit, push, rede, nem subagente.
 CONFIG_OPENCODE = {"$schema": "https://opencode.ai/config.json", "permission": {
-    "edit": "allow", "webfetch": "deny", "websearch": "deny",
-    "bash": {"*": "deny", "ls *": "allow", "ls": "allow", "grep *": "allow", "rg *": "allow", "cat *": "allow", "wc *": "allow",
-             "head *": "allow", "tail *": "allow", "git diff*": "allow", "git status*": "allow", "git log*": "allow",
-             "git show*": "allow", f"{PY} -m pytest*": "allow", "*/python -m pytest*": "allow"}}}
+    "edit": "allow", "read": "allow", "glob": "allow", "grep": "allow", "list": "allow",
+    "external_directory": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny",
+    "bash": {"*": "deny", "ls": "allow", "ls *": "allow", "git diff*": "allow", "git status*": "allow",
+             "git log*": "allow", "git show*": "allow", f"{PY} -m pytest*": "allow"}}}
 
 AJUDA = """
 
@@ -239,29 +241,9 @@ Aprenda com o erro dele e faça do jeito certo. Mesmas regras e mesma resposta f
 
 
 def chamar_nvidia(cwd: Path, prompt: str) -> dict:
-    """Roda o opencode com o modelo da NVIDIA na cópia. Ferramentas travadas em CONFIG_OPENCODE (sem rm, commit ou rede)."""
-    if not OPENCODE_BIN.is_file():
-        raise RuntimeError("opencode não instalado em /Applications/OpenCode.app")
-    OBRA.mkdir(parents=True, exist_ok=True)
-    cfg = OBRA / "opencode_hercules.json"
-    cfg.write_text(json.dumps(CONFIG_OPENCODE, ensure_ascii=False))
-    env = {**_env_assinatura(), "OPENCODE_CONFIG": str(cfg)}
-    cmd = [str(OPENCODE_BIN), "run", "--standalone", "--archived", "--auto", "--format", "json", "-m", MOTOR_N1,
-           "--title", f"Hércules {cwd.name}", prompt]
-    p = _sh(cmd, cwd=cwd, timeout=TEMPO_CLAUDE_S, env=env)
-    textos, erros = [], []
-    for ln in (p.stdout or "").splitlines():
-        try:
-            e = json.loads(ln)
-        except Exception:
-            continue
-        if e.get("type") == "text":
-            textos.append(str((e.get("part") or {}).get("text") or ""))
-        elif e.get("type") == "error":
-            erros.append(str(e.get("error") or e)[:300])
-    if p.returncode != 0 or not textos:
-        raise RuntimeError(f"opencode/NVIDIA falhou (código {p.returncode}): {(' '.join(erros) or p.stderr or p.stdout or '')[-400:]}")
-    return {"result": textos[-1], "total_cost_usd": None}
+    """Roda o opencode com o modelo da NVIDIA na cópia, com as ferramentas de CONFIG_OPENCODE."""
+    return {"result": nvidia.rodar(cwd, prompt, CONFIG_OPENCODE, timeout_s=TEMPO_CLAUDE_S, titulo=f"Hércules {cwd.name}"),
+            "total_cost_usd": None}
 
 
 # Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
@@ -582,7 +564,7 @@ def estado() -> dict:
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
         "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)"},
         "agenda": "1 por noite, às 03:00",
-        "claude": CLAUDE_BIN.is_file() or OPENCODE_BIN.is_file(),
+        "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
     }
 

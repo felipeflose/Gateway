@@ -7,6 +7,8 @@ export type Modo = "ao_vivo" | "replay" | "sem_cota" | "vazio";
 
 export type Consulta = {
   modo: Modo;
+  /** quem responde: "NVIDIA" (principal) ou "agy" */
+  motor: string;
   chave: string;                 // muda quando a história muda: a cena recomeça
   paciente: string | null;       // id do agente na maca
   etapa: Etapa | null;           // ao vivo: quem está trabalhando agora
@@ -47,10 +49,10 @@ export function consultaDe(estado: unknown, agora: number): Consulta {
   const curas = Array.isArray(e.curas) ? e.curas.map(ob).filter((x) => x.cura_id && x.agente) : [];
   const ult = curas[0] ?? null;
   const prox = ob(e.proximo), proximo = prox.agente ? { agente: String(prox.agente), pontos: num(prox.pontos) ?? 0 } : null;
-  const ate = num(cota.sem_cota_ate), semCotaAte = ate && ate > agora ? ate : null;
+  const ate = num(cota.sem_cota_ate), semCotaAte = ate && ate > agora && e.nvidia !== true ? ate : null;   // com a NVIDIA, a falta de cota do agy não para nada
   const placar = Array.isArray(e.placar) ? e.placar.map(ob) : [];
   const pontosDe = (ag: string | null) => num(placar.find((p) => p.agente === ag || (ag === "semideus" && p.agente === "semideuses"))?.pontos);
-  const base: Consulta = { modo: "vazio", chave: "vazio", paciente: proximo?.agente ?? null, etapa: null, desfecho: null, etapaErro: null, diagnostico: "",
+  const base: Consulta = { modo: "vazio", motor: e.nvidia === true ? "NVIDIA" : "agy", chave: "vazio", paciente: proximo?.agente ?? null, etapa: null, desfecho: null, etapaErro: null, diagnostico: "",
     provas: [], regras: [], motivo: "", resumo: "", erro: "", fora: [], pontos: proximo?.pontos ?? null, pontosDepois: null, proximo, semCotaAte, desde: 0 };
 
   const et = etapa(and.etapa);

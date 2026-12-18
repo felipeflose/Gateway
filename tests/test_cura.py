@@ -1,7 +1,17 @@
 """Asclépio analisa, Palamedes confirma, Mentor executa: o manual do agente que mais erra é curado pelo agy."""
 import time
 
+import pytest
+
 from gateway import cura, db, playbooks
+
+
+@pytest.fixture(autouse=True)
+def nunca_chama_modelo_de_verdade(monkeypatch):
+    def nao(*a, **k):
+        raise AssertionError("teste chamou modelo de verdade")
+    monkeypatch.setattr(cura.nvidia, "pedir_json", nao)
+    monkeypatch.setattr(cura, "chamar_agy", nao)
 
 MANUAL = "# Odisseu\n\n## Missão em N1\nRefinar cards.\n\n## Enxoval & Cadeia\n- N1 -> N2 (agy)\n\n## Contrato de Saída\n- Só JSON.\n"
 NOVO = MANUAL.replace("Refinar cards.", "Refinar cards. Sempre feche o JSON com }.") + "\n" + "- regra\n" * 10
@@ -89,8 +99,34 @@ def test_sem_cota_guarda_quando_volta_e_ninguem_gasta_chamada_antes(tmp_path, mo
     assert ate and abs(ate - (time.time() + 42 * 3600 + 7 * 60 + 1)) < 5
     chamou = []
     monkeypatch.setattr(cura, "escolher_paciente", lambda *a, **k: chamou.append(1) or "odisseu")
+    monkeypatch.setattr(cura.nvidia, "disponivel", lambda: False)        # sem NVIDIA e sem agy: ninguém é chamado
     r = cura.rodada()
     assert r["sem_cota_ate"] and r["cura"] is None and not chamou
+
+
+def test_nvidia_e_o_motor_principal_e_o_agy_a_reserva(tmp_path, monkeypatch):
+    """Felipe, 18/12/2026: "NVIDIA principal". O agy só entra quando a NVIDIA falha."""
+    _preparar(tmp_path, monkeypatch)
+    monkeypatch.setattr(cura.nvidia, "disponivel", lambda: True)
+    respostas = [{"diagnostico": "d", "causas": [], "mudar_no_manual": [], "fora_do_manual": []},
+                 {"confirma": False, "motivo": "sem prova", "regras_aprovadas": []}]
+    pela_nvidia, pelo_agy = [], []
+    monkeypatch.setattr(cura.nvidia, "pedir_json", lambda p, sch, **k: pela_nvidia.append(p) or respostas[len(pela_nvidia) - 1])
+    c = cura.tratar("odisseu", placar={})
+    assert c["status"] == "recusada" and len(pela_nvidia) == 2
+    assert db.one("SELECT motor FROM curas_manuais WHERE cura_id=?", (c["cura_id"],))["motor"] == "nvidia"
+    # a NVIDIA cai: o agy assume (e mesmo sem cota do agy a rodada não para se a NVIDIA existe)
+    def nv_caiu(*a, **k):
+        raise cura.nvidia.NvidiaErro("NVIDIA fora do ar")
+    monkeypatch.setattr(cura.nvidia, "pedir_json", nv_caiu)
+    monkeypatch.setattr(cura, "chamar_agy", lambda p, sch, **k: pelo_agy.append(p) or respostas[len(pelo_agy) - 1])
+    c = cura.tratar("odisseu", placar={})
+    assert c["status"] == "recusada" and len(pelo_agy) == 2
+    assert db.one("SELECT motor FROM curas_manuais WHERE cura_id=?", (c["cura_id"],))["motor"] == "agy"
+    # as duas fora: erro com as duas explicações
+    cura._anotar_cota("Individual quota reached. Resets in 2h")
+    c = cura.tratar("odisseu", placar={})
+    assert c["status"] == "erro" and "NVIDIA fora do ar" in c["erro"] and "sem cota" in c["erro"]
 
 
 def test_painel_mostra_etapa_proximo_paciente_e_historico(tmp_path, monkeypatch):

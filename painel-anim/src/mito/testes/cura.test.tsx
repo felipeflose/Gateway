@@ -33,6 +33,9 @@ assert.equal(rec.provas[0], "JSON cortado no fim");
 const err = consultaDe(estado({ curas: [cura("erro", { confirmacao: null, erro: "agy sem cota", etapa_erro: null })] }), agora);
 assert.equal(err.etapaErro, "palamedes", "sem confirmação, quem errou foi Palamedes");
 for (const ruim of [null, {}, [], { curas: [null, 3], placar: "x", andamento: { etapa: "zeus" } }]) assert.equal(consultaDe(ruim, agora).modo, "vazio");
+const comNv = consultaDe({ ...estado({ cota: { sem_cota_ate: agora + 40 * 3600 }, andamento: { agente: "atlas", etapa: "asclepio", desde: agora - 30 } }), nvidia: true }, agora);
+assert.deepEqual([comNv.modo, comNv.motor], ["ao_vivo", "NVIDIA"], "com a NVIDIA, a falta de cota do agy não para a consulta");
+assert.equal(consultaDe(estado({}), agora).motor, "agy");
 assert.match(quando(agora), /^(dom|seg|ter|qua|qui|sex|sáb) \d\d:\d\d$/);
 assert.deepEqual(rotasDaCena(cenaDaAba("cura")), [CURA]);
 
@@ -50,6 +53,8 @@ for (const [nome, c] of Object.entries({ aplicada: rep("aplicada"), mantida: rep
 for (const e of ["asclepio", "palamedes", "mentor"]) cenas[`vivo_${e}`] = pinta(consultaDe(estado({ andamento: { agente: "atlas", etapa: e, desde: agora - 95 } }), agora), 1100, 1000);
 cenas.sem_cota = pinta(dorme, 400, 0);
 cenas.vazio = pinta(vazio, 400, 0);
+cenas.vivo_nvidia = pinta(comNv, 1100, 1000);
+assert.ok(cenas.vivo_nvidia.includes("pela NVIDIA, há") && cenas.vivo_nvidia.includes("cura o manual de quem erra · NVIDIA"));
 // o texto real aparece
 assert.ok(cenas[`aplicada_${T.a0 + 60}`].includes("O Atlas devolve JSON"));
 assert.ok(cenas[`recusada_${T.b0 + 90}`].includes("Os erros vêm da memória"));

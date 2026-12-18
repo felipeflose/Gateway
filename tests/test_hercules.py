@@ -235,6 +235,8 @@ def test_opencode_travado_sem_rm_commit_nem_rede():
     c = hercules.CONFIG_OPENCODE["permission"]
     assert c["bash"]["*"] == "deny" and c["webfetch"] == "deny" and c["websearch"] == "deny"
     assert not any(k.startswith(("rm", "git commit", "git push", "curl")) for k, v in c["bash"].items() if v == "allow")
+    assert c["external_directory"] == "deny", "nada de ler fora da cópia (~/.ssh, .env do Gateway)"
+    assert not any(k.startswith(("cat", "head", "tail")) for k in c["bash"]), "ler arquivo só pela ferramenta read, que respeita a pasta"
 
 
 def test_quem_da_a_ordem_e_o_olimpo():

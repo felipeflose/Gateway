@@ -46,7 +46,7 @@
   };
   window.curaChamar = function (pac) {
     act("Chamar os três", () => post("/v1/admin/cura/rodar"),
-      `Chamar Asclépio, Palamedes e Mentor agora para ${nome(pac)}?\n\nSão 3 chamadas ao agy (gasta a mesma cota do Conselho N2). Se o manual mudar, em 1 dia o placar diz se ele fica.`);
+      `Chamar Asclépio, Palamedes e Mentor agora para ${nome(pac)}?\n\nSão 3 chamadas à NVIDIA (o agy só entra se ela falhar). Se o manual mudar, em 1 dia o placar diz se ele fica.`);
   };
 
   function passos(and, ult) {
@@ -80,7 +80,7 @@
     const pts = c.pontos_depois != null ? `${mil(c.pontos_antes)} → <b style="color:${c.pontos_depois > c.pontos_antes ? "var(--bad)" : "var(--ok)"}">${mil(c.pontos_depois)}</b>` : `${mil(c.pontos_antes)} pts`;
     return `<div class="card" style="border-left:5px solid ${cor};margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" onclick="curaAbrir('${esc(c.cura_id)}')">
-        <div><b style="font-size:15px">${esc(nome(c.agente))}</b> <span class="chip" style="color:${cor};font-weight:700">${rot}</span>
+        <div><b style="font-size:15px">${esc(nome(c.agente))}</b> <span class="chip" style="color:${cor};font-weight:700">${rot}</span>${c.motor ? ` <span class="chip" style="color:${c.motor.includes("nvidia") ? "#76b900" : "#6366f1"}">${c.motor.includes("nvidia") ? "🟩 NVIDIA" : ""}${c.motor.includes("agy") ? (c.motor.includes("nvidia") ? " + " : "") + "agy" : ""}</span>` : ""}
           <span class="muted small">há ${ago(c.criado_em)} · ${pts}${c.avaliado_em ? ` · conferida há ${ago(c.avaliado_em)}` : ""}</span></div>
         <span class="muted">${aberta ? "▾" : "▸"}</span></div>
       <div class="small muted" style="margin-top:2px">${expl}${c.resumo && escreveu ? ` <span style="color:var(--fg)">${esc(c.resumo)}</span>` : ""}</div>
@@ -99,6 +99,7 @@
 
   window.VIEW_CURA = async function (v) {
     const d = await api("/v1/admin/cura");
+    if (d.nvidia && d.cota) d.cota.sem_cota_ate = null;     // com a NVIDIA, a falta de cota do agy não para nada
     const and = d.andamento, cota = d.cota || {}, sem = cota.sem_cota_ate, curas = d.curas || [], ult = curas[0];
     const conta = (s) => curas.filter((c) => c.status === s).length;
     const hoje = new Set(curas.filter((c) => Date.now() / 1000 - c.criado_em < 86400 && c.status !== "erro").map((c) => c.agente));
@@ -110,9 +111,9 @@
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #0f766e">
       <div class="row" style="justify-content:space-between;margin-top:0">
         <div><h3 style="margin:0">⚕️ Templo de Asclépio ${estado}</h3>
-          <div class="muted small" style="max-width:760px">O <b>Zeus</b> manda para a maca o agente com mais reclamações do Sócrates e erros no Tártaro. Pelo <b>agy</b> (nenhuma LLM local), três cuidam do manual <code>.md</code> dele. Um dia depois, se o placar do agente piorou, o manual antigo volta sozinho.</div></div>
+          <div class="muted small" style="max-width:760px">O <b>Zeus</b> manda para a maca o agente com mais reclamações do Sócrates e erros no Tártaro. Pela <b>NVIDIA</b> (Kimi K3.1 Pro, pelo opencode; o <b>agy</b> é a reserva; nenhuma LLM local), três cuidam do manual <code>.md</code> dele. Um dia depois, se o placar do agente piorou, o manual antigo volta sozinho.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="curaChamar('${esc(prox ? prox.agente : "")}')">⚕️ Chamar os três agora</button>
-          <div class="small muted" style="margin-top:4px">${!d.agy ? "agy não instalado" : sem ? "volta quando a cota voltar" : and ? "já tem consulta" : prox ? `próximo: <b>${esc(nome(prox.agente))}</b>` : "ninguém precisa"}</div></div>
+          <div class="small muted" style="margin-top:4px">${!d.agy ? "nem NVIDIA nem agy instalados" : sem ? "volta quando a cota voltar" : and ? "já tem consulta" : prox ? `próximo: <b>${esc(nome(prox.agente))}</b>` : "ninguém precisa"}</div></div>
       </div>
       ${passos(and, ult)}
       ${sem && cota.msg ? `<div class="small muted" style="margin-top:8px">Resposta do agy: ${esc(cota.msg)}</div>` : ""}
