@@ -4,7 +4,7 @@
 (function () {
   const ETAPAS = [
     ["testando_antes", "🧪", "aquece", "Roda a suíte antes de mexer: o que já falhava não conta contra ele."],
-    ["trabalhando", "⚔️", "luta", "O Claude lê o código do Gateway numa cópia separada, acha a causa e conserta, com teste."],
+    ["trabalhando", "⚔️", "luta", "O Kimi (NVIDIA) lê o código do Gateway numa cópia separada, acha a causa e conserta, com teste. Se não der conta, pede ajuda ao Claude."],
     ["testando", "✅", "confere", "Suíte inteira de novo: nenhum teste que passava pode falhar."],
     ["aplicando", "📦", "aplica", "Leva o conserto para o Gateway real, se ninguém estiver mexendo nos mesmos arquivos."],
     ["reiniciando", "🔄", "reinicia", "Reinicia com a fila parada. Se o Gateway não voltar bem, desfaz."],
@@ -27,6 +27,9 @@
   const monstro = (c) => MONSTRO[c] || "Nix";
   const mil = (n) => (n == null ? "-" : Math.round(n).toLocaleString("pt-BR"));
   window._herAbertos = window._herAbertos || new Set();
+  const motorChip = (t) => !t.motor ? "" : t.motor === "claude"
+    ? `<span class="chip" style="color:#d97706" title="${esc((t.tentativas || []).map((x) => x.motor + ": " + x.status).join(" → "))}">🆘 N1 pediu ajuda · Claude</span>`
+    : `<span class="chip" style="color:#76b900">🟩 NVIDIA · Kimi</span>`;
 
   window.herAbrir = function (id) { const s = window._herAbertos; s.has(id) ? s.delete(id) : s.add(id); render(true); };
   window.herChamar = function (f) {
@@ -52,7 +55,7 @@
     return `<div class="card" style="border-left:5px solid ${cor};margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" onclick="herAbrir('${esc(t.trabalho_id)}')">
         <div><b style="font-size:15px">${esc(monstro(t.categoria))}</b> <span class="muted small">${esc(t.categoria)} · ${esc(nome(t.agente, t.origem))}</span>
-          <span class="chip" style="color:${cor};font-weight:700">${rot}</span>
+          <span class="chip" style="color:${cor};font-weight:700">${rot}</span> ${motorChip(t)}
           <span class="muted small">há ${ago(t.criado_em)} · ${ocorr}</span></div>
         <span class="muted">${aberto ? "▾" : "▸"}</span></div>
       <div class="small muted" style="margin-top:2px">${expl}${r.o_que_mudei ? ` <span style="color:var(--fg)">${esc(r.o_que_mudei)}</span>` : ""}</div>
@@ -74,15 +77,15 @@
     const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
     const maxPts = Math.max(1, ...fams.map((f) => f.pontos));
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
-    const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}</span>`
+    const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "Kimi (NVIDIA)") : ""}</span>`
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
     const pode = !and && d.claude && (prox || conta("esperando"));
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
       <div class="row" style="justify-content:space-between;margin-top:0">
         <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado}</h3>
-          <div class="muted small" style="max-width:780px">Um <b>Claude</b> que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Toda madrugada, às 03:00, ele enfrenta a família de erro que mais pesa no Tártaro. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
+          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (pelo opencode). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura). Toda madrugada, às 03:00, ele enfrenta a família de erro que mais pesa no Tártaro. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
-          <div class="small muted" style="margin-top:4px">${!d.claude ? "claude não instalado" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
+          <div class="small muted" style="margin-top:4px">${!d.claude ? "opencode e claude não instalados" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>
       ${passos(and)}
     </div>

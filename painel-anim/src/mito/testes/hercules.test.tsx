@@ -44,6 +44,14 @@ for (const e of ["testando_antes", "trabalhando", "testando", "aplicando", "rein
 for (const s of ["vencido", "aplicado", "parcial", "sem_efeito", "revertido", "reprovado", "sem_mudanca", "esperando", "erro"])
   for (const t of [10, 90]) cenas[`${s}_${t}`] = pinta(lutaDe(estado({ trabalhos: [trab(s, s === "reprovado" ? { erro: "sem teste novo ou mudado" } : {})] }), agora), 1000 + t, 1000);
 cenas.pronto = pinta(pronto, 400, 0);
+const ajuda = lutaDe(estado({ trabalhos: [trab("aplicado", { motor: "claude" })] }), agora);
+assert.equal(ajuda.motor, "n2");
+cenas.ajuda_claude = pinta(ajuda, 1090, 1000);
+cenas.vivo_claude = pinta(lutaDe(estado({ andamento: { etapa: "trabalhando", trabalho_id: "t9", familia: fams[0], desde: agora - 60, motor: "claude" } }), agora), 1040, 1000);
+cenas.vivo_kimi = pinta(lutaDe(estado({ andamento: { etapa: "trabalhando", trabalho_id: "t9", familia: fams[0], desde: agora - 60, motor: "nvidia/moonshotai/kimi-k3.1-pro" } }), agora), 1040, 1000);
+assert.ok(cenas.ajuda_claude.includes("IOLAU") && cenas.ajuda_claude.includes("o Claude entrou na luta"));
+assert.ok(cenas.vivo_claude.includes("com a ajuda do Claude"));
+assert.ok(cenas.vivo_kimi.includes("com o Kimi da NVIDIA") && !cenas.vivo_kimi.includes("IOLAU"));
 cenas.vazio = pinta(lutaDe({ tartaro: { abertos: 0 }, familias: [], trabalhos: [] }, agora), 400, 0);
 // o texto real aparece
 assert.ok(cenas.pronto.includes("Próximo trabalho: Caronte"));

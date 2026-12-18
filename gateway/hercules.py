@@ -59,7 +59,8 @@ DDL = """CREATE TABLE IF NOT EXISTS hercules_trabalhos (
     global_antes DOUBLE PRECISION, taxa_global DOUBLE PRECISION, ocorr_depois DOUBLE PRECISION,
     global_depois DOUBLE PRECISION, dossie TEXT, resumo TEXT, arquivos TEXT, linhas BIGINT, ramo TEXT,
     commit_sha TEXT, testes_antes TEXT, testes_depois TEXT, custo_usd DOUBLE PRECISION, erro TEXT,
-    criado_em DOUBLE PRECISION NOT NULL, aplicado_em DOUBLE PRECISION, avaliado_em DOUBLE PRECISION)"""
+    criado_em DOUBLE PRECISION NOT NULL, aplicado_em DOUBLE PRECISION, avaliado_em DOUBLE PRECISION,
+    motor TEXT, tentativas TEXT)"""
 
 # os estados de um trabalho
 FIM = ("sem_mudanca", "reprovado", "erro", "vencido", "parcial", "sem_efeito", "revertido")
@@ -67,6 +68,11 @@ FIM = ("sem_mudanca", "reprovado", "erro", "vencido", "parcial", "sem_efeito", "
 
 def _tabela() -> None:
     db.execute(DDL)
+    for col in ("motor", "tentativas"):                        # tabela criada antes do N1/N2 (18/12/2026)
+        try:
+            db.execute(f"ALTER TABLE hercules_trabalhos ADD COLUMN {col} TEXT")
+        except Exception:
+            pass
 
 
 def _etapa(etapa: str | None, **mais: Any) -> None:
@@ -205,6 +211,53 @@ FERRAMENTAS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash(git diff:*)", "Bas
                f"Bash({PY} -m pytest:*)"]
 PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bash(git reset:*)", "Bash(git checkout:*)",
              "Bash(rm:*)", "Bash(curl:*)", "Bash(psql:*)", "WebFetch", "WebSearch"]
+
+
+# ---- N1: modelo da NVIDIA pelo opencode (Felipe, 18/12/2026: "usar a LLM da NVIDIA como motor principal do Hércules
+# e o Claude como N2, para ele pedir ajuda"). A chave fica no opencode (login do app); o Hércules nunca a lê.
+OPENCODE_BIN = Path("/Applications/OpenCode.app/Contents/Resources/opencode-cli")
+MOTOR_N1 = "nvidia/moonshotai/kimi-k3.1-pro"
+CONFIG_OPENCODE = {"$schema": "https://opencode.ai/config.json", "permission": {
+    "edit": "allow", "webfetch": "deny", "websearch": "deny",
+    "bash": {"*": "deny", "ls *": "allow", "ls": "allow", "grep *": "allow", "rg *": "allow", "cat *": "allow", "wc *": "allow",
+             "head *": "allow", "tail *": "allow", "git diff*": "allow", "git status*": "allow", "git log*": "allow",
+             "git show*": "allow", f"{PY} -m pytest*": "allow", "*/python -m pytest*": "allow"}}}
+
+AJUDA = """
+
+PEDIDO DE AJUDA (você é o N2 do Hércules): o motor principal (modelo da NVIDIA) já tentou este trabalho e não conseguiu.
+Resultado dele: {status}. Por quê: {erro}
+O que ele disse: {res}
+O que ele mudou (já foi desfeito; a cópia está limpa de novo):
+{diff}
+Aprenda com o erro dele e faça do jeito certo. Mesmas regras e mesma resposta final em JSON.
+"""
+
+
+def chamar_nvidia(cwd: Path, prompt: str) -> dict:
+    """Roda o opencode com o modelo da NVIDIA na cópia. Ferramentas travadas em CONFIG_OPENCODE (sem rm, commit ou rede)."""
+    if not OPENCODE_BIN.is_file():
+        raise RuntimeError("opencode não instalado em /Applications/OpenCode.app")
+    OBRA.mkdir(parents=True, exist_ok=True)
+    cfg = OBRA / "opencode_hercules.json"
+    cfg.write_text(json.dumps(CONFIG_OPENCODE, ensure_ascii=False))
+    env = {**_env_assinatura(), "OPENCODE_CONFIG": str(cfg)}
+    cmd = [str(OPENCODE_BIN), "run", "--standalone", "--archived", "--auto", "--format", "json", "-m", MOTOR_N1,
+           "--title", f"Hércules {cwd.name}", prompt]
+    p = _sh(cmd, cwd=cwd, timeout=TEMPO_CLAUDE_S, env=env)
+    textos, erros = [], []
+    for ln in (p.stdout or "").splitlines():
+        try:
+            e = json.loads(ln)
+        except Exception:
+            continue
+        if e.get("type") == "text":
+            textos.append(str((e.get("part") or {}).get("text") or ""))
+        elif e.get("type") == "error":
+            erros.append(str(e.get("error") or e)[:300])
+    if p.returncode != 0 or not textos:
+        raise RuntimeError(f"opencode/NVIDIA falhou (código {p.returncode}): {(' '.join(erros) or p.stderr or p.stdout or '')[-400:]}")
+    return {"result": textos[-1], "total_cost_usd": None}
 
 
 # Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
@@ -370,8 +423,43 @@ def _tartaro(erro: str, tid: str) -> None:
         pass
 
 
-def trabalhar(f: dict, *, claude: Callable[[Path, str], dict] = chamar_claude,
+def _tentativa(motor: str, chamar: Callable[[Path, str], dict], pasta: Path, prompt: str, antes: set[str],
+               rodar_testes: Callable[[Path], tuple[set[str], str]], tid: str, f: dict) -> dict:
+    """Um motor tenta consertar na cópia. Devolve status (pronto, sem_mudanca, reprovado, erro) e o que fez."""
+    _git("reset", "-q", "--hard", "HEAD", cwd=pasta)               # a cópia volta limpa (é só a cópia, nunca o Gateway)
+    _git("clean", "-q", "-fd", cwd=pasta)
+    _etapa("trabalhando", trabalho_id=tid, familia=f, motor=motor)
+    r: dict[str, Any] = {"motor": motor}
+    try:
+        out = chamar(pasta, prompt)
+    except Exception as e:
+        return {**r, "status": "erro", "erro": str(e)[:600]}
+    r["custo_usd"] = out.get("total_cost_usd")
+    r["res"] = _resumo(str(out.get("result") or ""))
+    r["arquivos"], r["linhas"] = mudancas(pasta)
+    if not r["arquivos"]:
+        return {**r, "status": "sem_mudanca"}
+    _etapa("testando", trabalho_id=tid, familia=f, motor=motor)
+    depois, _ = rodar_testes(pasta)
+    r["testes_depois"] = sorted(depois)
+    motivos = travas(r["arquivos"], r["linhas"], antes, depois)
+    if motivos:
+        r["diff"] = _git("diff", cwd=pasta).stdout[:6000]
+        return {**r, "status": "reprovado", "erro": "; ".join(motivos)}
+    return {**r, "status": "pronto"}
+
+
+def _pede_ajuda(t: dict) -> bool:
+    """O N1 (NVIDIA) pede ajuda ao Claude quando deu erro, foi barrado ou não mudou nada sem ter certeza do porquê."""
+    if t["status"] in ("erro", "reprovado"):
+        return True
+    return t["status"] == "sem_mudanca" and str((t.get("res") or {}).get("confianca", "")).lower() != "alta"
+
+
+def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude: Callable[[Path, str], dict] | None = None,
               reinicia: Callable[[], int] = reiniciar, rodar_testes: Callable[[Path], tuple[set[str], str]] = testes) -> dict:
+    n1 = n1 or chamar_nvidia
+    claude = claude or chamar_claude
     tid = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]
     ramo, pasta = f"hercules/{tid}", OBRA / tid
     dos = dossie(f)
@@ -389,27 +477,33 @@ def trabalhar(f: dict, *, claude: Callable[[Path, str], dict] = chamar_claude,
         _etapa("testando_antes", trabalho_id=tid, familia=f)
         antes, _ = rodar_testes(pasta)
         campos["testes_antes"] = json.dumps(sorted(antes), ensure_ascii=False)
-        _etapa("trabalhando", trabalho_id=tid, familia=f)
-        out = claude(pasta, PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str)))
-        campos["custo_usd"] = out.get("total_cost_usd")
-        res = _resumo(str(out.get("result") or ""))
+        prompt = PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str))
+        # N1: o modelo da NVIDIA (pelo opencode). N2: o Claude da assinatura, só quando o N1 pede ajuda.
+        tent = [_tentativa(MOTOR_N1, n1, pasta, prompt, antes, rodar_testes, tid, f)]
+        if _pede_ajuda(tent[0]):
+            a = tent[0]
+            ajuda = AJUDA.format(status=a["status"], erro=a.get("erro") or "-", res=json.dumps(a.get("res") or {}, ensure_ascii=False),
+                                 diff=a.get("diff") or "(nenhum)")
+            tent.append(_tentativa("claude", claude, pasta, prompt + ajuda, antes, rodar_testes, tid, f))
+        ult = tent[-1]
+        campos["tentativas"] = json.dumps([{k: x.get(k) for k in ("motor", "status", "erro")} for x in tent], ensure_ascii=False)
+        campos["motor"] = ult["motor"]
+        campos["custo_usd"] = sum(float(x.get("custo_usd") or 0) for x in tent) or None
+        res = ult.get("res") or {}
         campos["resumo"] = json.dumps(res, ensure_ascii=False)
-        arquivos, linhas = mudancas(pasta)
-        campos.update(arquivos=json.dumps(arquivos, ensure_ascii=False), linhas=linhas)
-        if not arquivos:
-            campos["status"] = "sem_mudanca"
-            return {**t, **campos}
-        _etapa("testando", trabalho_id=tid, familia=f)
-        depois, _ = rodar_testes(pasta)
-        campos["testes_depois"] = json.dumps(sorted(depois), ensure_ascii=False)
-        motivos = travas(arquivos, linhas, antes, depois)
-        if motivos:
-            campos.update(status="reprovado", erro="; ".join(motivos))
+        campos.update(arquivos=json.dumps(ult.get("arquivos") or [], ensure_ascii=False), linhas=ult.get("linhas") or 0)
+        if ult.get("testes_depois") is not None:
+            campos["testes_depois"] = json.dumps(ult["testes_depois"], ensure_ascii=False)
+        if ult["status"] != "pronto":
+            campos.update(status=ult["status"], erro=" | ".join(f"{x['motor']}: {x.get('erro')}" for x in tent if x.get("erro")) or None)
+            if ult["status"] == "erro":
+                _tartaro(campos["erro"] or "erro", tid)
             return {**t, **campos}
         _git("add", "-A", cwd=pasta)
+        assina = ("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" if ult["motor"] == "claude"
+                  else f"Motor: {ult['motor']} (NVIDIA, pelo opencode)")
         msg = (f"hercules: {f['categoria']} de {f['agente'] or f['origem']} ({tid})\n\n"
-               f"Causa: {res.get('causa', '-')}\nMudança: {res.get('o_que_mudei', '-')}\nTeste: {res.get('teste', '-')}\n\n"
-               "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+               f"Causa: {res.get('causa', '-')}\nMudança: {res.get('o_que_mudei', '-')}\nTeste: {res.get('teste', '-')}\n\n{assina}")
         c = _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local", "commit", "-q", "-m", msg, cwd=pasta)
         if c.returncode != 0:
             raise RuntimeError(f"commit no ramo falhou: {c.stderr[-300:]}")
@@ -469,7 +563,7 @@ def estado() -> dict:
     and_ = db.kv_get(ANDAMENTO, None)
     if and_ and time.time() - float(and_.get("desde") or 0) > 4 * 3600:
         and_ = None
-    trabs = db.query("SELECT trabalho_id, categoria, origem, agente, status, pontos, ocorr_antes, ocorr_depois, resumo, "
+    trabs = db.query("SELECT trabalho_id, categoria, origem, agente, status, pontos, ocorr_antes, ocorr_depois, resumo, motor, tentativas, "
                      "arquivos, linhas, commit_sha, erro, custo_usd, criado_em, aplicado_em, avaliado_em "
                      "FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 40")
     abertos = db.one("SELECT COUNT(*) n, COALESCE(SUM(ocorrencias),0) o FROM tartaro_erros WHERE status='aberto'") or {}
@@ -481,9 +575,10 @@ def estado() -> dict:
         "socrates": {"perguntas": int(nota.get("total") or 0), "elogios": int(nota.get("bons") or 0)},
         "familias": fams[:12],
         "proximo": escolher(fams),
-        "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"])} for t in trabs],
+        "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
+        "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)"},
         "agenda": "1 por noite, às 03:00",
-        "claude": CLAUDE_BIN.is_file(),
+        "claude": CLAUDE_BIN.is_file() or OPENCODE_BIN.is_file(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
     }
 

@@ -15,6 +15,8 @@ export type Luta = {
   causa: string; mudanca: string; erro: string;
   abertos: number; ocorrencias: number; elogios: number; perguntas: number;
   desde: number;
+  /** quem trabalha: "n1" (NVIDIA) ou "n2" (Claude, ajuda) */
+  motor: "n1" | "n2" | null;
 };
 
 type O = Record<string, unknown>;
@@ -45,12 +47,12 @@ export function lutaDe(estado: unknown, agora: number): Luta {
   for (const f of fams) { if (doze.length >= 12) break; if (venc.has(chaveF(f))) continue; doze.push(monstro(f, alvoVivo && chaveF(alvoVivo) === chaveF(f) ? "lutando" : "vivo")); }
   const res = ob(ult?.resumo);
   const base: Luta = { modo: "vazio", chave: "vazio", etapa: null, fim: null, alvo: prox ? monstro(prox, "vivo") : null, doze: doze.slice(0, 12), vencidos: venc.size,
-    causa: "", mudanca: "", erro: "", abertos: num(tart.abertos), ocorrencias: num(tart.ocorrencias), elogios: num(soc.elogios), perguntas: num(soc.perguntas), desde: 0 };
-  if (etapa && alvoVivo && alvoVivo.categoria) return { ...base, modo: "ao_vivo", chave: `vivo:${and.trabalho_id}`, etapa, alvo: monstro(alvoVivo, "lutando"), desde: Math.max(0, agora - num(and.desde)) };
+    causa: "", mudanca: "", erro: "", abertos: num(tart.abertos), ocorrencias: num(tart.ocorrencias), elogios: num(soc.elogios), perguntas: num(soc.perguntas), desde: 0, motor: null };
+  if (etapa && alvoVivo && alvoVivo.categoria) return { ...base, modo: "ao_vivo", chave: `vivo:${and.trabalho_id}`, etapa, alvo: monstro(alvoVivo, "lutando"), desde: Math.max(0, agora - num(and.desde)), motor: and.motor === "claude" ? "n2" : and.motor ? "n1" : null };
   if (ult) {
     const fim = FINS.includes(ult.status as Fim) ? (ult.status as Fim) : "erro";
     const est: Monstro["estado"] = fim === "vencido" ? "vencido" : fim === "aplicado" || fim === "parcial" ? "ferido" : "vivo";
-    return { ...base, modo: "replay", chave: `luta:${ult.trabalho_id}:${fim}`, fim, alvo: monstro(ult, est), causa: txt(res.causa), mudanca: txt(res.o_que_mudei), erro: txt(ult.erro) };
+    return { ...base, modo: "replay", chave: `luta:${ult.trabalho_id}:${fim}`, fim, alvo: monstro(ult, est), causa: txt(res.causa), mudanca: txt(res.o_que_mudei), erro: txt(ult.erro), motor: ult.motor === "claude" ? "n2" : ult.motor ? "n1" : null };
   }
   return prox ? { ...base, modo: "pronto", chave: `pronto:${chaveF(prox)}` } : base;
 }

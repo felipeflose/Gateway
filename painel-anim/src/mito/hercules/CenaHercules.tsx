@@ -4,6 +4,7 @@ import { LINHA, OURO, PX, SANS, useDesde } from "../Palco";
 import { Legenda, Selo, entre, estala, fase, tremor } from "../cinema";
 import { Heroi, type Atuacao, type Traje } from "../oficios/Heroi";
 import { Morador } from "../tartaro/Moradores";
+import { Chamas } from "../oficios/pecas";
 import type { Fim, Luta, Monstro } from "./dados";
 
 // 💪 Hércules, do Olimpo ao Tártaro. À esquerda o céu dos deuses, à direita o abismo; no meio ele luta, de pele de leão
@@ -21,10 +22,24 @@ const FIM: Record<Fim, { cor: string; texto: string }> = {
 };
 const ETAPA = {
   testando_antes: "aquece: roda os testes antes de mexer, para saber o que já falhava",
-  trabalhando: "luta: o Claude lê o código do Gateway, acha a causa e conserta, numa cópia separada",
+  trabalhando: "luta: lê o código do Gateway, acha a causa e conserta, numa cópia separada",
   testando: "confere: roda a suíte inteira, nenhum teste que passava pode falhar",
   aplicando: "leva o conserto para o Gateway de verdade",
   reiniciando: "o Gateway reinicia com a fila parada",
+};
+const IOLAU: Traje = { manto: "#1d4ed8", cabelo: "#7c4a1e", tunica: "#bfdbfe", pele: "#e8b48a" };
+/** Iolau, o sobrinho que ajudou Hércules contra a Hidra com uma tocha: é o Claude (N2) quando o N1 pede ajuda. */
+const Iolau: React.FC<{ f: number; t: number }> = ({ f, t }) => {
+  const k = fase(t, 0, 24);
+  return (
+    <g transform={`translate(${entre(-90, XH - 150, k)} ${CHAO})`} opacity={k}>
+      <ellipse cx={0} cy={2} rx={44} ry={7} fill="#000" opacity={0.22} />
+      <g transform="scale(0.6)"><Heroi f={f} tr={IOLAU} a={{ mao: { x: 70, y: -190 }, maoE: { x: -60, y: -96 }, testa: 0.3, boca: 0, inclina: 4, olhar: 1 }}
+        naMao={<g><rect x={-4} y={-60} width={8} height={70} rx={3} fill="#8b5a2b" stroke={LINHA} strokeWidth={3} /><g transform="translate(0 -62)"><Chamas f={f} s={0.7} k={1} /></g></g>} /></g>
+      <g transform="translate(0 -170)"><rect x={-60} y={-13} width={120} height={24} rx={8} fill="#fff7ed" stroke={LINHA} strokeWidth={2.4} />
+        <text y={4} textAnchor="middle" fontFamily={PX} fontSize={7} fill="#9a3412">IOLAU · CLAUDE</text></g>
+    </g>
+  );
 };
 const mil = (n: number) => Math.round(n).toLocaleString("pt-BR");
 
@@ -110,18 +125,20 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
 
   // legenda
   let quem = "HÉRCULES", cor = "#b45309", texto = "O Tártaro está vazio. Nenhum monstro para enfrentar. 🏆";
-  if (vivo && l.etapa && m) { texto = `contra ${m.nome} (${m.erro}, de ${m.quem}): ${ETAPA[l.etapa]}. Há ${Math.floor(l.desde / 60)} min.`; }
+  const quemLuta = l.motor === "n2" ? "com a ajuda do Claude (N2)" : l.motor === "n1" ? "com o Kimi da NVIDIA" : "";
+  if (l.motor === "n2") { quem = "HÉRCULES + CLAUDE"; }
+  if (vivo && l.etapa && m) { texto = `${quemLuta ? quemLuta + ", " : ""}contra ${m.nome} (${m.erro}, de ${m.quem}): ${ETAPA[l.etapa]}. Há ${Math.floor(l.desde / 60)} min.`; }
   else if (l.modo === "replay" && m) {
     cor = des?.cor ?? cor;
-    texto = l.fim === "vencido" ? `${m.nome} vencido: a família de erro de ${m.quem} parou de acontecer. ${l.mudanca}`
-      : l.fim === "aplicado" ? `Golpe dado em ${m.nome}: ${l.mudanca || l.causa}. Em 1 dia o Tártaro diz se ele caiu.`
+    texto = (l.motor === "n2" ? "O Kimi pediu ajuda e o Claude entrou na luta. " : "") + (l.fim === "vencido" ? `${m.nome} vencido: a família de erro de ${m.quem} parou de acontecer. ${l.mudanca}`
+      : l.fim === "aplicado" ? `Golpe dado em ${m.nome}: ${(l.mudanca || l.causa).replace(/[.\s]+$/, "")}. Em 1 dia o Tártaro diz se ele caiu.`
       : l.fim === "parcial" ? `${m.nome} ferido: o erro caiu, mas ainda acontece. ${l.mudanca}`
       : l.fim === "sem_mudanca" ? `${m.nome} não se vence no código: ${l.causa || "a causa está fora do Gateway"}.`
       : l.fim === "reprovado" ? `O conserto contra ${m.nome} foi barrado nas travas: ${l.erro}`
       : l.fim === "revertido" ? `O conserto contra ${m.nome} foi desfeito: ${l.erro || "o Tártaro piorou"}.`
       : l.fim === "esperando" ? `Conserto pronto contra ${m.nome}, esperando outra sessão largar o arquivo.`
       : l.fim === "sem_efeito" ? `${m.nome} escapou: o conserto não mudou o erro. Ele volta a tentar em 3 dias.`
-      : `Deu erro na luta contra ${m.nome}: ${l.erro}`;
+      : `Deu erro na luta contra ${m.nome}: ${l.erro}`);
   } else if (m) { texto = `Próximo trabalho: ${m.nome} (${m.erro}, de ${m.quem}), ${mil(m.pontos)} pontos. Um trabalho por noite, às 03:00.`; }
   const l0 = useDesde(quem + texto), tLeg = inicio == null ? l0 : 999;
   const pct = l.perguntas ? Math.round((100 * l.elogios) / l.perguntas) : 0;
@@ -141,7 +158,7 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
         <rect x={0} y={0} width={236} height={50} rx={10} fill="#fffaf0" stroke={LINHA} strokeWidth={3} />
         <rect x={0} y={0} width={10} height={50} rx={4} fill="#b45309" stroke={LINHA} strokeWidth={3} />
         <text x={22} y={22} fontFamily={PX} fontSize={11} fill={LINHA}>HÉRCULES</text>
-        <text x={22} y={40} fontFamily={SANS} fontSize={12} fill="#4b4453">do Olimpo ao Tártaro · Claude</text>
+        <text x={22} y={40} fontFamily={SANS} fontSize={12} fill="#4b4453">Kimi (NVIDIA) · ajuda: Claude</text>
       </g>
       {/* placar: o que falta */}
       <g transform="translate(16 72)">
@@ -164,6 +181,7 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
       ) : null}
       {bate ? <g transform={`translate(${XM - 120} ${CHAO - 150})`}>{Array.from({ length: 9 }, (_, k) => { const a = (k / 9) * Math.PI * 2; return <line key={k} x1={Math.cos(a) * 14} y1={Math.sin(a) * 14} x2={Math.cos(a) * 44} y2={Math.sin(a) * 44} stroke={OURO} strokeWidth={5} strokeLinecap="round" />; })}<text textAnchor="middle" y={8} fontFamily={PX} fontSize={14} fill="#fff" stroke={LINHA} strokeWidth={3} paintOrder="stroke">POW</text></g> : null}
 
+      {l.motor === "n2" ? <Iolau f={f} t={l.modo === "ao_vivo" ? t : t + 30} /> : null}
       {/* Hércules */}
       <g transform={`translate(${XH + (luta ? entre(0, 60, fase(g, 0.62, 0.74)) - entre(0, 60, fase(g, 0.8, 1)) : 0)} ${CHAO})`}>
         <ellipse cx={0} cy={2} rx={70} ry={10} fill="#000" opacity={0.25} />
