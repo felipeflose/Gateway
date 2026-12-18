@@ -4,7 +4,7 @@
 erros não acontecerem... às vezes o problema é um bug do código da fila... você cuida da infra, não do que roda dentro
 dela... os 12 trabalhos dele serão zerar TODOS OS ERROS: o Tártaro precisa ficar vazio e o Sócrates elogiar."
 
-Decisões do Felipe: aplica sozinho, com travas; um trabalho a cada 2 h; o Oráculo N3 continua separado.
+Decisões do Felipe: aplica sozinho, com travas; um trabalho por dia, de madrugada (03:00; era a cada 2 h até 18/12); o Oráculo N3 continua separado.
 
 Um trabalho:
   1. escolhe a família de erro que mais pesa no Tártaro (tipo + origem + agente, últimas 24 h), menos as que ele já
@@ -20,7 +20,7 @@ Um trabalho:
      Nada mudou e o Tártaro todo piorou mais de 10%? Desfaz sozinho.
 Erro do próprio Hércules vai para o Tártaro com origem "hercules" (ele não persegue o próprio erro).
 
-Rodar: .venv/bin/python -m gateway.hercules        (launchd/com.flose.gateway-hercules.plist, a cada 2 h)
+Rodar: .venv/bin/python -m gateway.hercules        (launchd/com.flose.gateway-hercules.plist, todo dia às 03:00)
 """
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
 NAO_PERSEGUE = ("hercules",)                              # origens que ele não ataca (o erro é dele)
 PIORA = 1.10
+CONFERIR_APOS = 20 * 3600                             # a rodada é diária: o trabalho de ontem já se confere hoje
 
 ANDAMENTO = "hercules_andamento"
 DDL = """CREATE TABLE IF NOT EXISTS hercules_trabalhos (
@@ -329,7 +330,7 @@ def _atualizar(tid: str, campos: dict) -> None:
 def conferir(agora: float | None = None, *, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
     agora = agora or time.time()
     out = []
-    for t in db.query("SELECT * FROM hercules_trabalhos WHERE status='aplicado' AND aplicado_em<?", (agora - DIA,)):
+    for t in db.query("SELECT * FROM hercules_trabalhos WHERE status='aplicado' AND aplicado_em<?", (agora - CONFERIR_APOS,)):
         dias = max(1.0, (agora - float(t["aplicado_em"])) / DIA)
         ocorr, _ = _soma(t["categoria"], t["origem"], t["agente"])
         glob, _ = _soma_global()
@@ -437,7 +438,7 @@ def tentar_esperando(*, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
 
 
 def rodada(**kw: Any) -> dict:
-    """Uma rodada (o launchd chama a cada 2 h): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
+    """Uma rodada (o launchd chama todo dia às 03:00): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
     _tabela()
     OBRA.mkdir(parents=True, exist_ok=True)
     with open(LOCK, "w") as fh:
@@ -481,7 +482,7 @@ def estado() -> dict:
         "familias": fams[:12],
         "proximo": escolher(fams),
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"])} for t in trabs],
-        "agenda": "a cada 2 h",
+        "agenda": "1 por noite, às 03:00",
         "claude": CLAUDE_BIN.is_file(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
     }

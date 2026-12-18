@@ -184,3 +184,11 @@ def test_so_pela_assinatura_nunca_pela_api(monkeypatch):
         with pytest.raises(hercules.SemAssinatura):
             hercules.chamar_claude(hercules.ROOT, "oi")
         assert len(vistos) == n + 1, "sem assinatura, nem chama o claude"
+
+
+def test_rodada_diaria_confere_o_trabalho_da_noite_anterior(repo):
+    """Uma rodada por noite (03:00): o conserto aplicado ~03:40 de ontem já é conferido às 03:00 de hoje."""
+    t = hercules.trabalhar(hercules.escolher(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "aplicado"
+    assert hercules.conferir(agora=time.time() + 23 * 3600, reinicia=lambda: 0)[0]["status"] == "vencido"
+    assert hercules.estado()["agenda"] == "1 por noite, às 03:00"
