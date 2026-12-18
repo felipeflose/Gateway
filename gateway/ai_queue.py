@@ -29,6 +29,7 @@ import httpx
 
 from . import audit, config, db, registry
 from . import macmem
+from . import nvidia_api
 from . import zeus
 
 log = logging.getLogger("gateway.ai")
@@ -472,7 +473,7 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
-        self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
+        self._check(app, model, provider="whisper" if kind == "transcribe" else "nvidia" if nvidia_api.eh_remoto(model) else "ollama")
         if kind != "transcribe" and is_heavy(model):
             audit.record("ai", "denied_heavy_model", app=app["name"], target=model, status="denied")
             raise QueueDenied(f"modelo '{model}' excede o teto de {MAX_ALLOWED_MODEL_SIZE_GB} GB do Mac")
@@ -726,6 +727,8 @@ class AIQueue:
                      app: Optional[str] = None, forcar: bool = False) -> tuple[bool, str]:
         """forcar=True (só a faxina de disco, 02/12/2026 — "precisamos ter espaço em disco SEMPRE"): passa por cima de pin
         e de "usado por outra app", porque o Gateway baixa de novo sob demanda. Nunca apaga core nem o que está na fila."""
+        if nvidia_api.eh_remoto(model):
+            return False, "arma da nuvem (NVIDIA): não fica no disco"
         if forcar:
             prot, why = self.is_protected(model, exclude_task)
             if prot and not why.startswith("pin de"):
@@ -750,6 +753,8 @@ class AIQueue:
         return ok, "" if ok else "Ollama recusou"
 
     def pull(self, model: str) -> tuple[bool, str]:
+        if nvidia_api.eh_remoto(model):
+            return True, "arma da nuvem (NVIDIA): nada a baixar"
         if is_heavy(model):
             return False, f"'{model}' excede o teto de {MAX_ALLOWED_MODEL_SIZE_GB} GB"
         recusa = nao_rodam(_ollama_versao(self._http, self.ollama_url)).get(model)
@@ -838,6 +843,15 @@ class AIQueue:
 
     # ---------- execução ----------
     def _execute(self, t: Task, model: str) -> Any:
+        if nvidia_api.eh_remoto(model):
+            self._aovivo = {
+                "task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
+                "tail": "(pensando na nuvem da NVIDIA…)", "chars": 0, "pedacos": 0, "inicio": t.started_at, "ts": time.time(),
+            }
+            data = nvidia_api.executar(t.kind, model, t.payload, http=self._http)
+            t.meta["eval_count"] = data.get("eval_count")
+            t.meta["prompt_eval_count"] = data.get("prompt_eval_count")
+            return data
         if t.kind == "transcribe":
             from . import whisper
             self._aovivo = {
@@ -1062,11 +1076,14 @@ class AIQueue:
                 devolver = False
                 adiada = False
                 try:
-                    if self._last_model and self._last_model != t.model:
+                    # arma da nuvem (NVIDIA, 18/12/2026): nada roda nem baixa no Mac, então não ejeta, não baixa e não
+                    # espera memória; o resto (ordem, prioridade, registro, Tártaro) é igual
+                    remoto = nvidia_api.eh_remoto(t.model)
+                    if self._last_model and self._last_model != t.model and not remoto:
                         self.evict_all(only_mine=not self.exclusive_ollama)
                     # transcrição roda no Whisper (MLX), não no Ollama: não há modelo do Ollama para garantir
-                    model = t.model if t.kind == "transcribe" else self._ensure_model(t)
-                    if macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
+                    model = t.model if (t.kind == "transcribe" or remoto) else self._ensure_model(t)
+                    if not remoto and macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
                         self._guardar_memoria(t, model)
                     # Se a tarefa foi bloqueada esperando memória, não executa: devolve para a fila sem resolver o future
                     if t.status == "queued" and t.blocked_reason == "waiting_memory":
@@ -1078,8 +1095,9 @@ class AIQueue:
                         db.execute("UPDATE ai_tasks SET status='queued' WHERE task_id=?", (t.task_id,))
                         time.sleep(2)
                         continue
-                    self._last_model = model
-                    self._mine.add(model)
+                    if not remoto:
+                        self._last_model = model
+                        self._mine.add(model)
                     t.result = self._execute(t, model)
                     t.status = "completed"
                 except Interrompida:
@@ -1366,6 +1384,9 @@ class AIQueue:
     def _after(self, t: Task, model: str):
         action = "mantido"
         try:
+            if nvidia_api.eh_remoto(model):
+                t.meta["lifecycle_action"] = "nuvem (NVIDIA): nada a ejetar"
+                return
             if t.kind == "transcribe":
                 t.meta["lifecycle_action"] = "whisper (fora do Ollama)"
                 return

@@ -13,6 +13,8 @@ _PARAM_RE = re.compile(r"[:\-_](\d+(?:\.\d+)?)([bm])\b", re.I)
 
 # Identidade ÚNICA por modelo: nenhum par de modelos distintos divide o mesmo nome de arma!
 ARMAS_UNICAS: dict[str, tuple[str, str]] = {
+    # arma da nuvem (NVIDIA, 18/12/2026): o fogo que Prometeu trouxe do Olimpo para quem os modelos locais deixam na mão
+    "nvidia/moonshotai/kimi-k3.1-pro": ("🔥", "Fogo Roubado do Olimpo"),
     "phi4:14b": ("🔨", "Martelo de Hefesto"),
     "qwen2.5-coder:14b": ("🪓", "Machado de Cronos"),
     "qwen2.5-coder:7b": ("⚔️", "Espada de Aço Celeste"),

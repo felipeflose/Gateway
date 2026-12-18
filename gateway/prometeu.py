@@ -332,6 +332,28 @@ def definir_arma_agente(agente: str, modelo: str | None) -> dict:
     return arma_para_agente(ag)
 
 
+def _precisa_da_nuvem(ag: str, modelo_local: str | None, motivo_local: str, st_map: dict) -> tuple[bool, str]:
+    """Felipe, 18/12/2026: a NVIDIA é arma do Prometeu, só para quem os modelos locais estão deixando na mão.
+    Sobe quando o local erra metade ou mais (mínimo 5 tarefas em 7 dias) ou todos os locais estão no Tártaro; não sobe
+    sem chave, acima do teto do dia, ou se a própria nuvem também erra metade neste agente."""
+    from . import nvidia_api
+    st = st_map.get((ag, modelo_local or "")) or {}
+    dec = int(st.get("ok") or 0) + int(st.get("falhas") or 0)
+    taxa = float(st.get("taxa_ok_pct") if st.get("taxa_ok_pct") is not None else 100.0)
+    todos_no_tartaro = motivo_local.startswith("Todos no Tártaro")
+    if not ((dec >= 5 and taxa < 50.0) or todos_no_tartaro):
+        return False, ""
+    pode, uso = nvidia_api.pode_usar()
+    if not pode:
+        return False, ""
+    sn = st_map.get((ag, nvidia_api.ARMA)) or {}
+    if int(sn.get("ok") or 0) + int(sn.get("falhas") or 0) >= 3 and float(sn.get("taxa_ok_pct") or 0) < 50.0:
+        return False, ""                     # a nuvem também erra aqui: o problema não é a arma
+    por_que = (f"todos os locais estão no Tártaro" if todos_no_tartaro
+               else f"{modelo_local} erra {100 - taxa:.0f}% das tarefas de {ag} ({dec} em 7 dias)")
+    return True, f"🔥 Fogo do Olimpo: {por_que}; arma da nuvem NVIDIA ({uso})"
+
+
 def arma_para_agente(
     agente: str,
     *,
@@ -400,6 +422,12 @@ def arma_para_agente(
             else:
                 escolhido = modelo_recomendado() or atlas.modelo_preferido()
                 motivo = "Fallback titular padrão"
+
+    if not override_manual:
+        nuvem, por_que = _precisa_da_nuvem(ag, escolhido, motivo, st_map)
+        if nuvem:
+            from . import nvidia_api
+            escolhido, motivo = nvidia_api.ARMA, por_que
 
     info_esc = por_m.get(escolhido) or {}
     st_ag_esc = st_map.get((ag, escolhido)) or {"total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": None, "dur_s": 0.0}
