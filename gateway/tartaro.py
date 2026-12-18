@@ -247,10 +247,13 @@ def registrar_erro(
             ocorr = max(int(existente.get("ocorrencias") or 1), int(ocorrencias_alvo))
         else:
             ocorr = int(existente.get("ocorrencias") or 1) + 1
+        # erro resolvido que volta a acontecer reabre: senão o Tártaro "zera" escondendo erro (18/12/2026)
         db.execute(
             "UPDATE tartaro_erros SET ocorrencias=?, atualizado_em=?, motivo=?, erro_bruto=?, "
             "delegacao_id=COALESCE(?, delegacao_id), ram_livre_gb=COALESCE(?, ram_livre_gb), "
-            "swap_gb=COALESCE(?, swap_gb), ssd_livre_gb=COALESCE(?, ssd_livre_gb) "
+            "swap_gb=COALESCE(?, swap_gb), ssd_livre_gb=COALESCE(?, ssd_livre_gb), "
+            "status=CASE WHEN status='resolvido' THEN 'aberto' ELSE status END, "
+            "resolvido_em=CASE WHEN status='resolvido' THEN NULL ELSE resolvido_em END "
             "WHERE erro_id=?",
             (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, eid),
         )
