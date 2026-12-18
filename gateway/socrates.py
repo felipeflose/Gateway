@@ -578,6 +578,8 @@ def rodar_ciclo(
         av = slos_agente(foto)
         fim = time.time()
         db.kv_set("socrates_heartbeat", fim)
+        # a nota do ciclo fica guardada: é o placar "Sócrates elogia X%" do Hércules (18/12/2026)
+        db.kv_set("socrates_nota", {"bons": foto["bons"], "total": foto["total_kpis"], "ts": fim})
         resumo = (
             f"Ciclo #{ciclo}: 100% OK ({foto['bons']}/{foto['total_kpis']} BOM) — Sócrates em paz!"
             if not fora

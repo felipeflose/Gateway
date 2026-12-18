@@ -445,13 +445,12 @@ def estado() -> dict:
                      "arquivos, linhas, commit_sha, erro, custo_usd, criado_em, aplicado_em, avaliado_em "
                      "FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 40")
     abertos = db.one("SELECT COUNT(*) n, COALESCE(SUM(ocorrencias),0) o FROM tartaro_erros WHERE status='aberto'") or {}
-    soc = db.one("SELECT COUNT(*) n, SUM(CASE WHEN veredito IN ('OK','BOM') THEN 1 ELSE 0 END) bons "
-                 "FROM socrates_interrogatorios WHERE criado_em>?", (time.time() - DIA,)) or {}
+    nota = db.kv_get("socrates_nota", None) or {}          # último ciclo do Sócrates: quantos indicadores ele elogia (BOM)
     fams = familias()
     return {
         "andamento": and_,
         "tartaro": {"abertos": int(abertos.get("n") or 0), "ocorrencias": int(abertos.get("o") or 0)},
-        "socrates": {"perguntas": int(soc.get("n") or 0), "elogios": int(soc.get("bons") or 0)},
+        "socrates": {"perguntas": int(nota.get("total") or 0), "elogios": int(nota.get("bons") or 0)},
         "familias": fams[:12],
         "proximo": escolher(fams),
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"])} for t in trabs],
