@@ -551,6 +551,15 @@ def tentar_esperando(*, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
     return out
 
 
+def pausa_ate(agora: float | None = None) -> float | None:
+    """Dois trabalhos seguidos em erro (NVIDIA fora?): pausa de PAUSA_ERROS_S a contar do último. Devolve o fim."""
+    ult = db.query("SELECT status, criado_em FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 2")
+    if len(ult) == 2 and all(u["status"] == "erro" for u in ult):
+        ate = float(ult[0]["criado_em"]) + PAUSA_ERROS_S
+        return ate if ate > (agora or time.time()) else None
+    return None
+
+
 def rodada(**kw: Any) -> dict:
     """Uma rodada (o launchd chama a cada 30 min; a trava impede duas ao mesmo tempo): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
     _tabela()
@@ -563,8 +572,7 @@ def rodada(**kw: Any) -> dict:
         try:
             r: dict[str, Any] = {"conferidos": conferir(reinicia=kw.get("reinicia", reiniciar)),
                                  "esperando": tentar_esperando(reinicia=kw.get("reinicia", reiniciar))}
-            ult = db.query("SELECT status, criado_em FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 2")
-            if len(ult) == 2 and all(u["status"] == "erro" for u in ult) and ult[0]["criado_em"] > time.time() - PAUSA_ERROS_S:
+            if pausa_ate():
                 r["pulou"] = "os 2 últimos trabalhos deram erro: pausa de 3 h"
                 r["trabalho"] = None
                 return r
@@ -610,6 +618,7 @@ def estado() -> dict:
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
         "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)", "armas": _armas_seguras()},
         "agenda": AGENDA,
+        "pausa_ate": pausa_ate(),
         "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},
         "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),

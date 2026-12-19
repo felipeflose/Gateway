@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutTimeout
 from typing import Any
 
 import httpx
@@ -21,6 +23,9 @@ PREFIXO = "nvidia/"
 URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 ARMA = PREFIXO + "moonshotai/kimi-k3.1-pro"          # medido em 18/12: JSON certo em ~26 s
 MAX_DIA = int(config.env("NVIDIA_MAX_DIA", "300") or 300)
+
+
+_CHAMADAS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="nvidia-chamada")
 
 
 class NvidiaApiErro(RuntimeError):
@@ -89,9 +94,15 @@ def executar(kind: str, model: str, payload: dict, *, timeout_s: float = 300.0, 
     if payload.get("tools"):
         body["tools"] = payload["tools"]
     cli = http or httpx
+    prazo = float(opts.get("timeout_s") or timeout_s)
+    # Prazo de verdade (19/12/2026): o timeout do httpx vale entre um pedaço e outro da resposta, e a NVIDIA chegou a
+    # prender uma chamada por 20 min. A chamada roda à parte; passou do prazo, a tarefa falha e a fila segue.
+    fut = _CHAMADAS.submit(cli.post, URL, json=body, timeout=prazo,
+                           headers={"Authorization": f"Bearer {chave()}", "Content-Type": "application/json"})
     try:
-        r = cli.post(URL, json=body, timeout=timeout_s,
-                     headers={"Authorization": f"Bearer {chave()}", "Content-Type": "application/json"})
+        r = fut.result(timeout=prazo)
+    except FutTimeout as e:
+        raise NvidiaApiErro(f"NVIDIA não respondeu em {int(prazo)} s (prazo)") from e
     except Exception as e:
         raise NvidiaApiErro(f"NVIDIA fora do ar: {str(e)[:200]}") from e
     if r.status_code != 200:

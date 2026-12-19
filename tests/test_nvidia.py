@@ -162,3 +162,13 @@ def test_agente_tem_limite_de_passos(copia):
     sempre = lambda msgs, **k: {"tool_calls": [{"id": "x", "function": {"name": "diff", "arguments": "{}"}}]}
     with pytest.raises(nvidia.NvidiaErro, match="passos"):
         nvidia.trabalhar(copia, "x", chamar=sempre, max_passos=3)
+
+
+def test_modelo_e_avisado_quando_os_passos_acabam(copia):
+    vistos = []
+    def chamar(msgs, **k):
+        vistos.append(msgs[-1]["content"])
+        return {"tool_calls": [{"id": "x", "function": {"name": "diff", "arguments": "{}"}}]}
+    with pytest.raises(nvidia.NvidiaErro, match="passos"):
+        nvidia.trabalhar(copia, "x", chamar=chamar, max_passos=10)
+    assert any("Restam 8 passos" in str(v) for v in vistos)

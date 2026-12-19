@@ -143,3 +143,16 @@ def test_cerbero_nao_cancela_tarefa_da_pista_expressa(monkeypatch):
     assert db.one("SELECT status FROM ai_tasks WHERE task_id=?", (t.task_id,))["status"] == "running"
     solta.set()
     q.wait(t, 10)
+
+
+def test_prazo_de_verdade_mesmo_se_a_nvidia_prende_a_conexao():
+    """19/12/2026: chamadas presas por 10 a 20 min com timeout de 5. O prazo vale para a chamada inteira."""
+    import time as _t
+    class Presa:
+        def post(self, *a, **k):
+            _t.sleep(3)
+    t0 = _t.time()
+    with pytest.raises(nvidia_api.NvidiaApiErro, match="prazo"):
+        nvidia_api.executar("chat", ARMA, {"messages": [{"role": "user", "content": "x"}], "options": {"timeout_s": 0.5}},
+                            http=Presa())
+    assert _t.time() - t0 < 2

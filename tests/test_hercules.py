@@ -295,3 +295,13 @@ def test_launchd_a_cada_30_min():
     plist = (hercules.ROOT / "launchd" / "com.flose.gateway-hercules.plist").read_text()
     assert "<key>StartInterval</key>" in plist and "<integer>1800</integer>" in plist
     assert "StartCalendarInterval" not in plist
+
+
+def test_aba_mostra_a_pausa_e_ate_quando(repo):
+    agora = time.time()
+    for i in range(2):
+        db.execute("INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
+                   "VALUES(?, 'x', 'core', 'a', 'erro', ?)", (f"p{i}", agora - 60 * (i + 1)))
+    ate = hercules.estado()["pausa_ate"]
+    assert ate and abs(ate - (agora - 60 + hercules.PAUSA_ERROS_S)) < 2
+    assert hercules.pausa_ate(agora=ate + 1) is None, "depois do fim, volta a trabalhar"

@@ -21,7 +21,8 @@ from . import nvidia_api
 
 MODELO = "nvidia/moonshotai/kimi-k3.1-pro"   # o padrão; quem escolhe a ordem é o Prometeu (gateway/forja_nvidia.py)
 ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
-SAIDA_MAX = 12000        # caracteres de uma ferramenta que voltam ao modelo
+SAIDA_MAX = 12000
+AVISO_PASSOS = 8         # o modelo é avisado quando faltam estes passos (o Qwen deu 60 passos sem terminar)        # caracteres de uma ferramenta que voltam ao modelo
 
 
 class NvidiaErro(RuntimeError):
@@ -69,7 +70,8 @@ def conversar(mensagens: list[dict], *, ferramentas: list[dict] | None = None, t
               max_tokens: int = 8192, modelo: str = MODELO, quem: str = "hercules", titulo: str = "") -> dict:
     """Uma chamada, pela fila. Devolve a mensagem do modelo (content e, se pediu, tool_calls)."""
     payload: dict[str, Any] = {"messages": mensagens,
-                               "options": {"num_predict": max(1024, max_tokens // 2), "temperature": 0.2}}
+                               "options": {"num_predict": max(1024, max_tokens // 2), "temperature": 0.2,
+                                           "timeout_s": int(timeout_s)}}
     if ferramentas:
         payload["tools"] = ferramentas
     msg = _pela_fila(quem, modelo, payload, timeout_s, titulo or f"{quem}: {modelo.removeprefix('nvidia/')}")
@@ -213,7 +215,10 @@ def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passo
     chamar = chamar or conversar
     msgs: list[dict] = [{"role": "user", "content": prompt}]
     fim = time.time() + timeout_s
-    for _ in range(max_passos):
+    for passo in range(max_passos):
+        if passo == max_passos - AVISO_PASSOS:
+            msgs.append({"role": "user", "content": f"Restam {AVISO_PASSOS} passos. Termine agora: se já mudou o código, "
+                         "rode o teste; depois responda só com o JSON final, sem pedir mais ferramenta."})
         if time.time() > fim:
             raise NvidiaErro(f"NVIDIA não terminou em {timeout_s // 60} min")
         msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())), modelo=modelo, quem=quem)
