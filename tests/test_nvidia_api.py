@@ -122,3 +122,24 @@ def test_prometeu_nunca_entrega_a_nvidia_aos_agentes_da_fila():
         ruins.update(_stats(m, 1, 9))
     for stats in ({}, ruins):
         assert not nvidia_api.eh_remoto(prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=stats)["modelo"])
+
+
+def test_cerbero_nao_cancela_tarefa_da_pista_expressa(monkeypatch):
+    """19/12/2026: o Cérbero cancelou duas provas do Kimi como 'órfãs' porque elas não estão no heap."""
+    import threading
+    import time
+    from gateway import cerbero
+    solta = threading.Event()
+    q = make_queue(FakeNuvem(), start=False)
+    monkeypatch.setattr(q, "_execute", lambda t, m: solta.wait(10) and {"message": {"content": "ok"}})
+    t = q.submit(_app(), kind="chat", model=ARMA, payload={"messages": [{"role": "user", "content": "x"}]}, caller="hercules")
+    for _ in range(100):
+        if db.one("SELECT status FROM ai_tasks WHERE task_id=?", (t.task_id,))["status"] == "running":
+            break
+        time.sleep(0.05)
+    db.execute("UPDATE ai_tasks SET created_at=? WHERE task_id=?", (time.time() - 600, t.task_id))
+    monkeypatch.setattr(cerbero.ai_queue, "get_queue", lambda: q)
+    cerbero.limpar_zumbis_fila()
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id=?", (t.task_id,))["status"] == "running"
+    solta.set()
+    q.wait(t, 10)

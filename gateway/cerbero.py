@@ -253,6 +253,8 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
         ativo_id = q._active.task_id if q._active else None
         if ativo_id:
             ids_memoria.add(ativo_id)
+        # pista expressa (NVIDIA, 19/12/2026): roda fora do heap, numa linha própria; não é órfã
+        ids_memoria |= {tid for tid, t in q._tasks.items() if t.meta.get("expresso") and t.status in ("queued", "running")}
     linhas_db = db.query("SELECT task_id, category, status, created_at FROM ai_tasks WHERE status IN ('running', 'queued')")
     orfas_db = [
         r["task_id"] for r in linhas_db
