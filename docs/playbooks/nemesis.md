@@ -27,3 +27,4 @@ NÃO delegue para Dike (N2) tarefas de rotina de retenção ou ruído benigno j�
 - Delegação N2 atingiu 100.0% com arma estável (llama3:8b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20803]
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:1.5b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20804]
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5:3b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20805]
+- Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:7b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20806]

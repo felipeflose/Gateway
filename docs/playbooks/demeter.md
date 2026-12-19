@@ -26,3 +26,4 @@ NÃO delegue para Perséfone (N2) auditoria vencida ou diagrama SVG faltante que
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]
 - Delegação N2 atingiu 100.0% com arma estável (llama3:8b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20803]
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:1.5b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20804]
+- Delegação N2 atingiu 87.5% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20806]
