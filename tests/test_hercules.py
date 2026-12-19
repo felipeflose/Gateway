@@ -196,12 +196,12 @@ def test_so_pela_assinatura_nunca_pela_api(monkeypatch):
         assert len(vistos) == n + 1, "sem assinatura, nem chama o claude"
 
 
-def test_rodada_diaria_confere_o_trabalho_da_noite_anterior(repo):
-    """Uma rodada por noite (03:00): o conserto aplicado ~03:40 de ontem já é conferido às 03:00 de hoje."""
+def test_conserto_de_ontem_e_conferido_hoje(repo):
+    """O efeito se mede depois de quase um dia (20 h), seja qual for a hora da rodada."""
     t = hercules.trabalhar(hercules.escolher(), n1=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
     assert t["status"] == "aplicado"
     assert hercules.conferir(agora=time.time() + 23 * 3600, reinicia=lambda: 0)[0]["status"] == "vencido"
-    assert hercules.estado()["agenda"] == "1 por noite, às 03:00"
+    assert "o tempo todo" in hercules.estado()["agenda"]
 
 
 def test_n1_resolve_e_o_claude_nem_e_chamado(repo):
@@ -256,3 +256,34 @@ def test_quem_da_a_ordem_e_o_olimpo():
                    "status, criado_em) VALUES(?,?,?,?,?,?,?,?)", (f"i{_}", "k", "k", "socrates", "RUIM", "por quê?", "aberto", agora - 10))
     p = olimpo.pauta_hercules(fams, agora)
     assert p[0]["agente"] == "socrates" and "Sócrates cobrou 100×" in p[0]["motivo"]
+
+
+def test_claude_ajuda_no_maximo_uma_vez_por_dia(repo, monkeypatch):
+    """Felipe, 18/12: "o claude é o n2, já o nvidia é o tempo todo"."""
+    def n1_quebra(cwd, prompt):
+        raise RuntimeError("NVIDIA não achou")
+    cl = _claude()
+    t1 = hercules.trabalhar(hercules.escolher(), n1=n1_quebra, claude=cl, reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t1["motor"] == "claude" and len(cl.chamadas) == 1
+    assert hercules.claude_hoje() == 1
+    t2 = hercules.trabalhar(hercules.escolher(), n1=n1_quebra, claude=cl, reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert len(cl.chamadas) == 1, "a ajuda do dia já foi usada: o Claude não é chamado de novo"
+    assert t2["status"] == "erro" and t2["motor"] == hercules.MOTOR_N1
+    assert hercules.claude_hoje(agora=time.time() + 25 * 3600) == 0, "no dia seguinte volta a poder"
+    assert hercules.estado()["claude_hoje"] == {"usou": 1, "max": 1}
+
+
+def test_dois_erros_seguidos_pausam_3_horas(repo):
+    for i in range(2):
+        db.execute("INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
+                   "VALUES(?, 'x', 'core', 'a', 'erro', ?)", (f"e{i}", time.time() - 60 * (i + 1)))
+    def nao(*a, **k):
+        raise AssertionError("não devia trabalhar")
+    r = hercules.rodada(n1=nao, claude=nao, reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert "pausa" in r["pulou"] and r["trabalho"] is None
+
+
+def test_launchd_a_cada_30_min():
+    plist = (hercules.ROOT / "launchd" / "com.flose.gateway-hercules.plist").read_text()
+    assert "<key>StartInterval</key>" in plist and "<integer>1800</integer>" in plist
+    assert "StartCalendarInterval" not in plist

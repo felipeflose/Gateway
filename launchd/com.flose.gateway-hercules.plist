@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- 💪 Hércules (gateway/hercules.py): toda madrugada (03:00) enfrenta a família de erro que mais pesa no Tártaro.
-     Um Claude conserta a infraestrutura do Gateway numa cópia separada; só aplica se passar nas travas. -->
+<!-- 💪 Hércules (gateway/hercules.py): a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta.
+     O Kimi (NVIDIA) conserta a infraestrutura do Gateway numa cópia separada; o Claude da assinatura ajuda no
+     máximo 1 vez por dia. Só aplica se passar nas travas. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -14,13 +15,8 @@
     </array>
     <key>WorkingDirectory</key>
     <string>/Users/felipeflose/Gateway</string>
-    <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>3</integer>
-        <key>Minute</key>
-        <integer>0</integer>
-    </dict>
+    <key>StartInterval</key>
+    <integer>1800</integer>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>

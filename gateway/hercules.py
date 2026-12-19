@@ -4,7 +4,7 @@
 erros não acontecerem... às vezes o problema é um bug do código da fila... você cuida da infra, não do que roda dentro
 dela... os 12 trabalhos dele serão zerar TODOS OS ERROS: o Tártaro precisa ficar vazio e o Sócrates elogiar."
 
-Decisões do Felipe: aplica sozinho, com travas; um trabalho por dia, de madrugada (03:00; era a cada 2 h até 18/12); o Oráculo N3 continua separado.
+Decisões do Felipe: aplica sozinho, com travas; o Kimi (NVIDIA) trabalha o tempo todo, a cada 30 min, e o Claude ajuda no máximo 1 vez por dia (18/12; antes era 1 por noite, às 03:00); o Oráculo N3 continua separado.
 
 Um trabalho:
   1. escolhe a família de erro que mais pesa no Tártaro (tipo + origem + agente, últimas 24 h), menos as que ele já
@@ -20,7 +20,7 @@ Um trabalho:
      Nada mudou e o Tártaro todo piorou mais de 10%? Desfaz sozinho.
 Erro do próprio Hércules vai para o Tártaro com origem "hercules" (ele não persegue o próprio erro).
 
-Rodar: .venv/bin/python -m gateway.hercules        (launchd/com.flose.gateway-hercules.plist, todo dia às 03:00)
+Rodar: .venv/bin/python -m gateway.hercules        (launchd/com.flose.gateway-hercules.plist, a cada 30 min)
 """
 from __future__ import annotations
 
@@ -50,7 +50,12 @@ PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
 NAO_PERSEGUE = ("hercules",)                              # origens que ele não ataca (o erro é dele)
 PIORA = 1.10
-CONFERIR_APOS = 20 * 3600                             # a rodada é diária: o trabalho de ontem já se confere hoje
+CONFERIR_APOS = 20 * 3600                             # o efeito de um conserto se mede depois de quase um dia
+# Felipe, 18/12/2026: "o claude é o n2, já o nvidia é o tempo todo". O N1 (NVIDIA) trabalha a cada 30 min;
+# o Claude (assinatura) só entra como ajuda, no máximo CLAUDE_MAX_DIA vezes em 24 h.
+AGENDA = "o tempo todo (a cada 30 min), um trabalho por vez"
+CLAUDE_MAX_DIA = 1
+PAUSA_ERROS_S = 3 * 3600                              # 2 trabalhos seguidos em erro (NVIDIA fora?): espera 3 h
 
 ANDAMENTO = "hercules_andamento"
 DDL = """CREATE TABLE IF NOT EXISTS hercules_trabalhos (
@@ -435,8 +440,19 @@ def _tentativa(motor: str, chamar: Callable[[Path, str], dict], pasta: Path, pro
     return {**r, "status": "pronto"}
 
 
+def claude_hoje(agora: float | None = None) -> int:
+    """Quantas vezes o Claude ajudou nas últimas 24 h."""
+    agora = agora or time.time()
+    r = db.one("SELECT COUNT(*) n FROM hercules_trabalhos WHERE criado_em>? AND tentativas LIKE ?",
+               (agora - DIA, '%"motor": "claude"%')) or {}
+    return int(r.get("n") or 0)
+
+
 def _pede_ajuda(t: dict) -> bool:
-    """O N1 (NVIDIA) pede ajuda ao Claude quando deu erro, foi barrado ou não mudou nada sem ter certeza do porquê."""
+    """O N1 (NVIDIA) pede ajuda ao Claude quando deu erro, foi barrado ou não mudou nada sem ter certeza do porquê,
+    e só se o Claude ainda não gastou a ajuda do dia."""
+    if claude_hoje() >= CLAUDE_MAX_DIA:
+        return False
     if t["status"] in ("erro", "reprovado"):
         return True
     return t["status"] == "sem_mudanca" and str((t.get("res") or {}).get("confianca", "")).lower() != "alta"
@@ -518,7 +534,7 @@ def tentar_esperando(*, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
 
 
 def rodada(**kw: Any) -> dict:
-    """Uma rodada (o launchd chama todo dia às 03:00): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
+    """Uma rodada (o launchd chama a cada 30 min; a trava impede duas ao mesmo tempo): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
     _tabela()
     OBRA.mkdir(parents=True, exist_ok=True)
     with open(LOCK, "w") as fh:
@@ -529,6 +545,11 @@ def rodada(**kw: Any) -> dict:
         try:
             r: dict[str, Any] = {"conferidos": conferir(reinicia=kw.get("reinicia", reiniciar)),
                                  "esperando": tentar_esperando(reinicia=kw.get("reinicia", reiniciar))}
+            ult = db.query("SELECT status, criado_em FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 2")
+            if len(ult) == 2 and all(u["status"] == "erro" for u in ult) and ult[0]["criado_em"] > time.time() - PAUSA_ERROS_S:
+                r["pulou"] = "os 2 últimos trabalhos deram erro: pausa de 3 h"
+                r["trabalho"] = None
+                return r
             f = escolher()
             r["trabalho"] = trabalhar(f, **kw) if f else None
             return r
@@ -563,7 +584,8 @@ def estado() -> dict:
         "proximo": escolher(fams),
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
         "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)"},
-        "agenda": "1 por noite, às 03:00",
+        "agenda": AGENDA,
+        "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},
         "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
     }

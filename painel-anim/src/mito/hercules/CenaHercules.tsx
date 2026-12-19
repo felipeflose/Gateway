@@ -139,7 +139,7 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
       : l.fim === "esperando" ? `Conserto pronto contra ${m.nome}, esperando outra sessão largar o arquivo.`
       : l.fim === "sem_efeito" ? `${m.nome} escapou: o conserto não mudou o erro. Ele volta a tentar em 3 dias.`
       : `Deu erro na luta contra ${m.nome}: ${l.erro}`);
-  } else if (m) { texto = `O Olimpo manda: próximo trabalho é ${m.nome} (${m.erro}, de ${m.quem})${m.motivo ? `. ${m.motivo}` : ""}. Um trabalho por noite, às 03:00.`; }
+  } else if (m) { texto = `O Olimpo manda: próximo trabalho é ${m.nome} (${m.erro}, de ${m.quem})${m.motivo ? `. ${m.motivo}` : ""}. Trabalha o tempo todo, um por vez.`; }
   const l0 = useDesde(quem + texto), tLeg = inicio == null ? l0 : 999;
   const pct = l.perguntas ? Math.round((100 * l.elogios) / l.perguntas) : 0;
 

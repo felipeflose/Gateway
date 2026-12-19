@@ -79,11 +79,13 @@
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
     const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "Kimi (NVIDIA)") : ""}</span>`
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
+    const ch = d.claude_hoje || {};
+    const ajuda = `<span class="chip muted">ajuda do Claude hoje: ${ch.usou ?? 0}/${ch.max ?? 1}</span>`;
     const pode = !and && d.claude && (prox || conta("esperando"));
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
       <div class="row" style="justify-content:space-between;margin-top:0">
-        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado}</h3>
-          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (pelo opencode). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura). Toda madrugada, às 03:00, ele enfrenta a família de erro que mais pesa no Tártaro. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
+        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda}</h3>
+          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (pelo opencode). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
           <div class="small muted" style="margin-top:4px">${!d.claude ? "opencode e claude não instalados" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>
@@ -106,7 +108,7 @@
             <td>${eh ? '<span class="chip" style="color:var(--ok);font-weight:700">próximo</span>' : ""}</td></tr>`;
         }).join("") || '<tr><td colspan="3" class="muted">O Tártaro está vazio. 🏆</td></tr>'}</table></div>
       <div><h3 style="margin:4px 0 8px;font-size:15px">⚔️ Trabalhos</h3>
-        ${ts.map(cartao).join("") || '<div class="card muted">Nenhum trabalho ainda. O primeiro roda na próxima madrugada, às 03:00.</div>'}
+        ${ts.map(cartao).join("") || '<div class="card muted">Nenhum trabalho ainda. O primeiro roda em até 30 min.</div>'}
       </div>
     </div>`;
   };
