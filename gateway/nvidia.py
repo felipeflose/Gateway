@@ -1,9 +1,10 @@
-"""Modelos da NVIDIA chamados direto pela API, com a chave do .env (Felipe, 18/12/2026: "você só precisava pegar a
-chave, não precisa usar o opencode").
+"""Modelos da NVIDIA para o 💪 Hércules e o ⚕️ Asclépio, SEMPRE pela fila de IA do Gateway (Felipe, 19/12/2026:
+"precisamos passar pela fila de IA; eles passam na frente de todo mundo e passam direto; precisamos saber de tudo:
+log, Tártaro, auditoria, lastro completo").
 
-Usado pelo 💪 Hércules (motor principal: o próprio Gateway faz o papel do opencode, executando as ferramentas que o
-modelo pede, travadas na cópia de trabalho) e pelos três do ⚕️ Asclépio (sem ferramenta nenhuma: pergunta e JSON).
-A chave (NVIDIA_API_KEY) só vai no cabeçalho da chamada, nunca em log, prompt ou resposta.
+Cada chamada vira uma tarefa da fila (pista expressa, prioridade 0): dentro do Gateway, direto na fila; fora dele
+(o Hércules e o Asclépio rodam pelo launchd), pelo HTTP do Gateway, com o token de admin. Nunca chama a NVIDIA direto.
+O Hércules trabalha com ferramentas que o próprio Gateway executa (Oficina), travadas na cópia de trabalho.
 """
 from __future__ import annotations
 
@@ -19,7 +20,6 @@ import httpx
 from . import nvidia_api
 
 MODELO = "nvidia/moonshotai/kimi-k3.1-pro"   # o padrão; quem escolhe a ordem é o Prometeu (gateway/forja_nvidia.py)
-URL = nvidia_api.URL
 ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
 SAIDA_MAX = 12000        # caracteres de uma ferramenta que voltam ao modelo
 
@@ -32,43 +32,59 @@ def disponivel() -> bool:
     return nvidia_api.disponivel()
 
 
-def _post(body: dict, timeout_s: float) -> dict:
+def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: str) -> dict:
+    """Uma tarefa na fila de IA. Devolve a mensagem do modelo."""
+    from . import ai_queue, config
+    if ai_queue._trava_fd is not None:                      # este processo é o Gateway (dono da fila)
+        q = ai_queue.get_queue()
+        app = {"name": "admin", "status": "active", "admin": True, "manifest": {}}
+        try:
+            t = q.submit(app, kind="chat", model=modelo, payload=payload, title=titulo, caller=quem)
+            res = q.wait(t, timeout_s + 30)
+        except ai_queue.FutTimeout as e:
+            raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s (pela fila)") from e
+        except Exception as e:
+            raise NvidiaErro(f"NVIDIA falhou (pela fila): {str(e)[:300]}") from e
+        return (res or {}).get("message") or {}
+    url = f"http://127.0.0.1:{config.PORT}/v1/ai/chat"
+    corpo = {"model": modelo, "caller": quem, "title": titulo, "timeout": timeout_s + 30, **payload}
     try:
-        r = httpx.post(URL, json=body, timeout=httpx.Timeout(timeout_s, connect=15.0),
-                       headers={"Authorization": f"Bearer {nvidia_api.chave()}", "Content-Type": "application/json"})
+        r = httpx.post(url, json=corpo, timeout=httpx.Timeout(timeout_s + 60, connect=10.0),
+                       headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
     except httpx.TimeoutException as e:
-        raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s ({type(e).__name__})") from e
+        raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s (pela fila)") from e
     except Exception as e:
-        raise NvidiaErro(f"NVIDIA fora do ar: {str(e)[:200]}") from e
-    if r.status_code != 200:
-        raise NvidiaErro(f"NVIDIA HTTP {r.status_code}: {r.text[:300]}")
-    return r.json()
+        raise NvidiaErro(f"Gateway fora do ar, sem fila para chegar à NVIDIA: {str(e)[:200]}") from e
+    try:
+        d = r.json()
+    except Exception:
+        d = {"error": r.text[:300]}
+    if r.status_code != 200 or not d.get("ok"):
+        raise NvidiaErro(f"NVIDIA falhou (pela fila, HTTP {r.status_code}, tarefa {d.get('task_id')}): "
+                         f"{str(d.get('error') or d.get('detail') or '')[:300]}")
+    return d.get("message") or {}
 
 
 def conversar(mensagens: list[dict], *, ferramentas: list[dict] | None = None, timeout_s: float = ESPERA_S,
-              max_tokens: int = 8192, modelo: str = MODELO) -> dict:
-    """Uma chamada. Devolve a mensagem do modelo (content e, se pediu, tool_calls)."""
-    if not disponivel():
-        raise NvidiaErro("sem NVIDIA_API_KEY no .env do Gateway")
-    body: dict[str, Any] = {"model": modelo.removeprefix("nvidia/"), "messages": mensagens,
-                            "max_tokens": max_tokens, "temperature": 0.2}
+              max_tokens: int = 8192, modelo: str = MODELO, quem: str = "hercules", titulo: str = "") -> dict:
+    """Uma chamada, pela fila. Devolve a mensagem do modelo (content e, se pediu, tool_calls)."""
+    payload: dict[str, Any] = {"messages": mensagens,
+                               "options": {"num_predict": max(1024, max_tokens // 2), "temperature": 0.2}}
     if ferramentas:
-        body["tools"] = ferramentas
-    d = _post(body, timeout_s)
-    ch = (d.get("choices") or [{}])[0]
-    msg = ch.get("message") or {}
+        payload["tools"] = ferramentas
+    msg = _pela_fila(quem, modelo, payload, timeout_s, titulo or f"{quem}: {modelo.removeprefix('nvidia/')}")
     if not msg.get("tool_calls") and not str(msg.get("content") or "").strip():
-        raise NvidiaErro(f"NVIDIA respondeu vazio (fim: {ch.get('finish_reason')})")
+        raise NvidiaErro("NVIDIA respondeu vazio")
     return msg
 
 
 def pedir_json(prompt: str, schema: dict, *, timeout_s: int = 600, modelo: str = MODELO,
-               max_tokens: int = 8192) -> dict[str, Any]:
+               max_tokens: int = 8192, quem: str = "asclepio") -> dict[str, Any]:
     """Pergunta sem ferramenta nenhuma e devolve o JSON da resposta."""
     pedido = (prompt + "\n\nResponda SÓ com um objeto JSON, sem texto antes ou depois, seguindo este JSON Schema:\n"
               + json.dumps(schema, ensure_ascii=False))
     txt = str(conversar([{"role": "user", "content": pedido}], timeout_s=min(timeout_s, ESPERA_S),
-                         modelo=modelo, max_tokens=max_tokens).get("content") or "")
+                         modelo=modelo, max_tokens=max_tokens, quem=quem).get("content") or "")
     m = re.search(r"\{.*\}", txt, flags=re.S)
     try:
         out = json.loads(m.group(0)) if m else None
@@ -192,7 +208,7 @@ class Oficina:
 
 
 def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passos: int = 60,
-              chamar: Callable[..., dict] | None = None, modelo: str = MODELO) -> str:
+              chamar: Callable[..., dict] | None = None, modelo: str = MODELO, quem: str = "hercules") -> str:
     """O modelo trabalha na oficina até responder sem pedir ferramenta. Devolve o último texto dele."""
     chamar = chamar or conversar
     msgs: list[dict] = [{"role": "user", "content": prompt}]
@@ -200,7 +216,7 @@ def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passo
     for _ in range(max_passos):
         if time.time() > fim:
             raise NvidiaErro(f"NVIDIA não terminou em {timeout_s // 60} min")
-        msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())), modelo=modelo)
+        msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())), modelo=modelo, quem=quem)
         pedidos = msg.get("tool_calls") or []
         msgs.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": pedidos} if pedidos else {})})
         if not pedidos:

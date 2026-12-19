@@ -48,7 +48,8 @@ MAX_LINHAS = 600
 PERMITIDO = ("gateway/", "tests/", "scripts/", "docs/", "painel-anim/src/")
 PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
-NAO_PERSEGUE = ("hercules", "nvidia")                    # origens que ele não ataca (o erro é dele / é da nuvem)
+NAO_PERSEGUE = ("hercules", "nvidia")                    # origens que ele não ataca (o erro é dele / é da nuvem);
+# erro de modelo da NVIDIA (nvidia/...) que a fila registrou também não: é da nuvem, não do código
 PIORA = 1.10
 CONFERIR_APOS = 20 * 3600                             # o efeito de um conserto se mede depois de quase um dia
 # Felipe, 18/12/2026: "o claude é o n2, já o nvidia é o tempo todo". O N1 (NVIDIA) trabalha a cada 30 min;
@@ -99,7 +100,7 @@ def familias(desde: float | None = None) -> list[dict]:
     desde = desde or time.time() - DIA
     rows = db.query("SELECT categoria_erro c, origem o, COALESCE(agente,'') a, severidade s, SUM(ocorrencias) n, COUNT(*) q, "
                     "MAX(atualizado_em) u "
-                    "FROM tartaro_erros WHERE status='aberto' AND atualizado_em>? GROUP BY categoria_erro, origem, agente, severidade",
+                    "FROM tartaro_erros WHERE status='aberto' AND atualizado_em>? AND COALESCE(modelo,'') NOT LIKE 'nvidia/%' GROUP BY categoria_erro, origem, agente, severidade",
                     (desde,))
     fam: dict[tuple, dict] = {}
     for r in rows:

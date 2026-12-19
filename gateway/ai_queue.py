@@ -329,7 +329,7 @@ class AIQueue:
                         "WHERE t.status IN ('queued', 'running') ORDER BY t.created_at")
         voltaram, perdidas, descartadas_internas = 0, [], []
         for r in rows:
-            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "prometeu_arena", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "olimpo", "semideus"):
+            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "prometeu_arena", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "olimpo", "semideus", "hercules", "asclepio"):
                 descartadas_internas.append(r["task_id"])
                 continue
             if not r.get("payload"):
@@ -505,6 +505,52 @@ class AIQueue:
             base = max(base, allowed_min)
         return max(0, min(5, base))
 
+    # ---------- pista expressa: NVIDIA (Felipe, 19/12/2026) ----------
+    # "Quando o Hércules e o Asclépio forem chamados, eles precisam passar pela fila; passam na frente de todo mundo e
+    # passam direto; precisamos saber de tudo: log, Tártaro, auditoria, lastro completo."
+    # A tarefa é gravada como as outras (ai_tasks, ai_task_io, auditoria; falha vai ao Tártaro), com prioridade 0, mas
+    # não entra no heap: roda já, numa linha própria, porque não usa memória nem modelo do Mac e não pode esperar
+    # a vez de um modelo local. Só quem está em forja_nvidia.PELA_FILA pode pedir.
+    def _submit_expresso(self, app: dict, *, kind: str, model: str, payload: dict, title: str,
+                         caller: Optional[str]) -> Task:
+        from . import forja_nvidia
+        if kind not in ("generate", "chat"):
+            raise QueueDenied(f"modelo '{model}' é da NVIDIA: só texto (generate/chat)")
+        if caller not in forja_nvidia.PELA_FILA:
+            audit.record("ai", "denied_nvidia", app=app["name"], target=model, status="denied", error=f"caller={caller}")
+            raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam "
+                              f"(e o Prometeu, para provar); quem pediu: {caller or 'ninguém'}")
+        category = str(caller)
+        text = payload.get("prompt") or "".join(str(m.get("content") or "") for m in payload.get("messages") or [])
+        meta: dict = {"caller": caller, "acao": "nuvem", "expresso": True, "prompt_chars": len(text)}
+        t = Task(priority=0, seq=0, task_id=f"ai_{uuid.uuid4().hex[:12]}", app=app["name"], category=category,
+                 title=(title or "")[:160], model=model, kind=kind, payload=payload, meta=meta)
+        db.garantir_modelo(model)
+        db.execute("INSERT INTO ai_tasks(task_id,app,category,title,model,kind,priority,status,created_at,prompt_chars)"
+                   " VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   (t.task_id, t.app, category, t.title, model, kind, 0, "queued", t.created_at, len(text)))
+        db.execute("INSERT INTO ai_task_io(task_id,payload,meta,auto_lifecycle,gravado_em) VALUES(?,?,?,?,?)",
+                   (t.task_id, json.dumps(payload, ensure_ascii=False, default=str),
+                    json.dumps(meta, ensure_ascii=False, default=str), 0, time.time()))
+        with self._lock:
+            self._tasks[t.task_id] = t
+        audit.record("ai", "queued", app=app["name"], target=model, ref=t.task_id, kind=f"{category}:nuvem_expressa")
+        threading.Thread(target=self._rodar_expresso, args=(t,), name=f"fila-expressa-{t.task_id}", daemon=True).start()
+        return t
+
+    def _rodar_expresso(self, t: Task) -> None:
+        exc: Optional[BaseException] = None
+        t.status, t.started_at = "running", time.time()
+        db.execute("UPDATE ai_tasks SET status='running', started_at=? WHERE task_id=?", (t.started_at, t.task_id))
+        try:
+            t.result = self._execute(t, t.model)
+            t.status = "completed"
+        except Exception as e:  # noqa: BLE001
+            t.status, t.error, exc = "failed", str(e)[:500], e
+        t.meta["lifecycle_action"] = "nuvem (NVIDIA): pista expressa, nada a ejetar"
+        self._registrar_fim(t, t.model, exc)
+        self._gc()
+
     # ---------- enfileirar ----------
     def submit(self, app: dict, *, kind: str, model: str, payload: dict, category: Optional[str] = None,
                title: str = "", priority: Optional[int] = None, auto_lifecycle: bool = False,
@@ -513,9 +559,7 @@ class AIQueue:
         if not model:
             raise QueueDenied("modelo obrigatório")
         if nvidia_api.eh_remoto(model):
-            # Felipe, 19/12/2026: "por enquanto, os modelos da NVIDIA, só o Hércules e o Asclépio têm acesso".
-            # Eles chamam a NVIDIA direto (gateway/forja_nvidia.py); pela fila, ninguém.
-            raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam, fora da fila")
+            return self._submit_expresso(app, kind=kind, model=model, payload=payload, title=title, caller=caller)
         self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
         if kind != "transcribe" and is_heavy(model):
             audit.record("ai", "denied_heavy_model", app=app["name"], target=model, status="denied")
@@ -887,10 +931,7 @@ class AIQueue:
     # ---------- execução ----------
     def _execute(self, t: Task, model: str) -> Any:
         if nvidia_api.eh_remoto(model):
-            self._aovivo = {
-                "task_id": t.task_id, "app": t.app, "model": model, "acao": t.meta.get("acao"),
-                "tail": "(pensando na nuvem da NVIDIA…)", "chars": 0, "pedacos": 0, "inicio": t.started_at, "ts": time.time(),
-            }
+            # roda em paralelo à fila local (pista expressa): não ocupa o "ao vivo" de quem está no Mac
             data = nvidia_api.executar(t.kind, model, t.payload, http=self._http)
             t.meta["eval_count"] = data.get("eval_count")
             t.meta["prompt_eval_count"] = data.get("prompt_eval_count")
@@ -1156,40 +1197,7 @@ class AIQueue:
                     elif adiada:
                         pass
                     else:
-                        t.finished_at = time.time()
-                        try:
-                            self._persist(t)
-                            acao_audit = "executed" if t.status == "completed" else ("cancelled" if t.status == "cancelled" else "failed")
-                            audit.record("ai", acao_audit, app=t.app,
-                                         target=model, ref=t.task_id, kind=f"{t.category}:{t.meta.get('acao', 'pensar')}", status=t.status,
-                                         error=t.error, latency_ms=int((t.finished_at - t.started_at) * 1000))
-                            if t.status == "failed":
-                                try:
-                                    from . import tartaro
-                                    opts = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else {}
-                                    dur = round(t.finished_at - t.started_at, 3) if t.finished_at and t.started_at else None
-                                    pchars = len(str(t.payload.get("prompt") or "")) if isinstance(t.payload, dict) and t.payload.get("prompt") else None
-                                    tartaro.registrar_erro(
-                                        origem="ai_queue",
-                                        agente=t.meta.get("caller") or t.category,
-                                        app=t.app,
-                                        modelo=model,
-                                        task_id=t.task_id,
-                                        acao_origem=f"{t.category}:{t.meta.get('acao', 'pensar')}",
-                                        erro_bruto=t.error,
-                                        prompt_chars=pchars,
-                                        num_ctx=opts.get("num_ctx"),
-                                        duracao_s=dur,
-                                    )
-                                except Exception:
-                                    pass
-                        finally:
-                            # quem espera é liberado já com a tarefa gravada; ejetar/apagar modelo vem depois
-                            if not t.future.done():
-                                if exc is None:
-                                    t.future.set_result(t.result)
-                                else:
-                                    t.future.set_exception(exc)
+                        self._registrar_fim(t, model, exc)
                         self._aovivo = None
                         self._after(t, model)
                         with self._lock:
@@ -1199,6 +1207,43 @@ class AIQueue:
             except Exception:  # noqa: BLE001
                 log.exception("erro no loop da fila")
                 time.sleep(1)
+
+    def _registrar_fim(self, t: Task, model: str, exc: Optional[BaseException]) -> None:
+        """Lastro de toda tarefa que terminou: banco, auditoria, Tártaro (se falhou) e quem espera é liberado."""
+        t.finished_at = time.time()
+        try:
+            self._persist(t)
+            acao_audit = "executed" if t.status == "completed" else ("cancelled" if t.status == "cancelled" else "failed")
+            audit.record("ai", acao_audit, app=t.app,
+                         target=model, ref=t.task_id, kind=f"{t.category}:{t.meta.get('acao', 'pensar')}", status=t.status,
+                         error=t.error, latency_ms=int((t.finished_at - t.started_at) * 1000))
+            if t.status == "failed":
+                try:
+                    from . import tartaro
+                    opts = t.payload.get("options") if isinstance(t.payload.get("options"), dict) else {}
+                    dur = round(t.finished_at - t.started_at, 3) if t.finished_at and t.started_at else None
+                    pchars = len(str(t.payload.get("prompt") or "")) if isinstance(t.payload, dict) and t.payload.get("prompt") else None
+                    tartaro.registrar_erro(
+                        origem="ai_queue",
+                        agente=t.meta.get("caller") or t.category,
+                        app=t.app,
+                        modelo=model,
+                        task_id=t.task_id,
+                        acao_origem=f"{t.category}:{t.meta.get('acao', 'pensar')}",
+                        erro_bruto=t.error,
+                        prompt_chars=pchars,
+                        num_ctx=opts.get("num_ctx"),
+                        duracao_s=dur,
+                    )
+                except Exception:
+                    pass
+        finally:
+            # quem espera é liberado já com a tarefa gravada; ejetar/apagar modelo vem depois
+            if not t.future.done():
+                if exc is None:
+                    t.future.set_result(t.result)
+                else:
+                    t.future.set_exception(exc)
 
     def _devolver(self, t: Task, model: str) -> None:
         """Tarefa que cedeu a vez volta para a fila com a mesma prioridade e ordem; quem chamou continua esperando."""
@@ -1489,6 +1534,7 @@ class AIQueue:
             queue = [t.public() for t in sorted(self._heap) if t.status == "queued"]
             active = self._active.public() if self._active else None
             stuck = bool(active) and time.time() - self._last_progress > 600
+            expressas = [t.public() for t in self._tasks.values() if t.meta.get("expresso") and t.status in ("queued", "running")]
         by_app: dict[str, int] = {}
         for q in queue:
             by_app[q["app"]] = by_app.get(q["app"], 0) + 1
@@ -1497,7 +1543,7 @@ class AIQueue:
             "reservas_memoria": [{k: v for k, v in r.items() if k != "ate"} | {"restam_s": int(r["ate"] - time.time())}
                                  for r in self._reservas_ativas()],
             "ollama_closed_by_pause": self._ollama_closed, "ollama_online": self.ollama_up(),
-            "active": active, "waiting": len(queue), "waiting_by_app": by_app, "queue": queue,
+            "active": active, "expressas": expressas, "waiting": len(queue), "waiting_by_app": by_app, "queue": queue,
             "stuck": stuck, "category_priorities": dict(self.category_priorities),
             "last_model": self._last_model, "evict_after_task": self.evict_after_task,
             "memoria": macmem.estado(),

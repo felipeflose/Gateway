@@ -1,9 +1,9 @@
-"""Arma da nuvem: modelos da NVIDIA chamados PELA FILA do Gateway (Felipe, 18/12/2026).
+"""Modelos da NVIDIA dentro da FILA do Gateway (Felipe, 18 e 19/12/2026).
 
-"Arma do Prometeu": a NVIDIA entra no arsenal como as outras armas, mas roda na nuvem. A fila trata um modelo
-`nvidia/<id da NVIDIA>` como os outros (mesma ordem, prioridade, registro, Tártaro) e só pula o que é do Mac: guarda
-de memória, download e ejeção. O Prometeu só entrega esta arma a quem os modelos locais estão errando, e há um teto
-de chamadas por dia (NVIDIA_MAX_DIA).
+A fila trata um modelo `nvidia/<id da NVIDIA>` pela pista expressa (ai_queue._submit_expresso): grava, audita e
+manda falha ao Tártaro como as outras tarefas, com prioridade 0 e sem esperar a vez, porque não usa memória nem
+modelo do Mac. Por enquanto só o Hércules e o Asclépio pedem (e o Prometeu, para provar): gateway/forja_nvidia.py.
+Aqui fica só a chamada à API (com ferramentas, para o agente do Hércules).
 
 A chave fica no .env do Gateway (NVIDIA_API_KEY, copiada do opencode em 18/12). Aqui ela só vai no cabeçalho da chamada.
 """
@@ -56,7 +56,11 @@ def pode_usar(agora: float | None = None) -> tuple[bool, str]:
 
 def _mensagens(kind: str, payload: dict) -> list[dict]:
     if kind == "chat":
-        msgs = [{"role": m.get("role", "user"), "content": str(m.get("content") or "")} for m in payload.get("messages") or []]
+        msgs = []
+        for m in payload.get("messages") or []:
+            x = {"role": m.get("role", "user"), "content": str(m.get("content") or "")}
+            x.update({k: m[k] for k in ("tool_calls", "tool_call_id") if m.get(k)})   # o agente do Hércules
+            msgs.append(x)
     else:
         msgs = []
         if payload.get("system"):
@@ -82,6 +86,8 @@ def executar(kind: str, model: str, payload: dict, *, timeout_s: float = 300.0, 
     body = {"model": model[len(PREFIXO):], "messages": _mensagens(kind, payload),
             "max_tokens": max(2048, pedir * 2),          # o modelo pensa antes de responder: o pensamento conta
             "temperature": float(opts.get("temperature", 0.2))}
+    if payload.get("tools"):
+        body["tools"] = payload["tools"]
     cli = http or httpx
     try:
         r = cli.post(URL, json=body, timeout=timeout_s,
@@ -94,11 +100,12 @@ def executar(kind: str, model: str, payload: dict, *, timeout_s: float = 300.0, 
     ch = (d.get("choices") or [{}])[0]
     msg = ch.get("message") or {}
     texto = str(msg.get("content") or "").strip()
-    if not texto:
+    pedidos = msg.get("tool_calls") or []
+    if not texto and not pedidos:
         raise NvidiaApiErro(f"NVIDIA respondeu vazio (fim: {ch.get('finish_reason')})")
     uso = d.get("usage") or {}
     base = {"model": model, "done": True, "done_reason": ch.get("finish_reason") or "stop",
             "eval_count": uso.get("completion_tokens"), "prompt_eval_count": uso.get("prompt_tokens")}
     if kind == "chat":
-        return {**base, "message": {"role": "assistant", "content": texto}}
+        return {**base, "message": {"role": "assistant", "content": texto, **({"tool_calls": pedidos} if pedidos else {})}}
     return {**base, "response": texto}

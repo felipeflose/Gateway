@@ -1,79 +1,99 @@
-"""NVIDIA direto pela API (sem opencode): chave só no cabeçalho, JSON, erros claros e a oficina travada.
-Nenhum teste chama a NVIDIA de verdade."""
+"""NVIDIA para o Hércules e o Asclépio, SEMPRE pela fila de IA (pista expressa): lastro no banco, auditoria,
+Tártaro; e a oficina travada. Nenhum teste chama a NVIDIA de verdade (conftest bloqueia)."""
 import json
 import subprocess
+import types
 
 import httpx
 import pytest
 
-from gateway import nvidia
-
-
-class _Resp:
-    def __init__(self, code, corpo):
-        self.status_code, self._c = code, corpo
-        self.text = json.dumps(corpo)
-
-    def json(self):
-        return self._c
-
-
-def _msg(conteudo=None, tool_calls=None, fim="stop"):
-    return _Resp(200, {"choices": [{"message": {"content": conteudo, "tool_calls": tool_calls}, "finish_reason": fim}]})
+from gateway import ai_queue, db, nvidia
+from tests.conftest import pais
+from tests.test_nvidia_api import FakeNuvem
+from tests.test_ai_queue import make_queue
 
 
 @pytest.fixture
-def http(monkeypatch):
-    """Finge a NVIDIA: cada chamada devolve a próxima resposta da lista."""
+def fila(monkeypatch):
+    """A fila deste processo (o Gateway dos testes), com uma NVIDIA falsa."""
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-teste")
-    vistos, fila = [], []
-    def post(url, json=None, timeout=None, headers=None):
-        vistos.append({"url": url, "body": json, "headers": headers, "timeout": timeout})
-        r = fila.pop(0)
-        if isinstance(r, Exception):
-            raise r
-        return r
-    monkeypatch.setattr(nvidia.httpx, "post", post)
-    return vistos, fila
+    pais(apps=("admin",))
+    fake = FakeNuvem()
+    q = make_queue(fake, start=False)                     # o worker local nem liga: a pista expressa não depende dele
+    monkeypatch.setattr(ai_queue, "_queue", q)
+    assert ai_queue._trava_fd is not None
+    return fake
 
 
-def test_pedir_json_direto_pela_api_com_a_chave_so_no_cabecalho(http):
-    vistos, fila = http
-    fila.append(_msg('Aqui: {"causa": "c", "regra": "r"}'))
-    out = nvidia.pedir_json("por quê?", {"type": "object", "required": ["causa", "regra"]})
+def test_pedir_json_vai_pela_fila_com_lastro(fila):
+    fila.resposta = 'Aqui: {"causa": "c", "regra": "r"}'
+    out = nvidia.pedir_json("por quê?", {"type": "object", "required": ["causa", "regra"]}, quem="asclepio")
     assert out == {"causa": "c", "regra": "r"}
-    v = vistos[0]
-    assert v["url"] == nvidia.URL and v["body"]["model"] == "moonshotai/kimi-k3.1-pro"
-    assert v["headers"]["Authorization"] == "Bearer nvapi-teste"
-    assert "nvapi-teste" not in json.dumps(v["body"]), "a chave nunca vai no corpo"
-    assert "tools" not in v["body"], "os curadores não usam ferramenta nenhuma"
+    auth, body = fila.nuvem[0]
+    assert auth == "Bearer nvapi-teste" and body["model"] == "moonshotai/kimi-k3.1-pro"
+    assert "nvapi-teste" not in json.dumps(body) and "tools" not in body
+    t = db.one("SELECT * FROM ai_tasks WHERE model=?", (nvidia.MODELO,))
+    assert t["status"] == "completed" and t["priority"] == 0 and t["category"] == "asclepio"
+    assert json.loads(db.one("SELECT result FROM ai_task_io WHERE task_id=?", (t["task_id"],))["result"])["message"]
+    assert db.one("SELECT COUNT(*) n FROM audit_events WHERE ref=? AND action='executed'", (t["task_id"],))["n"] == 1
 
 
-@pytest.mark.parametrize("resp,trecho", [
-    (_msg("não sei"), "sem JSON"),
-    (_msg('{"causa": "c"}'), "sem os campos"),
-    (_Resp(429, {"detail": "rate limit"}), "HTTP 429"),
-    (_msg(None, fim="length"), "vazio"),
-    (httpx.ReadTimeout("x"), "não respondeu"),
-    (httpx.ConnectError("x"), "fora do ar"),
+@pytest.mark.parametrize("resposta,status,trecho", [
+    ("não sei", 200, "sem JSON"),
+    ('{"causa": "c"}', 200, "sem os campos"),
+    ("x", 429, "429"),
 ])
-def test_erros_claros(http, resp, trecho):
-    http[1].append(resp)
+def test_erros_claros(fila, resposta, status, trecho):
+    fila.resposta, fila.status = resposta, status
     with pytest.raises(nvidia.NvidiaErro, match=trecho):
         nvidia.pedir_json("x", {"type": "object", "required": ["causa", "regra"]})
 
 
-def test_sem_chave_avisa(monkeypatch):
-    monkeypatch.setenv("NVIDIA_API_KEY", "")
-    with pytest.raises(nvidia.NvidiaErro, match="sem NVIDIA_API_KEY"):
+def test_falha_da_nvidia_vai_ao_tartaro_pela_fila(fila):
+    fila.status = 500
+    with pytest.raises(nvidia.NvidiaErro, match="pela fila"):
+        nvidia.conversar([{"role": "user", "content": "x"}], quem="hercules")
+    e = db.one("SELECT origem, agente, modelo FROM tartaro_erros WHERE modelo=?", (nvidia.MODELO,))
+    assert e and e["origem"] == "ai_queue" and e["agente"] == "hercules"
+
+
+def test_ferramentas_vao_e_voltam_pela_fila(fila, monkeypatch):
+    pedido = [{"id": "c1", "type": "function", "function": {"name": "ler", "arguments": '{"arquivo": "a.py"}'}}]
+    orig = FakeNuvem.__call__
+    def com_ferramenta(self, req):
+        if req.url.host == httpx.URL(nvidia.nvidia_api.URL).host:
+            self.nuvem.append((req.headers.get("authorization"), json.loads(req.content)))
+            return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": pedido},
+                                                          "finish_reason": "tool_calls"}]})
+        return orig(self, req)
+    monkeypatch.setattr(FakeNuvem, "__call__", com_ferramenta)
+    hist = [{"role": "user", "content": "leia"},
+            {"role": "assistant", "content": "", "tool_calls": pedido},
+            {"role": "tool", "tool_call_id": "c1", "content": "x = 1"}]
+    msg = nvidia.conversar(hist, ferramentas=nvidia.FERRAMENTAS, quem="hercules")
+    assert msg["tool_calls"] == pedido
+    body = fila.nuvem[0][1]
+    assert body["tools"] == nvidia.FERRAMENTAS
+    assert body["messages"][1]["tool_calls"] == pedido and body["messages"][2]["tool_call_id"] == "c1"
+
+
+def test_fora_do_gateway_pede_pelo_http_da_fila(monkeypatch):
+    """O Hércules e o Asclépio rodam pelo launchd: pedem à fila do Gateway pelo HTTP, com o token de admin."""
+    monkeypatch.setattr(ai_queue, "_trava_fd", None)
+    vistos = []
+    def post(url, json=None, timeout=None, headers=None):
+        vistos.append({"url": url, "body": json, "headers": headers})
+        return types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "message": {"content": '{"a": 1}'}})
+    monkeypatch.setattr(nvidia.httpx, "post", post)
+    assert nvidia.pedir_json("x", {}, quem="asclepio") == {"a": 1}
+    v = vistos[0]
+    assert v["url"].endswith("/v1/ai/chat") and v["headers"]["Authorization"] == "Bearer admin-test"
+    assert v["body"]["caller"] == "asclepio" and v["body"]["model"] == nvidia.MODELO
+    def caiu(*a, **k):
+        raise httpx.ConnectError("x")
+    monkeypatch.setattr(nvidia.httpx, "post", caiu)
+    with pytest.raises(nvidia.NvidiaErro, match="Gateway fora do ar"):
         nvidia.pedir_json("x", {})
-
-
-def test_nao_espera_para_sempre(http):
-    """A NVIDIA às vezes recebe o pedido e nunca responde: a espera tem limite."""
-    http[1].append(_msg('{"a": 1}'))
-    nvidia.pedir_json("x", {}, timeout_s=9999)
-    assert http[0][0]["timeout"].read == nvidia.ESPERA_S
 
 
 @pytest.fixture

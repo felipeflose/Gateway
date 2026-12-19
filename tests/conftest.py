@@ -32,6 +32,14 @@ config.LEGACY_CLIENT = ""
 
 
 @pytest.fixture(autouse=True)
+def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
+    """Nenhum teste fala com a NVIDIA de verdade nem com o Gateway que está rodando (porta 3050)."""
+    from gateway import nvidia_api
+    monkeypatch.setattr(nvidia_api, "URL", "http://nvidia.bloqueada.test/v1/chat/completions")
+    monkeypatch.setattr(config, "PORT", 9)
+
+
+@pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
     db.set_db_path(tmp_path / "gw.db")
     registry._invalidate()

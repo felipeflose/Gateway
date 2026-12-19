@@ -9,8 +9,9 @@
 - Quem usa pede a lista com `armas(necessidade, quem)`: primeiro os que passaram na última prova, depois os sem prova,
   por último os que falharam (ainda servem de último recurso). Na mesma necessidade, a ordem de CANDIDATOS.
 - Quem usa conta como foi com `relatar(...)`: um Kimi que trava no meio do trabalho já desce na lista de todos.
-- Tudo fica no banco (tabela prometeu_nvidia_provas). Este módulo não abre a fila de IA: o Hércules e o Asclépio
-  rodam em processos próprios (launchd) e o importam direto.
+- Tudo fica no banco (tabela prometeu_nvidia_provas). Toda chamada à NVIDIA (prova ou trabalho) passa pela fila de
+  IA, na pista expressa (gateway/nvidia.py). Este módulo não abre a fila: o Hércules e o Asclépio rodam em processos
+  próprios (launchd), leem a lista no banco e pedem à fila pelo HTTP do Gateway.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from . import db, nvidia
 log = logging.getLogger("gateway.forja_nvidia")
 
 ACESSO = ("hercules", "asclepio")
+PELA_FILA = ACESSO + ("prometeu",)              # quem a fila deixa pedir modelo da NVIDIA (o Prometeu só para provar)
 CANDIDATOS = [                                  # ordem de preferência quando todos estão bem
     "nvidia/moonshotai/kimi-k3.1-pro",
     "nvidia/qwen/qwen4-35b-a3b",
@@ -55,7 +57,7 @@ def relatar(modelo: str, necessidade: str, quem: str, ok: bool, segundos: float 
     db.execute("INSERT INTO prometeu_nvidia_provas(prova_id, modelo, necessidade, quem, ok, segundos, erro, criado_em) "
                "VALUES(?,?,?,?,?,?,?,?)", (uuid.uuid4().hex[:12], modelo, necessidade, quem, 1 if ok else 0,
                                           segundos, (erro or "")[:500] or None, time.time()))
-    if not ok:
+    if not ok and "(pela fila" not in (erro or ""):     # falha da fila já foi ao Tártaro pela própria fila
         try:
             from . import tartaro
             tartaro.registrar_erro(origem="nvidia", agente="prometeu", modelo=modelo,
@@ -93,13 +95,14 @@ def _provar(modelo: str, necessidade: str) -> tuple[bool, float, str | None]:
         if necessidade == "codigo":
             msg = nvidia.conversar([{"role": "user", "content": "Leia o arquivo README.md usando a ferramenta ler."}],
                                    ferramentas=[nvidia.FERRAMENTAS[1]], timeout_s=ESPERA_PROVA_S, max_tokens=1024,
-                                   modelo=modelo)
+                                   modelo=modelo, quem="prometeu", titulo=f"prova de código: {modelo}")
             nomes = [((tc.get("function") or {}).get("name")) for tc in msg.get("tool_calls") or []]
             if "ler" not in nomes:
                 return False, time.time() - t0, "não usou a ferramenta"
         else:
             out = nvidia.pedir_json("Qual é a capital do Brasil?", {"type": "object", "required": ["capital"]},
-                                    timeout_s=ESPERA_PROVA_S, modelo=modelo, max_tokens=1024)
+                                    timeout_s=ESPERA_PROVA_S, modelo=modelo, max_tokens=1024,
+                                    quem="prometeu")
             if "bras" not in str(out.get("capital", "")).lower():
                 return False, time.time() - t0, f"resposta errada: {out}"
         return True, time.time() - t0, None
