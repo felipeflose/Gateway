@@ -24,6 +24,8 @@ escreve código de produção. Código novo nasce dos modelos locais, pela estei
 
 ## Leis do Gateway (não negociar)
 
+O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas leis; bloqueio dele não se contorna.
+
 - **A fila nunca para** (Felipe, 02/12/2026): ela tem que estar sempre disponível para pegar o modelo e entregar a
   quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
   segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.

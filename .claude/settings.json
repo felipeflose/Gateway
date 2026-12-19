@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit|Bash",
+        "hooks": [{"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && /Users/felipeflose/Gateway/.venv/bin/python -m gateway.hook_leis", "timeout": 15}]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write|NotebookEdit",
+        "hooks": [{"type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && /Users/felipeflose/Gateway/.venv/bin/python -m gateway.hook_leis", "timeout": 15}]
+      }
+    ]
+  }
+}
