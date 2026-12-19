@@ -512,7 +512,11 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
-        self._check(app, model, provider="whisper" if kind == "transcribe" else "nvidia" if nvidia_api.eh_remoto(model) else "ollama")
+        if nvidia_api.eh_remoto(model):
+            # Felipe, 19/12/2026: "por enquanto, os modelos da NVIDIA, só o Hércules e o Asclépio têm acesso".
+            # Eles chamam a NVIDIA direto (gateway/forja_nvidia.py); pela fila, ninguém.
+            raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam, fora da fila")
+        self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
         if kind != "transcribe" and is_heavy(model):
             audit.record("ai", "denied_heavy_model", app=app["name"], target=model, status="denied")
             raise QueueDenied(f"modelo '{model}' excede o teto de {MAX_ALLOWED_MODEL_SIZE_GB} GB do Mac")

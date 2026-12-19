@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db, nvidia, playbooks, zeus
+from . import db, forja_nvidia, nvidia, playbooks, zeus
 
 AGY_BIN = Path.home() / ".local" / "bin" / "agy"
 MAX_MANUAL = playbooks.MAX_CHARS_INJECAO          # o que passar disso é cortado antes de chegar ao modelo
@@ -117,15 +117,23 @@ _USADOS: list[str] = []                     # quem respondeu em cada etapa da cu
 
 
 def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
-    """NVIDIA primeiro (sem ferramentas); se ela falhar, o agy (se tiver cota). Anota quem respondeu."""
+    """NVIDIA primeiro (sem ferramentas), na ordem que o Prometeu dá (forja_nvidia, necessidade "json"); se todas
+    falharem, o agy (se tiver cota). Anota quem respondeu e conta ao Prometeu como cada modelo se saiu."""
     erro_nv = None
     if nvidia.disponivel():
-        try:
-            out = nvidia.pedir_json(prompt, schema, timeout_s=timeout_s)
+        erros = []
+        for m in forja_nvidia.armas("json", "asclepio"):
+            t0 = time.time()
+            try:
+                out = nvidia.pedir_json(prompt, schema, timeout_s=timeout_s, modelo=m)
+            except Exception as e:
+                forja_nvidia.relatar(m, "json", "asclepio", False, time.time() - t0, str(e))
+                erros.append(f"{m}: {str(e)[:150]}")
+                continue
+            forja_nvidia.relatar(m, "json", "asclepio", True, time.time() - t0)
             _USADOS.append("nvidia")
             return out
-        except Exception as e:
-            erro_nv = str(e)[:300]
+        erro_nv = " | ".join(erros)[:300]
     if sem_cota_ate():
         raise AgySemCota(f"NVIDIA falhou ({erro_nv or 'sem NVIDIA_API_KEY'}) e o agy está sem cota")
     try:

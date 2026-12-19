@@ -18,7 +18,7 @@ import httpx
 
 from . import nvidia_api
 
-MODELO = "nvidia/moonshotai/kimi-k3.1-pro"
+MODELO = "nvidia/moonshotai/kimi-k3.1-pro"   # o padrão; quem escolhe a ordem é o Prometeu (gateway/forja_nvidia.py)
 URL = nvidia_api.URL
 ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
 SAIDA_MAX = 12000        # caracteres de uma ferramenta que voltam ao modelo
@@ -46,11 +46,11 @@ def _post(body: dict, timeout_s: float) -> dict:
 
 
 def conversar(mensagens: list[dict], *, ferramentas: list[dict] | None = None, timeout_s: float = ESPERA_S,
-              max_tokens: int = 8192) -> dict:
+              max_tokens: int = 8192, modelo: str = MODELO) -> dict:
     """Uma chamada. Devolve a mensagem do modelo (content e, se pediu, tool_calls)."""
     if not disponivel():
         raise NvidiaErro("sem NVIDIA_API_KEY no .env do Gateway")
-    body: dict[str, Any] = {"model": MODELO.removeprefix("nvidia/"), "messages": mensagens,
+    body: dict[str, Any] = {"model": modelo.removeprefix("nvidia/"), "messages": mensagens,
                             "max_tokens": max_tokens, "temperature": 0.2}
     if ferramentas:
         body["tools"] = ferramentas
@@ -62,11 +62,13 @@ def conversar(mensagens: list[dict], *, ferramentas: list[dict] | None = None, t
     return msg
 
 
-def pedir_json(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict[str, Any]:
+def pedir_json(prompt: str, schema: dict, *, timeout_s: int = 600, modelo: str = MODELO,
+               max_tokens: int = 8192) -> dict[str, Any]:
     """Pergunta sem ferramenta nenhuma e devolve o JSON da resposta."""
     pedido = (prompt + "\n\nResponda SÓ com um objeto JSON, sem texto antes ou depois, seguindo este JSON Schema:\n"
               + json.dumps(schema, ensure_ascii=False))
-    txt = str(conversar([{"role": "user", "content": pedido}], timeout_s=min(timeout_s, ESPERA_S)).get("content") or "")
+    txt = str(conversar([{"role": "user", "content": pedido}], timeout_s=min(timeout_s, ESPERA_S),
+                         modelo=modelo, max_tokens=max_tokens).get("content") or "")
     m = re.search(r"\{.*\}", txt, flags=re.S)
     try:
         out = json.loads(m.group(0)) if m else None
@@ -190,7 +192,7 @@ class Oficina:
 
 
 def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passos: int = 60,
-              chamar: Callable[..., dict] | None = None) -> str:
+              chamar: Callable[..., dict] | None = None, modelo: str = MODELO) -> str:
     """O modelo trabalha na oficina até responder sem pedir ferramenta. Devolve o último texto dele."""
     chamar = chamar or conversar
     msgs: list[dict] = [{"role": "user", "content": prompt}]
@@ -198,7 +200,7 @@ def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passo
     for _ in range(max_passos):
         if time.time() > fim:
             raise NvidiaErro(f"NVIDIA não terminou em {timeout_s // 60} min")
-        msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())))
+        msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())), modelo=modelo)
         pedidos = msg.get("tool_calls") or []
         msgs.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": pedidos} if pedidos else {})})
         if not pedidos:

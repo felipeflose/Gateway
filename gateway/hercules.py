@@ -34,7 +34,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import db, nvidia
+from . import db, forja_nvidia, nvidia
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / ".venv" / "bin" / "python"
@@ -48,7 +48,7 @@ MAX_LINHAS = 600
 PERMITIDO = ("gateway/", "tests/", "scripts/", "docs/", "painel-anim/src/")
 PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
-NAO_PERSEGUE = ("hercules",)                              # origens que ele não ataca (o erro é dele)
+NAO_PERSEGUE = ("hercules", "nvidia")                    # origens que ele não ataca (o erro é dele / é da nuvem)
 PIORA = 1.10
 CONFERIR_APOS = 20 * 3600                             # o efeito de um conserto se mede depois de quase um dia
 # Felipe, 18/12/2026: "o claude é o n2, já o nvidia é o tempo todo". O N1 (NVIDIA) trabalha a cada 30 min;
@@ -245,9 +245,25 @@ Aprenda com o erro dele e faça do jeito certo. Mesmas regras e mesma resposta f
 
 
 def chamar_nvidia(cwd: Path, prompt: str) -> dict:
-    """O modelo da NVIDIA trabalha na cópia, com as ferramentas travadas da Oficina."""
+    """O Prometeu dá a lista de modelos da NVIDIA (forja_nvidia, necessidade "codigo"); o Hércules tenta na ordem.
+    Modelo que não responde é relatado ao Prometeu, a cópia volta limpa e vai o próximo. Tudo dentro de TEMPO_CLAUDE_S."""
     of = nvidia.Oficina(cwd, permitidos=PERMITIDO, proibidos=PROIBIDO, python=PY)
-    return {"result": nvidia.trabalhar(of, prompt + NOTA_N1, timeout_s=TEMPO_CLAUDE_S), "total_cost_usd": None}
+    fim, erros = time.time() + TEMPO_CLAUDE_S, []
+    for m in forja_nvidia.armas("codigo", "hercules"):
+        if time.time() > fim - 120:
+            break
+        t0 = time.time()
+        try:
+            res = nvidia.trabalhar(of, prompt + NOTA_N1, timeout_s=int(fim - time.time()), modelo=m)
+        except nvidia.NvidiaErro as e:
+            forja_nvidia.relatar(m, "codigo", "hercules", False, time.time() - t0, str(e))
+            erros.append(f"{m}: {e}")
+            _git("reset", "-q", "--hard", "HEAD", cwd=cwd)          # o próximo começa da cópia limpa
+            _git("clean", "-q", "-fd", cwd=cwd)
+            continue
+        forja_nvidia.relatar(m, "codigo", "hercules", True, time.time() - t0)
+        return {"result": res, "total_cost_usd": None, "modelo": m}
+    raise nvidia.NvidiaErro(" | ".join(erros) or "sem tempo para tentar os modelos da NVIDIA")
 
 
 # Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
@@ -425,6 +441,8 @@ def _tentativa(motor: str, chamar: Callable[[Path, str], dict], pasta: Path, pro
     except Exception as e:
         return {**r, "status": "erro", "erro": str(e)[:600]}
     r["custo_usd"] = out.get("total_cost_usd")
+    if out.get("modelo"):
+        r["motor"] = out["modelo"]                                   # qual arma do Prometeu fez o trabalho
     r["res"] = _resumo(str(out.get("result") or ""))
     r["arquivos"], r["linhas"] = mudancas(pasta)
     if not r["arquivos"]:
@@ -564,6 +582,13 @@ def _j(v: Any) -> Any:
         return v
 
 
+def _armas_seguras() -> list[str]:
+    try:
+        return forja_nvidia.armas("codigo", "hercules")
+    except Exception:
+        return [MOTOR_N1]
+
+
 def estado() -> dict:
     _tabela()
     and_ = db.kv_get(ANDAMENTO, None)
@@ -582,7 +607,7 @@ def estado() -> dict:
         "familias": fams[:12],
         "proximo": escolher(fams),
         "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
-        "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)"},
+        "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)", "armas": _armas_seguras()},
         "agenda": AGENDA,
         "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},
         "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),

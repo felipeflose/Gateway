@@ -77,15 +77,16 @@
     const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
     const maxPts = Math.max(1, ...fams.map((f) => f.ordem ?? f.pontos));
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
-    const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "Kimi (NVIDIA)") : ""}</span>`
+    const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "NVIDIA") : ""}</span>`
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
     const ch = d.claude_hoje || {};
     const ajuda = `<span class="chip muted">ajuda do Claude hoje: ${ch.usou ?? 0}/${ch.max ?? 1}</span>`;
+    const armasNv = ((d.motores || {}).armas || []).map((m) => esc(String(m).replace("nvidia/", "").split("/").pop())).join(" → ");
     const pode = !and && d.claude && (prox || conta("esperando"));
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
       <div class="row" style="justify-content:space-between;margin-top:0">
-        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda}</h3>
-          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (direto pela API, com ferramentas travadas na cópia). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
+        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda}</h3>${armasNv ? `<div class="muted small">🔥 armas do Prometeu, nesta ordem: ${armasNv}</div>` : ""}
+          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>os modelos da NVIDIA que o 🔥 Prometeu prova</b> (direto pela API, com ferramentas travadas na cópia; se um não responde, vai o próximo da lista dele). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
           <div class="small muted" style="margin-top:4px">${!d.claude ? "sem chave da NVIDIA e sem claude" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>

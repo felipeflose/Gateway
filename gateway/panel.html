@@ -1523,6 +1523,12 @@ async function renderGuardiao(v,id){
     </table><div class="muted small" style="margin-top:4px">* estimativa de <code>provas_codigo</code>; sem asterisco = prova oficial da Arena das 6 Funções com o Manual <code>.md</code>.</div></div>
    </div>
   </div>`})():""}
+ ${id==="prometeu"&&dt.forja_nvidia?(()=>{const fj=dt.forja_nvidia;const nomeNec={codigo:"código (Hércules)",json:"JSON (Asclépio)"};const quando=t=>t?new Date(t*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";return `<div class="card" style="margin-bottom:12px;border-top:4px solid #ea580c">
+  <div class="row" style="justify-content:space-between;margin-top:0"><div><h3 style="margin:0">🔥 Forja da NVIDIA</h3>
+   <div class="muted small">O Prometeu prova os modelos da nuvem a cada ${fj.intervalo_min} min. Só <b>${(fj.acesso||[]).map(a=>a==="hercules"?"💪 Hércules":"⚕️ Asclépio").join(" e ")}</b> recebem estas armas; os agentes da fila usam as locais. Quem usa conta ao Prometeu como foi.</div></div>
+   <button class="small" onclick="act('Provar os modelos da NVIDIA agora',()=>post('/v1/admin/prometeu/nvidia/provar'))">🧪 Provar agora</button></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;margin-top:8px">${Object.entries(fj.armas||{}).map(([nec,lst])=>`<div><b class="small">${esc(nomeNec[nec]||nec)}</b><table class="small"><tr><th>#</th><th>modelo</th><th>última prova</th></tr>${lst.map((a,i)=>`<tr><td>${i+1}</td><td><code>${esc(a.modelo.replace("nvidia/",""))}</code></td><td>${a.ok==null?'<span class="muted">sem prova</span>':a.ok?`<span style="color:var(--ok)">✔ ${Number(a.segundos||0).toFixed(1)} s</span> <span class="muted">${quando(a.criado_em)} · ${esc(a.quem||"")}</span>`:`<span style="color:var(--bad)">✘ ${esc(String(a.erro||"falhou").slice(0,80))}</span> <span class="muted">${quando(a.criado_em)} · ${esc(a.quem||"")}</span>`}</td></tr>`).join("")}</table></div>`).join("")}</div>
+ </div>`})():""}
  ${id==="prometeu"&&dt.matriz_agentes?`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">⚔️ Forja de Armas &amp; Manuais <code>.md</code> por Agente (${dt.matriz_agentes.total_agentes})</h3>

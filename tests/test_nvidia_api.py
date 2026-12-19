@@ -1,4 +1,4 @@
-"""Arma da nuvem: a NVIDIA passa pela fila como as outras armas, sem tocar no Ollama nem na memória do Mac."""
+"""NVIDIA e a fila: por enquanto (19/12/2026) nenhum agente da fila usa a NVIDIA; só o Hércules e o Asclépio, fora dela."""
 import json
 
 import httpx
@@ -39,38 +39,14 @@ def _app(providers=("ollama", "nvidia")):
     return registry.get("demo")
 
 
-def test_arma_da_nuvem_passa_pela_fila_sem_tocar_no_ollama():
+def test_fila_nao_aceita_modelo_da_nvidia_nem_de_app_que_declarou():
+    """Felipe, 19/12/2026: por enquanto, só o Hércules e o Asclépio usam a NVIDIA, e fora da fila."""
     fake = FakeNuvem()
-    q = make_queue(fake)
-    t = q.submit(_app(), kind="generate", model=ARMA,
-                 payload={"prompt": "classifique", "system": "triador", "format": "json", "options": {"num_predict": 300, "temperature": 0.1}})
-    res = q.wait(t, 10)
-    assert res["response"] == '{"ok": true}' and t.status == "completed" and t.meta["eval_count"] == 7
-    auth, body = fake.nuvem[0]
-    assert auth == "Bearer nvapi-teste" and body["model"] == "moonshotai/kimi-k3.1-pro"
-    assert body["messages"][0]["content"].startswith("Responda SÓ com JSON") and body["messages"][-1]["content"] == "classifique"
-    assert not any(p in ("/api/pull", "/api/generate", "/api/chat", "/api/delete") for p, _ in fake.calls), "não toca no Ollama"
-    assert db.one("SELECT status, model FROM ai_tasks WHERE task_id=?", (t.task_id,))["model"] == ARMA
-    assert t.meta["lifecycle_action"].startswith("nuvem")
-
-
-def test_chat_e_erro_da_nuvem_vao_para_o_registro():
-    fake = FakeNuvem()
-    q = make_queue(fake)
-    app = _app()
-    t = q.submit(app, kind="chat", model=ARMA, payload={"messages": [{"role": "user", "content": "oi"}]})
-    assert q.wait(t, 10)["message"]["content"] == '{"ok": true}'
-    fake.status = 429
-    t = q.submit(app, kind="generate", model=ARMA, payload={"prompt": "x"})
-    with pytest.raises(Exception, match="429"):
-        q.wait(t, 10)
-    assert t.status == "failed"
-
-
-def test_app_sem_provedor_nvidia_e_barrada():
-    q = make_queue(FakeNuvem(), start=False)
-    with pytest.raises(ai_queue.QueueDenied, match="nvidia"):
-        q.submit(_app(providers=("ollama",)), kind="generate", model=ARMA, payload={"prompt": "x"})
+    q = make_queue(fake, start=False)
+    for prov in (("ollama", "nvidia"), ("ollama",)):
+        with pytest.raises(ai_queue.QueueDenied, match="só o Hércules e o Asclépio"):
+            q.submit(_app(providers=prov), kind="generate", model=ARMA, payload={"prompt": "x"})
+    assert not fake.nuvem
 
 
 def test_nunca_baixa_nem_apaga_arma_da_nuvem():
@@ -97,44 +73,12 @@ def _stats(modelo, ok, falhas):
                                   "taxa_ok_pct": round(100 * ok / max(1, ok + falhas), 1), "dur_s": 1.0}}
 
 
-def test_prometeu_so_entrega_o_fogo_do_olimpo_a_quem_os_locais_deixam_na_mao():
-    """Felipe, 18/12/2026: a NVIDIA é arma do Prometeu, pela fila, só para quem os modelos locais estão errando."""
-    from gateway import prometeu
-    inst = ["qwen2.5-coder:3b", "qwen2.5-coder:14b"]
-    local = prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag={})["modelo"]
-    assert not nvidia_api.eh_remoto(local), "local indo bem: fica no local"
-    f = prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=_stats(local, 2, 8))
-    if nvidia_api.eh_remoto(f["modelo"]):
-        assert f["modelo"] == ARMA and "Fogo do Olimpo" in f["motivo"] and f["arma"]["nome"] == "Fogo Roubado do Olimpo"
-    else:                                       # o perfil pode ter outro local saudável: então ele vai para esse
-        assert f["modelo"] != local
-    # todos os locais do perfil ruins: o Fogo do Olimpo
-    ruins = {}
-    for m in inst:
-        ruins.update(_stats(m, 1, 9))
-    f = prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=ruins)
-    assert f["modelo"] == ARMA, f["motivo"]
-    # a nuvem também erra neste agente: não adianta, volta ao local
-    ruins.update(_stats(ARMA, 1, 5))
-    assert prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=ruins)["modelo"] != ARMA
-
-
-def test_sem_chave_ou_no_teto_o_prometeu_nao_entrega_a_nuvem(monkeypatch):
+def test_prometeu_nunca_entrega_a_nvidia_aos_agentes_da_fila():
+    """Mesmo com todos os locais errando, o agente da fila fica com arma local (19/12/2026)."""
     from gateway import prometeu
     inst = ["qwen2.5-coder:3b", "qwen2.5-coder:14b"]
     ruins = {}
     for m in inst:
         ruins.update(_stats(m, 1, 9))
-    monkeypatch.setattr(nvidia_api, "MAX_DIA", 0)
-    assert prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=ruins)["modelo"] != ARMA
-    monkeypatch.setattr(nvidia_api, "MAX_DIA", 300)
-    monkeypatch.delenv("NVIDIA_API_KEY")
-    assert prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=ruins)["modelo"] != ARMA
-
-
-def test_override_manual_vale_mais_que_a_nuvem():
-    from gateway import prometeu
-    inst = ["qwen2.5-coder:3b", "qwen2.5-coder:14b"]
-    prometeu.definir_arma_agente("cerbero", "qwen2.5-coder:3b")
-    ruins = _stats("qwen2.5-coder:3b", 0, 10)
-    assert prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=ruins)["modelo"] == "qwen2.5-coder:3b"
+    for stats in ({}, ruins):
+        assert not nvidia_api.eh_remoto(prometeu.arma_para_agente("cerbero", instalados=inst, stats_ag=stats)["modelo"])

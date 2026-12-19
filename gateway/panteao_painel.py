@@ -210,6 +210,20 @@ def prometeu_instalar_campeao(body: dict = Body(...), _: str = Depends(auth.requ
     return cerbero.preparar_e_instalar_arma(modelo, solicitante="prometeu_painel", sincrono=False)
 
 
+@router.get("/v1/admin/prometeu/nvidia")
+def prometeu_forja_nvidia(_: str = Depends(auth.require_admin)):
+    """🔥 Forja da NVIDIA: as provas do Prometeu e a ordem das armas de cada necessidade (só Hércules e Asclépio)."""
+    from . import forja_nvidia
+    return forja_nvidia.painel()
+
+
+@router.post("/v1/admin/prometeu/nvidia/provar")
+def prometeu_forja_nvidia_provar(_: str = Depends(auth.require_admin)):
+    from . import forja_nvidia
+    threading.Thread(target=forja_nvidia.provar_todos, name="prometeu-forja-agora", daemon=True).start()
+    return {"ok": True, "status": "provando"}
+
+
 @router.get("/v1/prometeu/arma-para-tarefa")
 def prometeu_arma_para_tarefa(funcao: str | None = None, categoria: str | None = None):
     return prometeu.escolher_arma_para_tarefa(funcao=funcao, categoria=categoria)
