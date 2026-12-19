@@ -222,17 +222,16 @@ PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bas
              "Bash(rm:*)", "Bash(curl:*)", "Bash(psql:*)", "WebFetch", "WebSearch"]
 
 
-# ---- N1: modelo da NVIDIA pelo opencode (Felipe, 18/12/2026: "usar a LLM da NVIDIA como motor principal do Hércules
-# e o Claude como N2, para ele pedir ajuda"). A chave fica no opencode (login do app); o Hércules nunca a lê.
-OPENCODE_BIN = nvidia.OPENCODE_BIN
+# ---- N1: modelo da NVIDIA, direto pela API com a chave do .env (Felipe, 18/12/2026: "usar a LLM da NVIDIA como
+# motor principal do Hércules e o Claude como N2"; "não precisa usar o opencode"). O próprio Gateway executa as
+# ferramentas que o modelo pede (gateway/nvidia.py, Oficina): lê e procura só dentro da cópia, nunca .env, data/,
+# logs/, launchd/ nem .git; escreve só em PERMITIDO; roda só pytest de tests/. Sem terminal livre, sem rede.
 MOTOR_N1 = nvidia.MODELO
-# Ferramentas travadas: lê, procura e edita SÓ dentro da cópia (external_directory negado: nada de ~/.ssh nem .env de
-# fora), terminal só para git de leitura e pytest. Sem rm, commit, push, rede, nem subagente.
-CONFIG_OPENCODE = {"$schema": "https://opencode.ai/config.json", "permission": {
-    "edit": "allow", "read": "allow", "glob": "allow", "grep": "allow", "list": "allow",
-    "external_directory": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny",
-    "bash": {"*": "deny", "ls": "allow", "ls *": "allow", "git diff*": "allow", "git status*": "allow",
-             "git log*": "allow", "git show*": "allow", f"{PY} -m pytest*": "allow"}}}
+NOTA_N1 = """
+
+FERRAMENTAS (você está na API, não num terminal): listar, ler, procurar, trocar, escrever, testar (pytest de um arquivo
+de tests/) e diff. Os caminhos são relativos à raiz da cópia. Quando terminar, responda sem pedir ferramenta, só com o JSON.
+"""
 
 AJUDA = """
 
@@ -246,9 +245,9 @@ Aprenda com o erro dele e faça do jeito certo. Mesmas regras e mesma resposta f
 
 
 def chamar_nvidia(cwd: Path, prompt: str) -> dict:
-    """Roda o opencode com o modelo da NVIDIA na cópia, com as ferramentas de CONFIG_OPENCODE."""
-    return {"result": nvidia.rodar(cwd, prompt, CONFIG_OPENCODE, timeout_s=TEMPO_CLAUDE_S, titulo=f"Hércules {cwd.name}"),
-            "total_cost_usd": None}
+    """O modelo da NVIDIA trabalha na cópia, com as ferramentas travadas da Oficina."""
+    of = nvidia.Oficina(cwd, permitidos=PERMITIDO, proibidos=PROIBIDO, python=PY)
+    return {"result": nvidia.trabalhar(of, prompt + NOTA_N1, timeout_s=TEMPO_CLAUDE_S), "total_cost_usd": None}
 
 
 # Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
@@ -480,7 +479,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
         antes, _ = rodar_testes(pasta)
         campos["testes_antes"] = json.dumps(sorted(antes), ensure_ascii=False)
         prompt = PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str))
-        # N1: o modelo da NVIDIA (pelo opencode). N2: o Claude da assinatura, só quando o N1 pede ajuda.
+        # N1: o modelo da NVIDIA (direto pela API). N2: o Claude da assinatura, só quando o N1 pede ajuda.
         tent = [_tentativa(MOTOR_N1, n1, pasta, prompt, antes, rodar_testes, tid, f)]
         if _pede_ajuda(tent[0]):
             a = tent[0]
@@ -503,7 +502,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
             return {**t, **campos}
         _git("add", "-A", cwd=pasta)
         assina = ("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" if ult["motor"] == "claude"
-                  else f"Motor: {ult['motor']} (NVIDIA, pelo opencode)")
+                  else f"Motor: {ult['motor']} (NVIDIA, direto pela API)")
         msg = (f"hercules: {f['categoria']} de {f['agente'] or f['origem']} ({tid})\n\n"
                f"Causa: {res.get('causa', '-')}\nMudança: {res.get('o_que_mudei', '-')}\nTeste: {res.get('teste', '-')}\n\n{assina}")
         c = _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local", "commit", "-q", "-m", msg, cwd=pasta)

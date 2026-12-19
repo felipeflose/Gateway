@@ -14,6 +14,7 @@ def _git(repo, *a):
 
 REAL = hercules.ROOT
 CHAMAR_CLAUDE = hercules.chamar_claude          # o de verdade, para o teste da assinatura (que finge o _sh)
+CHAMAR_NVIDIA = hercules.chamar_nvidia          # o de verdade (com nvidia.trabalhar falso)
 
 
 def _estado_real():
@@ -231,12 +232,19 @@ def test_n1_pede_ajuda_ao_claude(repo, falha):
     assert [x["motor"] for x in tent] == [hercules.MOTOR_N1, "claude"]
 
 
-def test_opencode_travado_sem_rm_commit_nem_rede():
-    c = hercules.CONFIG_OPENCODE["permission"]
-    assert c["bash"]["*"] == "deny" and c["webfetch"] == "deny" and c["websearch"] == "deny"
-    assert not any(k.startswith(("rm", "git commit", "git push", "curl")) for k, v in c["bash"].items() if v == "allow")
-    assert c["external_directory"] == "deny", "nada de ler fora da cópia (~/.ssh, .env do Gateway)"
-    assert not any(k.startswith(("cat", "head", "tail")) for k in c["bash"]), "ler arquivo só pela ferramenta read, que respeita a pasta"
+def test_n1_trabalha_pela_api_com_a_oficina_travada(repo, monkeypatch):
+    """Sem opencode: o Gateway executa as ferramentas que o modelo pede, travadas na cópia."""
+    vistos = []
+    def falso(oficina, prompt, **k):
+        vistos.append(oficina)
+        assert "FERRAMENTAS" in prompt
+        assert oficina.executar("ler", {"arquivo": ".env"}).startswith("ERRO")
+        assert oficina.executar("ler", {"arquivo": "../../.ssh/id_rsa"}).startswith("ERRO")
+        assert oficina.executar("escrever", {"arquivo": "launchd/x.plist", "conteudo": "x"}).startswith("ERRO")
+        return '{"causa": "c"}'
+    monkeypatch.setattr(hercules.nvidia, "trabalhar", falso)
+    assert CHAMAR_NVIDIA(repo, "p")["result"] == '{"causa": "c"}'
+    assert vistos[0].permitidos == hercules.PERMITIDO and vistos[0].proibidos == hercules.PROIBIDO
 
 
 def test_quem_da_a_ordem_e_o_olimpo():

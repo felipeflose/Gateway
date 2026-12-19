@@ -111,7 +111,7 @@
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #0f766e">
       <div class="row" style="justify-content:space-between;margin-top:0">
         <div><h3 style="margin:0">⚕️ Templo de Asclépio ${estado}</h3>
-          <div class="muted small" style="max-width:760px">O <b>Zeus</b> manda para a maca o agente com mais reclamações do Sócrates e erros no Tártaro. Pela <b>NVIDIA</b> (Kimi K3.1 Pro, pelo opencode; o <b>agy</b> é a reserva; nenhuma LLM local), três cuidam do manual <code>.md</code> dele. Um dia depois, se o placar do agente piorou, o manual antigo volta sozinho.</div></div>
+          <div class="muted small" style="max-width:760px">O <b>Zeus</b> manda para a maca o agente com mais reclamações do Sócrates e erros no Tártaro. Pela <b>NVIDIA</b> (Kimi K3.1 Pro, direto pela API; o <b>agy</b> é a reserva; nenhuma LLM local), três cuidam do manual <code>.md</code> dele. Um dia depois, se o placar do agente piorou, o manual antigo volta sozinho.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="curaChamar('${esc(prox ? prox.agente : "")}')">⚕️ Chamar os três agora</button>
           <div class="small muted" style="margin-top:4px">${!d.agy ? "nem NVIDIA nem agy instalados" : sem ? "volta quando a cota voltar" : and ? "já tem consulta" : prox ? `próximo: <b>${esc(nome(prox.agente))}</b>` : "ninguém precisa"}</div></div>
       </div>

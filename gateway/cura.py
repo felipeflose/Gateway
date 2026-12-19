@@ -3,7 +3,7 @@
 "precisamos de um agente que ajuda os .md dos agentes, para parar de errar... ele não vai usar LLM local, ele precisa
 usar o agy" e "1 analisa o problema, 2 confirma e o 3 executa".
 
-Motor (Felipe, 18/12/2026, "NVIDIA principal"): o Kimi da NVIDIA pelo opencode, sem ferramenta nenhuma
+Motor (Felipe, 18/12/2026, "NVIDIA principal"): o Kimi da NVIDIA direto pela API (chave do .env), sem ferramenta nenhuma
 (gateway/nvidia.py); se a NVIDIA falhar, o agy, como era antes. Nenhuma LLM local.
 
 O Zeus aponta o paciente (gateway/zeus.py: mais reclamações do Sócrates e erros no Tártaro). Depois:
@@ -127,7 +127,7 @@ def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
         except Exception as e:
             erro_nv = str(e)[:300]
     if sem_cota_ate():
-        raise AgySemCota(f"NVIDIA falhou ({erro_nv or 'opencode não instalado'}) e o agy está sem cota")
+        raise AgySemCota(f"NVIDIA falhou ({erro_nv or 'sem NVIDIA_API_KEY'}) e o agy está sem cota")
     try:
         out = chamar_agy(prompt, schema, timeout_s=timeout_s)
     except AgyErro as e:

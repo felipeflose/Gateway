@@ -85,9 +85,9 @@
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
       <div class="row" style="justify-content:space-between;margin-top:0">
         <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda}</h3>
-          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (pelo opencode). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
+          <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>Kimi K3.1 Pro da NVIDIA</b> (direto pela API, com ferramentas travadas na cópia). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
-          <div class="small muted" style="margin-top:4px">${!d.claude ? "opencode e claude não instalados" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
+          <div class="small muted" style="margin-top:4px">${!d.claude ? "sem chave da NVIDIA e sem claude" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>
       ${passos(and)}
     </div>

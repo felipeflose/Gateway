@@ -1,24 +1,27 @@
-"""Modelos da NVIDIA pelo opencode do app (Felipe, 18/12/2026).
+"""Modelos da NVIDIA chamados direto pela API, com a chave do .env (Felipe, 18/12/2026: "você só precisava pegar a
+chave, não precisa usar o opencode").
 
-A chave da NVIDIA fica no opencode (login do app OpenCode); quem usa este módulo nunca a lê. Usado pelo 💪 Hércules
-(motor principal, com ferramentas travadas na cópia de trabalho) e pelos três do ⚕️ Asclépio (motor principal, sem
-ferramenta nenhuma: só lê o pedido e responde JSON).
-
-Atenção: o `opencode` em ~/.opencode/bin é velho (1.19) e quebra com o banco do app (2.5). Use o que vem no app.
+Usado pelo 💪 Hércules (motor principal: o próprio Gateway faz o papel do opencode, executando as ferramentas que o
+modelo pede, travadas na cópia de trabalho) e pelos três do ⚕️ Asclépio (sem ferramenta nenhuma: pergunta e JSON).
+A chave (NVIDIA_API_KEY) só vai no cabeçalho da chamada, nunca em log, prompt ou resposta.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
-import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-OPENCODE_BIN = Path("/Applications/OpenCode.app/Contents/Resources/opencode-cli")
+import httpx
+
+from . import nvidia_api
+
 MODELO = "nvidia/moonshotai/kimi-k3.1-pro"
-SEM_FERRAMENTAS = {"$schema": "https://opencode.ai/config.json", "permission": {"*": "deny"}}
+URL = nvidia_api.URL
+ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
+SAIDA_MAX = 12000        # caracteres de uma ferramenta que voltam ao modelo
 
 
 class NvidiaErro(RuntimeError):
@@ -26,50 +29,44 @@ class NvidiaErro(RuntimeError):
 
 
 def disponivel() -> bool:
-    return OPENCODE_BIN.is_file()
+    return nvidia_api.disponivel()
 
 
-def _env(config: Path) -> dict:
-    # sem variáveis da Anthropic: o opencode não pode trocar de provedor por causa do ambiente
-    env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC_")}
-    return {**env, "OPENCODE_CONFIG": str(config)}
+def _post(body: dict, timeout_s: float) -> dict:
+    try:
+        r = httpx.post(URL, json=body, timeout=httpx.Timeout(timeout_s, connect=15.0),
+                       headers={"Authorization": f"Bearer {nvidia_api.chave()}", "Content-Type": "application/json"})
+    except httpx.TimeoutException as e:
+        raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s ({type(e).__name__})") from e
+    except Exception as e:
+        raise NvidiaErro(f"NVIDIA fora do ar: {str(e)[:200]}") from e
+    if r.status_code != 200:
+        raise NvidiaErro(f"NVIDIA HTTP {r.status_code}: {r.text[:300]}")
+    return r.json()
 
 
-def rodar(cwd: Path, prompt: str, config: dict, *, timeout_s: int = 1800, titulo: str = "gateway") -> str:
-    """Roda o opencode na pasta `cwd` com as permissões de `config`. Devolve o último texto do modelo."""
+def conversar(mensagens: list[dict], *, ferramentas: list[dict] | None = None, timeout_s: float = ESPERA_S,
+              max_tokens: int = 8192) -> dict:
+    """Uma chamada. Devolve a mensagem do modelo (content e, se pediu, tool_calls)."""
     if not disponivel():
-        raise NvidiaErro("opencode não instalado em /Applications/OpenCode.app")
-    with tempfile.TemporaryDirectory(prefix="oc_cfg_") as d:
-        cfg = Path(d) / "opencode.json"
-        cfg.write_text(json.dumps(config, ensure_ascii=False))
-        cmd = [str(OPENCODE_BIN), "run", "--standalone", "--archived", "--auto", "--format", "json", "-m", MODELO,
-               "--title", titulo, prompt]
-        try:
-            p = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout_s, env=_env(cfg))
-        except subprocess.TimeoutExpired as e:
-            raise NvidiaErro(f"NVIDIA não respondeu em {timeout_s // 60} min") from e
-    textos, erros = [], []
-    for ln in (p.stdout or "").splitlines():
-        try:
-            e = json.loads(ln)
-        except Exception:
-            continue
-        if e.get("type") == "text":
-            textos.append(str((e.get("part") or {}).get("text") or ""))
-        elif e.get("type") == "error":
-            erros.append(str(e.get("error") or e)[:300])
-    if p.returncode != 0 or not any(t.strip() for t in textos):
-        motivo = " ".join(erros) or (p.stderr or "").strip() or ("o modelo terminou sem resposta" if p.returncode == 0 else p.stdout or "")
-        raise NvidiaErro(f"opencode/NVIDIA falhou (código {p.returncode}): {motivo[-400:]}")
-    return [t for t in textos if t.strip()][-1]
+        raise NvidiaErro("sem NVIDIA_API_KEY no .env do Gateway")
+    body: dict[str, Any] = {"model": MODELO.removeprefix("nvidia/"), "messages": mensagens,
+                            "max_tokens": max_tokens, "temperature": 0.2}
+    if ferramentas:
+        body["tools"] = ferramentas
+    d = _post(body, timeout_s)
+    ch = (d.get("choices") or [{}])[0]
+    msg = ch.get("message") or {}
+    if not msg.get("tool_calls") and not str(msg.get("content") or "").strip():
+        raise NvidiaErro(f"NVIDIA respondeu vazio (fim: {ch.get('finish_reason')})")
+    return msg
 
 
 def pedir_json(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict[str, Any]:
-    """Pergunta sem ferramenta nenhuma (pasta vazia, tudo negado) e devolve o JSON da resposta."""
+    """Pergunta sem ferramenta nenhuma e devolve o JSON da resposta."""
     pedido = (prompt + "\n\nResponda SÓ com um objeto JSON, sem texto antes ou depois, seguindo este JSON Schema:\n"
               + json.dumps(schema, ensure_ascii=False))
-    with tempfile.TemporaryDirectory(prefix="nv_") as vazia:
-        txt = rodar(Path(vazia), pedido, SEM_FERRAMENTAS, timeout_s=timeout_s)
+    txt = str(conversar([{"role": "user", "content": pedido}], timeout_s=min(timeout_s, ESPERA_S)).get("content") or "")
     m = re.search(r"\{.*\}", txt, flags=re.S)
     try:
         out = json.loads(m.group(0)) if m else None
@@ -81,3 +78,137 @@ def pedir_json(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict[str, 
     if falta:
         raise NvidiaErro(f"NVIDIA respondeu sem os campos {falta}")
     return out
+
+
+# ------------------------------------------------------------ agente com ferramentas (o papel do opencode)
+def _f(nome: str, desc: str, **props: str) -> dict:
+    return {"type": "function", "function": {"name": nome, "description": desc, "parameters": {
+        "type": "object", "properties": {k: {"type": "string", "description": v} for k, v in props.items()},
+        "required": list(props)}}}
+
+
+FERRAMENTAS = [
+    _f("listar", "Lista os arquivos de uma pasta da cópia.", pasta="pasta relativa à raiz ('.' para a raiz)"),
+    _f("ler", "Lê um arquivo da cópia (com números de linha).", arquivo="caminho relativo à raiz"),
+    _f("procurar", "Procura um texto (regex) nos arquivos .py, .md, .js e .ts da cópia.", padrao="regex"),
+    _f("trocar", "Troca um trecho EXATO de um arquivo por outro. O trecho velho precisa aparecer uma vez só.",
+       arquivo="caminho relativo", velho="trecho exato que existe hoje", novo="trecho novo"),
+    _f("escrever", "Cria um arquivo novo (ou reescreve um inteiro).", arquivo="caminho relativo", conteudo="texto todo"),
+    _f("testar", "Roda pytest num arquivo de teste da cópia e devolve o resultado.", arquivo="ex.: tests/test_x.py"),
+    _f("diff", "Mostra o git diff do que você já mudou na cópia."),
+]
+
+
+class Oficina:
+    """As ferramentas, executadas pelo Gateway e travadas na pasta `raiz`: nada fora dela, nada nos `proibidos`
+    (nem para ler), escrita só nos `permitidos`. Sem terminal livre, sem rede."""
+
+    def __init__(self, raiz: Path, *, permitidos: tuple[str, ...], proibidos: tuple[str, ...], python: Path):
+        self.raiz, self.permitidos, self.proibidos, self.python = raiz.resolve(), permitidos, proibidos, python
+
+    def _rel(self, rel: str) -> tuple[Path, str]:
+        p = (self.raiz / str(rel or ".").lstrip("/")).resolve()
+        if p != self.raiz and self.raiz not in p.parents:
+            raise PermissionError(f"{rel}: fora da cópia de trabalho")
+        r = "" if p == self.raiz else p.relative_to(self.raiz).as_posix()
+        for x in self.proibidos:
+            base = x.rstrip("/")
+            if r == base or r.startswith(base + "/") or (base.startswith(".") and Path(r).parts[:1] == (base,)):
+                raise PermissionError(f"{rel}: proibido")
+        if any(parte.startswith(".env") for parte in Path(r).parts):
+            raise PermissionError(f"{rel}: proibido")
+        return p, r
+
+    def _caminho(self, rel: str, *, escrever: bool = False) -> Path:
+        p, r = self._rel(rel)
+        if escrever and not r.startswith(self.permitidos):
+            raise PermissionError(f"{rel}: só pode escrever em {', '.join(self.permitidos)}")
+        return p
+
+    def listar(self, pasta: str) -> str:
+        p = self._caminho(pasta)
+        nomes = sorted(x.name + ("/" if x.is_dir() else "") for x in p.iterdir() if not x.name.startswith(".git"))
+        return "\n".join(nomes) or "(vazia)"
+
+    def ler(self, arquivo: str) -> str:
+        linhas = self._caminho(arquivo).read_text(errors="replace").splitlines()
+        return "\n".join(f"{i}\t{l}" for i, l in enumerate(linhas, 1))
+
+    def procurar(self, padrao: str) -> str:
+        rx, out = re.compile(padrao), []
+        for p in sorted(self.raiz.rglob("*")):
+            if p.suffix not in (".py", ".md", ".js", ".ts", ".tsx") or "node_modules" in p.parts or not p.is_file():
+                continue
+            try:
+                self._caminho(p.relative_to(self.raiz).as_posix())
+            except PermissionError:
+                continue
+            for i, l in enumerate(p.read_text(errors="replace").splitlines(), 1):
+                if rx.search(l):
+                    out.append(f"{p.relative_to(self.raiz)}:{i}: {l.strip()[:200]}")
+                    if len(out) >= 200:
+                        return "\n".join(out) + "\n(parou em 200)"
+        return "\n".join(out) or "(nada)"
+
+    def trocar(self, arquivo: str, velho: str, novo: str) -> str:
+        p = self._caminho(arquivo, escrever=True)
+        s = p.read_text()
+        n = s.count(velho)
+        if n != 1:
+            return f"ERRO: o trecho velho aparece {n} vez(es); precisa ser exatamente 1"
+        p.write_text(s.replace(velho, novo, 1))
+        return "ok"
+
+    def escrever(self, arquivo: str, conteudo: str) -> str:
+        p = self._caminho(arquivo, escrever=True)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(conteudo)
+        return "ok"
+
+    def testar(self, arquivo: str) -> str:
+        p, r = self._rel(arquivo)
+        if not r.startswith("tests/"):
+            return "ERRO: só roda testes de tests/"
+        s = subprocess.run([str(self.python), "-m", "pytest", "-q", "-p", "no:cacheprovider", r], cwd=self.raiz,
+                           capture_output=True, text=True, timeout=600)
+        return (s.stdout + s.stderr)[-6000:]
+
+    def diff(self) -> str:
+        s = subprocess.run(["git", "diff"], cwd=self.raiz, capture_output=True, text=True, timeout=60)
+        return s.stdout or "(sem mudança)"
+
+    def executar(self, nome: str, args: dict) -> str:
+        if nome not in {f["function"]["name"] for f in FERRAMENTAS}:
+            return f"ERRO: ferramenta '{nome}' não existe"
+        try:
+            return str(getattr(self, nome)(**args))[:SAIDA_MAX]
+        except (PermissionError, FileNotFoundError, IsADirectoryError, NotADirectoryError, UnicodeError, re.error,
+                TypeError) as e:
+            return f"ERRO: {e}"
+        except subprocess.TimeoutExpired:
+            return "ERRO: passou do tempo"
+
+
+def trabalhar(oficina: Oficina, prompt: str, *, timeout_s: int = 3000, max_passos: int = 60,
+              chamar: Callable[..., dict] | None = None) -> str:
+    """O modelo trabalha na oficina até responder sem pedir ferramenta. Devolve o último texto dele."""
+    chamar = chamar or conversar
+    msgs: list[dict] = [{"role": "user", "content": prompt}]
+    fim = time.time() + timeout_s
+    for _ in range(max_passos):
+        if time.time() > fim:
+            raise NvidiaErro(f"NVIDIA não terminou em {timeout_s // 60} min")
+        msg = chamar(msgs, ferramentas=FERRAMENTAS, timeout_s=min(ESPERA_S, max(30, fim - time.time())))
+        pedidos = msg.get("tool_calls") or []
+        msgs.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": pedidos} if pedidos else {})})
+        if not pedidos:
+            return str(msg.get("content") or "")
+        for tc in pedidos:
+            fn = tc.get("function") or {}
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = None
+            saida = oficina.executar(fn.get("name", ""), args) if isinstance(args, dict) else "ERRO: argumentos não são JSON"
+            msgs.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": saida})
+    raise NvidiaErro(f"NVIDIA passou de {max_passos} passos sem terminar")

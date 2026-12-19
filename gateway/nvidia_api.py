@@ -5,7 +5,7 @@
 de memória, download e ejeção. O Prometeu só entrega esta arma a quem os modelos locais estão errando, e há um teto
 de chamadas por dia (NVIDIA_MAX_DIA).
 
-A chave fica no .env do Gateway (NVIDIA_API_KEY, copiada do opencode). Aqui ela só vai no cabeçalho da chamada.
+A chave fica no .env do Gateway (NVIDIA_API_KEY, copiada do opencode em 18/12). Aqui ela só vai no cabeçalho da chamada.
 """
 from __future__ import annotations
 
