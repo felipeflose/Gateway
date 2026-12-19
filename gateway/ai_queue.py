@@ -247,6 +247,44 @@ def nao_rodam(versao_atual: str = "") -> dict[str, dict]:
         db.kv_set(KV_NAO_RODAM, vivos)
     return vivos
 
+class FilaDeOutroDono(RuntimeError):
+    """Outro processo (o Gateway) já é dono da fila de IA."""
+
+
+_trava_fd: Optional[int] = None
+
+
+def _caminho_trava() -> str:
+    return config.env("GATEWAY_FILA_TRAVA", str(config.DATA_DIR / "fila_ia.lock"))
+
+
+def _garantir_dono(espera_s: float = 30.0) -> None:
+    """Só existe uma fila de IA (Felipe, 18/12/2026). Quem abre a fila trava um arquivo; outro processo (um script
+    avulso que chame o Prometeu ou o Cérbero) não consegue a trava e para aqui, antes de mexer em tarefa nenhuma
+    (o _retomar_do_banco de uma segunda cópia cancelava as tarefas da fila de verdade). No mesmo processo a trava
+    vale para sempre. A espera cobre o reinício: o Gateway velho ainda saindo quando o novo sobe."""
+    global _trava_fd
+    if _trava_fd is not None:
+        return
+    import fcntl
+    fd = os.open(_caminho_trava(), os.O_CREAT | os.O_RDWR, 0o600)
+    fim = time.time() + espera_s
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.time() >= fim:
+                dono = os.pread(fd, 32, 0).decode(errors="ignore").strip() or "?"
+                os.close(fd)
+                raise FilaDeOutroDono(f"a fila de IA já tem dono (processo {dono}); leia o estado pelo HTTP do "
+                                      "Gateway ou pelo banco, sem abrir outra fila")
+            time.sleep(0.5)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"{os.getpid()}\n".encode(), 0)
+    _trava_fd = fd
+
+
 class AIQueue:
     def __init__(self, ollama_url: str = config.OLLAMA_URL, start_worker: bool = True):
         self.ollama_url = ollama_url
@@ -274,6 +312,7 @@ class AIQueue:
         self._mine: set[str] = set()
         self._aovivo: Optional[dict] = None   # fim do texto da tarefa ativa (só memória, para o painel)
         self._worker = None
+        _garantir_dono()
         self._retomar_do_banco()
         if start_worker:
             self._start_worker()

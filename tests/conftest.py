@@ -19,6 +19,9 @@ os.environ["GATEWAY_CONVERSAS"] = "0"
 os.environ["GATEWAY_DBA"] = "0"
 os.environ["GATEWAY_DISCO_VARRER"] = "0"
 os.environ["GATEWAY_DISK_MANTER_MODELOS_GB"] = "0"   # testes não apagam modelo depois de usar (os que testam isso mudam)
+import tempfile  # noqa: E402
+# A trava de dono da fila de IA dos testes não é a do Gateway de verdade (que está rodando e é o dono dela).
+os.environ["GATEWAY_FILA_TRAVA"] = os.path.join(tempfile.mkdtemp(prefix="gwfila_"), "fila_ia.lock")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from gateway import config, db, registry  # noqa: E402
