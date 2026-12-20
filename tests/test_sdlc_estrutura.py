@@ -233,3 +233,38 @@ def test_watch_puro_python_detecta_spec_e_acorda(tmp_path, monkeypatch):
     assert acordou == [True]
     # Sem nova alteração de mtime -> 0
     assert sdlc_watch.varrer_caixas_uma_vez(jira_factory=lambda: object()) == 0
+
+
+def test_sdlc_pedir_manda_timeout_1800_e_cancela_tarefa_em_504(monkeypatch):
+    import urllib.error
+
+    chamadas = []
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    def _urlopen(req, timeout=None):
+        chamadas.append({"method": req.get_method(), "url": req.full_url, "timeout": timeout,
+                         "body": json.loads(req.data) if req.data else None})
+        if len(chamadas) == 1:
+            raise urllib.error.HTTPError(
+                req.full_url,
+                504,
+                "Gateway Timeout",
+                {},
+                io.BytesIO(json.dumps({"ok": False, "task_id": "ai_504_orfa", "error": "tempo esgotado"}).encode()),
+            )
+        return _Resp(json.dumps({"ok": True}).encode())
+
+    monkeypatch.setattr(sdlc_parte.urllib.request, "urlopen", _urlopen)
+    with pytest.raises(sdlc.InfraFilaErro, match="504"):
+        sdlc_parte.pedir("qwen2.5-coder:7b", "PROMPT", 0.2)
+
+    assert chamadas[0]["body"]["timeout"] == 1800
+    assert chamadas[0]["timeout"] > 1800
+    assert chamadas[1]["method"] == "DELETE"
+    assert chamadas[1]["url"].endswith("/v1/ai/tasks/ai_504_orfa")

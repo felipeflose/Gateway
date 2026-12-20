@@ -297,3 +297,87 @@ def test_cerbero_cancela_tarefa_running_travada_e_fecha_stream(monkeypatch):
     assert t.status == "cancelled"
     assert db.one("SELECT status FROM ai_tasks WHERE task_id='ai_travada_vis'")["status"] == "cancelled"
     assert any(a["tipo"] == "tarefa_travada" and a["alvo"] == "ai_travada_vis" for a in acoes)
+
+
+def test_cerbero_nao_mata_sdlc_esperando_em_fila_ativa_ou_apos_sono_e_ceder(monkeypatch):
+    """Regressão: SDLC esperando fila ocupada, fila pausada, sono do Mac ou após ceder a vez não é zumbi."""
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    db.garantir_modelo("qwen2.5-coder:7b")
+    db.garantir_modelo("qwen2.5-coder:14b")
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=5: {"nivel": 1, "livre_gb": 6.0, "total_gb": 16.0, "swap_gb": 0.5})
+
+    def _gravar_db(t):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, started_at) "
+            "VALUES(?, ?, ?, ?, ?, 'generate', ?, ?, ?, ?)",
+            (t.task_id, t.app, t.category, t.title, t.model, t.priority, t.status, t.created_at, t.started_at),
+        )
+
+    now = time.time()
+    q = ai_queue.AIQueue(start_worker=False)
+    monkeypatch.setattr(cerbero.ai_queue, "get_queue", lambda: q)
+
+    # 1) Fila ativa rodando tarefa saudável: SDLC na fila há 35 min esperando vez NÃO pode ser cancelada
+    ativo = _task("t_ativo_ok", prio=1, cat="odisseu", title="refinar", model="qwen2.5-coder:14b", age_s=120)
+    ativo.status = "running"
+    ativo.started_at = now - 60
+    t_esp = _task("t_sdlc_esp", prio=5, cat="sdlc", title="", model="qwen2.5-coder:7b", age_s=2100)
+    q._tasks[ativo.task_id] = ativo
+    q._tasks[t_esp.task_id] = t_esp
+    q._active = ativo
+    q._aovivo = {"task_id": ativo.task_id, "app": "admin", "model": ativo.model, "ts": now - 2}
+    q._heap = [t_esp]
+    _gravar_db(ativo)
+    _gravar_db(t_esp)
+
+    cerbero.limpar_zumbis_fila(agora=now)
+    assert t_esp.status == "queued"
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_sdlc_esp'")["status"] == "queued"
+
+    # 2) Fila pausada/retida (_held): SDLC há 35 min NÃO pode ser cancelada
+    q._active = None
+    q._paused = True
+    cerbero.limpar_zumbis_fila(agora=now)
+    assert t_esp.status == "queued"
+
+    # 3) Tarefa cedeu a vez (_devolver) há 10s, apesar de created_at antigo (>40 min): NÃO é zumbi
+    q._paused = False
+    t_cedeu = _task("t_sdlc_cedeu", prio=4, cat="sdlc", title="", model="qwen2.5-coder:7b", age_s=2500)
+    t_cedeu.started_at = now - 45
+    q._tasks[t_cedeu.task_id] = t_cedeu
+    _gravar_db(t_cedeu)
+    q._devolver(t_cedeu, t_cedeu.model)
+    q._heap = [t_cedeu]
+    q._last_progress = now - 2000  # simula fila ociosa antes de verificar só t_cedeu
+    cerbero.limpar_zumbis_fila(agora=now)
+    assert t_cedeu.status == "queued"
+
+    # 4) Sono do Mac: relógio de parede pula +35 min, mas monotonic() anda só 5s -> NÃO pode cancelar
+    relogio = {"wall": now, "mono": time.monotonic()}
+    monkeypatch.setattr(ai_queue.time, "time", lambda: relogio["wall"])
+    monkeypatch.setattr(ai_queue.time, "monotonic", lambda: relogio["mono"])
+    monkeypatch.setattr(cerbero.time, "time", lambda: relogio["wall"])
+    monkeypatch.setattr(cerbero.time, "monotonic", lambda: relogio["mono"])
+    t_sono = ai_queue.Task(
+        priority=4, seq=9, task_id="t_sdlc_sono", app="admin", category="sdlc",
+        title="", model="qwen2.5-coder:7b", kind="generate", payload={"prompt": "x"},
+        created_at=relogio["wall"],
+    )
+    q._tasks[t_sono.task_id] = t_sono
+    q._heap = [t_sono]
+    _gravar_db(t_sono)
+    relogio["wall"] += 2100.0
+    relogio["mono"] += 5.0
+    cerbero.limpar_zumbis_fila()
+    assert t_sono.status == "queued"
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_sdlc_sono'")["status"] == "queued"
+
+    # 5) Zumbi real (fila parada, não retida, >30 min acordado sem andar) continua sendo cancelada
+    t_zumbi = _task("t_sdlc_zumbi", prio=5, cat="sdlc", title="", model="qwen2.5-coder:7b", age_s=2100)
+    t_zumbi.created_at = relogio["wall"] - 2100
+    q._tasks[t_zumbi.task_id] = t_zumbi
+    q._heap = [t_zumbi]
+    _gravar_db(t_zumbi)
+    cerbero.limpar_zumbis_fila(agora=relogio["wall"])
+    assert t_zumbi.status == "cancelled"
+    assert db.one("SELECT error FROM ai_tasks WHERE task_id='t_sdlc_zumbi'")["error"] == "Cérbero: tarefa zumbi (>30 min)"

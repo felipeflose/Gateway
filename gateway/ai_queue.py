@@ -179,6 +179,10 @@ class Task:
     queued_while_held: bool = field(compare=False, default=False)
     blocked_reason: Optional[str] = field(compare=False, default=None)
     mem_wait_start: Optional[float] = field(compare=False, default=None)
+    _ref_wall: float = field(compare=False, default_factory=time.time)
+    _ref_mono: float = field(compare=False, default_factory=time.monotonic)
+    _run_wall: Optional[float] = field(compare=False, default=None)
+    _run_mono: Optional[float] = field(compare=False, default=None)
 
     def public(self) -> dict:
         return {
@@ -302,7 +306,9 @@ class AIQueue:
         self._respiro_ate = 0.0   # depois de uma reserva acabar, a memória do trabalho pesado ainda está voltando
         self._ollama_closed = False
         self._last_model: Optional[str] = None
-        self._last_progress = time.time()
+        self._marcar_progresso()
+        self._aovivo_wall: Optional[float] = None
+        self._aovivo_mono: Optional[float] = None
         self._http = httpx.Client(timeout=httpx.Timeout(360.0, connect=5.0))
         self.category_priorities: dict[str, int] = db.kv_get("ai_category_priorities", {}) or {}
         self.evict_after_task: bool = bool(db.kv_get("ai_evict_after_task", True))
@@ -371,6 +377,12 @@ class AIQueue:
                     created_at=float(r["created_at"] or 0), status=r["status"], started_at=r.get("started_at"),
                     finished_at=r.get("finished_at"), error=r.get("error"),
                     result=json.loads(r["result"]) if r.get("result") else None, meta=meta)
+    def _marcar_progresso(self) -> None:
+        agora = time.time()
+        self._last_progress = agora
+        self._progress_wall = agora
+        self._progress_mono = time.monotonic()
+
     def _start_worker(self):
         self._worker = threading.Thread(target=self._loop, daemon=True, name="gateway-ai-worker")
         self._worker.start()
@@ -429,6 +441,8 @@ class AIQueue:
     def liberar_memoria(self, rid: str) -> bool:
         with self._cond:
             r = self._reservas.pop(rid, None)
+            if r:
+                self._marcar_progresso()
             self._cond.notify_all()
         if r:
             self._respiro_ate = time.time() + self.RESPIRO_S
@@ -702,6 +716,7 @@ class AIQueue:
             self._start_ollama()
         with self._lock:
             self._paused = False
+            self._marcar_progresso()
             self._cond.notify_all()
         audit.record("ai", "resumed", direction="admin")
 
@@ -715,6 +730,7 @@ class AIQueue:
     def unfreeze_vram(self) -> None:
         with self._lock:
             self._frozen = False
+            self._marcar_progresso()
             self._cond.notify_all()
         audit.record("ai", "vram_unfrozen", direction="admin")
 
@@ -943,6 +959,8 @@ class AIQueue:
                 "tail": "(transcrevendo áudio no Whisper…)", "chars": 0, "pedacos": 0,
                 "inicio": t.started_at, "ts": time.time(),
             }
+            self._aovivo_wall = time.time()
+            self._aovivo_mono = time.monotonic()
             out = whisper.transcrever(model, t.payload)
             t.meta["audio_chars"] = len(out.get("text", ""))
             return out
@@ -1045,6 +1063,8 @@ class AIQueue:
                                             "tail": texto[-1500:], "chars": len(texto), "pedacos": n,
                                             "pensando": ("".join(pensou))[-300:] if pensou and not texto else "",
                                             "inicio": t.started_at, "ts": time.time()}
+                            self._aovivo_wall = time.time()
+                            self._aovivo_mono = time.monotonic()
                     texto = "".join(partes)
                     out = {k: v for k, v in final.items() if k not in ("response", "message", "thinking")}
                     if t.kind == "chat":
@@ -1153,6 +1173,8 @@ class AIQueue:
                         continue
                     t.status = "running"
                     t.started_at = time.time()
+                    t._run_wall = t.started_at
+                    t._run_mono = time.monotonic()
                     self._active = t
                 db.execute("UPDATE ai_tasks SET status='running', started_at=? WHERE task_id=?", (t.started_at, t.task_id))
                 model = t.model
@@ -1202,7 +1224,7 @@ class AIQueue:
                         self._after(t, model)
                         with self._lock:
                             self._active = None
-                            self._last_progress = time.time()
+                            self._marcar_progresso()
                         self._gc()
             except Exception:  # noqa: BLE001
                 log.exception("erro no loop da fila")
@@ -1247,9 +1269,13 @@ class AIQueue:
 
     def _devolver(self, t: Task, model: str) -> None:
         """Tarefa que cedeu a vez volta para a fila com a mesma prioridade e ordem; quem chamou continua esperando."""
+        agora_d = time.time()
         t.meta["cedeu"] = int(t.meta.get("cedeu", 0)) + 1
-        rodou = int(time.time() - (t.started_at or time.time()))
+        rodou = int(agora_d - (t.started_at or agora_d))
         t.status, t.started_at = "queued", None
+        t.meta["requeued_at"] = agora_d
+        t._ref_wall = agora_d
+        t._ref_mono = time.monotonic()
         db.execute("UPDATE ai_tasks SET status='queued', started_at=NULL WHERE task_id=?", (t.task_id,))
         audit.record("ai", "cedeu_a_vez", app=t.app, target=model, ref=t.task_id, kind=t.category,
                      error=f"rodou {rodou}s; volta para a fila ({t.meta['cedeu']}/{self.CEDER_MAX})")
@@ -1257,7 +1283,7 @@ class AIQueue:
         with self._cond:
             heapq.heappush(self._heap, t)         # antes do _after: na fila, o modelo dela não sai do disco
             self._active = None
-            self._last_progress = time.time()
+            self._marcar_progresso()
             self._cond.notify_all()
         self._after(t, model)
 

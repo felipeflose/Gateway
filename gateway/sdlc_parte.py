@@ -82,6 +82,7 @@ def pedir(modelo, prompt, temperatura) -> str:
         "category": "sdlc",
         "priority": 5,
         "wait": True,
+        "timeout": 1800,
         "options": {
             "temperature": temperatura,
             "num_ctx": 8192,
@@ -90,7 +91,7 @@ def pedir(modelo, prompt, temperatura) -> str:
     }
     try:
         req = urllib.request.Request(url, headers=headers, data=json.dumps(data).encode())
-        with urllib.request.urlopen(req, timeout=1800) as response:
+        with urllib.request.urlopen(req, timeout=1860) as response:
             body_resp = json.load(response)
             if "response" not in body_resp:
                 err_msg = str(body_resp.get("error") or body_resp.get("detail") or body_resp)[:400]
@@ -100,11 +101,24 @@ def pedir(modelo, prompt, temperatura) -> str:
             return body_resp["response"]
     except urllib.error.HTTPError as e:
         raw = ""
+        parsed = None
         try:
             raw = e.read().decode("utf-8", errors="ignore")
-            detail = json.loads(raw).get("detail") or json.loads(raw).get("error") or raw
+            parsed = json.loads(raw)
+            detail = parsed.get("detail") or parsed.get("error") or raw
         except Exception:
             detail = raw or str(e)
+        if e.code == 504 and isinstance(parsed, dict) and parsed.get("task_id"):
+            try:
+                del_req = urllib.request.Request(
+                    f"http://127.0.0.1:3050/v1/ai/tasks/{parsed['task_id']}",
+                    headers={"Authorization": headers["Authorization"]},
+                    method="DELETE",
+                )
+                with urllib.request.urlopen(del_req, timeout=5):
+                    pass
+            except Exception:
+                pass
         msg = f"HTTP {e.code}: {str(detail)[:400]}"
         if _eh_erro_infra(msg, e.code):
             raise InfraFilaErro(msg) from e

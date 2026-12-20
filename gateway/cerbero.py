@@ -169,6 +169,13 @@ def destravar_fila() -> list[dict]:
     return acoes
 
 
+def _tempo_dormido(ref_wall: float | None, ref_mono: float | None) -> float:
+    """Tempo em que o Mac dormiu desde a referência (time.time() avança no sleep, monotonic() congela no macOS)."""
+    if ref_wall is None or ref_mono is None:
+        return 0.0
+    return max(0.0, (time.time() - float(ref_wall)) - (time.monotonic() - float(ref_mono)))
+
+
 def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
     """Remove tarefas zumbis, duplicadas internas e dessincronias entre DB e memória."""
     now = time.time() if agora is None else float(agora)
@@ -178,19 +185,64 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
     except Exception:
         return acoes
 
+    # C) Tarefa ativa travada (sem progresso em ao_vivo há > STUCK_TASK_S acordado) — destrava antes de julgar a fila
+    with q._lock:
+        ativo_t = q._active
+    av = q.ao_vivo()
+    if ativo_t and ativo_t.started_at:
+        dormiu_at = _tempo_dormido(getattr(ativo_t, "_run_wall", None), getattr(ativo_t, "_run_mono", None)) if agora is None else 0.0
+        if (now - ativo_t.started_at) - dormiu_at > STUCK_TASK_S:
+            av_ts = (av or {}).get("ts")
+            ultimo_ts = float(av_ts or ativo_t.started_at)
+            if av_ts is not None and agora is None:
+                dormiu_av = _tempo_dormido(getattr(q, "_aovivo_wall", None), getattr(q, "_aovivo_mono", None))
+            else:
+                dormiu_av = dormiu_at if agora is None else 0.0
+            sem_prog_av = (now - ultimo_ts) - dormiu_av
+            if sem_prog_av > STUCK_TASK_S:
+                motivo = f"Cérbero: tarefa travada sem progresso há {int(sem_prog_av/60)} min"
+                ok_cancel = q.cancel(ativo_t.task_id, by_app="cerbero", reason=motivo)
+                if ok_cancel:
+                    if getattr(ativo_t, "kind", "") != "transcribe":
+                        try:
+                            _ejetar_modelo_especifico(q, ativo_t.model)
+                        except Exception:  # noqa: BLE001
+                            pass
+                    msg = f"Cancelou tarefa travada {ativo_t.task_id} ({ativo_t.model}, sem progresso há {int(sem_prog_av/60)} min)"
+                    _marcar_passo("tarefa_travada", ativo_t.task_id, msg)
+                    acoes.append(_registrar_acao(
+                        tipo="tarefa_travada",
+                        alvo=ativo_t.task_id,
+                        severidade="critica",
+                        detalhe=f"app={ativo_t.app} model={ativo_t.model}",
+                        acao_tomada=msg,
+                        app=ativo_t.app,
+                        status="autocura",
+                    ))
+
     # A) Deduplicar tarefas internas (atlas/sdlc/cerbero) com mesmo (category, title, model)
+    #    e cancelar zumbis reais (só quando a fila não está retida, não há tarefa ativa nem avanço recente).
     duplicadas_canceladas: list[str] = []
     zumbis_antigos: list[str] = []
     with q._cond:
+        held = q._held()
+        ativo_agora = q._active
+        worker_obj = getattr(q, "_worker", None)
+        worker_vivo = bool(worker_obj is not None and worker_obj.is_alive())
+        dormiu_q = _tempo_dormido(getattr(q, "_progress_wall", None), getattr(q, "_progress_mono", None)) if agora is None else 0.0
+        sem_prog_q = (now - float(getattr(q, "_last_progress", now) or now)) - dormiu_q
+        fila_parada = (not held) and (ativo_agora is None) and ((not worker_vivo) or sem_prog_q > ZUMBI_FILA_S)
         vistos: dict[tuple[str, str, str], ai_queue.Task] = {}
         # Percorre das mais novas para as mais velhas para manter a mais recente
         for t in sorted(q._heap, key=lambda x: x.created_at, reverse=True):
             if t.status != "queued":
                 continue
             if t.category in ("atlas", "sdlc", "cerbero"):
-                if (now - t.created_at) > ZUMBI_FILA_S:
+                entrada = max(float(t.created_at), float((t.meta or {}).get("requeued_at") or 0.0))
+                dormiu_t = _tempo_dormido(getattr(t, "_ref_wall", None), getattr(t, "_ref_mono", None)) if agora is None else 0.0
+                if fila_parada and not getattr(t, "blocked_reason", None) and ((now - entrada) - dormiu_t) > ZUMBI_FILA_S:
                     t.status = "cancelled"
-                    t.error = "Cérbero: tarefa interna expirada na fila (>30 min)"
+                    t.error = "Cérbero: tarefa zumbi (>30 min)"
                     t.finished_at = now
                     zumbis_antigos.append(t.task_id)
                     if not t.future.done():
@@ -276,33 +328,6 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
             acao_tomada=msg,
             status="autocura",
         ))
-
-    # C) Tarefa ativa travada (sem progresso em ao_vivo há > STUCK_TASK_S)
-    with q._lock:
-        ativo_t = q._active
-    av = q.ao_vivo()
-    if ativo_t and ativo_t.started_at and (now - ativo_t.started_at) > STUCK_TASK_S:
-        ultimo_ts = float((av or {}).get("ts") or ativo_t.started_at)
-        if (now - ultimo_ts) > STUCK_TASK_S:
-            motivo = f"Cérbero: tarefa travada sem progresso há {int((now - ultimo_ts)/60)} min"
-            ok_cancel = q.cancel(ativo_t.task_id, by_app="cerbero", reason=motivo)
-            if ok_cancel:
-                if getattr(ativo_t, "kind", "") != "transcribe":
-                    try:
-                        _ejetar_modelo_especifico(q, ativo_t.model)
-                    except Exception:  # noqa: BLE001
-                        pass
-                msg = f"Cancelou tarefa travada {ativo_t.task_id} ({ativo_t.model}, sem progresso há {int((now - ultimo_ts)/60)} min)"
-                _marcar_passo("tarefa_travada", ativo_t.task_id, msg)
-                acoes.append(_registrar_acao(
-                    tipo="tarefa_travada",
-                    alvo=ativo_t.task_id,
-                    severidade="critica",
-                    detalhe=f"app={ativo_t.app} model={ativo_t.model}",
-                    acao_tomada=msg,
-                    app=ativo_t.app,
-                    status="autocura",
-                ))
 
     # D) Proteção de fluxo contra Sócrates (P5): se há tarefa de outra app esperando OU pressão crítica de RAM,
     #    Cérbero derruba tarefas do Sócrates na fila para nunca travar o fluxo (Sócrates volta sozinho no próximo ciclo!)
