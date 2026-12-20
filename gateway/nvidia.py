@@ -33,6 +33,11 @@ def disponivel() -> bool:
     return nvidia_api.disponivel()
 
 
+def _erro_fila(modelo: str, detalhe: str) -> str:
+    prefixo = "NVIDIA" if nvidia_api.eh_remoto(modelo) else modelo
+    return f"{prefixo} {detalhe}"
+
+
 def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: str) -> dict:
     """Uma tarefa na fila de IA. Devolve a mensagem do modelo."""
     from . import ai_queue, config
@@ -43,9 +48,9 @@ def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: 
             t = q.submit(app, kind="chat", model=modelo, payload=payload, title=titulo, caller=quem)
             res = q.wait(t, timeout_s + 30)
         except ai_queue.FutTimeout as e:
-            raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s (pela fila)") from e
+            raise NvidiaErro(_erro_fila(modelo, f"não respondeu em {int(timeout_s)} s (pela fila)")) from e
         except Exception as e:
-            raise NvidiaErro(f"NVIDIA falhou (pela fila): {str(e)[:300]}") from e
+            raise NvidiaErro(_erro_fila(modelo, f"falhou (pela fila): {str(e)[:300]}")) from e
         return (res or {}).get("message") or {}
     url = f"http://127.0.0.1:{config.PORT}/v1/ai/chat"
     corpo = {"model": modelo, "caller": quem, "title": titulo, "timeout": timeout_s + 30, **payload}
@@ -53,16 +58,16 @@ def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: 
         r = httpx.post(url, json=corpo, timeout=httpx.Timeout(timeout_s + 60, connect=10.0),
                        headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
     except httpx.TimeoutException as e:
-        raise NvidiaErro(f"NVIDIA não respondeu em {int(timeout_s)} s (pela fila)") from e
+        raise NvidiaErro(_erro_fila(modelo, f"não respondeu em {int(timeout_s)} s (pela fila)")) from e
     except Exception as e:
-        raise NvidiaErro(f"Gateway fora do ar, sem fila para chegar à NVIDIA: {str(e)[:200]}") from e
+        raise NvidiaErro(f"Gateway fora do ar, sem fila para chegar ao modelo: {str(e)[:200]}") from e
     try:
         d = r.json()
     except Exception:
         d = {"error": r.text[:300]}
     if r.status_code != 200 or not d.get("ok"):
-        raise NvidiaErro(f"NVIDIA falhou (pela fila, HTTP {r.status_code}, tarefa {d.get('task_id')}): "
-                         f"{str(d.get('error') or d.get('detail') or '')[:300]}")
+        raise NvidiaErro(_erro_fila(modelo, f"falhou (pela fila, HTTP {r.status_code}, tarefa {d.get('task_id')}): "
+                                    f"{str(d.get('error') or d.get('detail') or '')[:300]}"))
     return d.get("message") or {}
 
 
@@ -109,7 +114,19 @@ def _f(nome: str, desc: str, **props: str) -> dict:
 
 FERRAMENTAS = [
     _f("listar", "Lista os arquivos de uma pasta da cópia.", pasta="pasta relativa à raiz ('.' para a raiz)"),
-    _f("ler", "Lê um arquivo da cópia (com números de linha).", arquivo="caminho relativo à raiz"),
+    {"type": "function", "function": {
+        "name": "ler",
+        "description": "Lê um arquivo da cópia (com números de linha). Em arquivos grandes, passe inicio e fim.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "arquivo": {"type": "string", "description": "caminho relativo à raiz"},
+                "inicio": {"type": "string", "description": "linha inicial (opcional, padrão 1)"},
+                "fim": {"type": "string", "description": "linha final (opcional)"},
+            },
+            "required": ["arquivo"],
+        },
+    }},
     _f("procurar", "Procura um texto (regex) nos arquivos .py, .md, .js e .ts da cópia.", padrao="regex"),
     _f("trocar", "Troca um trecho EXATO de um arquivo por outro. O trecho velho precisa aparecer uma vez só.",
        arquivo="caminho relativo", velho="trecho exato que existe hoje", novo="trecho novo"),
@@ -150,9 +167,20 @@ class Oficina:
         nomes = sorted(x.name + ("/" if x.is_dir() else "") for x in p.iterdir() if not x.name.startswith(".git"))
         return "\n".join(nomes) or "(vazia)"
 
-    def ler(self, arquivo: str) -> str:
+    def ler(self, arquivo: str, inicio: int | str = 1, fim: int | str | None = None) -> str:
         linhas = self._caminho(arquivo).read_text(errors="replace").splitlines()
-        return "\n".join(f"{i}\t{l}" for i, l in enumerate(linhas, 1))
+        total = len(linhas)
+        ini = max(1, int(inicio or 1))
+        ate = total if fim in (None, "") else min(total, max(ini, int(fim)))
+        partes, tamanho = [], 0
+        for idx in range(ini, ate + 1):
+            ln = f"{idx}\t{linhas[idx - 1]}"
+            if partes and tamanho + len(ln) + 1 > SAIDA_MAX - 140:
+                partes.append(f"... (cortado na linha {idx - 1} de {total}; use ler com inicio={idx} e fim={min(total, idx + 200)})")
+                break
+            partes.append(ln)
+            tamanho += len(ln) + 1
+        return "\n".join(partes)
 
     def procurar(self, padrao: str) -> str:
         rx, out = re.compile(padrao), []
@@ -203,7 +231,7 @@ class Oficina:
         try:
             return str(getattr(self, nome)(**args))[:SAIDA_MAX]
         except (PermissionError, FileNotFoundError, IsADirectoryError, NotADirectoryError, UnicodeError, re.error,
-                TypeError) as e:
+                TypeError, ValueError) as e:
             return f"ERRO: {e}"
         except subprocess.TimeoutExpired:
             return "ERRO: passou do tempo"

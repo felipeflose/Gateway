@@ -1,0 +1,195 @@
+"""🛡️ Iolau: o parceiro que destrava o Hércules (higiene, esperando, conserto do Hércules e braço reserva)."""
+import json
+import subprocess
+import time
+
+import pytest
+
+from gateway import db, hercules, iolau, tartaro
+
+
+def _git(repo, *a):
+    return subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
+REAL = hercules.ROOT
+
+
+@pytest.fixture(autouse=True)
+def nunca_chama_modelo_real(monkeypatch):
+    def nao(*a, **k):
+        raise AssertionError("teste chamou modelo real")
+    monkeypatch.setattr(iolau, "chamar_agy", nao)
+    monkeypatch.setattr(iolau, "chamar_local", nao)
+    monkeypatch.setattr(hercules, "chamar_claude", nao)
+    monkeypatch.setattr(hercules, "chamar_nvidia", nao)
+
+
+@pytest.fixture(autouse=True)
+def nunca_mexe_no_gateway_real():
+    antes = (_git(REAL, "rev-parse", "HEAD"), _git(REAL, "branch", "--list", "iolau/*"), _git(REAL, "worktree", "list"))
+    yield
+    depois = (_git(REAL, "rev-parse", "HEAD"), _git(REAL, "branch", "--list", "iolau/*"), _git(REAL, "worktree", "list"))
+    assert depois == antes, "o teste mexeu no git do Gateway real"
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    r = tmp_path / "gw"
+    (r / "gateway").mkdir(parents=True)
+    (r / "tests").mkdir()
+    (r / "docs").mkdir()
+    (r / "gateway" / "fila.py").write_text("def limite():\n    return 1\n")
+    (r / "tests" / "test_fila.py").write_text("def test_x():\n    assert True\n")
+    (r / "docs" / "TARTARO_LLMS.md").write_text("inicial\n")
+    _git(r, "init", "-q", "-b", "main")
+    _git(r, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    _git(r, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+    monkeypatch.setattr(hercules, "ROOT", r)
+    monkeypatch.setattr(hercules, "OBRA", tmp_path / "obra")
+    monkeypatch.setattr(hercules, "LOCK", tmp_path / "obra" / "h.lock")
+    monkeypatch.setattr(iolau, "LOCK", tmp_path / "obra" / "i.lock")
+    iolau._tabela()
+    return r
+
+
+def _ok_testes(_):
+    return set(), ""
+
+
+def test_higiene_limpa_orfaos_e_andamento_expirado(repo):
+    hercules.OBRA.mkdir(parents=True, exist_ok=True)
+    (hercules.OBRA / "12200101-dead").mkdir()
+    (hercules.OBRA / "iolau-12200102-dead").mkdir()
+    db.kv_set(hercules.ANDAMENTO, {"etapa": "trabalhando", "desde": time.time() - 5 * 3600})
+    r = iolau.higiene()
+    assert r["worktrees_removidos"] == 2 and r["andamento_limpo"] is True
+    assert not (hercules.OBRA / "12200101-dead").exists()
+    assert db.kv_get(hercules.ANDAMENTO, None) is None
+    assert db.one("SELECT tipo, status FROM iolau_acoes")["status"] == "limpo"
+
+
+def test_destrava_esperando_com_artefato_gerado_sujo(repo):
+    # Simula um trabalho antigo do Hércules que levou docs/TARTARO_LLMS.md no commit e travou porque o Gateway real apagou/mudou esse doc
+    _git(repo, "checkout", "-q", "-b", "hercules/t1")
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 2\n")
+    (repo / "tests" / "test_fila.py").write_text("def test_x():\n    assert 2 == 2\n")
+    (repo / "docs" / "TARTARO_LLMS.md").write_text("sujeira antiga\n")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=Hércules", "-c", "user.email=h@local", "commit", "-q", "-m", "fix")
+    sha = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "checkout", "-q", "main")
+    # No Gateway real, docs/TARTARO_LLMS.md está deletado no índice (igual ao problema real!)
+    _git(repo, "rm", "-q", "--cached", "docs/TARTARO_LLMS.md")
+
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, arquivos, ramo, commit_sha, criado_em) "
+        "VALUES('t1', 'rede_http', 'panteao', 'socrates', 'esperando', ?, 'hercules/t1', ?, ?)",
+        (json.dumps(["docs/TARTARO_LLMS.md", "gateway/fila.py", "tests/test_fila.py"]), sha, time.time() - 3600),
+    )
+
+    out = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert out == [{"trabalho_id": "t1", "status": "aplicado"}]
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 2\n")
+    assert "D  docs/TARTARO_LLMS.md" in _git(repo, "status", "--short")
+    assert "docs/TARTARO_LLMS.md" not in _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")
+    assert db.one("SELECT status FROM hercules_trabalhos WHERE trabalho_id='t1'")["status"] == "aplicado"
+    assert db.one("SELECT status, trabalho_id FROM iolau_acoes WHERE trabalho_id='t1'")["status"] == "aplicado"
+
+
+def test_destrava_esperando_respeita_outra_sessao_e_expira_apos_48h(repo):
+    _git(repo, "checkout", "-q", "-b", "hercules/t2")
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 3\n")
+    (repo / "tests" / "test_fila.py").write_text("def test_x():\n    assert 3 == 3\n")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=Hércules", "-c", "user.email=h@local", "commit", "-q", "-m", "fix")
+    sha = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "checkout", "-q", "main")
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 99  # outra sessao\n")
+
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, arquivos, ramo, commit_sha, criado_em) "
+        "VALUES('t2', 'timeout', 'ai_queue', 'sdlc', 'esperando', ?, 'hercules/t2', ?, ?)",
+        (json.dumps(["gateway/fila.py", "tests/test_fila.py"]), sha, time.time() - 3600),
+    )
+    out = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert out[0]["status"] == "esperando"
+    assert "outra sessao" in (repo / "gateway" / "fila.py").read_text()
+
+    # Passadas >48h ainda travado: fecha como sem_efeito para parar de tentar
+    out2 = iolau.destravar_esperando(agora=time.time() + 49 * 3600, reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert out2[0]["status"] == "sem_efeito"
+    assert db.one("SELECT status FROM hercules_trabalhos WHERE trabalho_id='t2'")["status"] == "sem_efeito"
+
+
+def test_cadeia_de_motores_cai_para_local_se_agy_e_claude_falharem(repo):
+    def agy_sem_cota(cwd, prompt):
+        raise RuntimeError("agy sem cota")
+    def claude_limite(cwd, prompt):
+        raise RuntimeError("5-hour limit")
+    def local_ok(cwd, prompt):
+        (cwd / "gateway" / "fila.py").write_text("def limite():\n    return 5\n")
+        return {"result": '{"causa": "ok"}', "modelo": iolau.MODELO_LOCAL}
+
+    motor, out = iolau._chamar_cadeia(repo, "oi", motores=[("agy", agy_sem_cota), ("claude", claude_limite), ("local", local_ok)])
+    assert motor == "local" and out["modelo"] == iolau.MODELO_LOCAL
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 5\n")
+
+
+def test_socorrer_conserta_erro_de_codigo_do_hercules_e_resolve_tartaro(repo):
+    # Erro externo de NVIDIA é ignorado para conserto de código; erro interno do Hércules vira alvo
+    tartaro.registrar_erro(origem="hercules", agente="hercules", erro_bruto="NVIDIA fora do ar: HTTP 502", capturar_infra=False)
+    e_int = tartaro.registrar_erro(origem="hercules", agente="hercules", erro_bruto="TypeError em hercules.py: linha 42", capturar_infra=False)
+
+    def agy_conserta(cwd, prompt):
+        assert "TypeError em hercules.py" in prompt
+        (cwd / "gateway" / "fila.py").write_text("def limite():\n    return 7\n")
+        (cwd / "tests" / "test_fila.py").write_text("def test_x():\n    assert 7 == 7\n")
+        return {"result": '{"causa": "bug interno", "o_que_mudei": "corrigido", "arquivos": ["gateway/fila.py"], "teste": "tests/test_fila.py::test_x"}'}
+
+    res = iolau.socorrer_com_ia(motores=[("agy", agy_conserta)], reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert res and res["status"] == "aplicado" and res["motor"] == "agy"
+    assert (repo / "gateway" / "fila.py").read_text().endswith("return 7\n")
+    assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_int["erro_id"],))["status"] == "resolvido"
+    assert db.one("SELECT tipo, status, erro_id FROM iolau_acoes WHERE erro_id=?", (e_int["erro_id"],))["status"] == "aplicado"
+
+
+def test_braco_reserva_atua_quando_hercules_trava_nos_motores(repo):
+    tartaro.registrar_erro(origem="panteao", agente="socrates", erro_bruto="HTTP 502", capturar_infra=False)
+    agora = time.time()
+    for i in range(2):
+        db.execute("INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
+                   "VALUES(?, 'timeout', 'ai_queue', 'atlas', 'erro', ?)", (f"h{i}", agora - 600 * (i + 1)))
+
+    def agy_resolve(cwd, prompt):
+        (cwd / "gateway" / "fila.py").write_text("def limite():\n    return 8\n")
+        (cwd / "tests" / "test_fila.py").write_text("def test_x():\n    assert 8 == 8\n")
+        return {"result": '{"causa": "retry", "o_que_mudei": "espera", "arquivos": ["gateway/fila.py"], "teste": "tests/test_fila.py::test_x"}'}
+
+    r = iolau.rodada(motores=[("agy", agy_resolve)], reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert r["socorro"]["status"] == "aplicado"
+    t = db.one("SELECT status, motor FROM hercules_trabalhos WHERE trabalho_id=?", (r["socorro"]["trabalho_id"],))
+    assert t["status"] == "aplicado" and t["motor"] == "iolau:agy"
+
+
+def test_rotas_fks_e_launchd(repo, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gateway import hercules_painel, main
+    import types
+
+    assert "iolau_acoes" in db.PKS and "hercules_trabalhos" in db.PKS
+    assert any(f[0] == "iolau_acoes" and f[2] == "hercules_trabalhos" for f in db.FKS)
+    assert any(f[0] == "iolau_acoes" and f[2] == "tartaro_erros" for f in db.FKS)
+    assert any(f[0] == "iolau_acoes" and f[2] == "modelos" for f in db.FKS)
+
+    plist = (REAL / "launchd" / "com.flose.gateway-iolau.plist").read_text()
+    assert "gateway.iolau" in plist and "<integer>1800</integer>" in plist
+
+    abertos = []
+    monkeypatch.setattr(hercules_painel, "subprocess", types.SimpleNamespace(Popen=lambda *a, **k: abertos.append(a[0])))
+    (repo / "logs").mkdir()
+    cl, hdr = TestClient(main.app), {"Authorization": "Bearer admin-test"}
+    assert "iolau" in cl.get("/v1/admin/hercules", headers=hdr).json()
+    resp = cl.post("/v1/admin/hercules/iolau/rodar", headers=hdr).json()
+    assert resp["ok"] and abertos and "gateway.iolau" in abertos[0]
+    assert cl.post("/v1/admin/hercules/iolau/rodar").status_code == 401

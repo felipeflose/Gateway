@@ -296,3 +296,29 @@ def test_launchd_a_cada_30_min():
     assert "<key>StartInterval</key>" in plist and "<integer>1800</integer>" in plist
     assert "StartCalendarInterval" not in plist
 
+
+def test_sujeira_gerada_pelos_testes_nao_entra_no_commit(repo):
+    (repo / "docs").mkdir()
+    (repo / "docs" / "TARTARO_LLMS.md").write_text("v1\n")
+    _git(repo, "add", "docs/TARTARO_LLMS.md")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "doc")
+
+    def testa_e_suja_doc(pasta):
+        (pasta / "docs" / "TARTARO_LLMS.md").write_text("sujeira do teste\n")
+        return set(), ""
+
+    t = hercules.trabalhar(hercules.escolher(), n1=_claude(), reinicia=lambda: 0, rodar_testes=testa_e_suja_doc)
+    assert t["status"] == "aplicado", t.get("erro")
+    assert (repo / "docs" / "TARTARO_LLMS.md").read_text() == "v1\n"
+    assert "docs/TARTARO_LLMS.md" not in _git(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", t["commit_sha"])
+
+
+def test_limpar_orfaos_respeita_worktree_do_iolau(repo):
+    hercules.OBRA.mkdir(parents=True, exist_ok=True)
+    orfao = hercules.OBRA / "12200101-abcd"
+    iolau_dir = hercules.OBRA / "iolau-12200102-efgh"
+    orfao.mkdir()
+    iolau_dir.mkdir()
+    assert hercules._limpar_orfaos() == 1
+    assert not orfao.exists() and iolau_dir.exists()
+

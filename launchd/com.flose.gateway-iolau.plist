@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 🛡️ Iolau (gateway/iolau.py): a cada 30 min destrava o Hércules (higiene, esperando, erros do próprio Hércules e braço reserva). -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.flose.gateway-iolau</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/felipeflose/Gateway/.venv/bin/python</string>
+        <string>-m</string>
+        <string>gateway.iolau</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/felipeflose/Gateway</string>
+    <key>StartInterval</key>
+    <integer>1800</integer>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key>
+        <string>/Users/felipeflose</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/felipeflose/Gateway/logs/iolau.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/felipeflose/Gateway/logs/iolau.log</string>
+</dict>
+</plist>

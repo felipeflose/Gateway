@@ -28,6 +28,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -47,6 +48,7 @@ TEMPO_CLAUDE_S = 50 * 60
 MAX_LINHAS = 600
 PERMITIDO = ("gateway/", "tests/", "scripts/", "docs/", "painel-anim/src/")
 PROIBIDO = (".env", "data/", "logs/", "launchd/", ".git")
+GERADOS = ("docs/TARTARO_LLMS.md",)                        # arquivos gerados por testes/Gateway: nunca entram no commit do Hércules
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
 NAO_PERSEGUE = ("hercules", "nvidia")                    # origens que ele não ataca (o erro é dele / é da nuvem);
 # erro de modelo da NVIDIA (nvidia/...) que a fila registrou também não: é da nuvem, não do código
@@ -230,7 +232,7 @@ PROIBIDAS = ["Bash(git commit:*)", "Bash(git push:*)", "Bash(git stash:*)", "Bas
 MOTOR_N1 = nvidia.MODELO
 NOTA_N1 = """
 
-FERRAMENTAS (você está na API, não num terminal): listar, ler, procurar, trocar, escrever, testar (pytest de um arquivo
+FERRAMENTAS (você está na API, não num terminal): listar, ler (aceita inicio e fim para arquivos grandes), procurar, trocar, escrever, testar (pytest de um arquivo
 de tests/) e diff. Os caminhos são relativos à raiz da cópia. Quando terminar, responda sem pedir ferramenta, só com o JSON.
 """
 
@@ -319,8 +321,8 @@ def _resumo(texto: str) -> dict:
 def mudancas(cwd: Path) -> tuple[list[str], int]:
     """Arquivos mudados na cópia (inclusive novos) e linhas mexidas."""
     _git("add", "-A", "-N", ".", cwd=cwd)                       # novos entram no diff sem ir para o índice de vez
-    nomes = [ln for ln in _git("diff", "--name-only", cwd=cwd).stdout.splitlines() if ln.strip()]
-    num = _git("diff", "--numstat", cwd=cwd).stdout.splitlines()
+    nomes = [ln for ln in _git("diff", "HEAD", "--name-only", cwd=cwd).stdout.splitlines() if ln.strip() and ln not in GERADOS]
+    num = _git("diff", "HEAD", "--numstat", "--", *nomes, cwd=cwd).stdout.splitlines() if nomes else []
     linhas = sum(int(a) + int(b) for a, b, *_ in (ln.split("\t") for ln in num) if a.isdigit() and b.isdigit())
     return nomes, linhas
 
@@ -355,6 +357,42 @@ def reiniciar() -> int:
     return p.returncode
 
 
+def _aplicar_sem_atropelar(sha: str, arquivos: list[str]) -> bool:
+    """Fallback quando `cherry-pick` trava por mudança em outro arquivo no índice (ex.: outra sessão)."""
+    if not arquivos:
+        return False
+    patch = _git("show", "--format=", "--patch", sha, "--", *arquivos)
+    if patch.returncode != 0 or not patch.stdout.strip():
+        return False
+    if subprocess.run(["git", "apply", "--check"], input=patch.stdout, cwd=str(ROOT), capture_output=True, text=True).returncode != 0:
+        return False
+    if subprocess.run(["git", "apply"], input=patch.stdout, cwd=str(ROOT), capture_output=True, text=True).returncode != 0:
+        return False
+    _git("add", "--all", "--", *arquivos)
+    c = _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local",
+             "commit", "--only", "-C", sha, "--", *arquivos)
+    if c.returncode == 0:
+        return True
+    _git("reset", "-q", "--", *arquivos)
+    _git("checkout", "--", *arquivos)
+    _git("clean", "-q", "-f", "--", *arquivos)
+    return False
+
+
+def _reverter_commit(sha: str, arquivos: list[str]) -> bool:
+    if _git("revert", "--no-edit", sha).returncode == 0:
+        return True
+    _git("revert", "--abort")
+    rev = _git("diff", sha, f"{sha}^", "--", *arquivos) if arquivos else None
+    if not rev or rev.returncode != 0 or not rev.stdout.strip():
+        return False
+    if subprocess.run(["git", "apply"], input=rev.stdout, cwd=str(ROOT), capture_output=True, text=True).returncode != 0:
+        return False
+    _git("add", "--all", "--", *arquivos)
+    return _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local",
+                "commit", "--only", "-m", f"Revert {sha[:8]}", "--", *arquivos).returncode == 0
+
+
 def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
     """Leva o commit do ramo para o Gateway real. Devolve os campos que mudam no trabalho."""
     arquivos = json.loads(t["arquivos"] or "[]")
@@ -364,7 +402,8 @@ def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
     p = _git("cherry-pick", t["commit_sha"])
     if p.returncode != 0:
         _git("cherry-pick", "--abort")
-        return {"status": "esperando", "erro": f"não aplicou: {(p.stderr or p.stdout)[-300:]}"}
+        if not _aplicar_sem_atropelar(t["commit_sha"], arquivos):
+            return {"status": "esperando", "erro": f"não aplicou: {(p.stderr or p.stdout)[-300:]}"}
     sha = _git("rev-parse", "HEAD").stdout.strip()
     ocorr, taxa = _soma(t["categoria"], t["origem"], t["agente"])
     glob, taxa_g = _soma_global()
@@ -373,7 +412,7 @@ def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
     _etapa("reiniciando", trabalho_id=t["trabalho_id"])
     rc = reinicia()
     if rc == 2:
-        _git("revert", "--no-edit", sha)
+        _reverter_commit(sha, arquivos)
         reinicia()
         return {**campos, "status": "revertido", "erro": "o Gateway não voltou saudável depois da mudança: desfeito"}
     return {**campos, "status": "aplicado", "erro": None if rc == 0 else "aplicado no código; vale no próximo reinício (a fila não parou)"}
@@ -519,7 +558,8 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
             if ult["status"] == "erro":
                 _tartaro(campos["erro"] or "erro", tid)
             return {**t, **campos}
-        _git("add", "-A", cwd=pasta)
+        _git("reset", "-q", cwd=pasta)
+        _git("add", "--", *ult["arquivos"], cwd=pasta)
         assina = ("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" if ult["motor"] == "claude"
                   else f"Motor: {ult['motor']} (NVIDIA, direto pela API)")
         msg = (f"hercules: {f['categoria']} de {f['agente'] or f['origem']} ({tid})\n\n"
@@ -551,6 +591,20 @@ def tentar_esperando(*, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
     return out
 
 
+def _limpar_orfaos() -> int:
+    """Com o lock na mão, remove cópias antigas em OBRA que sobraram de quedas anteriores (respeita worktrees do Iolau)."""
+    removidos = 0
+    if OBRA.is_dir():
+        for p in OBRA.iterdir():
+            if p.is_dir() and not p.name.startswith("iolau"):
+                _git("worktree", "remove", "--force", str(p))
+                if p.exists():
+                    shutil.rmtree(p, ignore_errors=True)
+                removidos += 1
+    _git("worktree", "prune")
+    return removidos
+
+
 def rodada(**kw: Any) -> dict:
     """Uma rodada (o launchd chama a cada 30 min; a trava impede duas ao mesmo tempo): confere os antigos, aplica os que esperavam e faz um trabalho novo."""
     _tabela()
@@ -561,6 +615,7 @@ def rodada(**kw: Any) -> dict:
         except BlockingIOError:
             return {"pulou": "já tem um trabalho em andamento"}
         try:
+            _limpar_orfaos()
             r: dict[str, Any] = {"conferidos": conferir(reinicia=kw.get("reinicia", reiniciar)),
                                  "esperando": tentar_esperando(reinicia=kw.get("reinicia", reiniciar))}
             f = escolher()
@@ -583,6 +638,14 @@ def _armas_seguras() -> list[str]:
         return forja_nvidia.armas("codigo", "hercules")
     except Exception:
         return [MOTOR_N1]
+
+
+def _iolau_resumo() -> dict:
+    try:
+        from . import iolau
+        return iolau.resumo()
+    except Exception:
+        return {}
 
 
 def estado() -> dict:
@@ -608,6 +671,7 @@ def estado() -> dict:
         "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},
         "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),
         "custo_24h": sum(float(t["custo_usd"] or 0) for t in trabs if t["criado_em"] > time.time() - DIA),
+        "iolau": _iolau_resumo(),
     }
 
 

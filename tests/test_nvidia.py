@@ -172,3 +172,11 @@ def test_modelo_e_avisado_quando_os_passos_acabam(copia):
     with pytest.raises(nvidia.NvidiaErro, match="passos"):
         nvidia.trabalhar(copia, "x", chamar=chamar, max_passos=10)
     assert any("Restam 8 passos" in str(v) for v in vistos)
+
+
+def test_ler_aceita_faixa_de_linhas_e_avisa_corte(copia):
+    (copia.raiz / "gateway" / "grande.py").write_text("\n".join(f"linha_{i} = {i}" for i in range(1, 1000)))
+    trecho = copia.executar("ler", {"arquivo": "gateway/grande.py", "inicio": "250", "fim": "253"})
+    assert "250\tlinha_250 = 250" in trecho and "253\tlinha_253 = 253" in trecho and "249\t" not in trecho
+    cortado = copia.executar("ler", {"arquivo": "gateway/grande.py"})
+    assert "cortado na linha" in cortado and "de 999; use ler com inicio=" in cortado

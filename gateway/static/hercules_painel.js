@@ -27,14 +27,23 @@
   const monstro = (c) => MONSTRO[c] || "Nix";
   const mil = (n) => (n == null ? "-" : Math.round(n).toLocaleString("pt-BR"));
   window._herAbertos = window._herAbertos || new Set();
-  const motorChip = (t) => !t.motor ? "" : t.motor === "claude"
-    ? `<span class="chip" style="color:#d97706" title="${esc((t.tentativas || []).map((x) => x.motor + ": " + x.status).join(" → "))}">🆘 N1 pediu ajuda · Claude</span>`
-    : `<span class="chip" style="color:#76b900">🟩 NVIDIA · Kimi</span>`;
+  const motorChip = (t) => {
+    if (!t.motor) return "";
+    const tip = esc((t.tentativas || []).map((x) => x.motor + ": " + x.status).join(" → "));
+    if (t.motor === "claude") return `<span class="chip" style="color:#d97706" title="${tip}">🆘 N1 pediu ajuda · Claude</span>`;
+    if (String(t.motor).startsWith("iolau:")) return `<span class="chip" style="color:#0284c7" title="${tip}">🛡️ ${esc(t.motor)}</span>`;
+    const curto = esc(String(t.motor).replace("nvidia/", "").split("/").pop());
+    return `<span class="chip" style="color:#76b900" title="${tip}">🟩 NVIDIA · ${curto}</span>`;
+  };
 
   window.herAbrir = function (id) { const s = window._herAbertos; s.has(id) ? s.delete(id) : s.add(id); render(true); };
   window.herChamar = function (f) {
     act("Chamar o Hércules", () => post("/v1/admin/hercules/rodar"),
       `Chamar o Hércules agora contra ${f}?\n\nEle usa o Claude da sua assinatura (nada de API paga) numa cópia separada do Gateway. Só aplica se passar nas travas, e reinicia o Gateway com a fila parada.`);
+  };
+  window.iolauChamar = function () {
+    act("Chamar o Iolau", () => post("/v1/admin/hercules/iolau/rodar"),
+      "Chamar o 🛡️ Iolau agora para destravar trabalhos esperando, limpar cópias presas ou agir como braço reserva do Hércules?");
   };
 
   function passos(and, ult) {
@@ -81,6 +90,9 @@
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
     const ch = d.claude_hoje || {};
     const ajuda = `<span class="chip muted">ajuda do Claude hoje: ${ch.usou ?? 0}/${ch.max ?? 1}</span>`;
+    const iol = d.iolau || {}, iolAcoes = iol.acoes || [];
+    const iolStatus = iol.andamento ? `<span class="chip" style="color:var(--ok)"><span class="dot ok pulse"></span>ajudando (${esc(iol.andamento.etapa)})</span>`
+      : `<span class="chip muted">pronto · ${esc(iol.agenda || "a cada 30 min")}</span>`;
     const armasNv = ((d.motores || {}).armas || []).map((m) => esc(String(m).replace("nvidia/", "").split("/").pop())).join(" → ");
     const pode = !and && d.claude && (prox || conta("esperando"));
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
@@ -91,6 +103,15 @@
           <div class="small muted" style="margin-top:4px">${!d.claude ? "sem chave da NVIDIA e sem claude" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>
       ${passos(and)}
+    </div>
+    <div class="card" style="margin-bottom:12px;border-left:4px solid #0284c7">
+      <div class="row" style="justify-content:space-between;margin-top:0;align-items:center">
+        <div><b>🛡️ Iolau (parceiro que destrava o Hércules)</b> ${iolStatus}
+          <div class="small muted">Limpa cópias órfãs, destrava trabalhos <code>esperando</code>, corrige erros do próprio Hércules e atua como braço reserva. Cadeia: ${esc((iol.motores || ["agy", "claude", "local"]).join(" → "))} · erros do Hércules abertos: <b>${iol.erros_hercules_abertos ?? 0}</b></div>
+          ${iolAcoes.length ? `<div class="small muted" style="margin-top:4px">Últimas ações: ${iolAcoes.slice(0, 3).map((a) => `<code>${esc(a.tipo)}</code> (${esc(a.status)}${a.motor ? " · " + esc(a.motor) : ""}, há ${ago(a.criado_em)})`).join(" · ")}</div>` : ""}
+        </div>
+        <div><button ${iol.andamento ? "disabled" : ""} onclick="iolauChamar()">🛡️ Destravar agora</button></div>
+      </div>
     </div>
     <div class="kpis">
       ${[["🌋", "erros no Tártaro", mil((d.tartaro || {}).abertos), "var(--bad)"], ["🗣️", "elogios do Sócrates", pct + "%", pct >= 50 ? "var(--ok)" : "var(--warn)"],

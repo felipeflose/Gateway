@@ -475,6 +475,53 @@ CREATE TABLE IF NOT EXISTS n3_escalonamentos (
     concluido_em REAL
 );
 CREATE INDEX IF NOT EXISTS idx_n3_esc_status ON n3_escalonamentos(status, atualizado_em DESC);
+
+CREATE TABLE IF NOT EXISTS hercules_trabalhos (
+    trabalho_id TEXT PRIMARY KEY,
+    categoria TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    agente TEXT NOT NULL,
+    status TEXT NOT NULL,
+    pontos REAL,
+    ocorr_antes REAL,
+    taxa_antes REAL,
+    global_antes REAL,
+    taxa_global REAL,
+    ocorr_depois REAL,
+    global_depois REAL,
+    dossie TEXT,
+    resumo TEXT,
+    arquivos TEXT,
+    linhas INTEGER,
+    ramo TEXT,
+    commit_sha TEXT,
+    testes_antes TEXT,
+    testes_depois TEXT,
+    custo_usd REAL,
+    erro TEXT,
+    criado_em REAL NOT NULL,
+    aplicado_em REAL,
+    avaliado_em REAL,
+    motor TEXT,
+    tentativas TEXT
+);
+
+CREATE TABLE IF NOT EXISTS iolau_acoes (
+    iolau_id TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    trabalho_id TEXT,
+    erro_id TEXT,
+    motor TEXT,
+    modelo TEXT,
+    status TEXT NOT NULL,
+    resumo TEXT,
+    arquivos TEXT,
+    commit_sha TEXT,
+    erro TEXT,
+    criado_em REAL NOT NULL,
+    terminado_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_iolau_acoes_criado ON iolau_acoes(criado_em DESC);
 """
 
 
@@ -495,7 +542,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "agente_maturidade": ["agente"], "agente_maturidade_hist": ["id"],
        "tartaro_erros": ["erro_id"], "tartaro_modelos": ["model"],
        "tartaro_maturidade": ["escopo"], "tartaro_maturidade_hist": ["id"],
-       "n3_escalonamentos": ["escalonamento_id"]}
+       "n3_escalonamentos": ["escalonamento_id"],
+       "hercules_trabalhos": ["trabalho_id"], "iolau_acoes": ["iolau_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -546,6 +594,9 @@ FKS = [
     ("n3_escalonamentos", "delegacao_id", "atlas_delegacoes", "delegacao_id", None),
     ("n3_escalonamentos", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
     ("n3_escalonamentos", "app", "apps", "name", None),
+    ("iolau_acoes", "trabalho_id", "hercules_trabalhos", "trabalho_id", "SET NULL"),
+    ("iolau_acoes", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
+    ("iolau_acoes", "modelo", "modelos", "nome", None),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -565,6 +616,8 @@ _PAI_NOVO = {
     "tartaro_erros": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
                      "AND NOT EXISTS (SELECT 1 FROM tartaro_erros p WHERE p.erro_id = c.{col})",
     "tartaro_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM tartaro_maturidade p WHERE p.escopo = c.{col})",
+    "hercules_trabalhos": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
+                          "AND NOT EXISTS (SELECT 1 FROM hercules_trabalhos p WHERE p.trabalho_id = c.{col})",
 }
 
 
