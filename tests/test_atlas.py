@@ -165,10 +165,10 @@ def test_tratamento_llm_grava_perfil_comenta_jira_e_e_idempotente(tmp_path, monk
     assert len(chamadas_llm) == 1
     assert len(j.comentarios) == 1 and j.comentarios[0][0] == "KAN-77" and "[Atlas · P0]" in j.comentarios[0][1]
 
-    # Regra injetada no perfil do modelo que falhou
+    # Regra injetada no perfil do modelo que falhou (sem embutir KAN-xxx no aviso para deduplicar)
     perfis = db.kv_get("sdlc_perfis") or {}
     assert "qwen2.5-coder:7b" in perfis
-    assert any("Atlas (KAN-77)" in a["aviso"] for a in perfis["qwen2.5-coder:7b"]["avisos"])
+    assert any("Atlas: " in a["aviso"] and "KAN-77" in a["prova"] for a in perfis["qwen2.5-coder:7b"]["avisos"])
 
     # Segunda rodada não reprocessa o mesmo erro (idempotente)
     r2 = atlas.rodar_ciclo(max_erros=5, pedir=pedir_fake, jira=j)
@@ -333,3 +333,110 @@ def test_listar_delegacoes_prioriza_critica_mesmo_com_muitas_altas():
         db.execute("UPDATE atlas_delegacoes SET atualizado_em = ? WHERE delegacao_id = ?", (1000 + i, did))
     res = atlas.listar_delegacoes(status="pendente", limit=3)
     assert res[0]["delegacao_id"] == d_crit
+
+
+def test_atlas_deduplica_perfil_entre_cards_e_ignora_erro_infra(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    _garantir_app("falador")
+
+    def pedir_regra(prompt, titulo, modelo=None):
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:14b",
+            "task_id": "ai_dedup",
+            "priority": 0,
+            "response": json.dumps({
+                "causa_raiz": "Resposta sem bloco EDITAR",
+                "acao_sugerida": "Usar blocos oficiais",
+                "aviso_modelo": "Sempre fechar === fim ===",
+                "melhoria_esteira": "",
+                "comentario_jira": "",
+            }),
+        }
+
+    j = JiraFalso()
+    for key in ("KAN-101", "KAN-102"):
+        r = atlas.tratar_erro(
+            {
+                "erro_id": atlas._erro_id("execucao_falha", key, "formato invalido"),
+                "tipo": "execucao_falha",
+                "alvo": key,
+                "severidade": "alta",
+                "resumo": f"{key}: bloco sem fim",
+                "app": "falador",
+                "modelo_erro": "qwen2.5-coder:7b",
+                "detalhe": "formato invalido",
+            },
+            pedir=pedir_regra,
+            jira=j,
+        )
+        assert r["status"] == "tratado"
+
+    # Erro de infra (SSD/timeout) não deve poluir perfil do modelo
+    atlas.tratar_erro(
+        {
+            "erro_id": atlas._erro_id("execucao_falha", "KAN-103", "ssd timeout"),
+            "tipo": "execucao_falha",
+            "alvo": "KAN-103",
+            "severidade": "alta",
+            "resumo": "KAN-103: timed out aguardando SSD externo",
+            "app": "falador",
+            "modelo_erro": "qwen2.5-coder:14b",
+            "detalhe": "volume externo indisponivel",
+        },
+        pedir=pedir_regra,
+        jira=j,
+    )
+
+    perfis = db.kv_get("sdlc_perfis") or {}
+    assert len(perfis["qwen2.5-coder:7b"]["avisos"]) == 1
+    assert "KAN-101" in perfis["qwen2.5-coder:7b"]["avisos"][0]["prova"]
+    assert "qwen2.5-coder:14b" not in perfis
+
+
+def test_coletar_erros_inclui_falhou_suite_e_filtra_infra_partes_e_adiamentos(tmp_path, monkeypatch):
+    _garantir_app("falador")
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    db.kv_set("sdlc_execucoes", [
+        {"key": "KAN-201", "app": "falador", "status": "falhou_suite", "motivo": "suite completa falhou: test_x", "modelo": "qwen2.5-coder:7b"},
+    ])
+    audit.record("sdlc", "falhou_suite", app="falador", target="KAN-201", status="erro", error="suite completa falhou")
+    audit.record("sdlc", "infra_adiada", app="falador", target="KAN-202", status="infra_adiada", error="SSD ocupado")
+    audit.record("sdlc", "entrada_barrada", app="falador", target="KAN-203", status="entrada_barrada", error="placeholder")
+    db.kv_set("sdlc_partes", [
+        {"alvo": "KAN-204", "modelo": "qwen2.5-coder:14b", "ok": False, "erro": "timed out aguardando fila"},
+        {"alvo": "KAN-205", "modelo": "qwen2.5-coder:14b", "ok": False, "erro": "SSD ocupado / volume externo"},
+    ])
+
+    erros = atlas.coletar_erros()
+    alvos = {e["alvo"] for e in erros}
+    tipos = {e["tipo"] for e in erros}
+    assert "KAN-201" in alvos
+    assert "execucao_falha" in tipos
+    assert "auditoria" not in tipos
+    assert "parte_falha" not in tipos
+
+
+def test_modelos_instalados_fila_le_chave_installed_e_ignora_nvidia(monkeypatch):
+    monkeypatch.setitem(atlas._MODELOS_CACHE, "ts", 0.0)
+    monkeypatch.setitem(atlas._MODELOS_CACHE, "val", None)
+    monkeypatch.setattr(atlas.ai_queue, "get_queue", lambda: (_ for _ in ()).throw(RuntimeError("sem fila")))
+
+    class RespFake:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "installed": [
+                    {"name": "nvidia/llama-3.3-nemotron-super-49b-v1"},
+                    {"name": "qwen2.5-coder:14b"},
+                ]
+            }).encode()
+
+    monkeypatch.setattr(atlas.urllib.request, "urlopen", lambda *a, **k: RespFake())
+    mods = atlas._modelos_instalados_fila(max_age_s=0.0)
+    assert mods == ["qwen2.5-coder:14b"]

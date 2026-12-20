@@ -20,11 +20,12 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from . import ai_queue, audit, config, db, registry, sdlc, sdlc_metricas, sdlc_perfil
+from . import ai_queue, audit, config, db, registry, sdlc, sdlc_metricas, sdlc_parte, sdlc_perfil
 
 log = logging.getLogger("gateway.atlas")
 
@@ -180,7 +181,11 @@ def _modelos_instalados_fila(max_age_s: float = 60.0) -> list[str]:
     out: list[str] = []
     try:
         q = ai_queue.get_queue()
-        out = [m["name"] for m in q.installed_models() if m.get("name")]
+        out = [
+            m["name"]
+            for m in q.installed_models()
+            if m.get("name") and not str(m["name"]).startswith("nvidia/")
+        ]
     except Exception:
         pass
     if not out:
@@ -188,11 +193,17 @@ def _modelos_instalados_fila(max_age_s: float = 60.0) -> list[str]:
             url = f"http://{config.HOST}:{config.PORT}/v1/ai/models"
             req = urllib.request.Request(url, headers={"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}"})
             with urllib.request.urlopen(req, timeout=3) as r:
-                out = [m["name"] for m in json.load(r).get("models", []) if m.get("name")]
+                data = json.load(r)
+                lista = data.get("installed") if "installed" in data else data.get("models", [])
+                out = [
+                    m["name"]
+                    for m in lista
+                    if isinstance(m, dict) and m.get("name") and not str(m["name"]).startswith("nvidia/")
+                ]
         except Exception:
             out = []
     if not out and _MODELOS_CACHE["val"]:
-        out = list(_MODELOS_CACHE["val"])  # Ollama não respondeu (ex.: disco preso): vale a última lista conhecida
+        out = [m for m in _MODELOS_CACHE["val"] if not str(m).startswith("nvidia/")]  # Ollama não respondeu (ex.: disco preso): vale a última lista conhecida
     _MODELOS_CACHE.update(ts=time.time(), val=list(out))
     return out
 
@@ -200,6 +211,8 @@ def _modelos_instalados_fila(max_age_s: float = 60.0) -> list[str]:
 def modelo_preferido() -> str:
     """Escolhe o melhor modelo local disponível (respeitando ATLAS_MODEL explícito, depois a escolha dinâmica do Prometeu)."""
     forcado = os.environ.get("ATLAS_MODEL", "").strip()
+    if forcado.startswith("nvidia/"):
+        forcado = ""
     instalados = _modelos_instalados_fila()
     if forcado:
         if not instalados or forcado in instalados:
@@ -207,7 +220,7 @@ def modelo_preferido() -> str:
     try:
         from . import prometeu
         rec = prometeu.modelo_recomendado(instalados if instalados else None)
-        if rec:
+        if rec and not str(rec).startswith("nvidia/"):
             return rec
     except Exception:
         pass
@@ -221,7 +234,7 @@ def modelo_preferido() -> str:
             return m
     # Evita modelos de visão/embedding como fallback de texto se houver outro
     for m in instalados:
-        if "embed" not in m and "vl" not in m:
+        if "embed" not in m and "vl" not in m and not str(m).startswith("nvidia/"):
             return m
     return instalados[0]
 
@@ -326,6 +339,13 @@ def pedir_llm(
             "task_id": data.get("task_id"),
             "priority": PRIORIDADE,
         }
+    except urllib.error.HTTPError as e:
+        corpo_err = ""
+        try:
+            corpo_err = e.read().decode("utf-8", errors="ignore")[:300]
+        except Exception:
+            corpo_err = str(e)[:300]
+        return {"ok": False, "error": corpo_err or str(e)[:300], "response": "", "model": m, "task_id": None, "priority": PRIORIDADE}
     except Exception as e:
         return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": PRIORIDADE}
 
@@ -380,7 +400,7 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
         st = ex.get("status") or ""
         motivo = ex.get("motivo") or ""
         key = ex.get("key") or "?"
-        if st in ("falhou", "falhou_seguranca", "reprovado") or "merge automático falhou" in motivo:
+        if st in ("falhou", "falhou_seguranca", "reprovado", "falhou_suite") or "merge automático falhou" in motivo:
             tipo = "seguranca" if st == "falhou_seguranca" else "execucao_falha"
             sev = "critica" if st == "falhou_seguranca" else "alta"
             resumo = f"{key} ({st}): {motivo or 'sem motivo detalhado'}"
@@ -427,8 +447,8 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
         (desde,),
     )
     for ev in evs:
-        if ev.get("action") == "pulado":
-            continue  # já coberto por demanda_pulada
+        if ev.get("action") in ("pulado", "infra_adiada", "entrada_barrada", "falhou_suite"):
+            continue  # pulado/falhou_suite já têm fonte própria; infra_adiada/entrada_barrada não são defeitos de execução
         alvo = ev.get("target") or ev.get("action") or "sdlc"
         msg = f"{ev.get('action')}: {ev.get('error') or ev.get('status')}"
         _add(
@@ -440,13 +460,17 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
             detalhe=msg,
         )
 
-    # 4. Falhas recentes de partes/modelos (erros de formato ou teste)
+    # 4. Falhas recentes de partes/modelos (erros de formato ou teste; exclui falhas transitórias de infra/fila)
     partes = db.kv_get("sdlc_partes") or []
     falhas_por_modelo: dict[str, list[dict]] = {}
     for p in partes[-40:]:
-        if not p.get("ok"):
-            m = p.get("modelo") or "?"
-            falhas_por_modelo.setdefault(m, []).append(p)
+        if p.get("ok"):
+            continue
+        erro_p = str(p.get("erro") or "")
+        if sdlc_parte._eh_erro_infra(erro_p):
+            continue
+        m = p.get("modelo") or "?"
+        falhas_por_modelo.setdefault(m, []).append(p)
     for modelo_m, lista in falhas_por_modelo.items():
         if len(lista) >= 2:
             ultima = lista[-1]
@@ -532,13 +556,25 @@ def _tentar_autocura(erro: dict) -> str | None:
             return None
         if wt.exists():
             shutil.rmtree(wt, ignore_errors=True)
-        # Roda git worktree prune nas apps registradas com sdlc
+        # Roda limpar_orfaos e git worktree prune nas apps registradas com sdlc
         for a in registry.all_apps():
             pasta = ((a.get("manifest") or {}).get("sdlc") or {}).get("pasta")
             if pasta:
                 p = Path(os.path.expanduser(pasta))
                 if (p / ".git").exists():
-                    subprocess.run(["git", "-C", str(p), "worktree", "prune"], check=False, capture_output=True)
+                    try:
+                        sdlc.limpar_orfaos(p)
+                    except Exception:
+                        pass
+                    try:
+                        subprocess.run(
+                            ["git", "-C", str(p), "worktree", "prune"],
+                            check=False,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                    except Exception:
+                        pass
         audit.record("atlas", "autocura_worktree", target=erro["alvo"], status="ok")
         return f"Worktree órfão removido com segurança ({wt.name}) e `git worktree prune` executado."
 
@@ -690,10 +726,15 @@ def tratar_erro(
 
     acoes_executadas = [acao]
 
-    # 3. Injeta aprendizado no perfil do modelo se o erro envolver um modelo local
-    if aviso_modelo and erro.get("modelo_erro"):
+    # 3. Injeta aprendizado no perfil do modelo apenas se o erro for do modelo (não infra/SSD/timeout)
+    eh_infra = sdlc_parte._eh_erro_infra(f"{erro.get('resumo', '')}\n{erro.get('detalhe', '')}")
+    if aviso_modelo and erro.get("modelo_erro") and not eh_infra:
         try:
-            sdlc_perfil.avisar(erro["modelo_erro"], f"Atlas ({erro['alvo']}): {aviso_modelo[:200]}", erro["resumo"][:160])
+            sdlc_perfil.avisar(
+                erro["modelo_erro"],
+                f"Atlas: {aviso_modelo[:180]}",
+                f"{erro['alvo']} — {erro['resumo'][:140]}",
+            )
             acoes_executadas.append(f"regra gravada no perfil de {erro['modelo_erro']}")
         except Exception as e:
             log.warning("Atlas falhou ao atualizar sdlc_perfil: %s", e)
