@@ -25,3 +25,4 @@ NÃO delegue para Clio (N2) pendências de sincronização que um resync simples
 - Delegação N2 atingiu 100.0% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20804]
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5:3b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20805]
 - Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20806]
+- Delegação N2 atingiu 100.0% com arma estável (qwen2.5-coder:7b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20807]

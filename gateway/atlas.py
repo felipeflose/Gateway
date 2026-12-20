@@ -921,11 +921,13 @@ def listar_delegacoes(status: str | None = None, limit: int = 50, origem: str | 
         params.append(origem)
     where = (" WHERE " + " AND ".join(clausulas)) if clausulas else ""
     params.append(limit)
-    rows = db.query(f"SELECT * FROM atlas_delegacoes{where} ORDER BY atualizado_em DESC LIMIT ?", tuple(params))
-    ordem_st = {"em_andamento": 0, "pendente": 1, "concluida": 2, "rejeitada": 3}
-    ordem_p = {"critica": 0, "alta": 1, "media": 2, "baixa": 3}
-    rows.sort(key=lambda r: (ordem_st.get(r.get("status"), 9), ordem_p.get(r.get("prioridade"), 9), -(r.get("atualizado_em") or 0)))
-    return rows
+    return db.query(
+        f"SELECT * FROM atlas_delegacoes{where} "
+        "ORDER BY CASE status WHEN 'em_andamento' THEN 0 WHEN 'pendente' THEN 1 WHEN 'concluida' THEN 2 WHEN 'rejeitada' THEN 3 ELSE 9 END, "
+        "CASE prioridade WHEN 'critica' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 WHEN 'baixa' THEN 3 ELSE 9 END, "
+        "atualizado_em DESC LIMIT ?",
+        tuple(params),
+    )
 
 
 def atualizar_delegacao(delegacao_id: str, status: str, resolucao: str = "") -> dict:

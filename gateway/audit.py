@@ -176,6 +176,11 @@ def purge_old() -> int:
     db.execute("UPDATE webhook_queue SET body=NULL WHERE status IN ('dead','dropped') AND updated_at<?",
                (t - 7 * 86400,))
     db.execute("DELETE FROM webhook_queue WHERE status='delivered' AND updated_at<?", (t - 30 * 86400,))
+    db.execute(
+        "DELETE FROM ai_task_io WHERE gravado_em < ? "
+        "AND NOT EXISTS (SELECT 1 FROM ai_tasks t WHERE t.task_id = ai_task_io.task_id AND t.status IN ('queued','running'))",
+        (t - config.AI_IO_RETENTION_DAYS * 86400,),
+    )
     return cur.rowcount
 
 

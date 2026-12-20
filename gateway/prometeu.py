@@ -140,10 +140,19 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
     now = time.time() if agora is None else float(agora)
     desde_7d = now - 7 * 86400
     desde_24h = now - 86400
+    _nao_infra = (
+        "LOWER(COALESCE(error, '')) NOT LIKE '%faxina do ssd%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%espaço suficiente%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%não instalado e o download falhou%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%memória do mac insuficiente%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%gateway reiniciado%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%ssd com %'"
+    )
     rows = db.query(
         "SELECT model, count(*) total, "
         "sum(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) ok, "
         "sum(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) falhas, "
+        f"sum(CASE WHEN status = 'failed' AND ({_nao_infra}) THEN 1 ELSE 0 END) falhas_modelo, "
         "avg(CASE WHEN status = 'completed' THEN duration_s END) dur_ok_s, "
         "avg(duration_s) dur_s "
         "FROM ai_tasks WHERE created_at >= ? GROUP BY model ORDER BY total DESC LIMIT 30",
@@ -177,26 +186,30 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         tot = int(r["total"] or 0)
         ok = int(r["ok"] or 0)
         falhas = int(r["falhas"] or 0)
+        falhas_mod = int(r.get("falhas_modelo") if r.get("falhas_modelo") is not None else falhas)
         denom = ok + falhas
+        denom_mod = ok + falhas_mod
         taxa = round(ok / denom * 100, 1) if denom else 100.0
+        taxa_mod = round(ok / denom_mod * 100, 1) if denom_mod else 100.0
         dur_ok = round(float(r["dur_ok_s"] or r["dur_s"] or 0), 1)
         to24 = timeouts_24h.get(modelo, 0)
         f24 = falhas_24h.get(modelo, 0)
         o24 = ok_24h.get(modelo, 0)
 
-        # Score de eficiência nos 16 GB: taxa de acerto - penalidade forte por timeouts/swap e lentidão
+        # Score de eficiência nos 16 GB: taxa de acerto (sem falhas de disco/RAM) - penalidade por timeouts e lentidão
         bonus = next((b for pref, b in _BONUS_FAMILIA if modelo.startswith(pref)), 0.0)
         penal_to = min(60.0, to24 * 12.0)
         penal_lat = min(20.0, max(0.0, (dur_ok - 45.0) / 10.0))
-        score = round(max(0.0, taxa + bonus - penal_to - penal_lat), 1)
+        score = round(max(0.0, taxa_mod + bonus - penal_to - penal_lat), 1)
 
-        no_tartaro = to24 >= TIMEOUTS_QUARENTENA_24H or (denom >= MIN_AMOSTRA and taxa < 50.0)
+        no_tartaro = to24 >= TIMEOUTS_QUARENTENA_24H or (denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0)
         item = {
             "model": modelo,
             "total": tot,
             "ok": ok,
             "falhas": falhas,
-            "taxa_ok_pct": taxa,
+            "falhas_modelo": falhas_mod,
+            "taxa_ok_pct": taxa_mod if falhas != falhas_mod else taxa,
             "duracao_media_s": dur_ok,
             "timeouts_24h": to24,
             "ok_24h": o24,
@@ -207,7 +220,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         }
         ranking.append(item)
         por_modelo[modelo] = item
-        if denom >= MIN_AMOSTRA and taxa < 50.0:
+        if denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0:
             fracos.append(item)
         if to24 >= TIMEOUTS_QUARENTENA_24H:
             quarentena.append(item)
@@ -510,8 +523,8 @@ def escolher_arma_para_tarefa(
         perm_txt = {m for m in permitidos if not _eh_modelo_visao(m) and "whisper" not in m.lower() and "embed" not in m.lower()}
         if perm_txt:
             cands = [c for c in cands if c["model"] in perm_txt]
-            for pm in perm_txt:
-                if pm not in {c["model"] for c in cands}:
+            if not cands:
+                for pm in perm_txt:
                     r_info = ranking_map.get(pm) or {}
                     cands.append({
                         "model": pm,
@@ -880,6 +893,40 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                     modelo=modelo, delegacao_id=d["delegacao_id"], status="delegado",
                 ))
 
+        # 3B. Reabilita modelos no Tártaro que voltaram a ficar saudáveis nos 16 GB
+        try:
+            from . import tartaro
+            em_q_nomes = {x["model"] for x in saude["quarentena"]}
+            fracos_nomes = {x["model"] for x in saude["fracos"]}
+            ranking_por_mod = {x["model"]: x for x in (saude.get("ranking") or [])}
+            cands_inst = {c["model"] for c in (saude.get("candidatos_guardiao") or [])}
+            for b in tartaro.modelos_no_tartaro(apenas_banidos=True):
+                mod_b = b["model"]
+                if mod_b in em_q_nomes or mod_b in fracos_nomes:
+                    continue
+                if mod_b not in cands_inst and mod_b not in ranking_por_mod:
+                    continue
+                info_b = ranking_por_mod.get(mod_b) or {}
+                taxa_b = float(info_b.get("taxa_ok_pct") if info_b.get("taxa_ok_pct") is not None else 100.0)
+                to24_b = int(info_b.get("timeouts_24h") or 0)
+                if to24_b < TIMEOUTS_QUARENTENA_24H and taxa_b >= 50.0:
+                    tartaro.reabilitar_modelo(
+                        mod_b,
+                        motivo=f"Recuperado nos 16 GB (ok={taxa_b}%, timeouts 24h={to24_b})",
+                    )
+                    acoes.append(panteao.registrar_acao(
+                        agente=AGENTE,
+                        tipo="reabilitar_modelo",
+                        alvo=mod_b,
+                        severidade="baixa",
+                        detalhe=f"{mod_b} voltou ao verde (ok={taxa_b}%, timeouts 24h={to24_b})",
+                        acao_tomada="Reabilitado automaticamente do Tártaro",
+                        modelo=mod_b,
+                        status="autocura",
+                    ))
+        except Exception:
+            pass
+
         # 4. Se TODOS os modelos candidatos estiverem no Tártaro -> delega para 🧠 Métis
         if cal and cal.get("todos_em_quarentena"):
             d = atlas.criar_delegacao(
@@ -897,6 +944,16 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                     detalhe=cal["motivo"], acao_tomada=f"Delegado para 🧠 Métis ({d['delegacao_id']})",
                     delegacao_id=d["delegacao_id"], status="delegado",
                 ))
+        elif cal:
+            del_inst = db.one(
+                "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo='prometeu:todos_modelos_instaveis' AND status IN ('pendente','em_andamento')",
+            )
+            if del_inst:
+                atlas.atualizar_delegacao(
+                    del_inst["delegacao_id"],
+                    status="concluida",
+                    resolucao=f"Autocura Prometeu: titular estável ativo ({cal['novo']})",
+                )
 
         # 5. Calibração por agente: atribui Arma específica a cada um dos 14 agentes e reforça `.md` se delegar demais!
         mat = matriz_armas_agentes(instalados_override=instalados_override, saude=saude)

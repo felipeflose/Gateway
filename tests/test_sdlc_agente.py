@@ -93,3 +93,24 @@ def test_rota_aplicar_pede_admin_e_recusa_nao_aprovado():
 
 def test_agente_desligado_nos_testes():
     assert sdlc_agente.start_worker() is None
+
+
+def test_rodada_com_diff_vazio_nao_quebra_git_commit_e_limpa_worktree(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    r = _repo(tmp_path)
+    (r / "docs/specs").mkdir(parents=True)
+    (r / "docs/specs/KAN-9.md").write_text("x")
+    monkeypatch.setattr(sdlc_agente, "_pasta", lambda app: r)
+
+    def executar_vazio(card, pasta, perguntar):
+        sdlc.preparar(pasta, card["key"])
+        return {"status": "aprovado", "voltas": 1, "diff": "", "motivo": ""}
+
+    monkeypatch.setattr(sdlc_agente.sdlc_laco, "executar", executar_vazio)
+    j = JiraFalso()
+    ex = sdlc_agente._rodada(j, cards=lambda: [CARD])
+    assert ex["status"] == "falhou"
+    assert "diff vazio" in ex["motivo"]
+    assert j.mov == [("KAN-9", "Em andamento"), ("KAN-9", "Tarefas pendentes")]
+    assert ("KAN-9", "pronto-para-ia") in j.tirou
+    assert not (tmp_path / "sdlc" / "app" / "KAN-9").exists()

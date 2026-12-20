@@ -323,3 +323,13 @@ def test_metricas_eficiencia_atlas_e_n2():
     assert "atlas_solucao_atlas_pct 50.0" in prom
     assert "atlas_delegacao_n2_pct 50.0" in prom
     assert "atlas_solucao_n2_pct 50.0" in prom
+
+
+def test_listar_delegacoes_prioriza_critica_mesmo_com_muitas_altas():
+    d_crit = atlas.criar_delegacao(alvo="crit:antiga", titulo="Critica", acao_pedida="x", prioridade="critica")["delegacao_id"]
+    db.execute("UPDATE atlas_delegacoes SET atualizado_em = 10 WHERE delegacao_id = ?", (d_crit,))
+    for i in range(6):
+        did = atlas.criar_delegacao(alvo=f"alta:{i}", titulo=f"Alta {i}", acao_pedida="x", prioridade="alta")["delegacao_id"]
+        db.execute("UPDATE atlas_delegacoes SET atualizado_em = ? WHERE delegacao_id = ?", (1000 + i, did))
+    res = atlas.listar_delegacoes(status="pendente", limit=3)
+    assert res[0]["delegacao_id"] == d_crit

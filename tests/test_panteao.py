@@ -250,3 +250,68 @@ def test_prometeu_escolhe_visao_respeita_quarentena_ctx_e_manifesto(monkeypatch)
     )
     assert e3["model"] in ("gemma2:9b", "qwen2.5:3b")
     assert e3["model"] in permitidos_inv
+
+
+def test_prometeu_reabilita_modelo_recuperado_e_prefere_instalado(monkeypatch):
+    from gateway import macmem, tartaro
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', '{}', 'active', 0, 0)")
+    for m in ("qwen2.5-coder:7b", "qwen2.5:3b", "qwen2.5vl:3b"):
+        db.garantir_modelo(m)
+    now = time.time()
+    # qwen2.5vl:3b falhou só por SSD cheio: não pode ser banido como modelo fraco
+    for i in range(6):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'investigador', 'frames', 'qwen2.5vl:3b', 'generate', 4, 'failed', ?, 1.0, "
+            "'modelo não instalado e o download falhou: faxina do SSD não conseguiu liberar espaço suficiente')",
+            (f"tv_ssd_{i}", now - 60),
+        )
+    # qwen2.5-coder:7b estava banido no Tártaro, mas agora tem 5 sucessos e 0 timeouts -> deve ser reabilitado
+    tartaro.banir_modelo("qwen2.5-coder:7b", motivo="4 timeouts antigos")
+    for i in range(5):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s) "
+            "VALUES(?, 'investigador', 'investigador', 'ok', 'qwen2.5-coder:7b', 'generate', 4, 'completed', ?, 10.0)",
+            (f"t7_ok_{i}", now - 60),
+        )
+    r = prometeu.rodar_ciclo(agora=now, instalados_override=["qwen2.5-coder:7b"])
+    assert r["ok"] is True
+    assert r["saude"]["modelos_fracos"] == 0
+    assert any(a["tipo"] == "reabilitar_modelo" and a["alvo"] == "qwen2.5-coder:7b" for a in r["acoes"])
+    assert [b["model"] for b in tartaro.modelos_no_tartaro(apenas_banidos=True)] == []
+
+    # Mesmo com RAM apertada, analise prefere modelo permitido JÁ INSTALADO (qwen2.5-coder:7b) em vez de qwen2.5:3b não instalado
+    monkeypatch.setattr(macmem, "estado", lambda **k: {"nivel": 2, "livre_gb": 4.2, "total_gb": 16.0, "swap_gb": 3.0})
+    esc = prometeu.escolher_arma_para_tarefa(
+        funcao="analise",
+        instalados=["qwen2.5-coder:7b"],
+        modelos_permitidos=["phi4:14b", "qwen2.5:3b", "qwen2.5-coder:7b"],
+    )
+    assert esc["model"] == "qwen2.5-coder:7b"
+
+
+def test_retencao_ai_task_io_e_limpeza_images(monkeypatch):
+    from gateway import ai_queue, audit, disco
+    agora = time.time()
+    db.garantir_modelo("qwen2.5-coder:7b")
+    for tid, st, ts in (("t_old", "completed", agora - 10 * 86400), ("t_run", "running", agora - 10 * 86400), ("t_new", "completed", agora - 60)):
+        db.execute("INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (tid, "admin", "atlas", "x", "qwen2.5-coder:7b", "generate", 1, st, ts))
+        db.execute("INSERT INTO ai_task_io(task_id, payload, meta, auto_lifecycle, gravado_em) VALUES(?,?,?,?,?)",
+                   (tid, '{"prompt":"p","images":["BASE64_PESADO"]}', "{}", 0, ts))
+    audit.purge_old()
+    ids = {r["task_id"] for r in db.query("SELECT task_id FROM ai_task_io")}
+    assert "t_old" not in ids
+    assert {"t_run", "t_new"} <= ids
+    assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_old'")["status"] == "completed"
+
+    # _persist remove blobs base64 de images ao finalizar
+    q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
+    t = ai_queue.Task(priority=4, seq=1, task_id="t_new", app="admin", category="atlas", title="x",
+                      model="qwen2.5-coder:7b", kind="generate",
+                      payload={"prompt": "oi", "images": ["AAAA", "BBBB"]}, status="completed",
+                      started_at=agora - 2, finished_at=agora, result={"response": "ok"}, meta={})
+    q._persist(t)
+    saved = json.loads(db.one("SELECT payload FROM ai_task_io WHERE task_id='t_new'")["payload"])
+    assert saved["prompt"] == "oi" and "AAAA" not in str(saved["images"])
+    assert "com.google.GeminiMacOS" in disco.CACHES if hasattr(disco, "CACHES") else True

@@ -4,7 +4,7 @@ P = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
 
 
 def test_aba_da_esteira_logo_depois_da_fila_de_ia():
-    assert '["ai","Fila de IA"],["esteira","Esteira SDLC"],["modelos","Modelos"]' in P
+    assert '["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"]' in P
 
 
 def test_aba_no_padrao_da_fila_de_ia():

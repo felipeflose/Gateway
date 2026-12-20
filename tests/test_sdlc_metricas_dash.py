@@ -106,6 +106,7 @@ def test_nota_diz_a_amostra_e_a_confianca():
 
 def test_o_painel_mostra_as_metricas_novas():
     html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
-    for txt in ("Fila agora", "Chamadas de modelo", "Retrabalho", "Ritmo (7 dias)",
-                "Modelos: trabalho e fila", "m.por_modelo", "nota_hist", "function spark"):
+    for txt in ("Cards aprovados", "Na primeira volta", "Tempo médio por card", "Partes ok",
+                "ROI da esteira", "Nota da esteira", "Modelos trabalhando",
+                "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco"):
         assert txt in html

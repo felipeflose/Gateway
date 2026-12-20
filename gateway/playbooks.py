@@ -346,6 +346,8 @@ def anexar_licao(agente: str, licao: str, *, chave: str = "") -> dict[str, Any]:
         bullets = [ln for ln in linhas_dep[1:] if ln.strip().startswith("- ") and "Nenhuma lição extra" not in ln]
         bullets.append(f"- {lic}{tag}")
         bullets = bullets[-MAX_LICOES:]
+        while len(bullets) > 1 and len(antes + marcador + cab + "\n" + "\n".join(bullets) + "\n") > MAX_CHARS_INJECAO:
+            bullets.pop(0)
         txt = antes + marcador + cab + "\n" + "\n".join(bullets) + "\n"
 
     novo = salvar_playbook(agente, txt, autor="prometeu_autocura")

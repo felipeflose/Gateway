@@ -152,3 +152,16 @@ def test_app_sistema_com_bloco_sdlc_e_aceita_na_esteira(tmp_path):
     )
     assert sdlc_agente._pasta("gateway") == tmp_path
 
+
+def test_sdlc_py_passa_gate_seguranca_e_executa_operadores_shell(tmp_path):
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent
+    res = sdlc_seguranca.scan_seguranca_completo(raiz, arquivos=["gateway/sdlc.py"])
+    assert res.erros_scanner == []
+    assert res.resumo.get("criticas", 0) == 0
+    assert res.resumo.get("altas", 0) == 0
+    assert res.segredos == []
+    assert sdlc_seguranca.bloquear_merge_se_inseguro(res, limite_critico=0, limite_alto=0, fail_closed=True) is False
+    out = sdlc.testar(tmp_path, "true && echo ok-shell")
+    assert out["ok"] is True and "ok-shell" in out["saida"]
+

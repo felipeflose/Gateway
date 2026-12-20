@@ -33,7 +33,10 @@ MANTER_MODELOS_GB = float(os.environ.get("GATEWAY_DISK_MANTER_MODELOS_GB", "150"
 ALVO_GB = float(os.environ.get("GATEWAY_DISK_ALVO_GB", "25"))         # o vigia mantém pelo menos isto livre
 MODELO_PARADO_DIAS = float(os.environ.get("GATEWAY_DISK_MODELO_PARADO_DIAS", "14"))
 HOME = Path.home()
-CACHES = ["pip", "node-gyp", "com.apple.python", "GeminiMacOS", "Homebrew", "puccinialin", "Google"]
+CACHES = [
+    "pip", "node-gyp", "com.apple.python", "com.google.GeminiMacOS", "GeminiMacOS",
+    "Homebrew", "puccinialin", "Google", "ollama", "@opencodedesktop-updater",
+]
 
 _lock = threading.Lock()
 
@@ -674,7 +677,7 @@ def apagar_modelos_ociosos(q) -> list[str]:
         if nome.split(":latest")[0] in prod and float(m.get("size_gb") or 0) > PEQUENO_GB:
             continue   # 08/12/2026: grande de app fica (baixar de novo é caro); só a emergência tira
         # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"
-        prot, _why_prot = q.is_protected(nome)
+        prot, _why_prot = q.is_protected(nome) if hasattr(q, "is_protected") else (False, "")
         if prot:
             continue
         ok, _why = q.delete_model(nome, forcar=True)
@@ -813,7 +816,7 @@ def _ultimo_uso_app(app: Path) -> Optional[float]:
 def _item(caminho: Path, gb: float, tipo: str, motivo: str, ultimo: Optional[float] = None) -> dict:
     import hashlib
     c = str(caminho)
-    return {"id": hashlib.sha1(c.encode()).hexdigest()[:12], "caminho": c.replace(str(HOME), "~"), "gb": round(gb, 2),
+    return {"id": hashlib.sha1(c.encode(), usedforsecurity=False).hexdigest()[:12], "caminho": c.replace(str(HOME), "~"), "gb": round(gb, 2),
             "tipo": tipo, "motivo": motivo, "ultimo_uso": ultimo,
             "pode_guardar": _pasta_permitida(caminho) is None if caminho.is_dir() else False}
 

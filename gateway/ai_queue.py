@@ -1517,6 +1517,10 @@ class AIQueue:
             db.execute("UPDATE ai_task_io SET result=?, meta=? WHERE task_id=?",
                        (json.dumps(res, ensure_ascii=False, default=str),
                         json.dumps(t.meta, ensure_ascii=False, default=str), t.task_id))
+        if isinstance(t.payload, dict) and t.payload.get("images") and t.status in ("completed", "failed", "cancelled"):
+            slim = {**t.payload, "images": [f"<{len(t.payload['images'])} imagem(ns) removida(s)>"]}
+            db.execute("UPDATE ai_task_io SET payload=? WHERE task_id=?",
+                       (json.dumps(slim, ensure_ascii=False, default=str), t.task_id))
 
     def _gc(self):
         cutoff = time.time() - RESULT_TTL_S

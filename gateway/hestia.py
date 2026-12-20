@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from . import atlas, db, disco, panteao
+from . import atlas, audit, db, disco, panteao
 
 log = logging.getLogger("gateway.hestia")
 
@@ -119,6 +119,15 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
 
         # 1. Proteção preventiva do SSD (evita travar downloads de modelos como ocorreu ontem!)
         livre = float(saude.get("ssd_livre_gb") or 0)
+        pg_mb = float(saude.get("pg_total_mb") or 0)
+        if livre < SSD_ALERTA_GB or pg_mb > PG_ALERTA_MB:
+            try:
+                audit.purge_old()
+                if db.usando_postgres():
+                    db.execute("VACUUM ANALYZE ai_task_io")
+                    db.execute("VACUUM ANALYZE audit_events")
+            except Exception as e:
+                log.warning("Héstia erro ao purgar retenção/VACUUM: %s", e)
         if livre < SSD_ALERTA_GB:
             panteao.marcar_passo(AGENTE, "limpando_ssd", "ssd", f"SSD em {livre:.1f} GB (< {SSD_ALERTA_GB:.0f} GB); acionando limpeza segura...")
             ganho_gb = 0.0

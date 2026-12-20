@@ -227,13 +227,38 @@ def _rodada(jira, cards=None):
           "motivo": res.get("motivo", ""), "diff": res.get("diff", "")[:20000], "inicio": inicio, "fim": time.time(),
           "nivel": res.get("nivel", ""), "modelo": res.get("modelo", ""), "log": res.get("log", "")[-100000:]}
     if ex["status"] == "aprovado":
-        subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "add", "-A"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(sdlc.preparar(pasta, key)), "-c", "user.name=esteira", "-c", "user.email=esteira@local", "commit", "-m", f"{key}: esteira sdlc"], check=True, capture_output=True)
+        pasta_worktree = sdlc.preparar(pasta, key)
+        subprocess.run(["git", "-C", str(pasta_worktree), "add", "-A"], check=True, capture_output=True)
+        diff_cached = subprocess.run(["git", "-C", str(pasta_worktree), "diff", "--cached", "--quiet"], capture_output=True)
+        if diff_cached.returncode != 0:
+            subprocess.run(
+                ["git", "-C", str(pasta_worktree), "-c", "user.name=esteira", "-c", "user.email=esteira@local", "commit", "-m", f"{key}: esteira sdlc"],
+                check=True, capture_output=True,
+            )
+        else:
+            ahead = subprocess.run(
+                ["git", "-C", str(pasta), "rev-list", "--count", f"HEAD..esteira/{key}"],
+                capture_output=True, text=True,
+            )
+            commits_ahead = int((ahead.stdout or "0").strip() or 0) if ahead.returncode == 0 else 0
+            if commits_ahead == 0:
+                ex["status"] = "falhou"
+                ex["motivo"] = "Nenhuma alteração para commitar no worktree (diff vazio)"
+                jira.comentar(key, f"Esteira: {ex['motivo']}")
+                jira.mover(key, "Tarefas pendentes")
+                jira.tirar_label(key, "pronto-para-ia")
+                _salvar(ex)
+                sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
+                audit.record("sdlc", "diff_vazio", app=card.get("app"), target=key)
+                try:
+                    sdlc.limpar(pasta, key)
+                except Exception:
+                    pass
+                return ex
         jira.mover(key, "Em revisão")
         
         # === GATE DE SEGURANÇA (fail-closed) ===
         try:
-            pasta_worktree = sdlc.preparar(pasta, key)
             print(f"[sdlc_agente] Executando gate de segurança para {key}...", flush=True)
             resultado_seg = sdlc_seguranca.scan_seguranca_completo(pasta_worktree, arquivos=card.get("arquivos"))
 

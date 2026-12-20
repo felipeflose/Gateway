@@ -114,14 +114,14 @@ class FilaForcada(FilaFalsa):
 def test_ultimo_recurso_apaga_qualquer_modelo_do_menos_usado_para_o_mais_usado():
     """02/12/2026: "precisamos ter espaço em disco SEMPRE! pode deletar todos e fazer o download se necessário"."""
     agora = time.time()
-    pais(apps=["falador"], modelos=["phi4:14b", "gemma2:9b", "qwen2.5vl:7b"])
-    for m, quando in [("phi4:14b", agora - 3 * 86400), ("gemma2:9b", agora - 86400), ("qwen2.5vl:7b", agora - 600)]:
+    pais(apps=["falador"], modelos=["mistral:7b", "gemma2:9b", "qwen2.5vl:7b"])
+    for m, quando in [("mistral:7b", agora - 3 * 86400), ("gemma2:9b", agora - 86400), ("qwen2.5vl:7b", agora - 600)]:
         db.execute("INSERT INTO ai_tasks(task_id, app, model, status, created_at) VALUES(?,?,?,?,?)",
                    (m, "falador", m, "completed", quando))
-    q = FilaForcada([("phi4:14b", 9.0), ("gemma2:9b", 5.4), ("qwen2.5vl:7b", 6.0), ("carregado:7b", 4.7)],
+    q = FilaForcada([("mistral:7b", 9.0), ("gemma2:9b", 5.4), ("qwen2.5vl:7b", 6.0), ("carregado:7b", 4.7)],
                     carregados=["carregado:7b"])
     n, nomes = disco._modelos_reserva(q, int(10 * 2**30))
-    assert nomes == ["phi4:14b", "gemma2:9b"]                 # o menos usado primeiro, até cobrir 10 GB
+    assert nomes == ["mistral:7b", "gemma2:9b"]                 # o menos usado primeiro, até cobrir 10 GB
     assert all(f for _, f in q.apagados)                       # passa por cima de pin (baixa de novo sob demanda)
     assert "qwen2.5vl:7b" not in nomes and "carregado:7b" not in nomes   # usado há 10 min / carregado: nunca
 
@@ -131,16 +131,16 @@ def test_delete_forcado_ignora_pin_mas_nao_o_que_esta_na_fila():
     q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
     import threading
     q._lock, q._active, q._heap = threading.RLock(), None, []
-    q.pins = lambda: [{"model": "phi4:14b", "app": "falador", "reason": "vital"}]
+    q.pins = lambda: [{"model": "mistral:7b", "app": "falador", "reason": "vital"}]
     q.evict = lambda m: None
 
     class R:
         status_code = 200
     q._http = type("H", (), {"request": lambda self, *a, **k: R()})()
     q.ollama_url = "http://x"
-    assert q.delete_model("phi4:14b")[0] is False                   # sem forçar: o pin protege
-    assert q.delete_model("phi4:14b", forcar=True)[0] is True       # forçado (faxina): apaga
-    assert q.delete_model("nomic-embed-text", forcar=True)[0] is False   # core: nunca
+    assert q.delete_model("mistral:7b")[0] is False                   # sem forçar: o pin protege
+    assert q.delete_model("mistral:7b", forcar=True)[0] is True       # forçado (faxina): apaga
+    assert q.delete_model("phi4:14b", forcar=True)[0] is False        # core (PROTECTED_CORE_MODELS): nunca
 
 
 
@@ -190,24 +190,24 @@ def test_plano_diz_por_que_cada_modelo_fica_ou_em_que_ordem_sai(monkeypatch):
     """Agente do disco: o painel mostra a mesma conta que a faxina usa."""
     from datetime import datetime, timezone
     agora = time.time()
-    pais(apps=["falador"], modelos=["phi4:14b", "lixo:7b", "usado:7b"])
+    pais(apps=["falador"], modelos=["mistral:7b", "lixo:7b", "usado:7b"])
     db.execute("INSERT INTO ai_tasks(task_id, app, model, status, created_at) VALUES(?,?,?,?,?)",
                ("u1", "falador", "usado:7b", "completed", agora - 60))
     monkeypatch.setattr(disco.registry, "all_apps",
-                        lambda: [{"name": "falador", "manifest": {"ai": {"models": ["phi4:14b"]}}}])
+                        lambda: [{"name": "falador", "manifest": {"ai": {"models": ["mistral:7b"]}}}])
     q = FilaForcada([])
     novo = datetime.now(timezone.utc).isoformat()
     q.installed_models = lambda: [{"name": n, "size_gb": 4.0, "modified_at": quando} for n, quando in
-                                  [("phi4:14b", "2026-01-01T00:00:00Z"), ("lixo:7b", "2026-01-01T00:00:00Z"),
+                                  [("mistral:7b", "2026-01-01T00:00:00Z"), ("lixo:7b", "2026-01-01T00:00:00Z"),
                                    ("usado:7b", "2026-01-01T00:00:00Z"), ("novo:7b", novo),
-                                   ("qwen2.5:0.5b", "2026-01-01T00:00:00Z")]]
+                                   ("phi4:14b", "2026-01-01T00:00:00Z")]]
     p = {d["model"]: d for d in disco.plano_modelos(q)}
     assert p["lixo:7b"]["ordem"] == 1
-    assert p["phi4:14b"]["ordem"] == 2                            # 04/12/2026: o da app sai depois do lixo, mas sai
-    assert p["phi4:14b"]["apps"] == ["falador"]
+    assert p["mistral:7b"]["ordem"] == 2                          # 04/12/2026: o da app sai depois do lixo, mas sai
+    assert p["mistral:7b"]["apps"] == ["falador"]
     assert "usado por app" in p["usado:7b"]["protegido"]
     assert "baixado há" in p["novo:7b"]["protegido"]
-    assert p["qwen2.5:0.5b"]["protegido"] == "modelo base (core)"
+    assert p["phi4:14b"]["protegido"] == "modelo base (core)"
 
 
 def test_sobras_do_ollama_sao_blobs_sem_modelo(tmp_path, monkeypatch):
@@ -407,12 +407,12 @@ def test_grande_de_app_fica_pequeno_e_garimpo_saem(monkeypatch):
     monkeypatch.setattr(disco, "MANTER_MODELOS_GB", 150.0)
     monkeypatch.setattr(disco, "livre_gb", lambda: 30.0)
     monkeypatch.setattr(disco.registry, "all_apps",
-                        lambda: [{"name": "falador", "manifest": {"ai": {"models": ["phi4:14b", "smollm2:135m"]}}}])
+                        lambda: [{"name": "falador", "manifest": {"ai": {"models": ["mistral:7b", "smollm2:135m"]}}}])
     pais(apps=["falador"])
-    q = FilaForcada([("phi4:14b", 8.4), ("smollm2:135m", 0.27), ("garimpado:7b", 4.0)])
-    assert disco.pode_apagar_depois_de_usar("phi4:14b", q) is False          # grande de app fica
-    assert disco.pode_apagar_depois_de_usar("smollm2:135m", q) is True       # pequeno baixa toda hora
-    assert disco.pode_apagar_depois_de_usar("garimpado:7b", q) is True       # grande sem app (garimpo) sai
+    q = FilaForcada([("mistral:7b", 8.4), ("smollm2:135m", 0.27), ("garimpado:7b", 4.0)])
+    assert disco.pode_apagar_depois_de_usar("mistral:7b", q) is False          # grande de app fica
+    assert disco.pode_apagar_depois_de_usar("smollm2:135m", q) is True         # pequeno baixa toda hora
+    assert disco.pode_apagar_depois_de_usar("garimpado:7b", q) is True         # grande sem app (garimpo) sai
     assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b", "smollm2:135m"]
-    n, nomes = disco._modelos_reserva(FilaForcada([("phi4:14b", 8.4)]), int(5 * 2**30))
-    assert nomes == ["phi4:14b"]                                              # faltando espaço, até ele sai
+    n, nomes = disco._modelos_reserva(FilaForcada([("mistral:7b", 8.4)]), int(5 * 2**30))
+    assert nomes == ["mistral:7b"]                                             # faltando espaço, até ele sai

@@ -463,7 +463,7 @@ def test_download_que_nao_tem_como_dar_certo_nao_e_tentado_de_novo(monkeypatch):
     from gateway import main
     from fastapi.testclient import TestClient
     faxinas = []
-    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: faxinas.append(a) or {})
+    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: faxinas.append(a) or {"ok": True, "livre_gb": 100.0})
     monkeypatch.setattr(ai_queue, "_versao_cache", {})
     monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 * 1024 ** 3})())
     from gateway import hestia
@@ -647,7 +647,7 @@ def test_api_pede_sem_esperar_e_pega_por_id_mesmo_depois_do_reinicio(monkeypatch
 def test_dois_downloads_ao_mesmo_tempo_nao_quebram(monkeypatch):
     """03/12/2026: o pull do Falador terminou, zerou o progresso e o do gemma2 quebrou ('NoneType'... 'update')."""
     from gateway import disco
-    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: {})
+    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: {"ok": True, "livre_gb": 100.0})
     monkeypatch.setattr(ai_queue, "_versao_cache", {})
     monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 * 1024 ** 3})())
     from gateway import hestia
@@ -729,9 +729,11 @@ def test_status_mostra_todos_os_downloads_em_andamento(monkeypatch):
     """03/12/2026: o painel só mostrava um paraquedas; com dois pulls juntos, os dois têm que aparecer."""
     import threading
     from gateway import disco
-    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: {})
+    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: {"ok": True, "livre_gb": 100.0})
     monkeypatch.setattr(ai_queue, "_versao_cache", {})
     monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 * 1024 ** 3})())
+    from gateway import hestia
+    monkeypatch.setattr(hestia, "espaco_modelos_ollama", lambda: {"externo": False})
     entrou, solta = threading.Barrier(3), threading.Event()
 
     class Pull(FakeOllama):

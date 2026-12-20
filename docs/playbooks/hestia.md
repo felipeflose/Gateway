@@ -33,3 +33,4 @@ NÃO delegue para Hefesto (N2) enquanto houver espaço recuperável em caches se
 - Delegação N2 atingiu 89.7% com arma estável (qwen2.5-coder:1.5b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20804]
 - Delegação N2 atingiu 89.2% com arma estável (qwen2.5:3b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20805]
 - Delegação N2 atingiu 88.0% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20806]
+- Delegação N2 atingiu 79.1% com arma estável (qwen2.5-coder:7b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20807]

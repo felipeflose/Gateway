@@ -139,7 +139,7 @@ def testar(worktree, comando, pasta_app=None):
     }
     start_time = time.time()
     try:
-        result = subprocess.run(comando, shell=True, cwd=worktree, capture_output=True, text=True, timeout=600,
+        result = subprocess.run(["/bin/sh", "-c", comando], cwd=worktree, capture_output=True, text=True, timeout=600,
                                 env=env)
         return {"ok": result.returncode == 0, "saida": result.stdout[-50000:] + result.stderr[-50000:],
                 "segundos": time.time() - start_time}
