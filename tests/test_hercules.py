@@ -281,14 +281,14 @@ def test_claude_ajuda_no_maximo_uma_vez_por_dia(repo, monkeypatch):
     assert hercules.estado()["claude_hoje"] == {"usou": 1, "max": 1}
 
 
-def test_dois_erros_seguidos_pausam_3_horas(repo):
-    for i in range(2):
+def test_sem_pausa_mesmo_depois_de_erros(repo):
+    """Felipe, 20/12/2026: "o Hércules não pode ter pausa! ele precisa rodar, qualquer que seja a arma"."""
+    for i in range(5):
         db.execute("INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
                    "VALUES(?, 'x', 'core', 'a', 'erro', ?)", (f"e{i}", time.time() - 60 * (i + 1)))
-    def nao(*a, **k):
-        raise AssertionError("não devia trabalhar")
-    r = hercules.rodada(n1=nao, claude=nao, reinicia=lambda: 0, rodar_testes=ok_testes)
-    assert "pausa" in r["pulou"] and r["trabalho"] is None
+    r = hercules.rodada(n1=_claude(), claude=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert not r.get("pulou") and r["trabalho"] and r["trabalho"]["status"] == "aplicado"
+    assert "pausa_ate" not in hercules.estado()
 
 
 def test_launchd_a_cada_30_min():
@@ -296,12 +296,3 @@ def test_launchd_a_cada_30_min():
     assert "<key>StartInterval</key>" in plist and "<integer>1800</integer>" in plist
     assert "StartCalendarInterval" not in plist
 
-
-def test_aba_mostra_a_pausa_e_ate_quando(repo):
-    agora = time.time()
-    for i in range(2):
-        db.execute("INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
-                   "VALUES(?, 'x', 'core', 'a', 'erro', ?)", (f"p{i}", agora - 60 * (i + 1)))
-    ate = hercules.estado()["pausa_ate"]
-    assert ate and abs(ate - (agora - 60 + hercules.PAUSA_ERROS_S)) < 2
-    assert hercules.pausa_ate(agora=ate + 1) is None, "depois do fim, volta a trabalhar"

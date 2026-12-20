@@ -78,7 +78,6 @@
     const maxPts = Math.max(1, ...fams.map((f) => f.ordem ?? f.pontos));
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
     const estado = and ? `<span class="chip" style="color:var(--ok);font-weight:700"><span class="dot ok pulse"></span>LUTANDO · ${esc(monstro((and.familia || {}).categoria))}${and.motor ? " · " + (and.motor === "claude" ? "Claude (N2)" : "NVIDIA") : ""}</span>`
-      : d.pausa_ate ? `<span class="chip" style="color:var(--warn)">⏸ pausado até ${new Date(d.pausa_ate * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · os 2 últimos trabalhos deram erro</span>`
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
     const ch = d.claude_hoje || {};
     const ajuda = `<span class="chip muted">ajuda do Claude hoje: ${ch.usou ?? 0}/${ch.max ?? 1}</span>`;
