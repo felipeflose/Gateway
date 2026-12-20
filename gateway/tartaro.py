@@ -112,6 +112,10 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "não cabe em" in low or "num_ctx" in low or "context length" in low or "pedido de ~" in low:
         return "contexto_estouro", "media", f"Tamanho do prompt/contexto excedeu o limite da GPU: {txt[:180]}"
 
+    if "tarefa zumbi" in low or "tarefa interna expirada" in low:
+        # autocura do Cérbero: tarefa ficou >30 min na fila e foi cancelada; é timeout de fila, não "desconhecido"
+        return "timeout", "media", f"Tarefa ficou mais de 30 min na fila e o Cérbero a cancelou: {txt[:180]}"
+
     if "timed out" in low or "timeout" in low or "llama-server" in low or "sem progresso" in low:
         return "timeout", "alta", f"Timeout na geração ou subida do llama-server nos 16 GB: {txt[:180]}"
 
