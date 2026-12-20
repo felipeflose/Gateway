@@ -1213,8 +1213,13 @@ def preparar_e_instalar_arma(
     cadeia.append(str(res_h.get("detalhe") or "🏺 Héstia consultada"))
 
     if not res_h.get("ok"):
-        if hestia_fn is None:
+        if hestia_fn is None and pull_fn is None and not sincrono:
+            # SSD cheio é condição do Mac, não falha do Gateway: a chamada automática em background entra em
+            # cooldown (30 min) e NÃO registra erro no Tártaro — senão cada ronda do Prometeu vira um erro
+            # novo (família ssd_disco) para a mesma condição de disco. O evento continua na auditoria.
             _COOLDOWN_PULL_FALHA[mod] = time.time()
+            _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown de {int(_COOLDOWN_PULL_S / 60)} min)")
+            return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
         _registrar_acao(
             tipo="instalar_arma_sem_ssd", alvo=mod, severidade="alta",
             detalhe=str(res_h.get("detalhe") or "SSD insuficiente"),
