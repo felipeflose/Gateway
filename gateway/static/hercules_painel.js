@@ -106,8 +106,8 @@
     </div>
     <div class="card" style="margin-bottom:12px;border-left:4px solid #0284c7">
       <div class="row" style="justify-content:space-between;margin-top:0;align-items:center">
-        <div><b>🛡️ Iolau (parceiro que destrava o Hércules)</b> ${iolStatus}
-          <div class="small muted">Limpa cópias órfãs, destrava trabalhos <code>esperando</code>, corrige erros do próprio Hércules e atua como braço reserva. Cadeia: ${esc((iol.motores || ["agy", "claude", "local"]).join(" → "))} · erros do Hércules abertos: <b>${iol.erros_hercules_abertos ?? 0}</b></div>
+        <div><b>🛡️ Iolau (parceiro do Hércules e do Asclépio)</b> ${iolStatus}
+          <div class="small muted">Limpa cópias órfãs, destrava trabalhos <code>esperando</code>, corrige erros do Hércules e do Asclépio, e atua como N2 reserva dos dois. Cadeia: ${esc((iol.motores || ["agy", "claude", "local"]).join(" → "))} · erros abertos: <b>${iol.erros_hercules_abertos ?? 0}</b></div>
           ${iolAcoes.length ? `<div class="small muted" style="margin-top:4px">Últimas ações: ${iolAcoes.slice(0, 3).map((a) => `<code>${esc(a.tipo)}</code> (${esc(a.status)}${a.motor ? " · " + esc(a.motor) : ""}, há ${ago(a.criado_em)})`).join(" · ")}</div>` : ""}
         </div>
         <div><button ${iol.andamento ? "disabled" : ""} onclick="iolauChamar()">🛡️ Destravar agora</button></div>

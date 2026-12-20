@@ -1,12 +1,12 @@
-"""🛡️ Iolau: o parceiro do Hércules (Felipe, 20/12/2026).
+"""🛡️ Iolau: o parceiro do 💪 Hércules e do ⚕️ Asclépio (Felipe, 20/12/2026).
 
-Ajuda o 💪 Hércules a nunca ficar travado:
+Ajuda o 💪 Hércules e o ⚕️ Asclépio a nunca ficarem travados:
   1. Higiene: limpa cópias/worktrees órfãos em ~/.hercules quando o Hércules não está rodando.
   2. Destrava `esperando`: separa sujeira gerada por teste (ex.: docs/TARTARO_LLMS.md) dos arquivos reais,
      retesta na cópia e aplica sem atropelar mudanças de outra sessão; fecha trabalhos obsoletos/já aplicados.
-  3. Corrige travas do próprio Hércules (`origem='hercules'` no Tártaro que seja bug de código/infra).
-  4. Braço reserva: se o Hércules travou por queda da NVIDIA + limite do Claude, ataca a família prioritária
-     do Olimpo numa cópia separada passando pelas mesmas travas.
+  3. Corrige travas do Hércules e do Asclépio (`origem IN ('hercules', 'cura')` no Tártaro que seja bug de código).
+  4. Braço reserva do Hércules (se travou por queda da NVIDIA + limite do Claude) e N2 reserva do Asclépio
+     (se a consulta diária deu `erro` por falta de motor).
 
 Cadeia de motores (para o Iolau sempre conseguir rodar):
   1º `agy` (respeitando cota em `agy_cota`) -> 2º `claude` (assinatura) -> 3º modelo local pela fila de IA.
@@ -30,15 +30,16 @@ from . import audit, cura, db, hercules, nvidia
 
 LOCK = hercules.OBRA / "iolau.lock"
 ANDAMENTO = "iolau_andamento"
-AGENDA = "a cada 30 min (parceiro do Hércules)"
+AGENDA = "a cada 30 min (parceiro do Hércules e do Asclépio)"
 TEMPO_AGENTE_S = 20 * 60
 PRAZO_ESPERANDO_S = 48 * 3600
 FALHAS_PARA_RESERVA = 2
 MIN_RESERVA_S = 1800
+MIN_ASCLEPIO_S = 3600
 MODELO_LOCAL = "qwen2.5-coder:7b"
 
-PROMPT_CONSERTO = """Você é 🛡️ Iolau, o parceiro do 💪 Hércules na infraestrutura do Gateway (~/Gateway).
-O Hércules travou ou falhou no próprio código/infraestrutura. Sua missão é destravar o Hércules com segurança.
+PROMPT_CONSERTO = """Você é 🛡️ Iolau, o parceiro do 💪 Hércules e do ⚕️ Asclépio na infraestrutura do Gateway (~/Gateway).
+Um dos dois travou ou falhou no próprio código/infraestrutura. Sua missão é destravar com segurança.
 
 Você está numa CÓPIA SEPARADA (git worktree, ramo {ramo}). O que mudar só entra no Gateway real depois de passar
 pela suíte inteira de testes (nenhuma regressão) e sem atropelar arquivos com mudança de outra sessão.
@@ -47,8 +48,8 @@ PROBLEMA DETECTADO:
 {dossie}
 
 Regras:
-1. Leia `CLAUDE.md` e os arquivos ligados ao Hércules (`gateway/hercules.py`, `gateway/nvidia.py`, `gateway/forja_nvidia.py`).
-2. Se o erro for apenas serviço externo fora do ar (ex.: API da NVIDIA fora do ar ou limite de 5 h do Claude),
+1. Leia `CLAUDE.md` e os arquivos da infra ligada ao problema (`gateway/hercules.py`, `gateway/nvidia.py`, `gateway/forja_nvidia.py`, `gateway/cura.py`, `gateway/playbooks.py`).
+2. Se o erro for apenas serviço externo fora do ar (ex.: API da NVIDIA fora do ar, limite de 5 h do Claude ou cota do `agy`),
    NÃO invente mudança no código: deixe a cópia intacta e explique.
 3. Faça a menor mudança cirúrgica possível e escreva/atualize um teste em `tests/` que prove o conserto.
 4. Rode os testes do que mexeu com: `{py} -m pytest -q -p no:cacheprovider tests/<arquivo>.py`.
@@ -369,36 +370,128 @@ def _chamar_cadeia(cwd: Path, prompt: str, *, motores: list[tuple[str, Callable[
     raise RuntimeError(" | ".join(erros) or "nenhum motor disponível")
 
 
+# ---- cadeia JSON (para o Templo de Asclépio: sem editar arquivos)
+def _validar_json_schema(obj: Any, schema: dict, origem: str) -> dict:
+    if not isinstance(obj, dict):
+        raise RuntimeError(f"{origem} respondeu sem JSON")
+    falta = [k for k in schema.get("required", []) if k not in obj]
+    if falta:
+        raise RuntimeError(f"{origem} respondeu sem os campos {falta}")
+    return obj
+
+
+def chamar_agy_json(prompt: str, schema: dict) -> dict:
+    ate = cura.sem_cota_ate()
+    if ate:
+        raise cura.AgySemCota(f"agy sem cota até {time.strftime('%d/%m %H:%M', time.localtime(ate))}")
+    return cura.chamar_agy(prompt, schema)
+
+
+def chamar_claude_json(prompt: str, schema: dict) -> dict:
+    hercules.conferir_assinatura()
+    cmd = [
+        str(hercules.CLAUDE_BIN), "-p", prompt, "--output-format", "json",
+        "--json-schema", json.dumps(schema, ensure_ascii=False),
+        "--tools", "", "--max-turns", "2",
+    ]
+    p = _sh(cmd, cwd=hercules.ROOT, timeout=600, env=hercules._env_assinatura())
+    try:
+        out = json.loads((p.stdout or "").strip().splitlines()[-1])
+    except Exception as e:
+        raise RuntimeError(f"claude JSON falhou (código {p.returncode}): {(p.stderr or p.stdout or '')[-300:]}") from e
+    if out.get("is_error"):
+        raise RuntimeError(f"claude: {str(out.get('result') or out.get('subtype'))[:300]}")
+    res = out.get("structured_output")
+    if not isinstance(res, dict):
+        m = re.search(r"\{.*\}", str(out.get("result") or ""), flags=re.S)
+        try:
+            res = json.loads(m.group(0)) if m else None
+        except Exception:
+            res = None
+    return _validar_json_schema(res, schema, "claude")
+
+
+def _modelo_local_json() -> str:
+    try:
+        from . import prometeu
+        esc = prometeu.escolher_arma_para_tarefa("triagem_json", categoria="iolau")
+        return str(esc.get("model") or MODELO_LOCAL)
+    except Exception:
+        return MODELO_LOCAL
+
+
+def chamar_local_json(prompt: str, schema: dict) -> tuple[dict, str]:
+    modelo = _modelo_local_json()
+    pedido = (prompt + "\n\nResponda SÓ com um objeto JSON válido seguindo este JSON Schema:\n"
+              + json.dumps(schema, ensure_ascii=False))
+    payload = {"messages": [{"role": "user", "content": pedido}], "format": schema,
+               "options": {"num_ctx": 8192, "num_predict": 3000, "temperature": 0.2}}
+    msg = nvidia._pela_fila("iolau", modelo, payload, 600, f"iolau(cura): {modelo}")
+    txt = str(msg.get("content") or "")
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    try:
+        out = json.loads(m.group(0)) if m else None
+    except Exception:
+        out = None
+    return _validar_json_schema(out, schema, modelo), modelo
+
+
+def _chamar_json_cadeia(prompt: str, schema: dict, *,
+                        motores_json: list[tuple[str, Callable[[str, dict], Any]]] | None = None) -> tuple[str, str | None, dict]:
+    cadeia = motores_json or [
+        ("agy", chamar_agy_json),
+        ("claude", chamar_claude_json),
+        ("local", chamar_local_json),
+    ]
+    erros = []
+    for nome, fn in cadeia:
+        try:
+            res = fn(prompt, schema)
+            if isinstance(res, tuple) and len(res) == 2:
+                obj, modelo = res
+                return nome, modelo, obj
+            return nome, None, res
+        except Exception as e:
+            erros.append(f"{nome}: {str(e)[:220]}")
+    raise RuntimeError(" | ".join(erros) or "nenhum motor JSON disponível")
+
+
 # ---------------------------------------------------------------- 4. diagnosticar e destravar com IA
-_EXTERNO_RE = re.compile(r"NVIDIA (?:fora do ar|não respondeu|HTTP 50[24]|falhou)|5-hour limit|usage limit|Timed out waiting", re.I)
+_EXTERNO_RE = re.compile(
+    r"NVIDIA (?:fora do ar|não respondeu|HTTP 50[24]|falhou)|Gateway local fora do ar|"
+    r"5-hour limit|usage limit|Timed out waiting|sem cota|Individual quota reached",
+    re.I,
+)
 
 
-def _erros_codigo_hercules(agora: float) -> list[dict]:
+def _erros_codigo_infra(agora: float) -> list[dict]:
     rows = db.query(
-        "SELECT erro_id, categoria_erro, ocorrencias, motivo, erro_bruto, atualizado_em "
-        "FROM tartaro_erros WHERE origem='hercules' AND status='aberto' AND atualizado_em>? "
-        "ORDER BY atualizado_em DESC LIMIT 10",
+        "SELECT erro_id, origem, agente, categoria_erro, ocorrencias, motivo, erro_bruto, atualizado_em "
+        "FROM tartaro_erros WHERE origem IN ('hercules', 'cura') AND status='aberto' AND atualizado_em>? "
+        "ORDER BY atualizado_em DESC LIMIT 12",
         (agora - 3 * hercules.DIA,),
     )
     return [r for r in rows if not _EXTERNO_RE.search(f"{r.get('motivo') or ''} {r.get('erro_bruto') or ''}")]
 
 
 def _limpar_erros_externos_superados(agora: float) -> int:
-    """Se o Hércules voltou a completar trabalhos recentemente, fecha erros antigos de rede/cota dele no Tártaro."""
-    ult_ok = db.one("SELECT MAX(criado_em) u FROM hercules_trabalhos WHERE status IN ('aplicado','vencido','sem_mudanca')") or {}
-    u = float(ult_ok.get("u") or 0)
-    if not u:
-        return 0
+    """Se Hércules ou Asclépio voltaram a concluir após falha externa, fecha erros externos antigos no Tártaro."""
+    cura._tabela()
+    ult_h = float((db.one("SELECT MAX(criado_em) u FROM hercules_trabalhos WHERE status IN ('aplicado','vencido','sem_mudanca')") or {}).get("u") or 0)
+    ult_c = float((db.one("SELECT MAX(criado_em) u FROM curas_manuais WHERE status IN ('aplicada','recusada','mantida')") or {}).get("u") or 0)
     fechados = 0
-    for r in db.query("SELECT erro_id, motivo, erro_bruto, atualizado_em FROM tartaro_erros "
-                      "WHERE origem='hercules' AND status='aberto'"):
-        if float(r["atualizado_em"] or 0) < u and _EXTERNO_RE.search(f"{r.get('motivo') or ''} {r.get('erro_bruto') or ''}"):
-            try:
-                from . import tartaro
-                tartaro.resolver_erro(r["erro_id"], "Iolau: Hércules voltou a rodar após falha externa transitória")
-                fechados += 1
-            except Exception:
-                pass
+    for origem, limite, quem in (("hercules", ult_h, "Hércules"), ("cura", ult_c, "Asclépio")):
+        if not limite:
+            continue
+        for r in db.query("SELECT erro_id, motivo, erro_bruto, atualizado_em FROM tartaro_erros "
+                          "WHERE origem=? AND status='aberto'", (origem,)):
+            if float(r["atualizado_em"] or 0) < limite and _EXTERNO_RE.search(f"{r.get('motivo') or ''} {r.get('erro_bruto') or ''}"):
+                try:
+                    from . import tartaro
+                    tartaro.resolver_erro(r["erro_id"], f"Iolau: {quem} voltou a rodar após falha externa transitória")
+                    fechados += 1
+                except Exception:
+                    pass
     return fechados
 
 
@@ -537,15 +630,16 @@ def socorrer_com_ia(*, agora: float | None = None, forcar: bool = False,
     if not forcar and _ja_rodou_ia_recente(agora):
         return {"pulou": "já ajudou há menos de 30 min"}
 
-    erros_cod = _erros_codigo_hercules(agora)
+    erros_cod = _erros_codigo_infra(agora)
     if erros_cod:
         e = erros_cod[0]
-        dossie = {"erro_hercules": e, "hercules_recentes": db.query(
+        tipo = "consertar_asclepio" if e.get("origem") == "cura" else "consertar_hercules"
+        dossie = {"erro_infra": e, "hercules_recentes": db.query(
             "SELECT trabalho_id, categoria, origem, agente, status, motor, erro, criado_em "
             "FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 6"
         )}
         return _executar_em_copia(
-            "consertar_hercules",
+            tipo,
             lambda ramo: PROMPT_CONSERTO.format(ramo=ramo, py=hercules.PY,
                                               dossie=json.dumps(dossie, ensure_ascii=False, indent=1, default=str)),
             erro_id=e["erro_id"], motores=motores, reinicia=reinicia, rodar_testes=rodar_testes,
@@ -566,8 +660,59 @@ def socorrer_com_ia(*, agora: float | None = None, forcar: bool = False,
     return None
 
 
+def socorrer_asclepio(*, agora: float | None = None, forcar: bool = False,
+                      motores_json: list[tuple[str, Callable[[str, dict], Any]]] | None = None) -> dict | None:
+    """N2 reserva do ⚕️ Asclépio: se a última consulta em 24h deu erro, refaz usando agy -> claude -> local."""
+    agora = agora or time.time()
+    cura._tabela()
+    ult = db.one("SELECT cura_id, agente, status, criado_em FROM curas_manuais WHERE criado_em>? "
+                 "ORDER BY criado_em DESC LIMIT 1", (agora - hercules.DIA,))
+    if not forcar and (not ult or ult.get("status") != "erro"):
+        return None
+    if not forcar:
+        ja = db.one("SELECT MAX(criado_em) u FROM iolau_acoes WHERE tipo='socorrer_asclepio'") or {}
+        if ja.get("u") and float(ja["u"]) > agora - MIN_ASCLEPIO_S:
+            return {"pulou": "já ajudou o Asclépio há menos de 1 h"}
+
+    agente = (ult or {}).get("agente") or cura.escolher_paciente(agora=agora)
+    if not agente:
+        return None
+
+    usados: list[str] = []
+    modelos_usados: list[str] = []
+
+    def _motor_json(prompt: str, schema: dict, **_: Any) -> dict:
+        nome, mod, obj = _chamar_json_cadeia(prompt, schema, motores_json=motores_json)
+        usados.append(nome)
+        if mod:
+            modelos_usados.append(mod)
+        return obj
+
+    _etapa("socorrer_asclepio", agente=agente)
+    try:
+        c = cura.tratar(agente, agy=_motor_json)
+        motor_tag = ("iolau:" + ",".join(dict.fromkeys(usados))) if usados else None
+        if motor_tag:
+            db.execute("UPDATE curas_manuais SET motor=? WHERE cura_id=?", (motor_tag, c["cura_id"]))
+            c["motor"] = motor_tag
+        st = c.get("status") or "erro"
+        _registrar_acao("socorrer_asclepio", st, motor=motor_tag, modelo=modelos_usados[-1] if modelos_usados else None,
+                        resumo={"agente": agente, "cura_id": c["cura_id"], "resumo": c.get("resumo")},
+                        erro=c.get("erro"))
+        if st in ("aplicada", "recusada"):
+            _limpar_erros_externos_superados(time.time())
+        return {"agente": agente, "cura_id": c["cura_id"], "status": st, "motor": motor_tag, "erro": c.get("erro")}
+    except Exception as e:
+        err = str(e)[:600]
+        _registrar_acao("socorrer_asclepio", "erro", resumo={"agente": agente}, erro=err)
+        _tartaro(err, "socorrer_asclepio")
+        return {"agente": agente, "status": "erro", "erro": err}
+    finally:
+        _etapa(None)
+
+
 def rodada(*, forcar_ia: bool = False, **kw: Any) -> dict:
-    """Uma rodada do 🛡️ Iolau: higiene, destrava esperando e socorre o Hércules se travou."""
+    """Uma rodada do 🛡️ Iolau: higiene, destrava esperando e socorre Hércules e Asclépio se travaram."""
     _tabela()
     hercules.OBRA.mkdir(parents=True, exist_ok=True)
     with open(LOCK, "w") as fh:
@@ -580,8 +725,9 @@ def rodada(*, forcar_ia: bool = False, **kw: Any) -> dict:
             esp = destravar_esperando(reinicia=kw.get("reinicia", hercules.reiniciar),
                                       rodar_testes=kw.get("rodar_testes", hercules.testes))
             fechados = _limpar_erros_externos_superados(time.time())
-            soc = socorrer_com_ia(forcar=forcar_ia, **kw)
-            return {"higiene": hig, "esperando": esp, "erros_superados": fechados, "socorro": soc}
+            soc = socorrer_com_ia(forcar=forcar_ia, **{k: v for k, v in kw.items() if k != "motores_json"})
+            asc = socorrer_asclepio(forcar=forcar_ia, motores_json=kw.get("motores_json"))
+            return {"higiene": hig, "esperando": esp, "erros_superados": fechados, "socorro": soc, "asclepio": asc}
         finally:
             _etapa(None)
 
@@ -594,7 +740,7 @@ def resumo() -> dict:
         and_ = None
     acoes = db.query("SELECT iolau_id, tipo, trabalho_id, erro_id, motor, modelo, status, resumo, arquivos, "
                      "commit_sha, erro, criado_em, terminado_em FROM iolau_acoes ORDER BY criado_em DESC LIMIT 15")
-    erros_abertos = db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='hercules' AND status='aberto'") or {}
+    erros_abertos = db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem IN ('hercules','cura') AND status='aberto'") or {}
     return {
         "andamento": and_,
         "agenda": AGENDA,

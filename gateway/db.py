@@ -522,6 +522,27 @@ CREATE TABLE IF NOT EXISTS iolau_acoes (
     terminado_em REAL
 );
 CREATE INDEX IF NOT EXISTS idx_iolau_acoes_criado ON iolau_acoes(criado_em DESC);
+
+CREATE TABLE IF NOT EXISTS curas_manuais (
+    cura_id TEXT PRIMARY KEY,
+    agente TEXT NOT NULL,
+    status TEXT NOT NULL,
+    diagnostico TEXT,
+    confirmacao TEXT,
+    resumo TEXT,
+    fora_do_manual TEXT,
+    versao_antes TEXT,
+    versao_depois TEXT,
+    manual_antes TEXT,
+    manual_depois TEXT,
+    pontos_antes REAL,
+    pontos_depois REAL,
+    erro TEXT,
+    etapa_erro TEXT,
+    motor TEXT,
+    criado_em REAL NOT NULL,
+    avaliado_em REAL
+);
 """
 
 
@@ -543,7 +564,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "tartaro_erros": ["erro_id"], "tartaro_modelos": ["model"],
        "tartaro_maturidade": ["escopo"], "tartaro_maturidade_hist": ["id"],
        "n3_escalonamentos": ["escalonamento_id"],
-       "hercules_trabalhos": ["trabalho_id"], "iolau_acoes": ["iolau_id"]}
+       "hercules_trabalhos": ["trabalho_id"], "iolau_acoes": ["iolau_id"],
+       "curas_manuais": ["cura_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que

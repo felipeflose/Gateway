@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from gateway import db, hercules, iolau, tartaro
+from gateway import cura, db, hercules, iolau, playbooks, tartaro
 
 
 def _git(repo, *a):
@@ -21,6 +21,11 @@ def nunca_chama_modelo_real(monkeypatch):
         raise AssertionError("teste chamou modelo real")
     monkeypatch.setattr(iolau, "chamar_agy", nao)
     monkeypatch.setattr(iolau, "chamar_local", nao)
+    monkeypatch.setattr(iolau, "chamar_agy_json", nao)
+    monkeypatch.setattr(iolau, "chamar_claude_json", nao)
+    monkeypatch.setattr(iolau, "chamar_local_json", nao)
+    monkeypatch.setattr(cura, "chamar_agy", nao)
+    monkeypatch.setattr(cura.nvidia, "pedir_json", nao)
     monkeypatch.setattr(hercules, "chamar_claude", nao)
     monkeypatch.setattr(hercules, "chamar_nvidia", nao)
 
@@ -193,3 +198,64 @@ def test_rotas_fks_e_launchd(repo, monkeypatch):
     resp = cl.post("/v1/admin/hercules/iolau/rodar", headers=hdr).json()
     assert resp["ok"] and abertos and "gateway.iolau" in abertos[0]
     assert cl.post("/v1/admin/hercules/iolau/rodar").status_code == 401
+
+
+def test_socorrer_asclepio_atua_quando_consulta_falha_e_usa_cadeia_reserva(repo, tmp_path, monkeypatch):
+    manual = "# Odisseu\n\n## Missão em N1\nRefinar cards.\n\n## Enxoval & Cadeia\n- N1 -> N2 (agy)\n\n## Contrato de Saída\n- Só JSON.\n"
+    novo = manual.replace("Refinar cards.", "Refinar cards. Feche JSON com }.") + "\n" + "- regra\n" * 10
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "pb")
+    (tmp_path / "pb").mkdir()
+    (tmp_path / "pb" / "odisseu.md").write_text(manual, encoding="utf-8")
+    cura._tabela()
+
+    # Consulta do Asclépio falhou por queda da NVIDIA + agy sem cota
+    db.execute("INSERT INTO curas_manuais(cura_id, agente, status, erro, etapa_erro, criado_em) "
+               "VALUES('c_err', 'odisseu', 'erro', 'NVIDIA fora do ar e agy sem cota', 'mentor', ?)",
+               (time.time() - 600,))
+    e_ext = tartaro.registrar_erro(origem="cura", agente="mentor", erro_bruto="NVIDIA fora do ar", capturar_infra=False)
+
+    respostas = iter([
+        {"diagnostico": "JSON cortado", "causas": [{"causa": "falta chave", "prova": "json_invalido"}],
+         "mudar_no_manual": ["fechar chave"], "fora_do_manual": []},
+        {"confirma": True, "motivo": "comprovado", "regras_aprovadas": ["Feche JSON com }."]},
+        {"manual": novo, "resumo": "fecha JSON"},
+    ])
+    def agy_sem_cota(prompt, schema):
+        raise cura.AgySemCota("agy sem cota")
+    def claude_limite(prompt, schema):
+        raise RuntimeError("5-hour limit")
+    def local_json(prompt, schema):
+        return next(respostas), iolau.MODELO_LOCAL
+
+    r = iolau.rodada(motores_json=[("agy", agy_sem_cota), ("claude", claude_limite), ("local", local_json)],
+                     reinicia=lambda: 0, rodar_testes=_ok_testes)
+    asc = r["asclepio"]
+    assert asc and asc["status"] == "aplicada" and asc["motor"] == "iolau:local"
+    assert "Feche JSON com }" in playbooks.ler_playbook("odisseu")["conteudo"]
+    assert db.one("SELECT motor, status FROM curas_manuais WHERE cura_id=?", (asc["cura_id"],)) == {
+        "motor": "iolau:local", "status": "aplicada",
+    }
+    assert db.one("SELECT tipo, status, modelo FROM iolau_acoes WHERE tipo='socorrer_asclepio'") == {
+        "tipo": "socorrer_asclepio", "status": "aplicada", "modelo": iolau.MODELO_LOCAL,
+    }
+    assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_ext["erro_id"],))["status"] == "resolvido"
+    # Próxima rodada não repete porque a última consulta já não é erro
+    assert iolau.socorrer_asclepio() is None
+
+
+def test_socorrer_conserta_erro_de_codigo_do_asclepio(repo):
+    e_cura = tartaro.registrar_erro(origem="cura", agente="asclepio",
+                                    erro_bruto="TypeError em cura.py: NoneType", capturar_infra=False)
+
+    def agy_conserta(cwd, prompt):
+        assert "TypeError em cura.py" in prompt and "gateway/cura.py" in prompt
+        (cwd / "gateway" / "fila.py").write_text("def limite():\n    return 9\n")
+        (cwd / "tests" / "test_fila.py").write_text("def test_x():\n    assert 9 == 9\n")
+        return {"result": '{"causa": "bug no cura.py", "o_que_mudei": "guarda None", "arquivos": ["gateway/fila.py"], "teste": "tests/test_fila.py::test_x"}'}
+
+    res = iolau.socorrer_com_ia(motores=[("agy", agy_conserta)], reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert res and res["status"] == "aplicado"
+    assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_cura["erro_id"],))["status"] == "resolvido"
+    assert db.one("SELECT tipo, status FROM iolau_acoes WHERE erro_id=?", (e_cura["erro_id"],)) == {
+        "tipo": "consertar_asclepio", "status": "aplicado",
+    }

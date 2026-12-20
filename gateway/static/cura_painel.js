@@ -78,9 +78,12 @@
     const causas = (d.causas || []).map((x) => `<b>${esc(x.causa)}</b> <span class="muted">— prova: ${esc(x.prova)}</span>`);
     const regras = (cf.regras_aprovadas || []).map(esc), fora = (c.fora_do_manual || d.fora_do_manual || []).map(esc);
     const pts = c.pontos_depois != null ? `${mil(c.pontos_antes)} → <b style="color:${c.pontos_depois > c.pontos_antes ? "var(--bad)" : "var(--ok)"}">${mil(c.pontos_depois)}</b>` : `${mil(c.pontos_antes)} pts`;
+    const motorChip = !c.motor ? "" : String(c.motor).startsWith("iolau:")
+      ? ` <span class="chip" style="color:#0284c7">🛡️ ${esc(c.motor)}</span>`
+      : ` <span class="chip" style="color:${c.motor.includes("nvidia") ? "#76b900" : "#6366f1"}">${c.motor.includes("nvidia") ? "🟩 NVIDIA" : ""}${c.motor.includes("agy") ? (c.motor.includes("nvidia") ? " + " : "") + "agy" : ""}</span>`;
     return `<div class="card" style="border-left:5px solid ${cor};margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer" onclick="curaAbrir('${esc(c.cura_id)}')">
-        <div><b style="font-size:15px">${esc(nome(c.agente))}</b> <span class="chip" style="color:${cor};font-weight:700">${rot}</span>${c.motor ? ` <span class="chip" style="color:${c.motor.includes("nvidia") ? "#76b900" : "#6366f1"}">${c.motor.includes("nvidia") ? "🟩 NVIDIA" : ""}${c.motor.includes("agy") ? (c.motor.includes("nvidia") ? " + " : "") + "agy" : ""}</span>` : ""}
+        <div><b style="font-size:15px">${esc(nome(c.agente))}</b> <span class="chip" style="color:${cor};font-weight:700">${rot}</span>${motorChip}
           <span class="muted small">há ${ago(c.criado_em)} · ${pts}${c.avaliado_em ? ` · conferida há ${ago(c.avaliado_em)}` : ""}</span></div>
         <span class="muted">${aberta ? "▾" : "▸"}</span></div>
       <div class="small muted" style="margin-top:2px">${expl}${c.resumo && escreveu ? ` <span style="color:var(--fg)">${esc(c.resumo)}</span>` : ""}</div>
