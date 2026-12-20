@@ -126,6 +126,9 @@ def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
             t0 = time.time()
             try:
                 out = nvidia.pedir_json(prompt, schema, timeout_s=timeout_s, modelo=m)
+            except nvidia.GatewayForaErro as e:
+                erros.append(str(e)[:200])
+                break
             except Exception as e:
                 forja_nvidia.relatar(m, "json", "asclepio", False, time.time() - t0, str(e))
                 erros.append(f"{m}: {str(e)[:150]}")

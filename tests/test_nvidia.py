@@ -89,11 +89,45 @@ def test_fora_do_gateway_pede_pelo_http_da_fila(monkeypatch):
     v = vistos[0]
     assert v["url"].endswith("/v1/ai/chat") and v["headers"]["Authorization"] == "Bearer admin-test"
     assert v["body"]["caller"] == "asclepio" and v["body"]["model"] == nvidia.MODELO
+    monkeypatch.setattr(nvidia, "ESPERA_GW_S", 0)
     def caiu(*a, **k):
         raise httpx.ConnectError("x")
     monkeypatch.setattr(nvidia.httpx, "post", caiu)
-    with pytest.raises(nvidia.NvidiaErro, match="Gateway fora do ar"):
+    with pytest.raises(nvidia.GatewayForaErro, match="Gateway fora do ar"):
         nvidia.pedir_json("x", {})
+
+
+def test_pela_fila_espera_gateway_reiniciar_e_nao_retenta_read_timeout(monkeypatch):
+    """Reinício do Gateway derruba a conexão ou dá Connection refused por alguns segundos: espera voltar."""
+    monkeypatch.setattr(ai_queue, "_trava_fd", None)
+    monkeypatch.setattr(nvidia, "ESPERA_GW_S", 10)
+    dormiu = []
+    monkeypatch.setattr(nvidia.time, "sleep", lambda s: dormiu.append(s))
+    tentativas = [
+        httpx.RemoteProtocolError("Server disconnected without sending a response."),
+        httpx.ConnectError("[Errno 61] Connection refused"),
+        types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "message": {"content": '{"ok": 1}'}}),
+    ]
+    chamadas = []
+    def post(*a, **k):
+        chamadas.append(1)
+        x = tentativas.pop(0)
+        if isinstance(x, Exception):
+            raise x
+        return x
+    monkeypatch.setattr(nvidia.httpx, "post", post)
+    assert nvidia.pedir_json("x", {}, quem="hercules") == {"ok": 1}
+    assert len(chamadas) == 3 and len(dormiu) == 2
+
+    chamadas.clear()
+    dormiu.clear()
+    def post_timeout(*a, **k):
+        chamadas.append(1)
+        raise httpx.ReadTimeout("fim")
+    monkeypatch.setattr(nvidia.httpx, "post", post_timeout)
+    with pytest.raises(nvidia.NvidiaErro, match="não respondeu em"):
+        nvidia.pedir_json("x", {}, quem="hercules")
+    assert len(chamadas) == 1 and not dormiu
 
 
 @pytest.fixture

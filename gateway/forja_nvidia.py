@@ -57,7 +57,7 @@ def relatar(modelo: str, necessidade: str, quem: str, ok: bool, segundos: float 
     db.execute("INSERT INTO prometeu_nvidia_provas(prova_id, modelo, necessidade, quem, ok, segundos, erro, criado_em) "
                "VALUES(?,?,?,?,?,?,?,?)", (uuid.uuid4().hex[:12], modelo, necessidade, quem, 1 if ok else 0,
                                           segundos, (erro or "")[:500] or None, time.time()))
-    if not ok and "(pela fila" not in (erro or ""):     # falha da fila já foi ao Tártaro pela própria fila
+    if not ok and "(pela fila" not in (erro or "") and "Gateway fora do ar" not in (erro or ""):     # falha da fila ou Gateway fora não é da NVIDIA
         try:
             from . import tartaro
             tartaro.registrar_erro(origem="nvidia", agente="prometeu", modelo=modelo,

@@ -21,12 +21,17 @@ from . import nvidia_api
 
 MODELO = "nvidia/moonshotai/kimi-k3.1-pro"   # o padrão; quem escolhe a ordem é o Prometeu (gateway/forja_nvidia.py)
 ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
+ESPERA_GW_S = 60         # espera o Gateway local voltar depois de um reinício antes de falhar
 SAIDA_MAX = 12000
 AVISO_PASSOS = 8         # o modelo é avisado quando faltam estes passos (o Qwen deu 60 passos sem terminar)        # caracteres de uma ferramenta que voltam ao modelo
 
 
 class NvidiaErro(RuntimeError):
     pass
+
+
+class GatewayForaErro(NvidiaErro):
+    """O Gateway local (127.0.0.1) não respondeu; não é falha do modelo da NVIDIA."""
 
 
 def disponivel() -> bool:
@@ -54,13 +59,31 @@ def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: 
         return (res or {}).get("message") or {}
     url = f"http://127.0.0.1:{config.PORT}/v1/ai/chat"
     corpo = {"model": modelo, "caller": quem, "title": titulo, "timeout": timeout_s + 30, **payload}
-    try:
-        r = httpx.post(url, json=corpo, timeout=httpx.Timeout(timeout_s + 60, connect=10.0),
-                       headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
-    except httpx.TimeoutException as e:
-        raise NvidiaErro(_erro_fila(modelo, f"não respondeu em {int(timeout_s)} s (pela fila)")) from e
-    except Exception as e:
-        raise NvidiaErro(f"Gateway fora do ar, sem fila para chegar ao modelo: {str(e)[:200]}") from e
+    prazo_gw: float | None = None
+    espera = 2.0
+    while True:
+        try:
+            r = httpx.post(url, json=corpo, timeout=httpx.Timeout(timeout_s + 60, connect=10.0),
+                           headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
+            break
+        except httpx.TimeoutException as e:
+            if not isinstance(e, httpx.ConnectTimeout):
+                raise NvidiaErro(_erro_fila(modelo, f"não respondeu em {int(timeout_s)} s (pela fila)")) from e
+            err_gw: Exception = e
+        except (httpx.TransportError, ConnectionError) as e:
+            err_gw = e
+        except Exception as e:
+            raise GatewayForaErro(f"Gateway fora do ar, sem fila para chegar ao modelo: {str(e)[:200]}") from e
+        # Reinício do Gateway (launchctl kickstart) derruba a conexão por alguns segundos; espera ele voltar.
+        agora = time.monotonic()
+        if prazo_gw is None:
+            janela = min(float(ESPERA_GW_S), max(0.0, float(timeout_s))) if ESPERA_GW_S > 0 else 0.0
+            prazo_gw = agora + janela
+        restam = prazo_gw - agora
+        if restam <= 0:
+            raise GatewayForaErro(f"Gateway fora do ar, sem fila para chegar ao modelo: {str(err_gw)[:200]}") from err_gw
+        time.sleep(min(espera, restam))
+        espera = min(espera * 1.5, 5.0)
     try:
         d = r.json()
     except Exception:

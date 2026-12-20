@@ -98,3 +98,43 @@ def test_asclepio_passa_para_o_proximo_modelo(monkeypatch):
     assert cura.chamar_motor("p", {"type": "object"}) == {"ok": True}
     assert usados == [KIMI, QWEN] and cura._USADOS == ["nvidia"]
     assert forja_nvidia.armas("json", "asclepio")[0] == QWEN
+
+
+def test_gateway_fora_nao_culpa_modelos_nem_polui_tartaro(tmp_path, monkeypatch):
+    """Gateway local fora do ar não rebaixa modelos da NVIDIA no Prometeu nem abre erro no Tártaro."""
+    r = tmp_path / "copia"
+    (r / "gateway").mkdir(parents=True)
+    (r / "gateway" / "a.py").write_text("x = 1\n")
+    for c in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "b"]):
+        subprocess.run(["git", *c], cwd=r, check=True)
+    usados = []
+    def trabalhar(of, prompt, modelo=None, **k):
+        usados.append(modelo)
+        (r / "gateway" / "a.py").write_text("sujeira\n")
+        raise nvidia.GatewayForaErro("Gateway fora do ar, sem fila para chegar ao modelo: [Errno 61] Connection refused")
+    monkeypatch.setattr(hercules.nvidia, "trabalhar", trabalhar)
+    with pytest.raises(nvidia.GatewayForaErro, match="Gateway fora do ar"):
+        _chamar_nvidia_real()(r, "p")
+    assert usados == [KIMI]
+    assert (r / "gateway" / "a.py").read_text() == "x = 1\n"
+    assert forja_nvidia.armas("codigo", "hercules") == [KIMI, QWEN, GLM]
+    assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='nvidia'")["n"] == 0
+
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-teste")
+    usados.clear()
+    def pedir_json(p, schema, modelo=None, **k):
+        usados.append(modelo)
+        raise nvidia.GatewayForaErro("Gateway fora do ar, sem fila para chegar ao modelo: [Errno 61] Connection refused")
+    monkeypatch.setattr(cura.nvidia, "pedir_json", pedir_json)
+    monkeypatch.setattr(cura, "chamar_agy", lambda p, schema, **k: {"ok": True})
+    cura._USADOS.clear()
+    assert cura.chamar_motor("p", {"type": "object"}) == {"ok": True}
+    assert usados == [KIMI] and cura._USADOS == ["agy"]
+    assert forja_nvidia.armas("json", "asclepio") == [KIMI, QWEN, GLM]
+
+    cura._anotar_cota("Resets in 1h")
+    with pytest.raises(cura.AgySemCota, match="Gateway fora do ar"):
+        cura.chamar_motor("p", {"type": "object"})
+
+    forja_nvidia.relatar(KIMI, "codigo", "hercules", False, 0.1, "Gateway fora do ar, sem fila")
+    assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='nvidia'")["n"] == 0

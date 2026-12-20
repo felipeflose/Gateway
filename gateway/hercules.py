@@ -259,10 +259,12 @@ def chamar_nvidia(cwd: Path, prompt: str) -> dict:
         try:
             res = nvidia.trabalhar(of, prompt + NOTA_N1, timeout_s=int(fim - time.time()), modelo=m)
         except nvidia.NvidiaErro as e:
-            forja_nvidia.relatar(m, "codigo", "hercules", False, time.time() - t0, str(e))
-            erros.append(f"{m}: {e}")
             _git("reset", "-q", "--hard", "HEAD", cwd=cwd)          # o próximo começa da cópia limpa
             _git("clean", "-q", "-fd", cwd=cwd)
+            if isinstance(e, nvidia.GatewayForaErro):
+                raise
+            forja_nvidia.relatar(m, "codigo", "hercules", False, time.time() - t0, str(e))
+            erros.append(f"{m}: {e}")
             continue
         forja_nvidia.relatar(m, "codigo", "hercules", True, time.time() - t0)
         return {"result": res, "total_cost_usd": None, "modelo": m}
