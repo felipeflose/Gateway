@@ -1,6 +1,6 @@
-import re, subprocess, json, urllib.request
+import re, subprocess, json, urllib.error, urllib.request
 from pathlib import Path
-from . import config, sdlc_selo, sdlc_perfil
+from . import config, sdlc, sdlc_selo, sdlc_perfil
 from .sdlc_laco import _blocos
 from .sdlc import escrever
 import sys
@@ -41,27 +41,81 @@ def montar(spec_txt, n, worktree, arquivos, grandes, tentativa, erro) -> str:
     """
     return txt + FORMATO.format(um=arquivos[0], arquivos=", ".join(arquivos))
 
+InfraFilaErro = sdlc.InfraFilaErro
+
+
+_INFRA_HINTS = (
+    "não instalado",
+    "ssd",
+    "memória",
+    "waiting_memory",
+    "não cabe em",
+    "timed out",
+    "timeout",
+    "connection refused",
+    "connection reset",
+    "volume externo",
+    "fila pausada",
+)
+
+
+def _eh_erro_infra(msg: str, status_code: int | None = None) -> bool:
+    if status_code in (429, 500, 502, 503, 504):
+        return True
+    low = (msg or "").lower()
+    return any(h in low for h in _INFRA_HINTS)
+
+
 def pedir(modelo, prompt, temperatura) -> str:
     url = "http://127.0.0.1:3050/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
+    perfil_txt = sdlc_perfil.texto(modelo)
+    prompt_final = prompt + perfil_txt
+    if len(prompt_final) > 17200:
+        prompt_final = prompt
+        if len(prompt_final) > 17200:
+            prompt_final = prompt_final[:11200] + "\n\n[... trecho intermediário omitido para caber no limite de contexto ...]\n\n" + prompt_final[-5800:]
+            prompt_final = prompt_final[:17200]
     data = {
         "model": modelo,
-        "prompt": prompt + sdlc_perfil.texto(modelo),
+        "prompt": prompt_final,
         "category": "sdlc",
         "priority": 5,
         "wait": True,
         "options": {
             "temperature": temperatura,
             "num_ctx": 8192,
-            "num_predict": max(1500, min(4096, 8192 - 400 - int(len(prompt) / 2.7)))
+            "num_predict": max(1500, min(4096, 8192 - 400 - int(len(prompt_final) / 2.7)))
         }
     }
     try:
         req = urllib.request.Request(url, headers=headers, data=json.dumps(data).encode())
         with urllib.request.urlopen(req, timeout=1800) as response:
-            return json.load(response)["response"]
+            body_resp = json.load(response)
+            if "response" not in body_resp:
+                err_msg = str(body_resp.get("error") or body_resp.get("detail") or body_resp)[:400]
+                if _eh_erro_infra(err_msg):
+                    raise InfraFilaErro(err_msg)
+                return f"(a fila falhou: {err_msg})"
+            return body_resp["response"]
+    except urllib.error.HTTPError as e:
+        raw = ""
+        try:
+            raw = e.read().decode("utf-8", errors="ignore")
+            detail = json.loads(raw).get("detail") or json.loads(raw).get("error") or raw
+        except Exception:
+            detail = raw or str(e)
+        msg = f"HTTP {e.code}: {str(detail)[:400]}"
+        if _eh_erro_infra(msg, e.code):
+            raise InfraFilaErro(msg) from e
+        return f"(a fila falhou: {msg})"
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise InfraFilaErro(str(e)[:400]) from e
     except Exception as e:
-        return f"(a fila falhou: {e})"
+        msg = str(e)[:400]
+        if _eh_erro_infra(msg):
+            raise InfraFilaErro(msg) from e
+        return f"(a fila falhou: {msg})"
 
 def rodar(spec_txt, n, worktree, modelos, voltas, testes, arquivos, grandes=(), pedir=pedir) -> dict:
     worktree = Path(worktree)

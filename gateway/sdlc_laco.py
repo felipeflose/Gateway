@@ -1,8 +1,8 @@
 import re
 import time
 from pathlib import Path
-from .sdlc import preparar, testar, diff, escrever, SdlcErro
-from . import sdlc_tolerante, sdlc_trecho, sdlc_marcas, sdlc_fechar, sdlc_skill, sdlc_grande, sdlc_perfil
+from .sdlc import InfraFilaErro, preparar, testar, diff, escrever, SdlcErro
+from . import sdlc, sdlc_tolerante, sdlc_trecho, sdlc_marcas, sdlc_fechar, sdlc_skill, sdlc_grande, sdlc_perfil
 from . import db
 
 NIVEIS = {
@@ -19,7 +19,7 @@ TEMPERATURAS = [0.2, 0.6, 0.9]
 
 
 def _modelos_disponiveis():
-    """Modelos que a fila conhece agora. Só consulta a rede quando a esteira executa (nunca no import)."""
+    """Modelos instalados na fila agora. Só consulta a rede quando a esteira executa (nunca no import)."""
     try:
         from . import config
         url = f"http://{config.HOST}:{config.PORT}/v1/ai/models"
@@ -28,15 +28,29 @@ def _modelos_disponiveis():
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.load(r)
-        return [m["name"] for m in data.get("models", [])]
+        lista = data.get("installed") if "installed" in data else data.get("models", [])
+        return [m["name"] for m in lista if isinstance(m, dict) and m.get("name")]
     except Exception:
         return []
 
 
 def _armas_da_esteira():
-    """Cada nível pede a sua arma ao Prometeu; NIVEIS só vale quando ele não tem uma aprovada e instalada."""
+    """Cada nível pede a sua arma ao Prometeu; garante 100% modelos locais instalados quando a fila está ativa."""
     from . import arena_prometeu
-    armas = {n: arena_prometeu.armas_por_nivel(n, NIVEIS[n]) for n in ORDEM}
+    armas = {n: [m for m in arena_prometeu.armas_por_nivel(n, NIVEIS[n]) if not str(m).startswith("nvidia/")] for n in ORDEM}
+    disponiveis = set(_modelos_disponiveis())
+    if disponiveis:
+        for n in ORDEM:
+            armas[n] = [m for m in armas[n] if m in disponiveis]
+        if not armas["junior"]:
+            for cand in ("qwen2.5-coder:3b", "qwen2.5-coder:1.5b", "qwen2.5:1.5b"):
+                if cand in disponiveis:
+                    armas["junior"] = [cand]
+                    break
+        if not armas["pleno"]:
+            armas["pleno"] = [m for m in ("qwen2.5-coder:7b", "qwen2.5-coder:14b") if m in disponiveis]
+        if not armas["senior"]:
+            armas["senior"] = [m for m in ("qwen2.5-coder:14b", "phi4:14b") if m in disponiveis] or list(armas["pleno"])
     armas["senior"] = armas["senior"] or [LIDER]     # o último degrau nunca fica vazio
     return armas
 
@@ -157,7 +171,10 @@ def _revisar(card, spec, w, coder, perguntar, pasta_app=None):
     if coder == lider:
         return {"status": "aprovado", "diff": d, "motivo": "feito pelo tech lead; o teste é o portão"}
     atuais = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
-    r = perguntar(lider, _prompt_revisor(spec, d, atuais), temperatura=0.2)
+    try:
+        r = perguntar(lider, _prompt_revisor(spec, d, atuais), temperatura=0.2)
+    except InfraFilaErro as e:
+        return {"status": "aprovado", "diff": d, "motivo": f"aprovado no aceite (revisor indisponível: {str(e)[:120]})"}
     if "=== EDITAR " in r:
         try:
             escrever(w, card["arquivos"], _blocos(r, atuais))
@@ -183,10 +200,12 @@ def executar(card, pasta_app, perguntar):
         spec = (Path(w) / card["spec"]).read_text()
     base = {c: (w / c).read_text() if (w / c).exists() else "" for c in card["arquivos"]}
     
-    nivel_inicial = card.get("nivel") if card.get("nivel") in ORDEM else "pleno"
+    nivel_raw = sdlc.normalizar_nivel(card.get("nivel")) if hasattr(sdlc, "normalizar_nivel") else card.get("nivel")
+    nivel_inicial = nivel_raw if nivel_raw in ORDEM else "pleno"
     erro, volta = "", 0
     log = []
     modelos_tentados = set()
+    ultimo_n, ultimo_coder = nivel_inicial, LIDER
     
     # Atualiza modelos ativos a cada execução (caso tenham subido/baixado)
     ativos = _armas_da_esteira()
@@ -200,6 +219,7 @@ def executar(card, pasta_app, perguntar):
             if volta - volta_nivel >= MAX_VOLTAS_POR_NIVEL:
                 break
             modelos_tentados.add(coder)
+            ultimo_n, ultimo_coder = n, coder
             
             for temp_idx, temp in enumerate(TEMPERATURAS):
                 if volta >= MAX_VOLTAS_TOTAL or volta - volta_nivel >= MAX_VOLTAS_POR_NIVEL:
@@ -208,14 +228,28 @@ def executar(card, pasta_app, perguntar):
                 
                 prompt = _prompt_coder(spec, base, erro, n)
                 inicio_tentativa = time.time()
-                ok, resposta, erro_tentativa, novo_erro = _tentar_modelo(
-                    coder, prompt, temp, perguntar, w, card, base, log, volta, pasta_app=pasta_app
-                )
                 try:
-                    from . import sdlc_parte
-                    sdlc_parte.registrar_tentativa(card.get("key", ""), coder, n, volta, ok,
-                                                   time.time() - inicio_tentativa, spec,
-                                                   "" if ok else (novo_erro or erro_tentativa or ""))
+                    ok, resposta, erro_tentativa, novo_erro = _tentar_modelo(
+                        coder, prompt, temp, perguntar, w, card, base, log, volta, pasta_app=pasta_app
+                    )
+                except InfraFilaErro as e:
+                    msg_inf = str(e)[:500]
+                    log.append(f"--- {coder} · volta {volta} · infra: {msg_inf} ---")
+                    return {
+                        "status": "infra_adiada",
+                        "voltas": volta,
+                        "diff": "",
+                        "motivo": msg_inf,
+                        "nivel": n,
+                        "modelo": coder,
+                        "log": "\n\n".join(log),
+                        "modelos_tentados": list(modelos_tentados),
+                    }
+                try:
+                    from . import sdlc_parte as _sp
+                    _sp.registrar_tentativa(card.get("key", ""), coder, n, volta, ok,
+                                            time.time() - inicio_tentativa, spec,
+                                            "" if ok else (novo_erro or erro_tentativa or ""))
                 except Exception:
                     pass  # métrica não pode derrubar a esteira
                 
@@ -241,7 +275,7 @@ def executar(card, pasta_app, perguntar):
                 sdlc_perfil.avisar(coder, "teste_falhou", erro[:200])
     
     # Todos os modelos falharam
-    return {"status": "falhou", "voltas": volta, "diff": "", "motivo": erro[:500], "nivel": n, "modelo": coder,
+    return {"status": "falhou", "voltas": volta, "diff": "", "motivo": erro[:500], "nivel": ultimo_n, "modelo": ultimo_coder,
             "log": "\n\n".join(log), "modelos_tentados": list(modelos_tentados)}
 
 

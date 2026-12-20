@@ -9,22 +9,96 @@ import time
 from gateway import db, audit
 
 RAIZ = Path.home() / ".sdlc"
+_NON_APP_LABELS = {"sdlc", "pronto-para-ia", "auto-melhoria", "aguarda-r2", "aguarda-grandes", "executor"}
+_NIVEL_MAP = {"1": "junior", "junior": "junior", "2": "pleno", "pleno": "pleno", "3": "senior", "senior": "senior"}
+
+
 class SdlcErro(Exception): pass
+
+
+class InfraFilaErro(RuntimeError):
+    """Falha de infraestrutura da fila (SSD, RAM, Ollama, teto de contexto) que não é erro do código."""
+
+
+def normalizar_nivel(raw: str | None) -> str:
+    t = (raw or "pleno").strip().lower().replace("ú", "u").replace("ê", "e")
+    return _NIVEL_MAP.get(t, "pleno")
+
+
+def dividir_arquivos(raw: str | None, *, manter_anotacao: bool = False) -> list[str]:
+    """Divide lista de arquivos separada por vírgula sem quebrar vírgulas dentro de parênteses."""
+    if not raw:
+        return []
+    partes, buf, depth = [], [], 0
+    for ch in raw:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            partes.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        partes.append("".join(buf))
+    out = []
+    for item in partes:
+        s = item.strip() if manter_anotacao else re.sub(r"\([^)]*\)", "", item).strip()
+        s = s.strip("`").strip()
+        if s:
+            out.append(s)
+    return out
+
+
+def _resolver_app(labels: list[str], parent_key: str | None = None) -> str | None:
+    try:
+        rows = db.query("SELECT name, manifest FROM apps WHERE status != 'removida'")
+    except Exception:
+        rows = []
+    sdlc_apps: dict[str, dict] = {}
+    for r in rows:
+        try:
+            import json as _json
+            m = _json.loads(r["manifest"] or "{}")
+        except Exception:
+            m = {}
+        if isinstance(m, dict) and m.get("sdlc"):
+            sdlc_apps[r["name"].lower()] = m
+    for lb in labels or []:
+        low = str(lb).strip().lower()
+        if low in sdlc_apps:
+            return low
+    if parent_key:
+        for nome, m in sdlc_apps.items():
+            if (m.get("jira_epic") or "").upper() == parent_key.upper():
+                return nome
+            parents = (m.get("jira") or {}).get("parents") or []
+            if any(str(p).upper() == parent_key.upper() for p in parents):
+                return nome
+    if not sdlc_apps:
+        return next((str(lb).strip().lower() for lb in (labels or []) if str(lb).strip().lower() not in _NON_APP_LABELS), None)
+    return None
+
 
 def cards_prontos(buscar=None):
     base = os.environ.get("GATEWAY_JIRA_URL", "https://feelipflose.atlassian.net")
     email = os.environ.get("GATEWAY_JIRA_EMAIL")
     token = os.environ.get("GATEWAY_JIRA_TOKEN")
     jql = 'labels = "pronto-para-ia" AND statusCategory = "To Do" ORDER BY created'
-    issues = buscar(jql) if buscar else requests.get(base + "/rest/api/3/search/jql", params={"jql": jql, "fields": "labels,description"}, auth=(email, token), timeout=30).json()["issues"]
+    issues = buscar(jql) if buscar else requests.get(base + "/rest/api/3/search/jql", params={"jql": jql, "fields": "labels,description,parent"}, auth=(email, token), timeout=30).json()["issues"]
     cards = []
     for issue in issues:
-        labels = issue["fields"]["labels"]
-        app = next((label for label in labels if label != "sdlc" and label != "pronto-para-ia"), None)
+        fields = issue.get("fields") or {}
+        labels = fields.get("labels") or []
+        parent_key = (fields.get("parent") or {}).get("key")
+        app = _resolver_app(labels, parent_key)
         if not app:
             cards.append({"key": issue["key"], "erro": "falta app"})
             continue
-        desc = adf_to_text(issue["fields"]["description"])
+        desc = adf_to_text(fields.get("description"))
         spec = _campo(desc, "Spec")
         aceite = _campo(desc, "Aceite")
         arquivos = _campo(desc, "Arquivos")
@@ -32,8 +106,8 @@ def cards_prontos(buscar=None):
         if not spec or not aceite or not arquivos:
             cards.append({"key": issue["key"], "erro": f"falta {', '.join(filter(None, ['Spec', 'Aceite', 'Arquivos'] if not spec else ['Aceite', 'Arquivos'] if not aceite else ['Arquivos']))}"})
             continue
-        nivel = (_campo(desc, "Nível") or "pleno").strip().lower().replace("ú", "u").replace("ê", "e")
-        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": [a.replace("(novo)", "").strip() for a in arquivos.split(",") if a.strip()], "pedido": pedido, "descricao": desc, "nivel": nivel})
+        nivel = normalizar_nivel(_campo(desc, "Nível"))
+        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": dividir_arquivos(arquivos), "pedido": pedido, "descricao": desc, "nivel": nivel})
     return cards
 
 def _campo(descricao, nome):
@@ -80,7 +154,7 @@ def preparar(pasta_app, key):
     
     if not pasta_worktree.exists():
         # Prune stale worktrees first
-        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True, timeout=10)
+        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True, timeout=30)
         # Add worktree with better error handling
         try:
             result = subprocess.run(
@@ -141,8 +215,18 @@ def testar(worktree, comando, pasta_app=None):
     try:
         result = subprocess.run(["/bin/sh", "-c", comando], cwd=worktree, capture_output=True, text=True, timeout=600,
                                 env=env)
-        return {"ok": result.returncode == 0, "saida": result.stdout[-50000:] + result.stderr[-50000:],
-                "segundos": time.time() - start_time}
+        saida = result.stdout[-50000:] + result.stderr[-50000:]
+        ok = result.returncode == 0
+        if "pytest" in comando:
+            low = saida.lower()
+            tem_passed = bool(re.search(r"\b\d+\s+passed\b", low))
+            tem_skip_sem_pass = bool(re.search(r"\b\d+\s+skipped\b", low)) and not tem_passed
+            if "no tests ran" in low or tem_skip_sem_pass:
+                ok = False
+                saida = saida.rstrip() + "\nACEITE INVÁLIDO: nenhum teste executou/passou (0 passed / skipped). Verifique o arquivo de teste e as definições exigidas."
+        if not ok and not saida.strip():
+            saida = f"comando falhou (exit {result.returncode}) sem saída: {comando}"
+        return {"ok": ok, "saida": saida, "segundos": time.time() - start_time}
     except subprocess.TimeoutExpired:
         return {"ok": False, "saida": "timeout", "segundos": time.time() - start_time}
     finally:

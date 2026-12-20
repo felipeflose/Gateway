@@ -9,3 +9,4 @@ whatsapp/data/
 .pytest_cache/
 .DS_Store
 gateway.db
+docs/TARTARO_LLMS.md

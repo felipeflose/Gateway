@@ -171,7 +171,8 @@ def _validar_e_marcar_pronto(card, jira):
 
 def _rodada(jira, cards=None):
     if cards is None:
-        cards = lambda: sdlc.cards_prontos(buscar=getattr(jira, "buscar", None))
+        buscar_fn = getattr(jira, "buscar_todos", None) or getattr(jira, "buscar", None)
+        cards = lambda: sdlc.cards_prontos(buscar=buscar_fn)
     try:
         todos = cards()
     except Exception as e:
@@ -209,6 +210,16 @@ def _rodada(jira, cards=None):
     
     key = card["key"]
     
+    # Portão estrutural rápido (zero LLM) quando o card veio completo (com Arquivos e Aceite)
+    if "arquivos" in card and "aceite" in card:
+        ok_ent, mot_ent = sdlc_validar.validar_card_entrada(card, pasta)
+        if not ok_ent:
+            jira.comentar(key, f"Esteira: card barrado no portão de entrada — {mot_ent}. Ajuste e devolva `pronto-para-ia`.")
+            jira.tirar_label(key, "pronto-para-ia")
+            audit.record("sdlc", "entrada_barrada", app=card.get("app"), target=key, error=mot_ent[:200])
+            sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=mot_ent[:200])
+            return {"key": key, "app": card.get("app"), "status": "entrada_barrada", "motivo": mot_ent}
+
     # Validação + ensaio é opt-in: o checklist é rígido e, se rodar sempre, desetiqueta cards bons.
     if os.environ.get("GATEWAY_SDLC_VALIDAR", "0") == "1":
         if not _validar_e_marcar_pronto(card, jira):
@@ -217,7 +228,6 @@ def _rodada(jira, cards=None):
     jira.mover(key, "Em andamento")
     inicio = time.time()
     try:
-        pasta = _pasta(card["app"])
         sdlc_agora.marcar(card["app"], key, card["spec"], "card")
         vivo = sdlc_agora.vivo(card["app"], key, card["spec"], _perguntar, sdlc_laco._modelos()[1])
         res = sdlc_laco.executar(card, pasta, vivo)
@@ -313,7 +323,28 @@ def _rodada(jira, cards=None):
                 pass
             return ex
         
-        if _sdlc_cfg(card["app"]).get("auto_aplicar", True):
+        cfg_sdlc = _sdlc_cfg(card["app"])
+        suite_cmd = (cfg_sdlc.get("testes") or "").strip()
+        if cfg_sdlc.get("auto_aplicar", True) and suite_cmd:
+            suite_ok = True
+            suite_res = sdlc.testar(pasta_worktree, suite_cmd, pasta_app=pasta)
+            if not suite_res["ok"]:
+                suite_ok = False
+                ex["status"] = "falhou_suite"
+                ex["motivo"] = "Suíte completa da app falhou antes do merge: " + (suite_res["saida"] or "")[-300:]
+                jira.comentar(key, f"🔴 **Suíte completa da app falhou** (`{suite_cmd}`) — Merge bloqueado.\n\n```\n{(suite_res['saida'] or '')[-2000:]}\n```")
+                jira.mover(key, "Tarefas pendentes")
+                jira.tirar_label(key, "pronto-para-ia")
+                _salvar(ex)
+                sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
+                audit.record("sdlc", "falhou_suite", app=card.get("app"), target=key, error=ex["motivo"][:200])
+                try:
+                    sdlc.limpar(pasta, key)
+                except Exception:
+                    pass
+                return ex
+
+        if cfg_sdlc.get("auto_aplicar", True):
             jira.comentar(key, f"Esteira: aprovado em {ex['voltas']} volta(s) ({ex['nivel']} · {ex['modelo']}). Merge automático.")
             _salvar(ex)
             try:
@@ -328,6 +359,13 @@ def _rodada(jira, cards=None):
                 )
         else:
             jira.comentar(key, f"Esteira: aprovado em {ex['voltas']} volta(s). Falta clicar em aplicar.")
+    elif ex["status"] == "infra_adiada":
+        jira.mover(key, "Tarefas pendentes")
+        jira.comentar(key, f"Esteira: adiado por infraestrutura (mantendo `pronto-para-ia`): {ex['motivo']}")
+        try:
+            sdlc.limpar(pasta, key)
+        except Exception:
+            pass
     else:
         jira.mover(key, "Tarefas pendentes")
         jira.tirar_label(key, "pronto-para-ia")
@@ -431,11 +469,17 @@ def aplicar(key, jira):
 _worker = None
 _worker_poll = None
 _worker_event = None
+_acordar_ev = threading.Event()
+
+
+def acordar():
+    """Acorda o worker da esteira imediatamente quando chega nova spec ou card."""
+    _acordar_ev.set()
 
 
 def start_worker(intervalo=INTERVALO):
     """Um único fio da esteira: caixa de specs + rodada. O FastAPI roda o startup mais de uma vez; aqui é idempotente.
-    O watcher event-driven é opcional (GATEWAY_SDLC_EVENT=1) e nunca impede o polling de subir."""
+    O watcher event-driven roda junto (GATEWAY_SDLC_EVENT=1) para acordar a esteira na hora."""
     global _worker
     if os.environ.get("GATEWAY_SDLC", "1") == "0":
         return None
@@ -443,9 +487,14 @@ def start_worker(intervalo=INTERVALO):
         return _worker
 
     def laco():
+        try:
+            start_event_worker()
+        except Exception:
+            pass
         backoff = 30  # backoff inicial 30s
         max_backoff = 300  # max 5 min
         while True:
+            _acordar_ev.clear()
             try:
                 j = _jira()
                 sdlc_caixa.passar(j)
@@ -456,15 +505,17 @@ def start_worker(intervalo=INTERVALO):
                 r = None
                 audit.record("sdlc", "erro", status="erro", error=str(e)[:300])
             
-            # Handle rate limited status
+            # Handle rate limited / infra / normal states
             if r and r.get("status") == "jira_rate_limited":
                 print(f"[sdlc_agente] Jira rate limited, aguardando {backoff}s", flush=True)
-                time.sleep(backoff)
+                _acordar_ev.wait(backoff)
                 backoff = min(backoff * 2, max_backoff)
+            elif r and r.get("status") == "infra_adiada":
+                _acordar_ev.wait(60)
             elif r and r.get("status") != "pulado":
-                time.sleep(10)
+                _acordar_ev.wait(5)
             else:
-                time.sleep(intervalo)
+                _acordar_ev.wait(intervalo)
 
     _worker = threading.Thread(target=laco, name="sdlc-agente", daemon=True)
     _worker.start()
@@ -479,12 +530,10 @@ def start_poll_worker(intervalo=INTERVALO):
 
 
 def start_event_worker():
-    """Watcher opcional (precisa do pacote watchdog instalado). Sem ele, o polling cobre a esteira."""
+    """Watcher de specs (puro Python, sem depender de watchdog). Dispara caixa + acorda esteira em 5s."""
     global _worker_event
-    event_enabled = os.environ.get("GATEWAY_SDLC_EVENT", "0")
-    print(f"[sdlc_agente] start_event_worker: GATEWAY_SDLC_EVENT={event_enabled}", flush=True)
+    event_enabled = os.environ.get("GATEWAY_SDLC_EVENT", "1")
     if event_enabled == "0":
-        print("[sdlc_agente] Event-driven DESABILITADO", flush=True)
         return None
     if _worker_event is not None:
         return _worker_event

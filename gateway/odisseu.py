@@ -132,11 +132,16 @@ def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str
     return None, {}
 
 
+_PLACEHOLDER_ARQS = {"tests/test_x.py", "test_x.py", "arquivo.py", "caminho/do/arquivo"}
+
+
 def _validar_caminho_arquivo(pasta: Path, item: str) -> tuple[bool, str]:
-    eh_novo = "(novo)" in item.lower()
-    limpo = re.sub(r"\(novo\)", "", item, flags=re.I).strip().strip("`")
+    eh_novo = "(novo" in item.lower()
+    limpo = re.sub(r"\([^)]*\)", "", item).strip().strip("`")
     if not limpo:
         return False, "caminho vazio"
+    if limpo.lower() in _PLACEHOLDER_ARQS or "caminho/" in limpo.lower():
+        return False, f"caminho placeholder inválido: {limpo}"
     if os.path.isabs(limpo) or ".." in Path(limpo).parts:
         return False, f"caminho inseguro fora do repo: {limpo}"
     alvo = pasta / limpo
@@ -190,7 +195,7 @@ def auditar_card(issue: dict) -> dict:
     if not arquivos_raw:
         problemas.append("falta campo 'Arquivos:' com os caminhos permitidos")
     else:
-        brutos = [a.strip() for a in arquivos_raw.split(",") if a.strip()]
+        brutos = sdlc.dividir_arquivos(arquivos_raw, manter_anotacao=True)
         if not brutos:
             problemas.append("campo 'Arquivos:' está vazio")
         elif len(brutos) > 5:
@@ -225,8 +230,11 @@ def auditar_card(issue: dict) -> dict:
             problemas.append("comando em 'Aceite:' é curto demais / não verificável")
         else:
             try:
-                shlex.split(ac_limpo)
-                nota += 20
+                toks = shlex.split(ac_limpo)
+                if any(t in ("tests/test_x.py", "test_x.py") for t in toks):
+                    problemas.append("Aceite usa placeholder inválido (test_x.py)")
+                else:
+                    nota += 20
             except ValueError as exc:
                 problemas.append(f"sintaxe inválida no comando 'Aceite:' ({exc})")
 
