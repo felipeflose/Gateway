@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts);
 CREATE INDEX IF NOT EXISTS idx_audit_app ON audit_events(app, ts);
+CREATE INDEX IF NOT EXISTS idx_audit_module_ts ON audit_events(module, ts);
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS idempotency (
     app TEXT NOT NULL, client_ref TEXT NOT NULL, result TEXT NOT NULL, ts REAL NOT NULL,

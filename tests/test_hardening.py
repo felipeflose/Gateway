@@ -63,3 +63,11 @@ def test_toda_tabela_com_insert_or_replace_tem_chave():
     for p in (RAIZ / "gateway").glob("*.py"):
         usadas |= set(re.findall(r"INSERT OR REPLACE INTO (\w+)", p.read_text()))
     assert usadas <= set(db.PKS)
+
+
+def test_audit_module_ts_index_e_health_async():
+    import inspect
+    from gateway import db, main
+    assert "idx_audit_module_ts" in db.SCHEMA
+    assert "audit_events(module, ts)" in db.SCHEMA
+    assert inspect.iscoroutinefunction(main.health)

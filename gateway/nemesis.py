@@ -110,7 +110,13 @@ def conferir_tartaro(agora: float | None = None, horas: int = 24) -> int:
             juntar(ficha, float(ev["ts"]))
 
     ja = {r["erro_id"] for r in db.query("SELECT erro_id FROM tartaro_erros WHERE criado_em >= ?", (corte,))}
-    return sum(tartaro.registrar_erro(**g)["erro_id"] not in ja for g in grupos.values())
+    recuperados = 0
+    for g in grupos.values():
+        res = tartaro.registrar_erro(**g)
+        eid = res.get("erro_id")
+        if eid and eid not in ja:
+            recuperados += 1
+    return recuperados
 
 
 def _rotas_fastapi_reais() -> set[str]:

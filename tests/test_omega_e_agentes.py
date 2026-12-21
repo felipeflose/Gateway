@@ -396,3 +396,32 @@ def test_nemesis_auditoria_metricas_ast_limpo_e_contradicoes(monkeypatch):
     js_txt = Path("gateway/static/omega_painel.js").read_text(encoding="utf-8")
     assert "/v1/admin/nemesis/auditoria-metricas" in js_txt
 
+
+def test_nemesis_conferir_tartaro_ignora_sem_erro_id(monkeypatch):
+    """Itens ignorados por `tartaro.registrar_erro()` (sem `erro_id`) não abortam recuperação dos demais."""
+    import time
+    from gateway import db, nemesis, tartaro
+
+    now = time.time()
+    db.execute(
+        "INSERT INTO audit_events(ts, module, action, status, error) VALUES(?, 'http', 'POST /v1/x', 'error', 'HTTP 500 boom')",
+        (now - 60,),
+    )
+    chamadas = []
+
+    def _fake_registrar(**kw):
+        chamadas.append(kw.get("erro_bruto"))
+        if len(chamadas) == 1:
+            return {"ok": True, "ignorado": True, "categoria_erro": "gateway_reinicio"}
+        return {"ok": True, "erro_id": "err_fake_1"}
+
+    db.execute(
+        "INSERT INTO audit_events(ts, module, action, status, error) VALUES(?, 'core', 'gateway_reinicio', 'error', 'Gateway reiniciado rotina')",
+        (now - 30,),
+    )
+    monkeypatch.setattr(tartaro, "registrar_erro", _fake_registrar)
+    n = nemesis.conferir_tartaro(agora=now)
+    assert len(chamadas) == 2
+    assert n == 1
+
+

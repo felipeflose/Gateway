@@ -88,7 +88,7 @@ async def _bad_manifest(_: Request, exc: registry.ManifestError):
 # ======================= geral =======================
 
 @app.get("/health")
-def health():
+async def health():
     return {"ok": True, "uptime_s": int(time.time() - STARTED)}
 
 
