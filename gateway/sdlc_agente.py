@@ -1,4 +1,4 @@
-import os, json, re, time, threading, subprocess, base64, urllib.request, traceback
+import os, json, re, time, threading, subprocess, base64, urllib.error, urllib.request, traceback
 from pathlib import Path
 from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa, sdlc_validar, sdlc_seguranca
 from .sdlc import SdlcErro
@@ -38,6 +38,21 @@ def _doc_adf(descricao: str) -> dict:
     return {"type": "doc", "version": 1, "content": paragrafos}
 
 
+def _urlopen(req, timeout=30, tentativas=3):
+    """Abre URL com retry em falha transitória de rede (Errno 54/56, timeout de socket).
+    O Jira (Atlassian) corta conexões de tempos em tempos; sem retry cada queda virava
+    `ciclo_erro` no Tártaro e derrubava o ciclo inteiro do Odisseu/Íris/esteira."""
+    for t in range(1, tentativas + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError:
+            raise  # erro HTTP real (4xx/5xx) não é queda de socket: não adianta repetir
+        except (urllib.error.URLError, OSError):
+            if t >= tentativas:
+                raise
+            time.sleep(min(2 * t, 5))
+
+
 class Jira:
     """Fala com o Jira de verdade. Token só por variável de ambiente; nunca imprimir."""
     def __init__(self):
@@ -49,7 +64,7 @@ class Jira:
     def _req(self, metodo, caminho, corpo=None):
         dados = json.dumps(corpo).encode() if corpo is not None else None
         req = urllib.request.Request(self.base + caminho, data=dados, headers=self.cab, method=metodo)
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _urlopen(req, timeout=30) as r:
             txt = r.read()
             return json.loads(txt) if txt else {}
 
@@ -77,7 +92,7 @@ class Jira:
         url = self.base + "/rest/api/3/search/jql"
         params = {"jql": jql, "fields": "summary,labels,description,parent,status,issuetype,created,priority"}
         req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with _urlopen(req, timeout=30) as r:
             return json.loads(r.read())["issues"]
 
     def buscar_todos(self, jql, max_total: int = 3000):
@@ -95,7 +110,7 @@ class Jira:
             if token:
                 params["nextPageToken"] = token
             req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with _urlopen(req, timeout=30) as r:
                 data = json.loads(r.read())
             lote = data.get("issues") or []
             todos.extend(lote)
