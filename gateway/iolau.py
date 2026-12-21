@@ -746,7 +746,7 @@ def resumo() -> dict:
         "agenda": AGENDA,
         "erros_hercules_abertos": int(erros_abertos.get("n") or 0),
         "acoes": [{**a, "resumo": hercules._j(a["resumo"]), "arquivos": hercules._j(a["arquivos"])} for a in acoes],
-        "motores": ["agy", "claude (assinatura)", _modelo_local_codigo()],
+        "motores": ["agy", "claude (assinatura)", MODELO_LOCAL],
     }
 
 

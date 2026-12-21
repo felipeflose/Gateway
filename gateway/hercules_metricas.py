@@ -73,7 +73,18 @@ def _src(obj: Any) -> str:
 def _rotas_app() -> set[str]:
     try:
         from . import main
-        return {getattr(r, "path", "") for r in main.app.routes}
+        caminhos: set[str] = set()
+        for r in main.app.routes:
+            p = getattr(r, "path", None)
+            if p:
+                caminhos.add(p)
+            sub = getattr(r, "routes", None) or getattr(getattr(r, "original_router", None), "routes", None)
+            if sub:
+                for sr in sub:
+                    sp = getattr(sr, "path", None)
+                    if sp:
+                        caminhos.add(sp)
+        return caminhos
     except Exception:
         return set()
 

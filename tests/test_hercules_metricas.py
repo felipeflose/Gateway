@@ -124,6 +124,9 @@ def test_persistencia_filtros_e_dinamica_das_metricas():
     assert por_id["hc08_iolau_acoes_registradas"]["ok"] is True
     assert por_id["hc08_erros_hercules_abertos"]["ok"] is True
     assert por_id["hc08_erros_hercules_resolvidos"]["ok"] is True
+    assert por_id["hc09_rotas_painel"]["ok"] is True
+    assert por_id["hc09_rotas_maturidade"]["ok"] is True
+    assert mat["duracao_ms"] < 2000.0
 
     salvo = hercules_metricas.obter_maturidade_hercules_salva()
     assert salvo["nota_pct"] == mat["nota_pct"] and len(salvo["metricas"]) == 100
