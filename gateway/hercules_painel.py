@@ -4,9 +4,9 @@ from __future__ import annotations
 import fcntl
 import subprocess
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
-from . import auth, hercules, iolau
+from . import auth, hercules, hercules_metricas, iolau
 
 router = APIRouter()
 
@@ -50,3 +50,30 @@ def iolau_rodar(_: str = Depends(auth.require_admin)):
     subprocess.Popen([str(hercules.PY), "-m", "gateway.iolau", "--forcar"], cwd=str(hercules.ROOT),
                      stdout=log, stderr=log, start_new_session=True)
     return {"ok": True}
+
+
+@router.get("/v1/hercules/maturidade")
+def hercules_maturidade_publica(
+    dimensao: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    forcar: bool = Query(default=False),
+):
+    res = hercules_metricas.calcular_maturidade_hercules(forcar=forcar, dimensao=dimensao, status=status)
+    return {**res, "historico": hercules_metricas.historico_hercules(20)}
+
+
+@router.get("/v1/admin/hercules/maturidade")
+def hercules_maturidade_admin(
+    dimensao: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    res = hercules_metricas.calcular_maturidade_hercules(forcar=forcar, dimensao=dimensao, status=status)
+    return {**res, "historico": hercules_metricas.historico_hercules(30)}
+
+
+@router.post("/v1/admin/hercules/maturidade/recalcular")
+def hercules_maturidade_recalcular(_: str = Depends(auth.require_admin)):
+    res = hercules_metricas.calcular_maturidade_hercules(forcar=True)
+    return {**res, "historico": hercules_metricas.historico_hercules(30)}

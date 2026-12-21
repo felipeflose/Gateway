@@ -79,8 +79,18 @@
     </div>`;
   }
 
+  window._herFiltro = window._herFiltro || { dim: "", st: "", q: "" };
+  const corPct = (v, bom, warn) => (v == null ? "var(--muted)" : v >= bom ? "var(--ok)" : v >= warn ? "var(--warn)" : "var(--bad)");
+  const badgeSt = (s) => {
+    const c = s === "ok" ? "var(--ok)" : s === "warn" ? "var(--warn)" : "var(--bad)";
+    return `<span class="chip" style="color:${c};border-color:${c}">${esc(s || "-")}</span>`;
+  };
+
   window.VIEW_HERCULES = async function (v) {
-    const d = await api("/v1/admin/hercules");
+    const [d, mat] = await Promise.all([
+      api("/v1/admin/hercules"),
+      api("/v1/admin/hercules/maturidade").catch(() => null),
+    ]);
     const and = d.andamento, ts = d.trabalhos || [], prox = d.proximo, fams = d.familias || [];
     const conta = (...s) => ts.filter((t) => s.includes(t.status)).length;
     const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
@@ -90,6 +100,14 @@
       : `<span class="chip" style="color:var(--ok)">pronto · ${esc(d.agenda)}</span>`;
     const ch = d.claude_hoje || {};
     const ajuda = `<span class="chip muted">ajuda do Claude hoje: ${ch.usou ?? 0}/${ch.max ?? 1}</span>`;
+    const mData = mat || {};
+    const corMat = corPct(mData.nota_pct, 80, 50);
+    const matChip = mData.nota_pct != null ? `<span class="chip" style="color:${corMat}">🏆 Nível ${mData.nivel_int ?? 0}/5 (${mData.nota_pct}% · ${mData.metricas_ok ?? 0}/100)</span>` : "";
+    const hf = window._herFiltro;
+    const hq = (hf.q || "").trim().toLowerCase();
+    const todasM = mData.metricas || [];
+    const filtM = todasM.filter((m) => (!hf.dim || m.dimensao === hf.dim) && (!hf.st || m.status === hf.st)
+      && (!hq || `${m.codigo} ${m.nome} ${m.dimensao} ${m.como_subir} ${m.valor}`.toLowerCase().includes(hq)));
     const iol = d.iolau || {}, iolAcoes = iol.acoes || [];
     const iolStatus = iol.andamento ? `<span class="chip" style="color:var(--ok)"><span class="dot ok pulse"></span>ajudando (${esc(iol.andamento.etapa)})</span>`
       : `<span class="chip muted">pronto · ${esc(iol.agenda || "a cada 30 min")}</span>`;
@@ -97,9 +115,10 @@
     const pode = !and && d.claude && (prox || conta("esperando"));
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-top:4px solid #b45309">
       <div class="row" style="justify-content:space-between;margin-top:0">
-        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda}</h3>${armasNv ? `<div class="muted small">🔥 armas do Prometeu, nesta ordem: ${armasNv}</div>` : ""}
+        <div><h3 style="margin:0">💪 Hércules, do Olimpo ao Tártaro ${estado} ${ajuda} ${matChip}</h3>${armasNv ? `<div class="muted small">🔥 armas do Prometeu, nesta ordem: ${armasNv}</div>` : ""}
           <div class="muted small" style="max-width:780px">Um agente que conserta a <b>infraestrutura do Gateway</b> (fila, monitores, guardiões, registro de erros), não o que roda dentro dela. Motor principal: <b>os modelos da NVIDIA que o 🔥 Prometeu prova</b> (direto pela API, com ferramentas travadas na cópia; se um não responde, vai o próximo da lista dele). Quando ele erra, é barrado ou fica em dúvida, pede ajuda ao <b>Claude</b> (N2, pela assinatura, no máximo 1 vez por dia). Ele trabalha o tempo todo: a cada 30 min enfrenta a família de erro que o Olimpo põe primeiro na pauta. Trabalha numa cópia separada, só aplica se nenhum teste quebrar, e um dia depois confere se o erro parou. Se o Gateway piorar, desfaz sozinho. <b>Os 12 trabalhos:</b> Tártaro vazio e Sócrates elogiando.</div></div>
         <div style="text-align:right"><button class="primary" ${pode ? "" : "disabled"} onclick="herChamar('${esc(alvo)}')">💪 Trabalhar agora</button>
+          <button style="margin-left:6px" onclick="act('Recalcular 100 métricas do Hércules',()=>post('/v1/admin/hercules/maturidade/recalcular'))">📊 100 métricas</button>
           <div class="small muted" style="margin-top:4px">${!d.claude ? "sem chave da NVIDIA e sem claude" : and ? "já está lutando" : prox ? `próximo: <b>${esc(alvo)}</b>` : "nenhum monstro"}</div></div>
       </div>
       ${passos(and)}
@@ -132,6 +151,44 @@
       <div><h3 style="margin:4px 0 8px;font-size:15px">⚔️ Trabalhos</h3>
         ${ts.map(cartao).join("") || '<div class="card muted">Nenhum trabalho ainda. O primeiro roda em até 30 min.</div>'}
       </div>
-    </div>`;
+    </div>
+    ${mat ? `<div class="card" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between;margin-top:0">
+        <div><h3 style="margin:0">🏆 100 Métricas do Hércules (${filtM.length}/${todasM.length || 100})</h3>
+          <div class="muted small">10 Dimensões (HC01–HC10 × 10 indicadores cada = HRC-001..HRC-100) · Nível ${mData.nivel_int ?? 0}/5 (${esc(mData.nivel_nome || "-")})</div></div>
+        <div class="row" style="margin-top:0">
+          <input placeholder="Filtrar métrica (HRC-001, Iolau, NVIDIA...)" value="${esc(hf.q)}" onchange="window._herFiltro.q=this.value;render(true)" style="min-width:210px">
+          <select onchange="window._herFiltro.st=this.value;render(true)">
+            ${[["", "Todos status"], ["ok", "🟢 OK"], ["warn", "🟡 Warn"], ["bad", "🔴 Bad"]].map(([val, lbl]) => `<option value="${val}" ${hf.st === val ? "selected" : ""}>${lbl}</option>`).join("")}
+          </select>
+          ${hf.dim || hf.st || hf.q ? `<button class="small" onclick="window._herFiltro={dim:'',st:'',q:''};render(true)">Limpar filtros</button>` : ""}
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px;margin:10px 0">
+        ${(mData.dimensoes || []).map((dm) => {
+          const cDim = corPct(dm.nota_pct, 80, 50), ativo = hf.dim === dm.id;
+          return `<div onclick="window._herFiltro.dim=(window._herFiltro.dim==='${dm.id}'?'':'${dm.id}');render(true)"
+            style="cursor:pointer;padding:8px 10px;border:1px solid ${ativo ? "var(--accent)" : "var(--line)"};border-left:4px solid ${cDim};border-radius:8px;background:${ativo ? "rgba(56,189,248,.08)" : "var(--bg)"}">
+            <div class="small"><b>${esc(dm.nome)}</b></div>
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:4px"><b style="color:${cDim};font-size:16px">${dm.nota_pct}%</b><span class="muted small">${dm.ok}/${dm.total} OK</span></div>
+          </div>`;
+        }).join("")}
+      </div>
+      ${(mData.alavancas || []).length ? `<div class="small" style="margin:8px 0;padding:8px 10px;border:1px dashed var(--warn);border-radius:8px">
+        <b>🎯 Alavancas prioritárias:</b> ${mData.alavancas.slice(0, 5).map((a) => `<span class="chip">${esc(a.codigo)}: ${esc(a.nome)} → ${esc(a.como_subir)}</span>`).join(" ")}
+      </div>` : ""}
+      <div class="tbl" style="max-height:46vh"><table>
+        <tr><th>Código</th><th>Dim</th><th>Métrica</th><th>Valor</th><th>Meta</th><th>Status</th><th>Como subir / O que é</th></tr>
+        ${filtM.map((m) => `<tr>
+          <td><code>${esc(m.codigo)}</code></td>
+          <td><span class="chip">${esc(m.dimensao)}</span></td>
+          <td class="small"><b>${esc(m.nome)}</b><div class="muted small">${esc(m.o_que_e || "")}</div></td>
+          <td class="small"><b>${esc(m.valor)}</b></td>
+          <td class="small muted">${esc(m.meta)}</td>
+          <td>${badgeSt(m.status)}</td>
+          <td class="small">${m.status === "ok" ? `<span style="color:var(--ok)">✓ Meta atendida</span>` : esc(m.como_subir || m.por_que_importa || "-")}</td>
+        </tr>`).join("") || '<tr><td colspan="7" class="muted">Nenhuma métrica corresponde ao filtro atual.</td></tr>'}
+      </table></div>
+    </div>` : ""}`;
   };
 })();
