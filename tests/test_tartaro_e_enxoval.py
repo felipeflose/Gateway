@@ -271,48 +271,48 @@ def test_rotas_http_tartaro_enxoval_n3(monkeypatch):
     monkeypatch.setattr("gateway.egide.coletar_saude", lambda: {"postura_pct": 100.0, "portas_publicas": 0, "criticas": 0})
     monkeypatch.setattr("gateway.hestia.coletar_saude", lambda: {"livre_gb": 50.0, "uso_pct": 50.0})
 
-    with TestClient(main.app) as c:
-        r_tar = c.get("/v1/tartaro")
-        assert r_tar.status_code == 200
-        assert r_tar.json()["nome"] == "🌋 Tártaro"
+    c = TestClient(main.app)
+    r_tar = c.get("/v1/tartaro")
+    assert r_tar.status_code == 200
+    assert r_tar.json()["nome"] == "🌋 Tártaro"
 
-        r_met = c.get("/v1/tartaro/metricas?forcar=true")
-        assert r_met.status_code == 200
-        assert r_met.json()["total_metricas"] == 700
+    r_met = c.get("/v1/tartaro/metricas?forcar=true")
+    assert r_met.status_code == 200
+    assert r_met.json()["total_metricas"] == 700
 
-        r_ctx = c.get("/v1/tartaro/contexto-llms/atlas")
-        assert r_ctx.status_code == 200
-        assert "TÁRTARO" in r_ctx.json()["bloco_contexto"]
+    r_ctx = c.get("/v1/tartaro/contexto-llms/atlas")
+    assert r_ctx.status_code == 200
+    assert "TÁRTARO" in r_ctx.json()["bloco_contexto"]
 
-        r_enx = c.get("/v1/enxoval")
-        assert r_enx.status_code == 200
-        assert r_enx.json()["total_agentes"] == 21
+    r_enx = c.get("/v1/enxoval")
+    assert r_enx.status_code == 200
+    assert r_enx.json()["total_agentes"] == 21
 
-        d = atlas.criar_delegacao(alvo="cerbero:http_n3", titulo="Erro HTTP N3", acao_pedida="Tratar em N2", origem="cerbero")
-        # Tentativa N1 -> HTTP 403
-        r_blq = c.post("/v1/admin/n3/escalonar", headers=ADMIN_HDR, json={
-            "delegacao_id": d["delegacao_id"],
-            "solicitante_nivel": "N1",
-            "solicitante_executor": "cerbero",
-            "motivo_escalonamento": "Tentativa direta",
-            "tentativas_n2": "Nenhuma",
-        })
-        assert r_blq.status_code == 403
+    d = atlas.criar_delegacao(alvo="cerbero:http_n3", titulo="Erro HTTP N3", acao_pedida="Tratar em N2", origem="cerbero")
+    # Tentativa N1 -> HTTP 403
+    r_blq = c.post("/v1/admin/n3/escalonar", headers=ADMIN_HDR, json={
+        "delegacao_id": d["delegacao_id"],
+        "solicitante_nivel": "N1",
+        "solicitante_executor": "cerbero",
+        "motivo_escalonamento": "Tentativa direta",
+        "tentativas_n2": "Nenhuma",
+    })
+    assert r_blq.status_code == 403
 
-        # N2 (agy) -> HTTP 200
-        r_ok = c.post("/v1/admin/n3/escalonar", headers=ADMIN_HDR, json={
-            "delegacao_id": d["delegacao_id"],
-            "solicitante_nivel": "N2",
-            "solicitante_executor": "agy",
-            "motivo_escalonamento": "Necessita revisão arquitetural profunda no N3",
-            "tentativas_n2": "Tentativa 1 e 2 via agy documentadas",
-        })
-        assert r_ok.status_code == 200
-        eid = r_ok.json()["escalonamento_id"]
+    # N2 (agy) -> HTTP 200
+    r_ok = c.post("/v1/admin/n3/escalonar", headers=ADMIN_HDR, json={
+        "delegacao_id": d["delegacao_id"],
+        "solicitante_nivel": "N2",
+        "solicitante_executor": "agy",
+        "motivo_escalonamento": "Necessita revisão arquitetural profunda no N3",
+        "tentativas_n2": "Tentativa 1 e 2 via agy documentadas",
+    })
+    assert r_ok.status_code == 200
+    eid = r_ok.json()["escalonamento_id"]
 
-        r_list = c.get("/v1/n3/escalonamentos")
-        assert r_list.status_code == 200
-        assert any(x["escalonamento_id"] == eid for x in r_list.json()["escalonamentos"])
+    r_list = c.get("/v1/n3/escalonamentos")
+    assert r_list.status_code == 200
+    assert any(x["escalonamento_id"] == eid for x in r_list.json()["escalonamentos"])
 
 
 def test_tartaro_sincronizacao_idempotente_filtros_e_acoes(monkeypatch):
@@ -347,28 +347,28 @@ def test_tartaro_sincronizacao_idempotente_filtros_e_acoes(monkeypatch):
     assert len(filtrados) >= 1
     eid = filtrados[0]["erro_id"]
 
-    with TestClient(main.app) as c:
-        r_red = c.get("/tartaro", follow_redirects=False)
-        assert r_red.status_code == 307
-        assert r_red.headers.get("location") == "/#tartaro"
+    c = TestClient(main.app)
+    r_red = c.get("/tartaro", follow_redirects=False)
+    assert r_red.status_code == 307
+    assert r_red.headers.get("location") == "/#tartaro"
 
-        r_filt = c.get("/v1/tartaro/erros?severidade=alta&origem=ai_queue&q=llama-server")
-        assert r_filt.status_code == 200
-        assert any(x["erro_id"] == eid for x in r_filt.json()["erros"])
+    r_filt = c.get("/v1/tartaro/erros?severidade=alta&origem=ai_queue&q=llama-server")
+    assert r_filt.status_code == 200
+    assert any(x["erro_id"] == eid for x in r_filt.json()["erros"])
 
-        # Resolver erro (401 sem admin, 200 com admin)
-        assert c.post(f"/v1/admin/tartaro/erros/{eid}/resolver", json={"resolucao": "ok"}).status_code == 401
-        r_res = c.post(f"/v1/admin/tartaro/erros/{eid}/resolver", headers=ADMIN_HDR, json={"resolucao": "Ajustado num_ctx"})
-        assert r_res.status_code == 200
-        assert r_res.json()["status"] == "resolvido"
-        assert tartaro.obter_erro(eid)["status"] == "resolvido"
+    # Resolver erro (401 sem admin, 200 com admin)
+    assert c.post(f"/v1/admin/tartaro/erros/{eid}/resolver", json={"resolucao": "ok"}).status_code == 401
+    r_res = c.post(f"/v1/admin/tartaro/erros/{eid}/resolver", headers=ADMIN_HDR, json={"resolucao": "Ajustado num_ctx"})
+    assert r_res.status_code == 200
+    assert r_res.json()["status"] == "resolvido"
+    assert tartaro.obter_erro(eid)["status"] == "resolvido"
 
-        # Reabilitar modelo (401 sem admin, 200 com admin)
-        assert c.post("/v1/admin/tartaro/modelos/gemma4:e4b/reabilitar").status_code == 401
-        r_reab = c.post("/v1/admin/tartaro/modelos/gemma4:e4b/reabilitar", headers=ADMIN_HDR)
-        assert r_reab.status_code == 200
-        assert r_reab.json()["status"] == "reabilitado"
-        assert len(tartaro.modelos_no_tartaro(apenas_banidos=True)) == 0
+    # Reabilitar modelo (401 sem admin, 200 com admin)
+    assert c.post("/v1/admin/tartaro/modelos/gemma4:e4b/reabilitar").status_code == 401
+    r_reab = c.post("/v1/admin/tartaro/modelos/gemma4:e4b/reabilitar", headers=ADMIN_HDR)
+    assert r_reab.status_code == 200
+    assert r_reab.json()["status"] == "reabilitado"
+    assert len(tartaro.modelos_no_tartaro(apenas_banidos=True)) == 0
 
 
 def test_panel_html_aba_dedicada_tartaro():
