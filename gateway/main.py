@@ -1092,9 +1092,12 @@ def _mem_loop():
                 critico = False
             if mem["nivel"] >= macmem.CRITICO:
                 n = _q().aliviar_memoria()
-                if n or not critico:
+                # 21/12/2026 (Tártaro, família ram_oom de core/hestia): pressão crítica do macOS é aviso do Mac,
+                # não falha do Gateway. Só vira erro no Tártaro se a autocura não resolveu: fila ocupada (nada
+                # ejetado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não virava linha nova.
+                if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
                     audit.record("core", "memory_critical", status="error",
-                                 error=f"livre {mem['livre_gb']} GB, swap {mem['swap_gb']} GB, ejetados {n}")
+                                 error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
                 critico = True
                 whatsapp.notify_admin(f"🧠 Memória do Mac em nível crítico (livre {mem['livre_gb']} GB, swap "
                                       f"{mem['swap_gb']} GB). Tirei {n} modelo(s) da RAM.",
