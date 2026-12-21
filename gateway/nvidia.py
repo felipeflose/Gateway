@@ -21,7 +21,7 @@ from . import nvidia_api
 
 MODELO = "nvidia/moonshotai/kimi-k3.1-pro"   # o padrão; quem escolhe a ordem é o Prometeu (gateway/forja_nvidia.py)
 ESPERA_S = 300           # a NVIDIA às vezes recebe o pedido e nunca responde: 5 min sem resposta é falha
-ESPERA_GW_S = 60         # espera o Gateway local voltar depois de um reinício antes de falhar
+ESPERA_GW_S = 120        # espera o Gateway local voltar depois de um reinício antes de falhar
 SAIDA_MAX = 12000
 AVISO_PASSOS = 8         # o modelo é avisado quando faltam estes passos (o Qwen deu 60 passos sem terminar)        # caracteres de uma ferramenta que voltam ao modelo
 
@@ -61,7 +61,9 @@ def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: 
     corpo = {"model": modelo, "caller": quem, "title": titulo, "timeout": timeout_s + 30, **payload}
     prazo_gw: float | None = None
     espera = 2.0
+    quedas_apos_conexao = 0
     while True:
+        t_req = time.monotonic()
         try:
             r = httpx.post(url, json=corpo, timeout=httpx.Timeout(timeout_s + 60, connect=10.0),
                            headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
@@ -76,6 +78,12 @@ def _pela_fila(quem: str, modelo: str, payload: dict, timeout_s: float, titulo: 
             raise GatewayForaErro(f"Gateway fora do ar, sem fila para chegar ao modelo: {str(e)[:200]}") from e
         # Reinício do Gateway (launchctl kickstart) derruba a conexão por alguns segundos; espera ele voltar.
         agora = time.monotonic()
+        # Se conectou e ficou em voo (>= 5 s) antes de cair, o Gateway já tinha voltado e caiu de novo.
+        if (prazo_gw is not None and not isinstance(err_gw, (httpx.ConnectError, httpx.ConnectTimeout))
+                and (agora - t_req) >= 5.0 and quedas_apos_conexao < 3):
+            quedas_apos_conexao += 1
+            prazo_gw = None
+            espera = 2.0
         if prazo_gw is None:
             janela = min(float(ESPERA_GW_S), max(0.0, float(timeout_s))) if ESPERA_GW_S > 0 else 0.0
             prazo_gw = agora + janela

@@ -1092,7 +1092,7 @@ def garantir_arsenal_autonomo(
             severidade="baixa",
             detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
             acao_tomada=f"🔥 Prometeu requisitou sozinho `{mod}` ({fid}) via Cérbero→Héstia→Fila ({st})",
-            status="autocura" if r_inst.get("ok") else "erro",
+            status="autocura" if r_inst.get("ok") else ("tratado" if st == "sem_espaco_ssd" else "erro"),
         )
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
@@ -1152,7 +1152,7 @@ def garantir_arsenal_autonomo(
             severidade="baixa",
             detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
             acao_tomada=f"🔥 Prometeu buscou substituta `{mod}` para `{fid}` (ainda sem arma >= 75%) via Cérbero→Héstia→Fila ({st})",
-            status="autocura" if r_inst.get("ok") else "erro",
+            status="autocura" if r_inst.get("ok") else ("tratado" if st == "sem_espaco_ssd" else "erro"),
         )
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 

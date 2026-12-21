@@ -220,14 +220,25 @@ def _aplicar_somente_reais(t: dict, reais: list[str], *, reinicia: Callable[[], 
         novo_sha = _git("rev-parse", "HEAD", cwd=pasta).stdout.strip()
         res_apl = _aplicar_com_trava({**t, "commit_sha": novo_sha, "arquivos": json.dumps(arqs, ensure_ascii=False)},
                                      reinicia=reinicia)
-        if res_apl.get("status") == "esperando":
+        if res_apl.get("status") == "esperando" and not _conflito_permanente(res_apl.get("erro")):
             res_apl.setdefault("commit_sha", novo_sha)
         return res_apl
     finally:
         if pasta.exists():
             _git("worktree", "remove", "--force", str(pasta))
-        if res_apl.get("status") != "esperando":
+        if res_apl.get("status") != "esperando" or _conflito_permanente(res_apl.get("erro")):
             _git("branch", "-D", ramo)
+
+
+_CONFLITO_PERM_RE = re.compile(
+    r"conflito ao recriar patch limpo|after resolving the conflicts|with conflicts|patch failed|could not apply",
+    re.I,
+)
+
+
+def _conflito_permanente(erro: str | None) -> bool:
+    s = str(erro or "")
+    return bool(s and _CONFLITO_PERM_RE.search(s))
 
 
 def _aplicar_com_trava(t: dict, *, reinicia: Callable[[], int]) -> dict:
@@ -275,6 +286,14 @@ def destravar_esperando(*, agora: float | None = None, reinicia: Callable[[], in
                 campos = _aplicar_somente_reais(t, reais, reinicia=reinicia, rodar_testes=rodar_testes)
             else:
                 campos = _aplicar_com_trava({**t, "arquivos": json.dumps(reais, ensure_ascii=False)}, reinicia=reinicia)
+            if campos.get("status") == "esperando" and _conflito_permanente(campos.get("erro")):
+                msg = f"iolau: conflito permanente com HEAD sem arquivo sujo (superado) — {str(campos.get('erro') or '')[:220]}"
+                campos = {"status": "sem_efeito", "erro": msg, "avaliado_em": agora}
+                hercules._atualizar(tid, campos)
+                _registrar_acao("destravar_esperando", "superado", trabalho_id=tid, arquivos=reais,
+                                erro=msg, resumo=msg)
+                out.append({"trabalho_id": tid, "status": "sem_efeito"})
+                continue
             hercules._atualizar(tid, campos)
             st = campos.get("status") or "esperando"
             _registrar_acao("destravar_esperando", st if st == "aplicado" else "erro" if st == "reprovado" else "aguardando",
@@ -291,6 +310,62 @@ def destravar_esperando(*, agora: float | None = None, reinicia: Callable[[], in
             out.append({"trabalho_id": tid, "status": "sem_efeito"})
         else:
             out.append({"trabalho_id": tid, "status": "esperando", "sujos": sujos})
+
+    for a in db.query("SELECT * FROM iolau_acoes WHERE status='esperando' AND trabalho_id IS NULL ORDER BY criado_em"):
+        iid = a["iolau_id"]
+        sha = str(a.get("commit_sha") or "").strip()
+        ramo = f"iolau/{iid}"
+        arqs_commit = _arquivos_do_commit(sha) if sha else []
+        arqs_decl = hercules._j(a.get("arquivos") or "[]")
+        todos = arqs_commit or (arqs_decl if isinstance(arqs_decl, list) else [])
+        reais = [x for x in todos if x not in hercules.GERADOS]
+        commit_ok = bool(sha and (arqs_commit or _git("cat-file", "-e", sha).returncode == 0))
+        if not commit_ok or not reais or _ja_aplicado(sha, reais):
+            msg = "iolau: ação já estava aplicada no Gateway ou commit expirado"
+            db.execute("UPDATE iolau_acoes SET status='superado', terminado_em=?, erro=? WHERE iolau_id=?",
+                       (agora, msg, iid))
+            _git("branch", "-D", ramo)
+            out.append({"iolau_id": iid, "status": "superado"})
+            continue
+
+        sujos = hercules.sujos(reais)
+        if not sujos:
+            campos = _aplicar_com_trava(
+                {"trabalho_id": iid, "categoria": "infra", "origem": "hercules",
+                 "agente": "hercules", "commit_sha": sha,
+                 "arquivos": json.dumps(reais, ensure_ascii=False)},
+                reinicia=reinicia,
+            )
+            st = campos.get("status") or "esperando"
+            if st == "esperando" and _conflito_permanente(campos.get("erro")):
+                msg = f"iolau: conflito permanente com HEAD sem arquivo sujo (superado) — {str(campos.get('erro') or '')[:220]}"
+                db.execute("UPDATE iolau_acoes SET status='superado', terminado_em=?, erro=? WHERE iolau_id=?",
+                           (agora, msg, iid))
+                _git("branch", "-D", ramo)
+                out.append({"iolau_id": iid, "status": "superado"})
+            elif st != "esperando":
+                db.execute("UPDATE iolau_acoes SET status=?, terminado_em=?, commit_sha=?, erro=? WHERE iolau_id=?",
+                           (st, agora, campos.get("commit_sha") or sha, campos.get("erro"), iid))
+                _git("branch", "-D", ramo)
+                if st == "aplicado" and a.get("erro_id"):
+                    try:
+                        from . import tartaro
+                        tartaro.resolver_erro(a["erro_id"], f"Iolau ({iid})")
+                    except Exception:
+                        pass
+                out.append({"iolau_id": iid, "status": st})
+            else:
+                out.append({"iolau_id": iid, "status": "esperando"})
+            continue
+
+        if float(a.get("criado_em") or agora) < agora - PRAZO_ESPERANDO_S:
+            msg = f"iolau: expirou após 48h esperando arquivo de outra sessão ({', '.join(sujos[:3])})"
+            db.execute("UPDATE iolau_acoes SET status='superado', terminado_em=?, erro=? WHERE iolau_id=?",
+                       (agora, msg, iid))
+            _git("branch", "-D", ramo)
+            out.append({"iolau_id": iid, "status": "superado"})
+        else:
+            out.append({"iolau_id": iid, "status": "esperando", "sujos": sujos})
     return out
 
 
@@ -323,11 +398,15 @@ def chamar_agy(cwd: Path, prompt: str) -> dict:
             "total_cost_usd": out.get("total_cost_usd"), "modelo": None}
 
 
+_SEM_TOOLS_RE = re.compile(r"^(?:phi4|gemma2|deepseek-r1|codellama)(?:[:\-]|$)", re.I)
+
+
 def _modelo_local_codigo() -> str:
     try:
         from . import prometeu
         esc = prometeu.escolher_arma_para_tarefa("codigo_patch", categoria="iolau")
-        return str(esc.get("model") or MODELO_LOCAL)
+        mod = str(esc.get("model") or MODELO_LOCAL)
+        return MODELO_LOCAL if _SEM_TOOLS_RE.search(mod) else mod
     except Exception:
         return MODELO_LOCAL
 
@@ -336,20 +415,29 @@ def chamar_local(cwd: Path, prompt: str) -> dict:
     """Última linha de defesa: modelo local pela fila de IA do Gateway com a Oficina travada."""
     modelo = _modelo_local_codigo()
     of = nvidia.Oficina(cwd, permitidos=hercules.PERMITIDO, proibidos=hercules.PROIBIDO, python=hercules.PY)
+    candidatos = (modelo, MODELO_LOCAL) if modelo != MODELO_LOCAL else (modelo,)
 
-    def _chamar(msgs: list[dict], *, ferramentas: list[dict] | None = None, timeout_s: float = 300,
-                modelo: str = modelo, quem: str = "iolau") -> dict:
-        payload: dict[str, Any] = {"messages": msgs, "options": {"num_ctx": 8192, "num_predict": 4096, "temperature": 0.2}}
-        if ferramentas:
-            payload["tools"] = ferramentas
-        msg = nvidia._pela_fila("iolau", modelo, payload, timeout_s, f"iolau: {modelo}")
-        if not msg.get("tool_calls") and not str(msg.get("content") or "").strip():
-            raise nvidia.NvidiaErro(f"{modelo} respondeu vazio")
-        return msg
+    for tent_mod in candidatos:
+        def _chamar(msgs: list[dict], *, ferramentas: list[dict] | None = None, timeout_s: float = 300,
+                    modelo: str = tent_mod, quem: str = "iolau") -> dict:
+            payload: dict[str, Any] = {"messages": msgs, "options": {"num_ctx": 8192, "num_predict": 4096, "temperature": 0.2}}
+            if ferramentas:
+                payload["tools"] = ferramentas
+            msg = nvidia._pela_fila("iolau", modelo, payload, timeout_s, f"iolau: {modelo}")
+            if not msg.get("tool_calls") and not str(msg.get("content") or "").strip():
+                raise nvidia.NvidiaErro(f"{modelo} respondeu vazio")
+            return msg
 
-    res = nvidia.trabalhar(of, prompt + hercules.NOTA_N1, timeout_s=TEMPO_AGENTE_S, max_passos=40,
-                          chamar=_chamar, modelo=modelo, quem="iolau")
-    return {"result": res, "total_cost_usd": None, "modelo": modelo}
+        try:
+            res = nvidia.trabalhar(of, prompt + hercules.NOTA_N1, timeout_s=TEMPO_AGENTE_S, max_passos=40,
+                                  chamar=_chamar, modelo=tent_mod, quem="iolau")
+            return {"result": res, "total_cost_usd": None, "modelo": tent_mod}
+        except nvidia.NvidiaErro as e:
+            if "does not support tools" not in str(e).lower() or tent_mod == MODELO_LOCAL:
+                raise
+            _git("reset", "-q", "--hard", "HEAD", cwd=cwd)
+            _git("clean", "-q", "-fd", cwd=cwd)
+    raise nvidia.NvidiaErro(f"{modelo} sem suporte a ferramentas")
 
 
 def _chamar_cadeia(cwd: Path, prompt: str, *, motores: list[tuple[str, Callable[[Path, str], dict]]] | None = None) -> tuple[str, dict]:
@@ -458,7 +546,7 @@ def _chamar_json_cadeia(prompt: str, schema: dict, *,
 
 # ---------------------------------------------------------------- 4. diagnosticar e destravar com IA
 _EXTERNO_RE = re.compile(
-    r"NVIDIA (?:fora do ar|não respondeu|HTTP 50[24]|falhou)|Gateway local fora do ar|"
+    r"NVIDIA (?:fora do ar|não respondeu|HTTP 50[24]|falhou)|Gateway(?: local)? fora do ar|"
     r"5-hour limit|usage limit|Timed out waiting|sem cota|Individual quota reached",
     re.I,
 )

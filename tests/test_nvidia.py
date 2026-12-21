@@ -130,6 +130,44 @@ def test_pela_fila_espera_gateway_reiniciar_e_nao_retenta_read_timeout(monkeypat
     assert len(chamadas) == 1 and not dormiu
 
 
+def test_pela_fila_reinicia_janela_apos_conexao_estabelecida_em_segundo_reinicio(monkeypatch):
+    """Se conectou no Gateway e ficou em voo (>=5 s) antes de cair em novo reinício, renova a janela de espera."""
+    monkeypatch.setattr(ai_queue, "_trava_fd", None)
+    monkeypatch.setattr(nvidia, "ESPERA_GW_S", 10)
+    relogio = [0.0]
+    monkeypatch.setattr(nvidia.time, "monotonic", lambda: relogio[0])
+    monkeypatch.setattr(nvidia.time, "sleep", lambda s: relogio.__setitem__(0, relogio[0] + s))
+
+    passos = iter([
+        (0.1, httpx.ConnectError("[Errno 61] Connection refused")),
+        (15.0, httpx.RemoteProtocolError("Server disconnected without sending a response.")),
+        (1.0, types.SimpleNamespace(status_code=200, json=lambda: {"ok": True, "message": {"content": '{"ok": 2}'}})),
+    ])
+    chamadas = []
+
+    def post(*a, **k):
+        chamadas.append(relogio[0])
+        dur, res = next(passos)
+        relogio[0] += dur
+        if isinstance(res, Exception):
+            raise res
+        return res
+
+    monkeypatch.setattr(nvidia.httpx, "post", post)
+    assert nvidia.pedir_json("x", {}, quem="hercules") == {"ok": 2}
+    assert len(chamadas) == 3
+
+    relogio[0] = 0.0
+    def sempre_cai(*a, **k):
+        relogio[0] += 0.5
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+    monkeypatch.setattr(nvidia.httpx, "post", sempre_cai)
+    with pytest.raises(nvidia.GatewayForaErro, match="Server disconnected"):
+        nvidia.pedir_json("x", {}, quem="hercules")
+    assert relogio[0] >= 10.0
+
+
 @pytest.fixture
 def copia(tmp_path):
     r = tmp_path / "copia"

@@ -371,3 +371,14 @@ def test_prometeu_nao_tenta_instalar_modelo_no_tartaro_ou_nao_rodam_e_classifica
         instalar_fn=lambda mod, **kw: pedidos.append(mod) or {"ok": True, "status": "instalando"},
     )
     assert "qwen2.5:3b" not in pedidos and "gemma4:e4b" not in pedidos
+
+    # Bloqueio sem_espaco_ssd ao buscar arma/substituta registra 'tratado', nunca 'erro'
+    tartaro.banir_modelo("phi4:14b", motivo="limpar")
+    r_ssd = prometeu.garantir_arsenal_autonomo(
+        instalados_override=["qwen2.5-coder:7b"],
+        baixando_override=[],
+        fila_livre_override=False,
+        instalar_fn=lambda mod, **kw: {"ok": False, "status": "sem_espaco_ssd", "cadeia": ["Héstia: SSD em 13.9 GB"]},
+    )
+    assert r_ssd["status"] == "sem_espaco_ssd"
+    assert r_ssd["acao"]["status"] == "tratado"

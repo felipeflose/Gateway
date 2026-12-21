@@ -101,7 +101,11 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "token repeat limit" in low or "prediction aborted" in low or "loop" in low:
         return "loop_repeticao", "alta", f"Modelo entrou em loop de repetição de tokens: {txt[:180]}"
 
-    if "ssd com" in low or "faxina do ssd" in low or "espaço em disco" in low or "volume externo" in low or "no space left" in low or "remove /users/" in low:
+    if ("ssd com" in low or "faxina do ssd" in low or "espaço em disco" in low or "volume externo" in low
+            or "no space left" in low or "remove /users/" in low
+            or "espaco_para_arma" in (acao or "").lower()
+            or "auto_equipar" in (acao or "").lower()
+            or "pedido do cérbero: precisa" in low or "ssd em " in low):
         return "ssd_disco", "critica", f"Bloqueio/falha de espaço em disco ou volume de modelos: {txt[:180]}"
 
     if "não instalado e o download falhou" in low or "pull model manifest" in low or "download falhou" in low:
@@ -130,7 +134,8 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "timed out" in low or "timeout" in low or "llama-server" in low or "sem progresso" in low or "não respondeu em" in low or "sem resposta" in low:
         return "timeout", "alta", f"Timeout na geração ou subida do llama-server nos 16 GB: {txt[:180]}"
 
-    if "gateway reiniciado" in low or "tarefa interrompida" in low or "cancelada" in low:
+    if ("gateway reiniciado" in low or "gateway fora do ar" in low or "sem fila para chegar ao modelo" in low
+            or "tarefa interrompida" in low or "cancelada" in low):
         return "gateway_reinicio", "baixa", f"Execução interrompida por reinício/cancelamento: {txt[:180]}"
 
     if org in ("sdlc", "atlas") and "error collecting" in low:
@@ -148,7 +153,8 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "pytest" in low or "traceback" in low or "assertionerror" in low or "syntaxerror" in low or "importerror" in low or "bandit" in low or org in ("sdlc", "atlas"):
         return "codigo_teste", "media", f"Falha de código, teste ou gate na esteira: {txt[:180]}"
 
-    if "connection" in low or "http " in low or "eof" in low or "broken pipe" in low or re.search(r"(?<!\d)(?:500|502|503)(?!\d)", low):
+    if ("connection" in low or "server disconnected" in low or "http " in low or "eof" in low
+            or "broken pipe" in low or re.search(r"(?<!\d)(?:500|502|503)(?!\d)", low)):
         return "rede_http", "media", f"Falha de comunicação HTTP/rede: {txt[:180]}"
 
     return "desconhecido", "media", txt[:200]

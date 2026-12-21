@@ -359,7 +359,8 @@ def garantir_espaco_para_arma(
         detalhe=f"Pedido do Cérbero: precisa {precisa:.1f} GB (tinha {livre_antes:.1f} GB, ganhou {ganho:.2f} GB → {livre_depois:.1f} GB)",
         acao_tomada=(f"🏺 Héstia garantiu {livre_depois:.1f} GB livres para instalar {modelo}" if ok else f"🏺 Héstia limpou {ganho:.2f} GB, mas ainda faltam {precisa - livre_depois:.1f} GB para {modelo}"),
         modelo=modelo,
-        status="autocura" if ok else "erro",
+        # Bloquear pull quando SSD está cheio é proteção do disco funcionando, não erro interno da Héstia.
+        status="autocura" if ok else "tratado",
     )
     panteao.marcar_passo(AGENTE, "vigiando", "", f"SSD {livre_depois:.1f} GB após pedido de {modelo}")
     return {

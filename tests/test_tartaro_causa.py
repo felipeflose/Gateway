@@ -35,3 +35,17 @@ def test_numeros_como_2403_ou_2500_nao_viram_erro_http_ou_auth():
     assert tartaro.classificar_erro("NVIDIA HTTP 502 Bad Gateway", "nvidia")[0] == "rede_http"
     assert tartaro.classificar_erro("Ollama 500 internal error", "ai_queue")[0] == "rede_http"
 
+
+def test_gateway_fora_e_server_disconnected_nao_viram_desconhecido():
+    msg_herc = (
+        "Hércules (trabalho 12210632-cf03): nvidia/moonshotai/kimi-k3.1-pro: "
+        "Gateway fora do ar, sem fila para chegar ao modelo: Server disconnected without sending a response."
+    )
+    assert tartaro.classificar_erro(msg_herc, "hercules")[0] == "gateway_reinicio"
+    assert tartaro.classificar_erro("Server disconnected without sending a response.", "http")[0] == "rede_http"
+    assert tartaro.classificar_erro(
+        "🔥 prometeu:substituta:triagem_json requisitou qwen2.5:3b → 🏺 Héstia: SSD em 13.9 GB",
+        "panteao",
+        "auto_equipar_substituta",
+    )[0] == "ssd_disco"
+

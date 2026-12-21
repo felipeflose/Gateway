@@ -13,6 +13,7 @@ def _git(repo, *a):
 
 
 REAL = hercules.ROOT
+_REAL_CHAMAR_LOCAL = iolau.chamar_local
 
 
 @pytest.fixture(autouse=True)
@@ -259,3 +260,79 @@ def test_socorrer_conserta_erro_de_codigo_do_asclepio(repo):
     assert db.one("SELECT tipo, status FROM iolau_acoes WHERE erro_id=?", (e_cura["erro_id"],)) == {
         "tipo": "consertar_asclepio", "status": "aplicado",
     }
+
+
+def test_gateway_fora_e_tratado_como_transitorio_apos_hercules_voltar(repo):
+    e_gw = tartaro.registrar_erro(
+        origem="hercules",
+        agente="hercules",
+        erro_bruto=(
+            "Hércules (trabalho 12210632-cf03): nvidia/moonshotai/kimi-k3.1-pro: "
+            "Gateway fora do ar, sem fila para chegar ao modelo: Server disconnected without sending a response."
+        ),
+        capturar_infra=False,
+    )
+    assert iolau._erros_codigo_infra(time.time() + 1) == []
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
+        "VALUES('h_ok', 'rede_http', 'panteao', 'socrates', 'aplicado', ?)",
+        (time.time() + 5,),
+    )
+    assert iolau._limpar_erros_externos_superados(time.time() + 6) == 1
+    assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_gw["erro_id"],))["status"] == "resolvido"
+
+
+def test_chamar_local_evita_phi4_sem_tools_e_faz_fallback(repo, monkeypatch):
+    from gateway import nvidia, prometeu
+
+    monkeypatch.setattr(prometeu, "escolher_arma_para_tarefa", lambda *a, **k: {"model": "phi4:14b"})
+    assert iolau._modelo_local_codigo() == iolau.MODELO_LOCAL
+
+    # Mesmo se escolher um modelo desconhecido sem tools, chamar_local recua para MODELO_LOCAL
+    monkeypatch.setattr(prometeu, "escolher_arma_para_tarefa", lambda *a, **k: {"model": "modelo-sem-tools:7b"})
+    chamados = []
+
+    def fake_trabalhar(of, prompt, *, timeout_s=0, max_passos=0, chamar=None, modelo="", quem=""):
+        chamados.append(modelo)
+        if modelo != iolau.MODELO_LOCAL:
+            raise nvidia.NvidiaErro(f"{modelo} falhou: Ollama 400 [{modelo}]: does not support tools")
+        return '{"causa": "ok", "o_que_mudei": "ok", "arquivos": [], "teste": ""}'
+
+    monkeypatch.setattr(nvidia, "_pela_fila", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fila real")))
+    monkeypatch.setattr(nvidia, "trabalhar", fake_trabalhar)
+    out = _REAL_CHAMAR_LOCAL(repo, "prompt")
+    assert chamados == ["modelo-sem-tools:7b", iolau.MODELO_LOCAL]
+    assert out["modelo"] == iolau.MODELO_LOCAL
+
+
+def test_destrava_esperando_fecha_conflito_permanente_e_retenta_iolau_acoes(repo, monkeypatch):
+    # 1. Trabalho com conflito permanente sem arquivo sujo fecha como sem_efeito
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, arquivos, ramo, commit_sha, criado_em) "
+        "VALUES('t_conf', 'timeout', 'ai_queue', 'sdlc', 'esperando', '[\"gateway/fila.py\"]', 'hercules/t_conf', 'deadbeef', ?)",
+        (time.time() - 60,),
+    )
+    monkeypatch.setattr(iolau, "_arquivos_do_commit", lambda sha: ["gateway/fila.py"])
+    monkeypatch.setattr(iolau, "_ja_aplicado", lambda sha, arqs: False)
+    monkeypatch.setattr(iolau.hercules, "sujos", lambda arqs: [])
+    monkeypatch.setattr(iolau, "_aplicar_com_trava", lambda t, reinicia=None: {
+        "status": "esperando", "erro": "não aplicou: After resolving the conflicts, mark them",
+    })
+    out = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert any(x["trabalho_id"] == "t_conf" and x["status"] == "sem_efeito" for x in out)
+    assert db.one("SELECT status FROM hercules_trabalhos WHERE trabalho_id='t_conf'")["status"] == "sem_efeito"
+
+    # 2. Ação própria em iolau_acoes (consertar_hercules) em esperando também é aplicada e resolve o erro
+    e_h = tartaro.registrar_erro(origem="hercules", agente="hercules", erro_bruto="TypeError em iolau", capturar_infra=False)
+    db.execute(
+        "INSERT INTO iolau_acoes(iolau_id, tipo, erro_id, status, arquivos, commit_sha, criado_em) "
+        "VALUES('ia_esp', 'consertar_hercules', ?, 'esperando', '[\"gateway/fila.py\"]', 'cafebabe', ?)",
+        (e_h["erro_id"], time.time() - 30),
+    )
+    monkeypatch.setattr(iolau, "_aplicar_com_trava", lambda t, reinicia=None: {
+        "status": "aplicado", "commit_sha": "cafebabe", "aplicado_em": time.time(),
+    })
+    out2 = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert any(x.get("iolau_id") == "ia_esp" and x["status"] == "aplicado" for x in out2)
+    assert db.one("SELECT status FROM iolau_acoes WHERE iolau_id='ia_esp'")["status"] == "aplicado"
+    assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_h["erro_id"],))["status"] == "resolvido"
