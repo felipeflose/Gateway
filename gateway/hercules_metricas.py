@@ -638,13 +638,15 @@ def calcular_maturidade_hercules(
           "Executar `hercules.conferir()` na abertura de toda rodada.", nv=2)
     conferidos = [t for t in trabs if t.get("status") in ("vencido", "parcial", "sem_efeito", "revertido")]
     vitorias = [t for t in conferidos if t.get("status") in ("vencido", "parcial")]
-    taxa_vit = round(len(vitorias) / len(conferidos) * 100, 1) if conferidos else 100.0
+    taxa_vit = round(len(vitorias) / len(conferidos) * 100, 1) if conferidos else 0.0
+    em_obs = any(t.get("status") == "aplicado" for t in trabs)
     c.add("HC07", "hc07_taxa_vitoria_conferidos", "Taxa de eficácia dos consertos conferidos (`vencido` + `parcial`)",
           f"{taxa_vit}% ({len(vitorias)}/{len(conferidos)})" if conferidos else "aguardando 1ª conf.", ">= 50%",
-          taxa_vit >= 50.0 or not conferidos,
+          bool(conferidos) and taxa_vit >= 50.0,
           "Percentual de correções aplicadas que zeraram ou reduziram em >50% a família.",
           "Métrica-chave de impacto real do Hércules em produção.",
-          "Focar na causa raiz nos dossiês e validar nos testes.", nv=4, warn=bool(conferidos) and taxa_vit >= 30.0)
+          "Aguardar conferência 20 h e focar na causa raiz nos dossiês.", nv=4,
+          warn=(not conferidos and em_obs) or (bool(conferidos) and taxa_vit >= 30.0))
     c.add("HC07", "hc07_erros_tartaro_abertos", "Volume de erros abertos no Tártaro monitorado",
           ctx["tartaro_ab"], "<= 500 (meta fim = 0)", ctx["tartaro_ab"] <= 500,
           "Total de registros com `status='aberto'` no Tártaro.",

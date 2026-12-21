@@ -6,7 +6,7 @@ import subprocess
 
 from fastapi import APIRouter, Depends, Query
 
-from . import auth, hercules, hercules_metricas, iolau
+from . import auth, hercules, hercules_metricas, hercules_perf_metricas, iolau
 
 router = APIRouter()
 
@@ -76,4 +76,32 @@ def hercules_maturidade_admin(
 @router.post("/v1/admin/hercules/maturidade/recalcular")
 def hercules_maturidade_recalcular(_: str = Depends(auth.require_admin)):
     res = hercules_metricas.calcular_maturidade_hercules(forcar=True)
-    return {**res, "historico": hercules_metricas.historico_hercules(30)}
+    perf = hercules_perf_metricas.calcular_performance_hercules(forcar=True)
+    return {**res, "historico": hercules_metricas.historico_hercules(30), "performance": perf}
+
+
+@router.get("/v1/hercules/performance")
+def hercules_performance_publica(
+    dimensao: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    forcar: bool = Query(default=False),
+):
+    res = hercules_perf_metricas.calcular_performance_hercules(forcar=forcar, dimensao=dimensao, status=status)
+    return {**res, "historico": hercules_perf_metricas.historico_performance_hercules(20)}
+
+
+@router.get("/v1/admin/hercules/performance")
+def hercules_performance_admin(
+    dimensao: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    res = hercules_perf_metricas.calcular_performance_hercules(forcar=forcar, dimensao=dimensao, status=status)
+    return {**res, "historico": hercules_perf_metricas.historico_performance_hercules(30)}
+
+
+@router.post("/v1/admin/hercules/performance/recalcular")
+def hercules_performance_recalcular(_: str = Depends(auth.require_admin)):
+    res = hercules_perf_metricas.calcular_performance_hercules(forcar=True)
+    return {**res, "historico": hercules_perf_metricas.historico_performance_hercules(30)}
