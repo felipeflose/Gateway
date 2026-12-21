@@ -337,35 +337,42 @@ def garantir(livre_alvo_gb: float, q=None, *, pode_apagar_modelo: bool = True, m
             ("arquivo no Drive", lambda: _arquivar(falta())),
             ("arquivo no Drive (mais recentes)", lambda: _arquivar(falta(), dias_fator=0.3)),
         ]
+        liberado_bytes = 0
         for nome, fn in passos:
             if not falta():
                 break
             try:
                 n = fn()
                 if n:
+                    liberado_bytes += int(n)
                     feito.append(f"{nome}: {n / 2**30:.1f} GB")
             except Exception as e:  # noqa: BLE001
                 log.warning("faxina %s: %s", nome, e)
         if falta() and pode_apagar_modelo:
             n, nomes = _modelos_parados(q, falta())
             if nomes:
+                liberado_bytes += int(n)
                 feito.append(f"modelos parados ({', '.join(nomes)}): {n / 2**30:.1f} GB")
         if falta() and pode_apagar_modelo:
             n, nomes = _modelos_reserva(q, falta())
             if nomes:
+                liberado_bytes += int(n)
                 feito.append(f"modelos de reserva, baixam de novo quando pedirem ({', '.join(nomes)}): {n / 2**30:.1f} GB")
         fim = livre_gb()
         ok = fim >= livre_alvo_gb
         if feito or not ok:
             registrar_audit = True
-            if not ok and not feito and motivo == "vigia":
-                ult = db.kv_get("disco_ult_alerta_vigia") or {}
-                if (time.time() - float(ult.get("ts") or 0)) < 3600 and abs(float(ult.get("livre") or -1) - round(fim, 1)) < 0.5:
+            ganho_relevante = liberado_bytes >= int(0.3 * 2**30)
+            if not ok and not ganho_relevante and motivo in ("vigia", "hestia"):
+                chave = "disco_ult_alerta_vigia" if motivo == "vigia" else f"disco_ult_alerta_{motivo}"
+                ult = db.kv_get(chave) or {}
+                if (time.time() - float(ult.get("ts") or 0)) < 3600 and abs(float(ult.get("livre") or -1) - round(fim, 1)) < 2.0:
                     registrar_audit = False
                 else:
-                    db.kv_set("disco_ult_alerta_vigia", {"ts": time.time(), "livre": round(fim, 1)})
+                    db.kv_set(chave, {"ts": time.time(), "livre": round(fim, 1)})
             if registrar_audit:
-                audit.record("core", "disk_cleanup", target=motivo or None, status="ok" if ok else "error",
+                # SSD abaixo do alvo após faxina sem erro é condição do Mac (warn), não falha do Gateway no Tártaro
+                audit.record("core", "disk_cleanup", target=motivo or None, status="ok" if ok else "warn",
                              error=f"{inicio:.1f} → {fim:.1f} GB livres (alvo {livre_alvo_gb:.0f}); " + "; ".join(feito))
         return {"ok": ok, "livre_gb": round(fim, 1), "antes_gb": round(inicio, 1), "feito": feito}
 
@@ -506,8 +513,9 @@ def cuidar_biblioteca(forcar: bool = False) -> dict:
             depois = round(_tam_seguro(_pasta_biblioteca(nome)) / 2**30, 6)
             limpezas = ([{"em": time.time(), "pasta": nome, "motivo": motivo, "antes_gb": agora[nome],
                           "depois_gb": depois, "liberado_gb": round(liberado / 2**30, 3)}] + limpezas)[:30]
-            audit.record("core", "biblioteca_limpa", target=f"~/Library/{nome}", status="ok",
-                         error=f"{motivo}: {agora[nome]} → {depois} GB")
+            if not forcar or liberado > 0:
+                audit.record("core", "biblioteca_limpa", target=f"~/Library/{nome}", status="ok",
+                             error=f"{motivo}: {agora[nome]} → {depois} GB")
             agora[nome] = depois
     estado = {"historico": (hist + [agora])[-400:], "limpezas": limpezas}
     db.kv_set(KV_BIBLIOTECA, estado)

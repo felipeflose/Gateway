@@ -964,6 +964,24 @@ def metricas_fila_ia(agora: float | None = None) -> dict:
 _ULTIMO_PROMETEU_TS: float = 0.0
 _COOLDOWN_PULL_FALHA: dict[str, float] = {}
 _COOLDOWN_PULL_S: float = 1800.0  # 30 min entre retentativas automáticas após falha de SSD/pull
+_INSTALANDO_LOCK = threading.Lock()
+_INSTALANDO_ARMAS: set[str] = set()
+
+
+def armas_em_instalacao() -> list[str]:
+    with _INSTALANDO_LOCK:
+        return sorted(_INSTALANDO_ARMAS)
+
+
+def _registrar_cooldown_pull(mod: str) -> None:
+    agora_cd = time.time()
+    _COOLDOWN_PULL_FALHA[mod] = agora_cd
+    try:
+        cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
+        cds[mod] = agora_cd
+        db.kv_set("cerbero_cooldown_pull", cds)
+    except Exception:
+        pass
 
 
 def cuidar_das_metricas(agora: float | None = None, *, prometeu_fn: Callable[[], dict] | None = None) -> dict:
@@ -1209,8 +1227,10 @@ def preparar_e_instalar_arma(
         cadeia.append(f"🐺 Cérbero confirmou `{mod}` já instalada — pronta na Fila de IA")
         return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
 
+    em_bg = not sincrono and hestia_fn is None and pull_fn is None
+
     # Cooldown para chamadas automáticas em background após falha recente (persistido no DB p/ sobreviver reinícios)
-    if not sincrono and hestia_fn is None and pull_fn is None:
+    if em_bg:
         ult_falha = _COOLDOWN_PULL_FALHA.get(mod, 0.0)
         if not ult_falha:
             ult_falha = float((db.kv_get("cerbero_cooldown_pull") or {}).get(mod) or 0.0)
@@ -1220,93 +1240,112 @@ def preparar_e_instalar_arma(
             falta_min = max(1, int((_COOLDOWN_PULL_S - (time.time() - ult_falha)) / 60))
             cadeia.append(f"🐺 Cérbero em cooldown de {falta_min} min para `{mod}` após falha recente de SSD/pull")
             return {"ok": False, "status": "cooldown_ssd", "model": mod, "arma": arma, "cadeia": cadeia}
+        with _INSTALANDO_LOCK:
+            if mod in _INSTALANDO_ARMAS:
+                cadeia.append(f"🐺 Cérbero: `{mod}` já está em preparação/download em background")
+                return {"ok": True, "status": "instalando", "model": mod, "arma": arma, "cadeia": cadeia}
+            _INSTALANDO_ARMAS.add(mod)
 
-    # 2. Cérbero aciona 🏺 Héstia para garantir espaço no SSD antes do download!
-    tam_gb = float(tamanho_gb) if tamanho_gb is not None else _estimar_tamanho_gb_arma(mod)
-    _marcar_passo("chamando_hestia", mod, f"Pedindo à 🏺 Héstia {tam_gb:.1f} GB + margem no SSD para {arma['nome']}...")
-    h_fn = hestia_fn or hestia.garantir_espaco_para_arma
-    res_h = h_fn(mod, tam_gb)
-    cadeia.append(str(res_h.get("detalhe") or "🏺 Héstia consultada"))
-
-    if not res_h.get("ok"):
-        if hestia_fn is None and pull_fn is None and not sincrono:
-            # SSD cheio é condição do Mac, não falha do Gateway: a chamada automática em background entra em
-            # cooldown (30 min, persistido no DB) e NÃO registra erro no Tártaro.
-            agora_cd = time.time()
-            _COOLDOWN_PULL_FALHA[mod] = agora_cd
-            try:
-                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
-                cds[mod] = agora_cd
-                db.kv_set("cerbero_cooldown_pull", cds)
-            except Exception:
-                pass
-            _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown de {int(_COOLDOWN_PULL_S / 60)} min)")
-            return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
-        _registrar_acao(
-            tipo="instalar_arma_sem_ssd", alvo=mod, severidade="alta",
-            detalhe=str(res_h.get("detalhe") or "SSD insuficiente"),
-            acao_tomada=f"🐺 Cérbero bloqueou download de {arma['nome']} (`{mod}`): Héstia reportou SSD insuficiente",
-            status="erro",
-        )
-        _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD")
-        return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
-
-    # 3. Cérbero prepara a RAM (ejeta modelos ociosos da VRAM antes do pull/carregamento)
-    ejetados = 0
+    lancou_thread = False
     try:
-        if aliviar_fn is not None:
-            ejetados = int(aliviar_fn())
-        else:
-            ejetados = int(ai_queue.get_queue().aliviar_memoria())
-    except Exception:
-        ejetados = 0
-    cadeia.append(f"🐺 Cérbero preparou a RAM 16 GB ({ejetados} modelo(s) ocioso(s) ejetado(s))")
+        # 2. Cérbero aciona 🏺 Héstia para garantir espaço no SSD antes do download!
+        tam_gb = float(tamanho_gb) if tamanho_gb is not None else _estimar_tamanho_gb_arma(mod)
+        _marcar_passo("chamando_hestia", mod, f"Pedindo à 🏺 Héstia {tam_gb:.1f} GB + margem no SSD para {arma['nome']}...")
+        h_fn = hestia_fn or hestia.garantir_espaco_para_arma
+        res_h = h_fn(mod, tam_gb)
+        cadeia.append(str(res_h.get("detalhe") or "🏺 Héstia consultada"))
 
-    # 4. Cérbero instala o modelo na Fila de IA (`q.pull`)
-    def _exec_pull() -> tuple[bool, str]:
-        _marcar_passo("instalando_arma", mod, f"Baixando {arma['icone']} {arma['nome']} ({mod}) pela Fila de IA...")
-        fn_p = pull_fn or ai_queue.get_queue().pull
-        ok_p, why_p = fn_p(mod)
-        if ok_p:
-            _COOLDOWN_PULL_FALHA.pop(mod, None)
+        if not res_h.get("ok"):
+            if em_bg:
+                # SSD cheio é condição do Mac, não falha do Gateway: a chamada automática em background entra em
+                # cooldown (30 min, persistido no DB) e NÃO registra erro no Tártaro.
+                _registrar_cooldown_pull(mod)
+                _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown de {int(_COOLDOWN_PULL_S / 60)} min)")
+                return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+            _registrar_acao(
+                tipo="instalar_arma_sem_ssd", alvo=mod, severidade="alta",
+                detalhe=str(res_h.get("detalhe") or "SSD insuficiente"),
+                acao_tomada=f"🐺 Cérbero bloqueou download de {arma['nome']} (`{mod}`): Héstia reportou SSD insuficiente",
+                status="erro",
+            )
+            _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD")
+            return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+
+        if em_bg:
             try:
-                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
-                if mod in cds:
-                    cds.pop(mod, None)
-                    db.kv_set("cerbero_cooldown_pull", cds)
+                mot_cd = ai_queue.get_queue()._ssd_cooldown_motivo(mod)
             except Exception:
-                pass
-            db.garantir_modelo(mod)
-            atlas._MODELOS_CACHE["ts"] = 0.0
-        elif pull_fn is None:
-            agora_cd = time.time()
-            _COOLDOWN_PULL_FALHA[mod] = agora_cd
-            try:
-                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
-                cds[mod] = agora_cd
-                db.kv_set("cerbero_cooldown_pull", cds)
-            except Exception:
-                pass
-            if not sincrono and any(p in str(why_p or "").lower() for p in ("ssd", "espaço", "space", "cooldown")):
+                mot_cd = None
+            if mot_cd:
+                _registrar_cooldown_pull(mod)
                 _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown)")
+                cadeia.append(f"🐺 {mot_cd}")
+                return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+
+        # 3. Cérbero prepara a RAM (ejeta modelos ociosos da VRAM antes do pull/carregamento)
+        ejetados = 0
+        try:
+            if aliviar_fn is not None:
+                ejetados = int(aliviar_fn())
+            else:
+                ejetados = int(ai_queue.get_queue().aliviar_memoria())
+        except Exception:
+            ejetados = 0
+        cadeia.append(f"🐺 Cérbero preparou a RAM 16 GB ({ejetados} modelo(s) ocioso(s) ejetado(s))")
+
+        # 4. Cérbero instala o modelo na Fila de IA (`q.pull`)
+        def _exec_pull() -> tuple[bool, str]:
+            try:
+                _marcar_passo("instalando_arma", mod, f"Baixando {arma['icone']} {arma['nome']} ({mod}) pela Fila de IA...")
+                fn_p = pull_fn or ai_queue.get_queue().pull
+                ok_p, why_p = fn_p(mod)
+                if ok_p:
+                    _COOLDOWN_PULL_FALHA.pop(mod, None)
+                    try:
+                        cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
+                        if mod in cds:
+                            cds.pop(mod, None)
+                            db.kv_set("cerbero_cooldown_pull", cds)
+                    except Exception:
+                        pass
+                    db.garantir_modelo(mod)
+                    atlas._MODELOS_CACHE["ts"] = 0.0
+                elif pull_fn is None:
+                    _registrar_cooldown_pull(mod)
+                    if not sincrono and any(p in str(why_p or "").lower() for p in ("ssd", "espaço", "space", "cooldown")):
+                        _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown)")
+                        return ok_p, str(why_p or "")
+                _registrar_acao(
+                    tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
+                    detalhe=f"Cadeia {solicitante} → Cérbero → Héstia → Fila de IA ({tam_gb:.1f} GB)",
+                    acao_tomada=(f"🐺 Cérbero instalou {arma['icone']} {arma['nome']} (`{mod}`) na Fila de IA" if ok_p else f"Falha ao instalar `{mod}`: {why_p}"),
+                    status="autocura" if ok_p else "erro",
+                )
+                _marcar_passo("vigiando", "", f"Arma {mod} {'instalada ✅' if ok_p else 'falhou ❌'}")
                 return ok_p, str(why_p or "")
-        _registrar_acao(
-            tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
-            detalhe=f"Cadeia {solicitante} → Cérbero → Héstia → Fila de IA ({tam_gb:.1f} GB)",
-            acao_tomada=(f"🐺 Cérbero instalou {arma['icone']} {arma['nome']} (`{mod}`) na Fila de IA" if ok_p else f"Falha ao instalar `{mod}`: {why_p}"),
-            status="autocura" if ok_p else "erro",
-        )
-        _marcar_passo("vigiando", "", f"Arma {mod} {'instalada ✅' if ok_p else 'falhou ❌'}")
-        return ok_p, str(why_p or "")
+            finally:
+                if em_bg:
+                    with _INSTALANDO_LOCK:
+                        _INSTALANDO_ARMAS.discard(mod)
 
-    if sincrono:
-        ok_p, why_p = _exec_pull()
-        cadeia.append(f"🐺 Fila de IA: {'instalada com sucesso ✅' if ok_p else 'falhou (' + why_p + ')'}")
-        return {"ok": ok_p, "status": "instalada" if ok_p else "erro_pull", "model": mod, "arma": arma, "hestia": res_h, "error": None if ok_p else why_p, "cadeia": cadeia}
+        if sincrono:
+            ok_p, why_p = _exec_pull()
+            cadeia.append(f"🐺 Fila de IA: {'instalada com sucesso ✅' if ok_p else 'falhou (' + why_p + ')'}")
+            return {"ok": ok_p, "status": "instalada" if ok_p else "erro_pull", "model": mod, "arma": arma, "hestia": res_h, "error": None if ok_p else why_p, "cadeia": cadeia}
 
-    threading.Thread(target=_exec_pull, name=f"cerbero-pull-{mod[:24]}", daemon=True).start()
-    cadeia.append(f"🐺 Cérbero iniciou instalação em background de `{mod}` na Fila de IA")
-    return {"ok": True, "status": "instalando", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+        t_bg = threading.Thread(target=_exec_pull, name=f"cerbero-pull-{mod[:24]}", daemon=True)
+        lancou_thread = True
+        try:
+            t_bg.start()
+        except Exception:
+            lancou_thread = False
+            raise
+        cadeia.append(f"🐺 Cérbero iniciou instalação em background de `{mod}` na Fila de IA")
+        return {"ok": True, "status": "instalando", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
+    finally:
+        if em_bg and not lancou_thread:
+            with _INSTALANDO_LOCK:
+                _INSTALANDO_ARMAS.discard(mod)
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:

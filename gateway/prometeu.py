@@ -1021,6 +1021,8 @@ def garantir_arsenal_autonomo(
         try:
             q = ai_queue.get_queue()
             em_download = list((getattr(q, "_baixando_todos", None) or {}).keys())
+            if instalar_fn is None:
+                em_download.extend(m for m in cerbero.armas_em_instalacao() if m not in em_download)
         except Exception:
             em_download = []
 

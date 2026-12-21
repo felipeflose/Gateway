@@ -29,6 +29,8 @@ PG_ALERTA_MB = float(os.environ.get("HESTIA_PG_ALERTA_MB", "4096.0"))
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
+_ULT_LIMPEZA_SSD_TS = 0.0
+_LIMPEZA_SSD_COOLDOWN_S = float(os.environ.get("HESTIA_LIMPEZA_COOLDOWN_S", "300"))
 
 
 def espaco_modelos_ollama(caminho_override: str | Path | None = None) -> dict:
@@ -109,6 +111,7 @@ def coletar_saude() -> dict:
 
 def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], float] | None = None) -> dict:
     """Patrulha SSD + PostgreSQL + Backups, aplica autocura segura e delega para ⚒️ Hefesto se necessário."""
+    global _ULT_LIMPEZA_SSD_TS
     if not _lock.acquire(blocking=False):
         return {"ok": False, "motivo": "héstia já está em ronda"}
     inicio = time.time()
@@ -120,7 +123,9 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
         # 1. Proteção preventiva do SSD (evita travar downloads de modelos como ocorreu ontem!)
         livre = float(saude.get("ssd_livre_gb") or 0)
         pg_mb = float(saude.get("pg_total_mb") or 0)
-        if livre < SSD_ALERTA_GB or pg_mb > PG_ALERTA_MB:
+        limpar_agora = (saude_override is not None or limpar_fn is not None or livre < SSD_CRITICO_GB
+                        or (time.time() - _ULT_LIMPEZA_SSD_TS) >= _LIMPEZA_SSD_COOLDOWN_S)
+        if limpar_agora and (livre < SSD_ALERTA_GB or pg_mb > PG_ALERTA_MB):
             try:
                 audit.purge_old()
                 if db.usando_postgres():
@@ -128,7 +133,9 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
                     db.execute("VACUUM ANALYZE audit_events")
             except Exception as e:
                 log.warning("Héstia erro ao purgar retenção/VACUUM: %s", e)
-        if livre < SSD_ALERTA_GB:
+        if livre < SSD_ALERTA_GB and limpar_agora:
+            if saude_override is None and limpar_fn is None:
+                _ULT_LIMPEZA_SSD_TS = time.time()
             panteao.marcar_passo(AGENTE, "limpando_ssd", "ssd", f"SSD em {livre:.1f} GB (< {SSD_ALERTA_GB:.0f} GB); acionando limpeza segura...")
             ganho_gb = 0.0
             try:

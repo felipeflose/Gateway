@@ -318,7 +318,9 @@ class AIQueue:
         # Depois da virada (gateway dono exclusivo), troca de modelo libera tudo, como a fila do Falador fazia.
         self.exclusive_ollama: bool = bool(db.kv_get("ai_exclusive_ollama", False))
         self._mine: set[str] = set()
+        self._ssd_pull_lock = threading.Lock()
         self._ssd_pull_fail: dict[str, tuple[float, float]] = {}
+        self._ssd_pull_fail_alvo: tuple[float, float, float] = (0.0, 0.0, 0.0)
         self._aovivo: Optional[dict] = None   # fim do texto da tarefa ativa (só memória, para o painel)
         self._worker = None
         _garantir_dono()
@@ -863,6 +865,22 @@ class AIQueue:
         audit.record("ai", "model_deleted", target=model, status="ok" if ok else "error")
         return ok, "" if ok else "Ollama recusou"
 
+    def _ssd_cooldown_motivo(self, model: str, precisa_alvo: Optional[float] = None) -> Optional[str]:
+        """Retorna motivo se este modelo (ou alvo >= ao que já falhou) está em cooldown recente de SSD."""
+        from . import disco
+        alvo = float(precisa_alvo) if precisa_alvo is not None else (disco.estimar_gb(model) + disco.RESERVA_GB + 0.5)
+        cur_gb = shutil.disk_usage("/").free / 1024 ** 3
+        agora = time.time()
+        ssd_fails = getattr(self, "_ssd_pull_fail", {})
+        prev_ts, prev_gb = ssd_fails.get(model, (0.0, 0.0))
+        if prev_ts and (agora - prev_ts) < self.SSD_COOLDOWN_S and cur_gb < prev_gb + 0.5:
+            return f"faxina do SSD em cooldown ({cur_gb:.1f} GB livres; aguarde liberar espaço para '{model}')"
+        if ssd_fails:
+            alvo_ts, alvo_gb, min_alvo = getattr(self, "_ssd_pull_fail_alvo", (0.0, 0.0, 0.0))
+            if alvo_ts and (agora - alvo_ts) < self.SSD_COOLDOWN_S and cur_gb < alvo_gb + 0.5 and alvo >= min_alvo:
+                return f"faxina do SSD em cooldown ({cur_gb:.1f} GB livres; aguarde liberar espaço para '{model}')"
+        return None
+
     def pull(self, model: str) -> tuple[bool, str]:
         if nvidia_api.eh_remoto(model):
             return True, "arma da nuvem (NVIDIA): nada a baixar"
@@ -884,20 +902,30 @@ class AIQueue:
             if livre_ext < precisa_ext:
                 return False, f"volume externo ({vol_mod.get('caminho')}) com {livre_ext:.1f} GB livres (precisa {precisa_ext:.1f} GB)"
         else:
-            prev_ts, prev_gb = self._ssd_pull_fail.get(model, (0.0, 0.0))
-            cur_gb = shutil.disk_usage("/").free / 1024 ** 3
-            if prev_ts and (time.time() - prev_ts) < self.SSD_COOLDOWN_S and cur_gb < prev_gb + 0.5:
-                return False, f"faxina do SSD em cooldown ({cur_gb:.1f} GB livres; aguarde liberar espaço para '{model}')"
-            resultado = disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
-            free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
-            if not resultado.get("ok"):
-                self._ssd_pull_fail[model] = (time.time(), float(free_gb))
-                feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
-                return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {MIN_FREE_DISK_GB} GB)"
-            if free_gb < MIN_FREE_DISK_GB:
-                self._ssd_pull_fail[model] = (time.time(), float(free_gb))
-                return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
-            self._ssd_pull_fail.pop(model, None)
+            ssd_lock = self.__dict__.setdefault("_ssd_pull_lock", threading.Lock())
+            ssd_fails = self.__dict__.setdefault("_ssd_pull_fail", {})
+            est_gb = disco.estimar_gb(model)
+            precisa_alvo = est_gb + disco.RESERVA_GB + 0.5
+            with ssd_lock:
+                mot_cd = self._ssd_cooldown_motivo(model, precisa_alvo)
+                if mot_cd:
+                    return False, mot_cd
+                resultado = disco.garantir_download(est_gb, self, motivo=f"baixar {model}")
+                free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
+                if not resultado.get("ok") or free_gb < MIN_FREE_DISK_GB:
+                    agora_cd = time.time()
+                    ssd_fails[model] = (agora_cd, float(free_gb))
+                    prev_ts, prev_gb, prev_alvo = self.__dict__.get("_ssd_pull_fail_alvo", (0.0, 0.0, 0.0))
+                    if not prev_ts or (agora_cd - prev_ts) >= self.SSD_COOLDOWN_S or precisa_alvo < prev_alvo or free_gb < prev_gb - 0.5:
+                        self._ssd_pull_fail_alvo = (agora_cd, float(free_gb), float(precisa_alvo))
+                    if not resultado.get("ok"):
+                        feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
+                        return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {precisa_alvo:.1f} GB)"
+                    return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
+                ssd_fails.pop(model, None)
+                prev_alvo = self.__dict__.get("_ssd_pull_fail_alvo", (0.0, 0.0, 0.0))[2]
+                if prev_alvo and precisa_alvo >= prev_alvo:
+                    self._ssd_pull_fail_alvo = (0.0, 0.0, 0.0)
         self._pulling = True
         # cada download tem o seu progresso (03/12/2026: dois pulls ao mesmo tempo — um terminava, zerava o campo
         # e o outro quebrava com "'NoneType' object has no attribute 'update'")
