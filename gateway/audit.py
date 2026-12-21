@@ -65,6 +65,8 @@ def ficha_do_tartaro(row: dict) -> Optional[dict]:
         return None
     if modulo == "http" and (kind == "404" or (kind == "502" and acao.startswith("POST /v1/ai/"))):
         return None                                     # página que não existe; tarefa que falhou já está lá
+    if modulo == "nemesis" and acao == "auditar_metricas":
+        return None                                     # achado da auditoria (falsos verdes) vai para Sócrates/SLOs, não ao Tártaro
     texto = f"{acao}: {erro or row.get('target') or 'sem detalhe'}"
     from . import tartaro
     categoria = _CATEGORIA.get(acao) or tartaro.classificar_erro(texto, modulo, acao)[0]

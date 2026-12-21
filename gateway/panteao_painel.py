@@ -540,10 +540,12 @@ def nemesis_auditar_metricas_post(
         omega.limpar_cache()
         snap = omega.calcular_omega(forcar=True, persistir=True, incluir_detalhe_metricas=True)
     res = nemesis.auditar_metricas(omega_snap=snap, persistir=True)
+    fv = int(res.get("falsos_verdes") or 0)
+    # Achado da auditoria vai para nemesis_auditoria_metricas/Sócrates; não é falha da execução da Nêmesis.
     audit.record(
         "nemesis", "auditar_metricas", target="omega_maturidade", direction="admin",
-        status="ok" if int(res.get("falsos_verdes") or 0) == 0 else "erro",
-        error=(f"{res['falsos_verdes']} falso(s) verde(s)" if int(res.get("falsos_verdes") or 0) > 0 else None),
+        status="ok" if fv == 0 else "warn",
+        error=(f"{fv} falso(s) verde(s)" if fv > 0 else None),
     )
     return {"ok": True, **res}
 

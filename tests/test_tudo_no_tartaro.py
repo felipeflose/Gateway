@@ -1,7 +1,9 @@
 """17/12/2026 (Felipe): agente pede a LLM ao Prometeu; Nêmesis captura tudo; todo erro chega ao Tártaro."""
 import time
 
-from gateway import arena_prometeu, audit, db, nemesis, sdlc_laco, sdlc_parte, tartaro
+from fastapi.testclient import TestClient
+
+from gateway import arena_prometeu, audit, config, db, main, nemesis, sdlc_laco, sdlc_parte, tartaro
 
 
 def _erros(origem=None):
@@ -116,3 +118,26 @@ def test_esteira_pede_ao_prometeu(monkeypatch):
     assert sdlc_laco._armas_da_esteira() == {"junior": ["arma-junior"], "pleno": ["arma-pleno"], "senior": ["arma-senior"]}
     assert sdlc_laco._modelos()[1] == "arma-senior"
     assert sdlc_parte._auditor() == "arma-senior"
+
+
+def test_auditar_metricas_com_falsos_verdes_nao_entra_no_tartaro(monkeypatch):
+    monkeypatch.setattr(
+        nemesis,
+        "auditar_metricas",
+        lambda **_: {"auditoria_id": "nem_t", "falsos_verdes": 9, "confiabilidade_pct": 99.7, "suspeitas": []},
+    )
+    c = TestClient(main.app)
+    r = c.post("/v1/admin/nemesis/auditar-metricas", headers={"Authorization": f"Bearer {config.ADMIN_TOKEN}"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    ev = db.one("SELECT status, error FROM audit_events WHERE module='nemesis' AND action='auditar_metricas' ORDER BY id DESC LIMIT 1")
+    assert ev is not None and ev["status"] == "warn" and "9 falso(s) verde(s)" in (ev["error"] or "")
+    assert _erros("nemesis") == []
+
+    # Evento legado (status='erro') dentro das últimas 24h também não reabre erro no Tártaro via conferir_tartaro
+    db.execute(
+        "INSERT INTO audit_events(ts, module, action, target, direction, status, error) "
+        "VALUES(?, 'nemesis', 'auditar_metricas', 'omega_maturidade', 'admin', 'erro', '9 falso(s) verde(s)')",
+        (time.time() - 60,),
+    )
+    assert nemesis.conferir_tartaro() == 0
+    assert _erros("nemesis") == []
