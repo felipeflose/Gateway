@@ -513,10 +513,6 @@ def gerir_memoria_ram(
             ultimo_prog = float(getattr(q, "_last_progress", 0.0) or 0.0)
             na_fila = list(q._heap)
         carregados = q.loaded_models()
-        # Tarefa rodando agora: o runner do Ollama NÃO é órfão, é o que serve a geração.
-        # (Tártaro 20/12: "llama-server completion error: server is shutting down" — o Cérbero matava o
-        # runner de uma tarefa em curso e a geração morria no meio.)
-        runner_em_uso = ativo_t is not None and getattr(ativo_t, "kind", "generate") != "transcribe"
     except Exception:
         return acoes
 
@@ -582,7 +578,7 @@ def gerir_memoria_ram(
             carregados = []
 
     # Camada C: Se não há tarefa nem modelo carregado, caçar `ollama runner` / `llama-server` órfão segurando >=1 GB
-    if ativo_t is None and not carregados and not runner_em_uso and (sob_pressao or ps_stdout is not None):
+    if ativo_t is None and not carregados and (sob_pressao or ps_stdout is not None):
         acoes.extend(_cacar_ollama_runner_orfao(ps_stdout=ps_stdout, matar_fn=matar_fn))
 
     # Re-medição DEPOIS da autocura: só delega para 👑 Hades (N2) se a pressão continuar crítica!
