@@ -289,6 +289,31 @@ def test_prometeu_reabilita_modelo_recuperado_e_prefere_instalado(monkeypatch):
     )
     assert esc["model"] == "qwen2.5-coder:7b"
 
+    # Evicção normal do llama-server ("server is shutting down") ou poucos timeouts em amostra grande (<15%) não banem o titular
+    db.garantir_modelo("phi4:14b")
+    for i in range(4):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'atlas', 'shut', 'phi4:14b', 'generate', 1, 'failed', ?, 5.0, "
+            "'Ollama [phi4:14b]: llama-server completion error: server is shutting down')",
+            (f"tp_sh_{i}", now - 60),
+        )
+    for i in range(25):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s) "
+            "VALUES(?, 'investigador', 'atlas', 'ok', 'phi4:14b', 'generate', 1, 'completed', ?, 12.0)",
+            (f"tp_ok_{i}", now - 60),
+        )
+    for i in range(3):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'investigador', 'atlas', 'to', 'phi4:14b', 'generate', 1, 'failed', ?, 120.0, 'timed out')",
+            (f"tp_to_{i}", now - 60),
+        )
+    r_sh = prometeu.rodar_ciclo(agora=now, instalados_override=["phi4:14b", "qwen2.5-coder:7b"])
+    assert not any(q["model"] == "phi4:14b" for q in r_sh["saude"]["quarentena"])
+    assert not any(f["model"] == "phi4:14b" for f in r_sh["saude"]["fracos"])
+
 
 def test_retencao_ai_task_io_e_limpeza_images(monkeypatch):
     from gateway import ai_queue, audit, disco

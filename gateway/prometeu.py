@@ -147,6 +147,8 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%não instalado e o download falhou%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%memória do mac insuficiente%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%gateway reiniciado%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%server is shutting down%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%does not support tools%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%ssd com %'"
     )
     rows = db.query(
@@ -174,7 +176,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
             ok_24h[m] = ok_24h.get(m, 0) + 1
         elif st == "failed":
             falhas_24h[m] = falhas_24h.get(m, 0) + 1
-            if "timed out" in err or "timeout" in err or "llama-server" in err:
+            if "timed out" in err or "timeout" in err or ("llama-server" in err and "shutting down" not in err):
                 timeouts_24h[m] = timeouts_24h.get(m, 0) + 1
 
     ranking: list[dict] = []
@@ -203,7 +205,8 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         penal_lat = min(20.0, max(0.0, (dur_ok - 45.0) / 10.0))
         score = round(max(0.0, taxa_mod + bonus - penal_to - penal_lat), 1)
 
-        no_tartaro = to24 >= TIMEOUTS_QUARENTENA_24H or (denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0)
+        to_quar = to24 >= TIMEOUTS_QUARENTENA_24H and (o24 == 0 or (to24 / max(1, o24 + f24)) >= 0.15)
+        no_tartaro = to_quar or (denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0)
         item = {
             "model": modelo,
             "total": tot,
@@ -223,7 +226,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         por_modelo[modelo] = item
         if denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0:
             fracos.append(item)
-        if to24 >= TIMEOUTS_QUARENTENA_24H:
+        if to_quar:
             quarentena.append(item)
 
     instalados = _instalados_ollama() if instalados_override is None else list(instalados_override)
@@ -921,7 +924,7 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 info_b = ranking_por_mod.get(mod_b) or {}
                 taxa_b = float(info_b.get("taxa_ok_pct") if info_b.get("taxa_ok_pct") is not None else 100.0)
                 to24_b = int(info_b.get("timeouts_24h") or 0)
-                if to24_b < TIMEOUTS_QUARENTENA_24H and taxa_b >= 50.0:
+                if taxa_b >= 50.0:
                     tartaro.reabilitar_modelo(
                         mod_b,
                         motivo=f"Recuperado nos 16 GB (ok={taxa_b}%, timeouts 24h={to24_b})",
