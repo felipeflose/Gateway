@@ -42,6 +42,7 @@ MIN_METRICAS = 100
 CACHE_TTL_S = 60.0
 _LOCK = threading.RLock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_METRICAS: dict[str, tuple[float, dict[str, list[dict[str, Any]]]]] = {}
 _REGISTRO_MEMORIA: dict[str, dict[str, Any]] = {}
 
 PILARES_OMEGA: dict[str, dict[str, Any]] = {
@@ -180,6 +181,7 @@ def _raiz() -> Path:
 def limpar_cache() -> None:
     with _LOCK:
         _CACHE.clear()
+        _CACHE_METRICAS.clear()
 
 
 def _limpar_slug(nome: str) -> str:
@@ -269,6 +271,7 @@ def registrar_agente(
         }
         _REGISTRO_MEMORIA[eid] = entry
         _CACHE.clear()
+        _CACHE_METRICAS.clear()
 
     if persistir_banco:
         now = time.time()
@@ -901,8 +904,16 @@ def calcular_omega(
     t0 = time.time()
     with _LOCK:
         cached = _CACHE.get("global")
-        if not forcar and cached and (t0 - cached[0]) < CACHE_TTL_S and not incluir_detalhe_metricas:
-            return cached[1]
+        if not forcar and cached and (t0 - cached[0]) < CACHE_TTL_S:
+            if not incluir_detalhe_metricas:
+                return cached[1]
+            mc = _CACHE_METRICAS.get("global")
+            if mc and (t0 - mc[0]) < CACHE_TTL_S:
+                mets_map = mc[1]
+                return {
+                    **cached[1],
+                    "ranking": [{**r, "metricas": mets_map.get(r["id"], [])} for r in cached[1]["ranking"]],
+                }
 
     entidades = descobrir_entidades()
     if persistir:
@@ -1055,8 +1066,6 @@ def calcular_omega(
             "dimensoes": dims,
             "alavancas": list(res.get("alavancas") or [])[:6],
         }
-        if incluir_detalhe_metricas:
-            row_rank["metricas"] = mets
         ranking.append(row_rank)
 
     ranking.sort(key=lambda x: (-x["peso_global_pct"], -x["nota_pct"], x["id"]))
@@ -1204,9 +1213,15 @@ def calcular_omega(
         except Exception:
             pass
 
-    if not incluir_detalhe_metricas:
-        with _LOCK:
-            _CACHE["global"] = (now, saida)
+    metricas_map = {eid: list((resultados.get(eid) or {}).get("metricas") or []) for eid in resultados}
+    with _LOCK:
+        _CACHE["global"] = (now, saida)
+        _CACHE_METRICAS["global"] = (now, metricas_map)
+    if incluir_detalhe_metricas:
+        return {
+            **saida,
+            "ranking": [{**r, "metricas": metricas_map.get(r["id"], [])} for r in ranking],
+        }
     return saida
 
 
