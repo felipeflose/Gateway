@@ -126,7 +126,7 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
         # transitória de rede do socket, não timeout de LLM: não inflar a família timeout com falso alarme
         return "rede_http", "baixa", f"Queda transitória da sessão WhatsApp (reconecta sozinha): {txt[:180]}"
 
-    if "timed out" in low or "timeout" in low or "llama-server" in low or "sem progresso" in low:
+    if "timed out" in low or "timeout" in low or "llama-server" in low or "sem progresso" in low or "não respondeu em" in low or "sem resposta" in low:
         return "timeout", "alta", f"Timeout na geração ou subida do llama-server nos 16 GB: {txt[:180]}"
 
     if "gateway reiniciado" in low or "tarefa interrompida" in low or "cancelada" in low:
@@ -376,6 +376,10 @@ def reabilitar_modelo(model: str, motivo: str = "Modelo recuperado na Arena e se
     row = db.one("SELECT * FROM tartaro_modelos WHERE model=?", (mod,))
     if not row:
         return {"ok": False, "error": "modelo não está registrado no Tártaro"}
+    if mod.startswith("nvidia/") and "16 GB" in str(motivo or ""):
+        from . import forja_nvidia
+        if forja_nvidia.esta_falhando_recente(mod):
+            return {"ok": False, "error": f"{mod} continua falhando na Forja NVIDIA; aguardar recuperação lá"}
     return banir_modelo(
         mod,
         motivo=motivo,

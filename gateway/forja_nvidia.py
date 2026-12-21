@@ -49,15 +49,144 @@ def _tabela() -> None:
     db.execute(DDL)
 
 
+FALHAS_BANIR_SEGUIDAS = 2
+FALHAS_BANIR_AMOSTRA_24H = 4
+
+
+def _falha_local(erro: str | None) -> bool:
+    """Falha do Gateway ou fila local: não deve culpar os modelos da NVIDIA nem poluir o Tártaro."""
+    low = (erro or "").lower()
+    return (
+        "gateway fora do ar" in low
+        or "sem fila para chegar" in low
+        or "caller=" in low
+        or "fila pausada" in low
+    )
+
+
+def _eh_timeout_erro(erro: str | None) -> bool:
+    low = (erro or "").lower()
+    return "timeout" in low or "timed out" in low or "não respondeu em" in low
+
+
+def _ultimos_registros(modelo: str, agora: float, janela_s: float = 86400) -> list[dict]:
+    _tabela()
+    rows = db.query(
+        "SELECT necessidade, quem, ok, segundos, erro, criado_em FROM prometeu_nvidia_provas "
+        "WHERE modelo=? AND criado_em>? ORDER BY criado_em DESC",
+        (modelo, agora - janela_s),
+    )
+    return [r for r in rows if int(r["ok"]) or not _falha_local(r.get("erro"))]
+
+
+def _resumo_falhas(modelo: str, agora: float) -> dict:
+    recs = _ultimos_registros(modelo, agora, janela_s=86400)
+    recs_2h = [r for r in recs if float(r.get("criado_em") or 0) > agora - VALIDADE_S]
+
+    falhas_seguidas = 0
+    for r in recs_2h:
+        if int(r["ok"]):
+            break
+        falhas_seguidas += 1
+
+    ok_24 = sum(1 for r in recs if int(r["ok"]))
+    falhas_24 = len(recs) - ok_24
+    tot_24 = len(recs)
+    taxa_24 = round(ok_24 / tot_24 * 100.0, 1) if tot_24 else 100.0
+    timeouts_24 = sum(1 for r in recs if not int(r["ok"]) and _eh_timeout_erro(r.get("erro")))
+
+    ult = _ultimas(agora)
+    falhas_frescas = [
+        nec for nec in NECESSIDADES
+        if (modelo, nec) in ult and not int(ult[(modelo, nec)]["ok"])
+    ]
+    erros_txt = [str(r.get("erro") or "").strip() for r in recs if not int(r["ok"]) and str(r.get("erro") or "").strip()]
+    pior = falhas_seguidas >= FALHAS_BANIR_SEGUIDAS or (tot_24 >= FALHAS_BANIR_AMOSTRA_24H and taxa_24 < 50.0)
+    return {
+        "falhas_seguidas": falhas_seguidas,
+        "ok_24": ok_24,
+        "falhas_24": falhas_24,
+        "tot_24": tot_24,
+        "taxa_24": taxa_24,
+        "timeouts_24": timeouts_24,
+        "falhas_frescas": falhas_frescas,
+        "erros": erros_txt,
+        "pior": pior,
+    }
+
+
+def esta_falhando_recente(modelo: str, agora: float | None = None) -> bool:
+    """True se o modelo NVIDIA segue falhando na Forja (evita reabilitação prematura pelo ciclo 16 GB)."""
+    res = _resumo_falhas(modelo, agora or time.time())
+    return bool(res["pior"] or res["falhas_frescas"])
+
+
+def _banidos_tartaro() -> set[str]:
+    try:
+        from . import tartaro
+        return {str(m["model"]) for m in tartaro.modelos_no_tartaro(apenas_banidos=True) if m.get("model")}
+    except Exception:
+        return set()
+
+
+def _sincronizar_tartaro(modelo: str, *, ok_atual: bool | None = None, agora: float | None = None) -> str | None:
+    try:
+        from . import tartaro
+        ts = agora or time.time()
+        res = _resumo_falhas(modelo, ts)
+        if res["pior"]:
+            topo_err = (res["erros"] or ["falha na Forja NVIDIA"])[0]
+            cat, _sev, _mot = tartaro.classificar_erro(topo_err, origem="nvidia")
+            erros_comuns = list(dict.fromkeys(e[:120] for e in res["erros"]))[:5]
+            if res["falhas_seguidas"] >= FALHAS_BANIR_SEGUIDAS:
+                motivo = f"{res['falhas_seguidas']} falhas seguidas na Forja NVIDIA ({cat}): {topo_err[:180]}"
+            else:
+                motivo = f"Taxa 24h na Forja NVIDIA em {res['taxa_24']}% ({res['ok_24']} ok / {res['falhas_24']} falhas)"
+            tartaro.banir_modelo(
+                modelo,
+                motivo=motivo,
+                categoria_principal=cat,
+                agente_afetado="prometeu",
+                falhas_24h=res["falhas_24"],
+                timeouts_24h=res["timeouts_24"],
+                taxa_ok_7d=res["taxa_24"],
+                erros_comuns=erros_comuns,
+                status="banido",
+            )
+            return "banido"
+        if ok_atual is not False and not res["falhas_frescas"] and res["ok_24"] > 0:
+            row = db.one("SELECT status FROM tartaro_modelos WHERE model=?", (modelo,))
+            if row and row.get("status") == "banido":
+                tartaro.reabilitar_modelo(modelo, motivo="Recuperado na Forja NVIDIA (sem falhas recentes)")
+                return "reabilitado"
+    except Exception as e:
+        log.warning("forja: não sincronizou tartaro_modelos para %s: %s", modelo, e)
+    return None
+
+
+def sincronizar_tartaro(agora: float | None = None) -> dict[str, str]:
+    """Sincroniza todos os candidatos NVIDIA da Forja com `tartaro_modelos`."""
+    ts = agora or time.time()
+    out: dict[str, str] = {}
+    for m in CANDIDATOS:
+        acao = _sincronizar_tartaro(m, agora=ts)
+        if acao:
+            out[m] = acao
+    return out
+
+
 def relatar(modelo: str, necessidade: str, quem: str, ok: bool, segundos: float | None = None,
             erro: str | None = None) -> None:
-    """Grava como o modelo se saiu (prova do Prometeu ou uso de verdade). Falha vai para o Tártaro."""
+    """Grava como o modelo se saiu (prova do Prometeu ou uso de verdade). Falha real vai para o Tártaro."""
     _tabela()
     db.garantir_modelo(modelo)
+    agora = time.time()
     db.execute("INSERT INTO prometeu_nvidia_provas(prova_id, modelo, necessidade, quem, ok, segundos, erro, criado_em) "
                "VALUES(?,?,?,?,?,?,?,?)", (uuid.uuid4().hex[:12], modelo, necessidade, quem, 1 if ok else 0,
-                                          segundos, (erro or "")[:500] or None, time.time()))
-    if not ok and "(pela fila" not in (erro or "") and "Gateway fora do ar" not in (erro or ""):     # falha da fila ou Gateway fora não é da NVIDIA
+                                          segundos, (erro or "")[:500] or None, agora))
+    if not ok and _falha_local(erro):        # Gateway fora do ar ou fila indisponível não é culpa da NVIDIA
+        return
+    if not ok:
         try:
             from . import tartaro
             tartaro.registrar_erro(origem="nvidia", agente="prometeu", modelo=modelo,
@@ -65,6 +194,7 @@ def relatar(modelo: str, necessidade: str, quem: str, ok: bool, segundos: float 
                                    capturar_infra=False)
         except Exception as e:                  # o Tártaro fora não pode derrubar quem relata
             log.warning("forja: não registrou no Tártaro: %s", e)
+    _sincronizar_tartaro(modelo, ok_atual=ok, agora=agora)
 
 
 def _ultimas(agora: float) -> dict[tuple[str, str], dict]:
@@ -72,6 +202,8 @@ def _ultimas(agora: float) -> dict[tuple[str, str], dict]:
     out: dict[tuple[str, str], dict] = {}
     for r in db.query("SELECT modelo, necessidade, quem, ok, segundos, erro, criado_em FROM prometeu_nvidia_provas "
                       "WHERE criado_em>? ORDER BY criado_em", (agora - VALIDADE_S,)):
+        if not int(r["ok"]) and _falha_local(r.get("erro")):
+            continue
         out[(r["modelo"], r["necessidade"])] = r          # fica a mais recente
     return out
 
@@ -83,10 +215,11 @@ def armas(necessidade: str, quem: str, agora: float | None = None) -> list[str]:
     if necessidade not in NECESSIDADES:
         raise ValueError(f"necessidade '{necessidade}' desconhecida ({', '.join(NECESSIDADES)})")
     ult = _ultimas(agora or time.time())
+    banidos = _banidos_tartaro()
     def grupo(m: str) -> int:
         r = ult.get((m, necessidade))
         return 1 if r is None else (0 if int(r["ok"]) else 2)
-    return sorted(CANDIDATOS, key=lambda m: (grupo(m), CANDIDATOS.index(m)))
+    return sorted(CANDIDATOS, key=lambda m: (grupo(m), 1 if m in banidos else 0, CANDIDATOS.index(m)))
 
 
 def _provar(modelo: str, necessidade: str) -> tuple[bool, float, str | None]:

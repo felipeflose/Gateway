@@ -138,3 +138,63 @@ def test_gateway_fora_nao_culpa_modelos_nem_polui_tartaro(tmp_path, monkeypatch)
 
     forja_nvidia.relatar(KIMI, "codigo", "hercules", False, 0.1, "Gateway fora do ar, sem fila")
     assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='nvidia'")["n"] == 0
+
+
+def test_falhas_pela_fila_vao_pro_tartaro_e_banem_e_reabilitam_modelo():
+    from gateway import tartaro
+
+    # 1. Erro real vindo via "(pela fila)" deve ser registrado em tartaro_erros (origem='nvidia'), não ignorado
+    forja_nvidia.relatar(
+        QWEN,
+        "codigo",
+        "prometeu",
+        False,
+        0.3,
+        'NVIDIA falhou (pela fila): NVIDIA HTTP 429: {"status":429,"title":"Too Many Requests"}',
+    )
+    e = db.one("SELECT origem, modelo, categoria_erro FROM tartaro_erros WHERE origem='nvidia' AND modelo=?", (QWEN,))
+    assert e and e["categoria_erro"] == "rede_http"
+
+    # 2. Duas falhas seguidas de HTTP 429 / 502 banem o modelo em tartaro_modelos mesmo sem timeout
+    forja_nvidia.relatar(
+        QWEN,
+        "json",
+        "prometeu",
+        False,
+        0.2,
+        'NVIDIA falhou (pela fila, HTTP 502, tarefa ai_1): NVIDIA HTTP 429: {"status":429,"title":"Too Many Requests"}',
+    )
+    ban = db.one("SELECT * FROM tartaro_modelos WHERE model=?", (QWEN,))
+    assert ban and ban["status"] == "banido" and ban["categoria_principal"] == "rede_http"
+
+    # 3. Ciclo 16 GB do Prometeu não pode reabilitar modelo NVIDIA enquanto a Forja mostra falha recente
+    res_block = tartaro.reabilitar_modelo(QWEN, motivo="Recuperado nos 16 GB (ok=96.4%, timeouts 24h=0)")
+    assert res_block["ok"] is False
+    assert db.one("SELECT status FROM tartaro_modelos WHERE model=?", (QWEN,))["status"] == "banido"
+
+    # 4. armas() prefere modelos NÃO banidos no Tártaro quando todos estão sem prova fresca (> 2h)
+    tartaro.banir_modelo(KIMI, motivo="0% em 7d", categoria_principal="timeout", taxa_ok_7d=0.0)
+    ord_expirado = forja_nvidia.armas("codigo", "hercules", agora=time.time() + 3 * 3600)
+    assert ord_expirado == [GLM, KIMI, QWEN]
+
+    # 5. Quando QWEN volta a passar em ambas as necessidades da Forja, ele sai de banido -> reabilitado
+    forja_nvidia.relatar(QWEN, "codigo", "prometeu", True, 1.1)
+    assert db.one("SELECT status FROM tartaro_modelos WHERE model=?", (QWEN,))["status"] == "banido"
+    forja_nvidia.relatar(QWEN, "json", "prometeu", True, 1.0)
+    assert db.one("SELECT status FROM tartaro_modelos WHERE model=?", (QWEN,))["status"] == "reabilitado"
+    assert forja_nvidia.armas("codigo", "hercules")[0] == QWEN
+
+
+def test_timeout_nvidia_sem_palavra_timeout_classifica_como_timeout():
+    from gateway import tartaro
+
+    forja_nvidia.relatar(
+        KIMI,
+        "codigo",
+        "hercules",
+        False,
+        300.0,
+        "NVIDIA falhou (pela fila, HTTP 502, tarefa ai_t1): NVIDIA não respondeu em 300 s (prazo)",
+    )
+    e = db.one("SELECT categoria_erro FROM tartaro_erros WHERE origem='nvidia' AND modelo=?", (KIMI,))
+    assert e and e["categoria_erro"] == "timeout"
