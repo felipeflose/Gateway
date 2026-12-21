@@ -276,7 +276,15 @@ def adf_to_text(adf):
     elif isinstance(adf, dict):
         tipo = adf.get("type")
         if tipo == "text":
-            return adf.get("text", "")
+            txt = adf.get("text", "")
+            for mark in adf.get("marks") or ():
+                if isinstance(mark, dict) and mark.get("type") == "link":
+                    href = str((mark.get("attrs") or {}).get("href") or "").strip()
+                    if href and href not in txt:
+                        txt = f"{txt} ({href})" if txt.strip() else href
+            return txt
+        elif tipo in ("inlineCard", "blockCard", "embedCard"):
+            return str((adf.get("attrs") or {}).get("url") or "")
         elif tipo == "hardBreak":
             return "\n"
         filhos = adf.get("content") or []

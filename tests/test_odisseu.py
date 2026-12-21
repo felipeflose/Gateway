@@ -289,3 +289,134 @@ def test_odisseu_usa_playbook_e_arma_do_prometeu(tmp_path, monkeypatch):
     rc = odisseu.rodar_ciclo(max_cards=2, jira=jp)
     assert jp.usou_todos is True and rc["ok"] is True
     assert rc["estado"]["total_jira"] == 60 and rc["estado"]["pendentes_jira"] == 60
+
+
+def test_odisseu_preserva_links_instagram_e_urls_originais_ao_reescrever(tmp_path):
+    """Mesmo que a LLM remova o link do Instagram ao reescrever o card (e inclusive em `inlineCard` ADF),
+    o Odisseu instrui no prompt, preserva deterministicamente na descrição e grava como link ADF clicável."""
+    from gateway import sdlc_agente
+
+    _registrar_app_demo(tmp_path, nome="investigador", epico="KAN-200")
+    url_ig_1 = "https://www.instagram.com/reel/Dg8dUYwPPe9/"
+    url_ig_2 = "https://www.instagram.com/p/DgxYEU-AHUn/"
+
+    # Caso A: ADF com mark link e inlineCard no card original + LLM esquece os dois links ao reescrever
+    issue_ig = {
+        "key": "KAN-9901",
+        "fields": {
+            "summary": "Integrar animações SVG no investigador",
+            "labels": ["investigador"],
+            "description": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            {"type": "text", "text": "Origem: "},
+                            {"type": "text", "text": url_ig_1, "marks": [{"type": "link", "attrs": {"href": url_ig_1}}]},
+                            {"type": "text", "text": " (Igor Henrique)"},
+                        ],
+                    },
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            {"type": "text", "text": "Outro post: "},
+                            {"type": "inlineCard", "attrs": {"url": url_ig_2}},
+                        ],
+                    },
+                ],
+            },
+        },
+    }
+
+    prompt_capturado = {}
+
+    def pedir_que_esquece_link(prompt, titulo, modelo=None):
+        prompt_capturado["prompt"] = prompt
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:14b",
+            "task_id": "ai_od_ig",
+            "priority": 2,
+            "response": json.dumps({
+                "conseguiu": True,
+                "resumo": "Padronizado no molde SDD.",
+                "descricao_nova": (
+                    "Pedido: ajustar cálculo com base no vídeo\n"
+                    "Spec: card\n"
+                    "Nível: 2\n"
+                    "Arquivos: core/calc.py, tests/test_calc.py (novo)\n"
+                    "Aceite: pytest -q tests/test_calc.py\n\n"
+                    "O QUE: somar dois números\n"
+                    "ASSINATURA: soma(a, b)\n"
+                    "EXEMPLOS: soma(1, 2) == 3\n"
+                    "CASOS-LIMITE: zero\n"
+                    "PASSOS: ajustar calc\n"
+                    "NÃO FAÇA: mexer fora do escopo\n"
+                ),
+            }),
+        }
+
+    jira = JiraFake([issue_ig])
+    res = odisseu.processar_card(issue_ig, jira=jira, pedir=pedir_que_esquece_link)
+    assert res["status"] == "ajustado"
+    assert url_ig_1 in prompt_capturado["prompt"]
+    assert url_ig_2 in prompt_capturado["prompt"]
+    assert "NUNCA apague URLs/links originais" in prompt_capturado["prompt"]
+
+    assert len(jira.atualizacoes) == 1
+    desc_enviada = jira.atualizacoes[0][1]
+    assert url_ig_1 in desc_enviada
+    assert url_ig_2 in desc_enviada
+    assert "(Igor Henrique)" in desc_enviada
+    # Confere também que a reauditoria SDD continua aprovando o card final com os links preservados
+    aud_final = odisseu.auditar_card({
+        "key": "KAN-9901",
+        "fields": {"summary": "Integrar animações SVG", "labels": ["investigador", "sdlc", "pronto-para-ia"], "description": desc_enviada},
+    })
+    assert aud_final["pronto"] is True
+
+    # Confere que `Jira._doc_adf` serializa a URL preservada com `marks` clicável de link
+    adf_doc = sdlc_agente._doc_adf(desc_enviada)
+    links_adf = [
+        no.get("marks", [{}])[0].get("attrs", {}).get("href")
+        for par in adf_doc["content"]
+        for no in par["content"]
+        if any(m.get("type") == "link" for m in (no.get("marks") or []))
+    ]
+    assert url_ig_1 in links_adf and url_ig_2 in links_adf
+
+    # Caso B: formato `*Vídeo:*` markdown + Caso 3 (apenas faltando label) mantém link intacto no atualizar_card
+    url_ig_3 = "https://www.instagram.com/reel/DhNPmdNRp8l/"
+    urls_v, linhas_v = odisseu._extrair_links_originais(f"*Vídeo:* {url_ig_3} (Autor Teste)")
+    assert urls_v == [url_ig_3] and linhas_v == [f"Vídeo: {url_ig_3} (Autor Teste)"]
+
+    issue_caso3 = {
+        "key": "KAN-9902",
+        "fields": {
+            "summary": "Ajustar soma com link inlineCard",
+            "labels": ["sdlc", "pronto-para-ia"],
+            "parent": {"key": "KAN-200"},
+            "description": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Pedido: ajustar soma"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Origem: "}, {"type": "inlineCard", "attrs": {"url": url_ig_3}}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Spec: card"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Nível: 2"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Arquivos: core/calc.py, tests/test_calc.py (novo)"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "Aceite: pytest -q tests/test_calc.py"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "O QUE: somar"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "PASSOS: fazer"}]},
+                    {"type": "paragraph", "content": [{"type": "text", "text": "NÃO FAÇA: quebrar"}]},
+                ],
+            },
+        },
+    }
+    jira3 = JiraFake([issue_caso3])
+    res3 = odisseu.processar_card(issue_caso3, jira=jira3, pedir=pedir_que_esquece_link)
+    assert res3["status"] == "ajustado"
+    assert len(jira3.atualizacoes) == 1 and url_ig_3 in jira3.atualizacoes[0][1]
+

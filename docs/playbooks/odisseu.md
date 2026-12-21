@@ -10,6 +10,7 @@ Transformar cards incompletos do Jira em especificações SDD cirúrgicas (100/1
 4. `Arquivos:` 1 a 3 caminhos REAIS da lista; arquivo novo DEVE levar ` (novo)` (ex.: `tests/test_x.py (novo)`).
 5. `Aceite:` teste FOCADO no arquivo do card (ex.: `.venv/bin/python -m pytest -q tests/test_x.py`), válido em `shlex.split` (sem `|`, `&&`, `>`).
 6. Seções concretas: `O QUE:`, `ASSINATURA:`, `EXEMPLOS:`, `CASOS-LIMITE:`, `PASSOS:` e `NÃO FAÇA:`.
+7. **NUNCA remova links originais** (Instagram, YouTube, GitHub, URLs): preserve todos (ex.: `Origem: https://...`).
 
 ## Defeitos Comuns
 - **Arquivo não existe:** novo leva ` (novo)`; nome errado, use o caminho real.

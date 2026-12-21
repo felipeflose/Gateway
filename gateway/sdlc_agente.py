@@ -1,9 +1,41 @@
-import os, json, time, threading, subprocess, base64, urllib.request, traceback
+import os, json, re, time, threading, subprocess, base64, urllib.request, traceback
 from pathlib import Path
 from . import db, audit, registry, sdlc, sdlc_laco, sdlc_parte, sdlc_agora, sdlc_caixa, sdlc_validar, sdlc_seguranca
 from .sdlc import SdlcErro
 
 INTERVALO = 300  # fallback se event-driven falhar
+
+
+_URL_ADF_RE = re.compile(r"(https?://[^\s<>\"']+)")
+
+
+def _nos_texto_adf(linha: str) -> list[dict]:
+    """Divide linha em nós ADF transformando URLs em links clicáveis (`marks` type=link)."""
+    nos: list[dict] = []
+    pos = 0
+    for m in _URL_ADF_RE.finditer(linha):
+        url = m.group(1)
+        while url and (url[-1] in ".,;:!?" or (url.endswith(")") and url.count(")") > url.count("("))):
+            url = url[:-1]
+        if not url:
+            continue
+        inicio, fim = m.start(1), m.start(1) + len(url)
+        if inicio > pos:
+            nos.append({"type": "text", "text": linha[pos:inicio]})
+        nos.append({"type": "text", "text": url, "marks": [{"type": "link", "attrs": {"href": url}}]})
+        pos = fim
+    if pos < len(linha):
+        nos.append({"type": "text", "text": linha[pos:]})
+    return nos or [{"type": "text", "text": linha}]
+
+
+def _doc_adf(descricao: str) -> dict:
+    paragrafos = [
+        {"type": "paragraph", "content": _nos_texto_adf(linha)}
+        for linha in (descricao or "").split("\n")
+        if linha.strip()
+    ]
+    return {"type": "doc", "version": 1, "content": paragrafos}
 
 
 class Jira:
@@ -76,20 +108,16 @@ class Jira:
         return self._req("GET", f"/rest/api/3/issue/{key}?fields=summary,labels,description,parent,status,issuetype,created,priority")
 
     def atualizar_card(self, key, descricao, add_labels=()):
-        paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
-                      for linha in descricao.split("\n") if linha.strip()]
-        corpo = {"fields": {"description": {"type": "doc", "version": 1, "content": paragrafos}}}
+        corpo = {"fields": {"description": _doc_adf(descricao)}}
         if add_labels:
             corpo["update"] = {"labels": [{"add": lb} for lb in add_labels if lb]}
         self._req("PUT", f"/rest/api/3/issue/{key}", corpo)
 
 
 def _criar_card(self, epico, titulo, descricao, labels):
-    paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
-                  for linha in descricao.split("\n") if linha.strip()]
     corpo = {"fields": {"project": {"key": "KAN"}, "issuetype": {"name": "Tarefa"}, "parent": {"key": epico},
                         "summary": titulo, "labels": list(labels),
-                        "description": {"type": "doc", "version": 1, "content": paragrafos}}}
+                        "description": _doc_adf(descricao)}}
     return self._req("POST", "/rest/api/3/issue", corpo)["key"]
 
 

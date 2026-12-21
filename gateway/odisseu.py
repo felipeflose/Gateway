@@ -143,6 +143,105 @@ def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str
 _PLACEHOLDER_ARQS = {"tests/test_x.py", "test_x.py", "arquivo.py", "caminho/do/arquivo"}
 
 
+_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+
+def _limpar_url(raw: str) -> str:
+    u = str(raw or "").strip()
+    while u and (u[-1] in ".,;:!?" or (u.endswith(")") and u.count(")") > u.count("("))):
+        u = u[:-1]
+    return u
+
+
+def _urls_em_adf(no) -> list[str]:
+    """Coleta URLs diretamente de nós ADF (`inlineCard`/`blockCard`/`embedCard` e `marks` `link`)."""
+    out: list[str] = []
+    if isinstance(no, list):
+        for x in no:
+            out.extend(_urls_em_adf(x))
+    elif isinstance(no, dict):
+        u_attr = (no.get("attrs") or {}).get("url")
+        if u_attr and str(u_attr).startswith(("http://", "https://")):
+            out.append(_limpar_url(str(u_attr)))
+        for mark in no.get("marks") or ():
+            if isinstance(mark, dict) and mark.get("type") == "link":
+                href = (mark.get("attrs") or {}).get("href")
+                if href and str(href).startswith(("http://", "https://")):
+                    out.append(_limpar_url(str(href)))
+        if isinstance(no.get("text"), str):
+            out.extend(_limpar_url(m.group(0)) for m in _URL_RE.finditer(no["text"]))
+        if "content" in no:
+            out.extend(_urls_em_adf(no["content"]))
+    elif isinstance(no, str):
+        out.extend(_limpar_url(m.group(0)) for m in _URL_RE.finditer(no))
+    return out
+
+
+def _extrair_links_originais(desc_txt: str, *, raw_desc=None) -> tuple[list[str], list[str]]:
+    """Retorna `(urls_unicas, linhas_contexto)` preservando ordem e origem (Instagram, Vídeo, docs...)."""
+    urls: list[str] = []
+    vistos: set[str] = set()
+
+    def _add_url(u: str) -> None:
+        u_l = _limpar_url(u)
+        if u_l and u_l not in vistos:
+            vistos.add(u_l)
+            urls.append(u_l)
+
+    if raw_desc is not None:
+        for u in _urls_em_adf(raw_desc):
+            _add_url(u)
+    for m in _URL_RE.finditer(desc_txt or ""):
+        _add_url(m.group(0))
+
+    linhas_ctx: list[str] = []
+    urls_com_linha: set[str] = set()
+    for linha in (desc_txt or "").splitlines():
+        ls = re.sub(r"^[>\s•\-]+", "", linha.strip())
+        ls = re.sub(r"^\*+([^*\n:]+:)\*+\s*", r"\1 ", ls).lstrip("* ").strip()
+        achadas = [_limpar_url(x.group(0)) for x in _URL_RE.finditer(ls)]
+        achadas = [x for x in achadas if x]
+        if achadas and len(ls) <= 320:
+            ls_fmt = ls if re.match(r"^(?:origem|v[ií]deo|link|refer[eê]ncia|fonte|url)\s*:", ls, re.I) else f"Origem: {ls}"
+            if ls_fmt not in linhas_ctx:
+                linhas_ctx.append(ls_fmt)
+            urls_com_linha.update(achadas)
+    for u in urls:
+        if u not in urls_com_linha:
+            linhas_ctx.append(f"Origem: {u}")
+    return urls, linhas_ctx
+
+
+def _garantir_links_preservados(desc_nova: str, urls_orig: list[str], linhas_orig: list[str]) -> str:
+    """Injeta deterministicamente quaisquer URLs originais removidas pela LLM logo abaixo do cabeçalho."""
+    if not urls_orig:
+        return desc_nova
+    texto = str(desc_nova or "").strip()
+    faltantes = [u for u in urls_orig if u not in texto]
+    if not faltantes:
+        return texto
+
+    injetar: list[str] = []
+    ja_add: set[str] = set()
+    for u in faltantes:
+        linha = next((ln for ln in linhas_orig if u in ln), f"Origem: {u}")
+        if linha not in ja_add:
+            ja_add.add(linha)
+            injetar.append(linha)
+
+    bloco = "\n".join(injetar)
+    linhas = texto.splitlines() if texto else []
+    pos_pedido = next((i for i, ln in enumerate(linhas) if re.match(r"^\s*(?:\*\*)?Pedido:", ln, re.I)), -1)
+    if pos_pedido >= 0:
+        linhas.insert(pos_pedido + 1, bloco)
+        return "\n".join(linhas)
+    pos_oque = next((i for i, ln in enumerate(linhas) if re.match(r"^\s*(?:\*\*)?(?:##\s*)?O QUE\s*:", ln, re.I)), -1)
+    if pos_oque >= 0:
+        linhas.insert(pos_oque, bloco)
+        return "\n".join(linhas)
+    return f"{texto}\n{bloco}".strip() if texto else bloco
+
+
 def _validar_caminho_arquivo(pasta: Path, item: str) -> tuple[bool, str]:
     eh_novo = "(novo" in item.lower()
     limpo = re.sub(r"\([^)]*\)", "", item).strip().strip("`")
@@ -284,6 +383,7 @@ def auditar_card(issue: dict) -> dict:
         "labels": labels,
         "label_app_falta": label_app_falta,
         "descricao": desc,
+        "descricao_adf": fields.get("description"),
         "nota": min(100, nota),
         "pronto": pronto,
         "problemas": problemas,
@@ -420,6 +520,15 @@ def pedir_llm(
 
 def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
     cmd_teste = (aud.get("manifest") or {}).get("sdlc", {}).get("testes") or ".venv/bin/python -m pytest -q"
+    urls_orig, linhas_orig = _extrair_links_originais(aud.get("descricao") or "", raw_desc=aud.get("descricao_adf"))
+    bloco_links = (
+        "\nLINKS ORIGINAIS OBRIGATÓRIOS (MANTENHA TODOS INTACTOS NA DESCRIÇÃO):\n- "
+        + "\n- ".join(linhas_orig)
+        + "\n"
+        if urls_orig
+        else ""
+    )
+    exemplo_origem = "Origem: <preservar todos os links originais>\\n" if urls_orig else ""
     return (
         "Você é o Odisseu, refinador de cards do Jira para a esteira SDLC com modelos locais.\n"
         "Reescreva o card abaixo no formato SDD exato para atingir nota 100/100 de primeira.\n"
@@ -427,13 +536,15 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
         "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 3 arquivos). Se o card citar um arquivo que ainda não existe (ex.: um teste novo), mantenha-o marcando ` (novo)` ao lado.\n"
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
         "3. Se o escopo for grande (>3 arquivos), recorte na 1ª fatia executável de 1–3 arquivos.\n"
-        "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n\n"
+        "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
+        "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n\n"
         "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
         "{\n"
         '  "conseguiu": true,\n'
         '  "resumo": "1 frase explicando o que você completou/ajustou",\n'
         '  "descricao_nova": "texto completo do card contendo OBRIGATORIAMENTE:\\n'
-        'Pedido: ...\\nSpec: card\\nNível: 2\\nArquivos: caminho1.py, tests/test_x.py (novo)\\n'
+        f'Pedido: ...\\n{exemplo_origem}'
+        'Spec: card\\nNível: 2\\nArquivos: caminho1.py, tests/test_x.py (novo)\\n'
         f'Aceite: {cmd_teste} tests/test_x.py\\n\\n'
         'O QUE: ...\\nASSINATURA: ...\\nEXEMPLOS: ...\\nCASOS-LIMITE: ...\\nPASSOS: ...\\nNÃO FAÇA: ...",\n'
         '  "motivo_delegacao": ""\n'
@@ -441,7 +552,8 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
         f"CARD: {aud['key']} — {aud['titulo']}\n"
         f"APP: {aud['app']}\n"
         f"COMANDO PADRÃO DE TESTE DA APP: {cmd_teste}\n"
-        f"PROBLEMAS ENCONTRADOS:\n- " + "\n- ".join(aud["problemas"]) + "\n\n"
+        f"PROBLEMAS ENCONTRADOS:\n- " + "\n- ".join(aud["problemas"]) + "\n"
+        f"{bloco_links}\n"
         f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:1800]}\n\n"
         f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou marque ' (novo)'):\n{lista_arquivos}\n"
     )
@@ -587,6 +699,7 @@ def processar_card(
     aud = auditar_card(issue)
     key = aud["key"]
     app = aud["app"]
+    urls_orig, linhas_orig = _extrair_links_originais(aud.get("descricao") or "", raw_desc=aud.get("descricao_adf"))
     eh_iris = iris.eh_card_iris(issue) and not iris.eh_epico_iris(issue)
     f_issue = issue.get("fields") or {}
     parent_key = str((f_issue.get("parent") or {}).get("key") or "") or iris.EPICO_PADRAO
@@ -724,7 +837,8 @@ def processar_card(
                 jira = sdlc_agente._jira()
             labels_add = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app]
             labels_add = [lb for lb in labels_add if lb not in [str(x).lower() for x in aud["labels"]]]
-            jira.atualizar_card(key, aud["descricao"], add_labels=labels_add)
+            desc_c3 = _garantir_links_preservados(aud["descricao"], urls_orig, linhas_orig)
+            jira.atualizar_card(key, desc_c3, add_labels=labels_add)
             _marcar_passo("ajustado", key, f"Label(s) adicionada(s) automaticamente ao card ({', '.join(labels_add) or app})")
             _salvar_card(
                 card_key=key, app=app, titulo=aud["titulo"],
@@ -797,6 +911,7 @@ def processar_card(
     # Portão de validação pós-LLM (não confia cegamente na LLM!)
     re_aud = None
     if conseguiu and desc_nova:
+        desc_nova = _garantir_links_preservados(desc_nova, urls_orig, linhas_orig)
         extra_simul = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app, "sdlc", "pronto-para-ia"]
         issue_simul = {
             "key": key,
@@ -809,7 +924,8 @@ def processar_card(
         }
         re_aud = auditar_card(issue_simul)
 
-    if conseguiu and re_aud and re_aud["pronto"]:
+    faltando_urls = [u for u in urls_orig if u not in desc_nova]
+    if conseguiu and re_aud and re_aud["pronto"] and not faltando_urls:
         try:
             if jira is None:
                 jira = sdlc_agente._jira()

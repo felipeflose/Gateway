@@ -28,3 +28,23 @@ def test_formato_antigo_e_texto_e_nada():
     assert sdlc.adf_to_text({"content": [[_t("a"), _t("b")], [_t("c")]]}) == "a\nb\nc"
     assert sdlc.adf_to_text("**Spec:** card") == "**Spec:** card"
     assert sdlc.adf_to_text(None) == ""
+
+
+def test_adf_preserva_inline_card_e_marks_link():
+    doc = {
+        "type": "doc",
+        "version": 1,
+        "content": [
+            _p(
+                _t("Origem: "),
+                {"type": "text", "text": "https://www.instagram.com/reel/D1/", "marks": [{"type": "link", "attrs": {"href": "https://www.instagram.com/reel/D1/"}}]},
+            ),
+            _p(_t("Ref: "), {"type": "inlineCard", "attrs": {"url": "https://www.instagram.com/p/D2/"}}),
+            _p({"type": "text", "text": "vídeo aqui", "marks": [{"type": "link", "attrs": {"href": "https://www.instagram.com/reel/D3/"}}]}),
+        ],
+    }
+    txt = sdlc.adf_to_text(doc)
+    assert "Origem: https://www.instagram.com/reel/D1/" in txt
+    assert "Ref: https://www.instagram.com/p/D2/" in txt
+    assert "vídeo aqui (https://www.instagram.com/reel/D3/)" in txt
+
