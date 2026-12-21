@@ -234,4 +234,57 @@ def test_rotas_http_socrates_tempo_real_e_ui_omega(monkeypatch):
     assert "omega_maturidade" in tempo_real.EXPLICACOES_METRICAS
     html = Path("gateway/panel.html").read_text(encoding="utf-8")
     assert "VIEW_OMEGA" in html and "/static/omega_painel.js" in html
-    assert Path("gateway/static/omega_painel.js").is_file()
+    js_txt = Path("gateway/static/omega_painel.js").read_text(encoding="utf-8")
+    for trecho in ("/v1/admin/omega/grafo-metricas", "renderSvgGrafoMetricas", "metricas_global", "metricas_entidade"):
+        assert trecho in js_txt
+
+
+def test_grafo_pelas_metricas_global_e_por_entidade(monkeypatch):
+    """Grafo pelas métricas liga métricas reais entre agentes/Semideuses com raio proporcional ao peso."""
+    _mock_infra(monkeypatch)
+    for app in ("falador", "investigador", "obsidian-graph", "pilulas", "gateway"):
+        db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, '{}', 'active', 0, 0)", (app,))
+
+    # 1. Grafo global pelas métricas (inclui Ômega, hubs de agentes/Semideuses, métricas individuais e cruzamentos)
+    gm = omega.grafo_metricas(limite=120, forcar=True)
+    assert gm["escopo"] == "global"
+    assert gm["total_metricas_visiveis"] == 120
+    assert gm["total_amarracoes_cruzadas"] >= 10
+    met_nos = [n for n in gm["nos"] if n["tipo"] == "metrica"]
+    ag_nos = {n["id"] for n in gm["nos"] if n["tipo"] == "agente"}
+    assert len(met_nos) == 120
+    assert {"cerbero", "atlas", "falador", "tartaro"} <= ag_nos
+    # Raio dos nós de métrica acompanha monotonicamente o peso global em Ω Ômega
+    for a in met_nos:
+        for b in met_nos:
+            if a["peso_global_pct"] > b["peso_global_pct"] * 1.15:
+                assert a["raio"] > b["raio"]
+    # Há amarrações diretas entre métricas distintas de entidades diferentes
+    cruz_m = [a for a in gm["arestas"] if a["tipo"] != "compoe"]
+    assert cruz_m and all(a["de"].startswith("met:") and a["para"].startswith("met:") for a in cruz_m)
+
+    # 2. Grafo focado por entidade (ex.: Semideus Orfeu / falador e Guardião cerbero) mostra 100 métricas + externas
+    gm_fal = omega.grafo_metricas(entidade_id="falador", limite=120)
+    assert gm_fal["escopo"] == "entidade"
+    mets_fal_int = [n for n in gm_fal["nos"] if n["tipo"] == "metrica" and not n.get("externa")]
+    mets_fal_ext = [n for n in gm_fal["nos"] if n["tipo"] == "metrica" and n.get("externa")]
+    dims_fal = [n for n in gm_fal["nos"] if n["tipo"] == "dimensao"]
+    assert len(mets_fal_int) == 100
+    assert len(dims_fal) == 10
+    assert len(mets_fal_ext) >= 1
+
+    # Filtro por dimensão e por status falhando/verdes
+    gm_ce01 = omega.grafo_metricas(entidade_id="cerbero", dimensao="CE01", limite=120)
+    assert len([n for n in gm_ce01["nos"] if n["tipo"] == "metrica" and not n.get("externa")]) == 10
+    gm_ok = omega.grafo_metricas(entidade_id="cerbero", filtro="verdes", limite=120)
+    assert all(n["ok"] for n in gm_ok["nos"] if n["tipo"] == "metrica" and not n.get("externa"))
+
+    # 3. Rotas HTTP públicas e admin
+    c = TestClient(main.app)
+    hdr = {"Authorization": f"Bearer {config.ADMIN_TOKEN}"}
+    assert c.get("/v1/admin/omega/grafo-metricas").status_code == 401
+    r_pub = c.get("/v1/omega/grafo-metricas?limite=90")
+    assert r_pub.status_code == 200 and r_pub.json()["total_metricas_visiveis"] == 90
+    r_ent = c.get("/v1/admin/omega/grafo-metricas?entidade_id=cerbero&limite=120", headers=hdr)
+    assert r_ent.status_code == 200 and len([n for n in r_ent.json()["nos"] if n["tipo"] == "metrica" and not n.get("externa")]) == 100
+    assert c.get("/v1/omega/grafo-metricas?entidade_id=nao_existe_xyz").status_code == 404

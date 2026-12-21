@@ -1244,6 +1244,404 @@ def detalhe_entidade_omega(entidade_id: str, *, forcar: bool = False) -> dict[st
     }
 
 
+_DIM_RANGE_RE = re.compile(r"^([A-Z]+)(\d+)$")
+
+
+def _casar_dimensao(dim_id: str, expr: str) -> bool:
+    """Casa um ID de dimensão (`CE04`, `T12`, `F01`) contra expressões como `CE01..CE06`, `F01/F06` ou `D2`."""
+    d = (dim_id or "").strip().upper()
+    ex = (expr or "").strip().upper()
+    if not ex or ex == "ALL":
+        return True
+    for tok in re.split(r"[,/]", ex):
+        t = tok.strip()
+        if not t:
+            continue
+        if t == d:
+            return True
+        if ".." in t:
+            partes = t.split("..", 1)
+            m_a = _DIM_RANGE_RE.fullmatch(partes[0].strip())
+            m_b = _DIM_RANGE_RE.fullmatch(partes[1].strip())
+            m_d = _DIM_RANGE_RE.fullmatch(d)
+            if m_a and m_b and m_d and m_a.group(1) == m_b.group(1) == m_d.group(1):
+                if int(m_a.group(2)) <= int(m_d.group(2)) <= int(m_b.group(2)):
+                    return True
+        if t.startswith("D") and t[1:].isdigit():
+            m_t = re.fullmatch(r"T(\d+)", d)
+            if m_t and ((int(m_t.group(1)) - 1) // 10 + 1) == int(t[1:]):
+                return True
+    return False
+
+
+def _escolher_metrica_representante(mets: list[dict[str, Any]], expr: str) -> dict[str, Any] | None:
+    if not mets:
+        return None
+    cands = [m for m in mets if _casar_dimensao(str(m.get("dimensao") or ""), expr)] or mets
+    return min(
+        cands,
+        key=lambda m: (
+            1 if m.get("ok") else 0,
+            -float(m.get("ganho_max_omega_pct") or 0.0),
+            -float(m.get("peso_global_pct") or 0.0),
+            str(m.get("codigo") or ""),
+        ),
+    )
+
+
+def _no_metrica_grafo(
+    ent: dict[str, Any],
+    m: dict[str, Any],
+    *,
+    max_peso_m: float,
+    max_ganho_m: float,
+    externa: bool = False,
+) -> dict[str, Any]:
+    peso_m = float(m.get("peso_global_pct") or 0.0)
+    ganho_m = float(m.get("ganho_max_omega_pct") or 0.0)
+    pts = float(m.get("pontos") or 0.0)
+    raio = round(8.0 + 13.0 * math.sqrt(max(1e-6, peso_m) / max(1e-6, max_peso_m)), 2)
+    raio_alav = round(8.0 + 13.0 * math.sqrt(max(0.0, ganho_m) / max(1e-6, max_ganho_m)), 2) if max_ganho_m > 0 else raio
+    return {
+        "id": f"met:{ent['id']}:{m['codigo']}",
+        "tipo": "metrica",
+        "codigo": str(m.get("codigo") or ""),
+        "metrica_id": m.get("id"),
+        "nome": str(m.get("nome") or m.get("codigo") or ""),
+        "entidade_id": ent["id"],
+        "entidade_nome": ent["nome"],
+        "entidade_icone": ent["icone"],
+        "pilar": ent["pilar"],
+        "cor": PILARES_OMEGA[ent["pilar"]]["cor"],
+        "dimensao": str(m.get("dimensao") or ""),
+        "peso_global_pct": round(peso_m, 6),
+        "peso_no_agente_pct": float(m.get("peso_no_agente_pct") or 0.0),
+        "ganho_max_omega_pct": round(ganho_m, 4),
+        "raio": raio,
+        "raio_alavanca": raio_alav,
+        "nota_pct": round(pts * 100.0, 1),
+        "pontos": pts,
+        "status": str(m.get("status") or ("ok" if m.get("ok") else "bad")),
+        "ok": bool(m.get("ok")),
+        "valor": m.get("valor"),
+        "meta": m.get("meta"),
+        "o_que_e": str(m.get("o_que_e") or ""),
+        "por_que_importa": str(m.get("por_que_importa") or ""),
+        "como_subir": str(m.get("como_subir") or ""),
+        "externa": externa,
+    }
+
+
+def grafo_metricas(
+    *,
+    entidade_id: str | None = None,
+    pilar_id: str | None = None,
+    filtro: str = "todas",
+    dimensao: str | None = None,
+    limite: int = 120,
+    forcar: bool = False,
+) -> dict[str, Any]:
+    """Constrói o grafo ponderado pelas métricas individuais (global ou de um agente/Semideus específico)."""
+    snap = calcular_omega(forcar=forcar, persistir=False, incluir_detalhe_metricas=True)
+    ranking = list(snap.get("ranking") or [])
+    por_ent = {r["id"]: r for r in ranking}
+    lim = max(10, min(int(limite or 120), 700))
+    f_norm = (filtro or "todas").strip().lower()
+    dim_filtro = (dimensao or "").strip().upper()
+
+    def _passa(m: dict[str, Any]) -> bool:
+        if f_norm == "falhando":
+            return not bool(m.get("ok"))
+        if f_norm == "verdes":
+            return bool(m.get("ok"))
+        return True
+
+    all_mets = [m for r in ranking for m in (r.get("metricas") or [])]
+    max_peso_m = max((float(m.get("peso_global_pct") or 0.0) for m in all_mets), default=0.01) or 0.01
+    max_ganho_m = max((float(m.get("ganho_max_omega_pct") or 0.0) for m in all_mets if not m.get("ok")), default=0.01) or 0.01
+
+    # Mapeia amarrações cruzadas ao nível exato das métricas representantes
+    cruzamentos_met: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+    for a in snap["grafo"].get("arestas") or []:
+        if a.get("tipo") == "compoe":
+            continue
+        r_de, r_para = por_ent.get(a.get("de")), por_ent.get(a.get("para"))
+        if not r_de or not r_para:
+            continue
+        m_de = _escolher_metrica_representante(r_de.get("metricas") or [], str(a.get("dim_de") or ""))
+        m_para = _escolher_metrica_representante(r_para.get("metricas") or [], str(a.get("dim_para") or ""))
+        if m_de and m_para:
+            cruzamentos_met.append((a, r_de, m_de, r_para, m_para))
+
+    nos: list[dict[str, Any]] = []
+    arestas: list[dict[str, Any]] = []
+    vistas_aresta: set[tuple[str, str, str]] = set()
+    eid_arg = (entidade_id or "").strip().lower()
+
+    if eid_arg:
+        ent = por_ent.get(eid_arg)
+        if not ent:
+            raise KeyError(f"Entidade '{entidade_id}' não encontrada em Ω Ômega")
+        escopo = "entidade"
+        cands = [
+            m for m in (ent.get("metricas") or [])
+            if (not dim_filtro or str(m.get("dimensao") or "").upper() == dim_filtro) and _passa(m)
+        ]
+        if len(cands) > lim:
+            bridge_codes = {
+                m_d["codigo"] for _, r_d, m_d, _, _ in cruzamentos_met if r_d["id"] == eid_arg
+            } | {
+                m_p["codigo"] for _, _, _, r_p, m_p in cruzamentos_met if r_p["id"] == eid_arg
+            }
+            cands.sort(key=lambda m: (
+                0 if not m.get("ok") else 1,
+                0 if m.get("codigo") in bridge_codes else 1,
+                -float(m.get("ganho_max_omega_pct") or 0.0),
+                str(m.get("dimensao") or ""),
+                str(m.get("codigo") or ""),
+            ))
+            cands = cands[:lim]
+        cands.sort(key=lambda m: (str(m.get("dimensao") or ""), str(m.get("codigo") or "")))
+
+        cor_ent = PILARES_OMEGA[ent["pilar"]]["cor"]
+        nos.append({
+            "id": eid_arg,
+            "tipo": "agente",
+            "nome": ent["nome"],
+            "icone": ent["icone"],
+            "pilar": ent["pilar"],
+            "cor": cor_ent,
+            "prefixo": ent["prefixo"],
+            "peso_global_pct": ent["peso_global_pct"],
+            "raio": 34.0,
+            "nota_pct": ent["nota_pct"],
+            "nivel_int": ent["nivel_int"],
+            "nivel_nome": ent["nivel_nome"],
+            "total_metricas": ent["total_metricas"],
+            "metricas_ok": ent["metricas_ok"],
+        })
+
+        dims_presentes = {str(m.get("dimensao") or "") for m in cands}
+        dims_meta = [d for d in (ent.get("dimensoes") or []) if str(d.get("id") or "") in dims_presentes]
+        max_peso_d = max((float(d.get("peso_global_pct") or 0.01) for d in dims_meta), default=0.5) or 0.5
+        for d in dims_meta:
+            did = str(d.get("id") or "")
+            dnid = f"dim:{eid_arg}:{did}"
+            peso_d = float(d.get("peso_global_pct") or 0.0)
+            nos.append({
+                "id": dnid,
+                "tipo": "dimensao",
+                "dimensao_id": did,
+                "nome": str(d.get("nome") or did),
+                "icone": str(d.get("icone") or "📊"),
+                "pilar": ent["pilar"],
+                "cor": cor_ent,
+                "peso_global_pct": round(peso_d, 4),
+                "raio": round(15.0 + 8.0 * math.sqrt(max(0.01, peso_d) / max_peso_d), 2),
+                "nota_pct": float(d.get("nota_pct") or 0.0),
+                "total_metricas": int(d.get("total") or 0),
+                "metricas_ok": int(d.get("ok") or 0),
+            })
+            arestas.append({
+                "de": dnid,
+                "para": eid_arg,
+                "tipo": "compoe",
+                "rotulo": f"{did} compõe {round(peso_d, 3)}% em Ω",
+                "forca": 2.2,
+            })
+
+        internos_ids: set[str] = set()
+        for m in cands:
+            no_m = _no_metrica_grafo(ent, m, max_peso_m=max_peso_m, max_ganho_m=max_ganho_m, externa=False)
+            nos.append(no_m)
+            internos_ids.add(no_m["id"])
+            arestas.append({
+                "de": no_m["id"],
+                "para": f"dim:{eid_arg}:{no_m['dimensao']}",
+                "tipo": "compoe",
+                "rotulo": f"{no_m['codigo']} compõe {no_m['dimensao']} ({no_m['peso_global_pct']:.4f}% em Ω)",
+                "forca": max(1.0, no_m["raio"] / 6.0),
+            })
+
+        # Métricas parceiras externas ligadas diretamente a esta entidade
+        ext_ids: set[str] = set()
+        for a, r_d, m_d, r_p, m_p in cruzamentos_met:
+            if r_d["id"] != eid_arg and r_p["id"] != eid_arg:
+                continue
+            nid_d = f"met:{r_d['id']}:{m_d['codigo']}"
+            nid_p = f"met:{r_p['id']}:{m_p['codigo']}"
+            if r_d["id"] == eid_arg and nid_d not in internos_ids:
+                continue
+            if r_p["id"] == eid_arg and nid_p not in internos_ids:
+                continue
+            if r_d["id"] != eid_arg and nid_d not in ext_ids and len(ext_ids) < 16:
+                nos.append(_no_metrica_grafo(r_d, m_d, max_peso_m=max_peso_m, max_ganho_m=max_ganho_m, externa=True))
+                ext_ids.add(nid_d)
+            if r_p["id"] != eid_arg and nid_p not in ext_ids and len(ext_ids) < 16:
+                nos.append(_no_metrica_grafo(r_p, m_p, max_peso_m=max_peso_m, max_ganho_m=max_ganho_m, externa=True))
+                ext_ids.add(nid_p)
+            if (nid_d in internos_ids or nid_d in ext_ids) and (nid_p in internos_ids or nid_p in ext_ids):
+                vk = (nid_d, nid_p, a["tipo"])
+                if vk not in vistas_aresta:
+                    arestas.append({
+                        "de": nid_d,
+                        "para": nid_p,
+                        "tipo": a["tipo"],
+                        "rotulo": a["rotulo"],
+                        "forca": float(a.get("forca") or 3.5),
+                        "dim_de": m_d["dimensao"],
+                        "dim_para": m_p["dimensao"],
+                    })
+                    vistas_aresta.add(vk)
+    else:
+        escopo = "global"
+        p_filt = (pilar_id or "").strip()
+        ents_alvo = [r for r in ranking if not p_filt or r["pilar"] == p_filt]
+        ids_alvo = {r["id"] for r in ents_alvo}
+
+        escolhidas_por_ent: dict[str, list[dict[str, Any]]] = {r["id"]: [] for r in ents_alvo}
+        cods_escolhidos: set[tuple[str, str]] = set()
+
+        def _add_met(eid: str, m: dict[str, Any]) -> bool:
+            if len(cods_escolhidos) >= lim:
+                return False
+            k = (eid, str(m.get("codigo") or ""))
+            if k in cods_escolhidos or not _passa(m):
+                return False
+            cods_escolhidos.add(k)
+            escolhidas_por_ent[eid].append(m)
+            return True
+
+        # 1. Garante que métricas-ponte das amarrações cruzadas entrem primeiro
+        for _, r_d, m_d, r_p, m_p in cruzamentos_met:
+            if r_d["id"] in ids_alvo and r_p["id"] in ids_alvo:
+                _add_met(r_d["id"], m_d)
+                _add_met(r_p["id"], m_p)
+
+        # 2. Distribui as vagas restantes proporcionalmente (garantindo Guardiões e Semideuses representados)
+        filas: dict[str, list[dict[str, Any]]] = {}
+        for r in ents_alvo:
+            ms = [m for m in (r.get("metricas") or []) if _passa(m) and (r["id"], str(m.get("codigo") or "")) not in cods_escolhidos]
+            if f_norm == "criticas":
+                ms.sort(key=lambda m: (0 if not m.get("ok") else 1, -float(m.get("ganho_max_omega_pct") or 0.0), str(m.get("codigo") or "")))
+            else:
+                ms.sort(key=lambda m: (0 if not m.get("ok") else 1, -float(m.get("peso_global_pct") or 0.0), str(m.get("codigo") or "")))
+            filas[r["id"]] = ms
+
+        ordem_ents = sorted(ents_alvo, key=lambda r: (-float(r["peso_global_pct"]), r["id"]))
+        while len(cods_escolhidos) < lim:
+            progrediu = False
+            for r in ordem_ents:
+                if len(cods_escolhidos) >= lim:
+                    break
+                f_r = filas[r["id"]]
+                while f_r:
+                    cand = f_r.pop(0)
+                    if _add_met(r["id"], cand):
+                        progrediu = True
+                        break
+            if not progrediu:
+                break
+
+        omega_nv = snap["nivel"]
+        nos.append({
+            "id": "omega",
+            "tipo": "omega",
+            "nome": "Ω Ômega",
+            "icone": "Ω",
+            "pilar": "omega",
+            "cor": omega_nv["cor"],
+            "peso_global_pct": 100.0,
+            "raio": 36.0,
+            "nota_pct": snap["omega_pct"],
+            "nivel_int": snap["nivel_int"],
+            "nivel_nome": snap["nivel_nome"],
+            "total_metricas": snap["total_metricas"],
+            "metricas_ok": snap["metricas_ok"],
+        })
+
+        max_peso_ent = max((float(r["peso_global_pct"]) for r in ents_alvo), default=1.0) or 1.0
+        mets_no_ids: set[str] = set()
+        for r in ents_alvo:
+            ms_r = escolhidas_por_ent.get(r["id"]) or []
+            if not ms_r:
+                continue
+            cor_r = PILARES_OMEGA[r["pilar"]]["cor"]
+            nos.append({
+                "id": r["id"],
+                "tipo": "agente",
+                "nome": r["nome"],
+                "icone": r["icone"],
+                "pilar": r["pilar"],
+                "categoria": r["categoria"],
+                "prefixo": r["prefixo"],
+                "cor": cor_r,
+                "peso_global_pct": r["peso_global_pct"],
+                "raio": round(12.0 + 10.0 * math.sqrt(max(0.01, float(r["peso_global_pct"])) / max_peso_ent), 2),
+                "nota_pct": r["nota_pct"],
+                "nivel_int": r["nivel_int"],
+                "total_metricas": r["total_metricas"],
+                "metricas_ok": r["metricas_ok"],
+            })
+            arestas.append({
+                "de": r["id"],
+                "para": "omega",
+                "tipo": "compoe",
+                "rotulo": f"{r['nome']} compõe {r['peso_global_pct']}% de Ω",
+                "forca": max(1.2, float(r["peso_global_pct"]) / 2.2),
+            })
+            for m in ms_r:
+                no_m = _no_metrica_grafo(r, m, max_peso_m=max_peso_m, max_ganho_m=max_ganho_m, externa=False)
+                nos.append(no_m)
+                mets_no_ids.add(no_m["id"])
+                arestas.append({
+                    "de": no_m["id"],
+                    "para": r["id"],
+                    "tipo": "compoe",
+                    "rotulo": f"{no_m['codigo']} ({no_m['dimensao']}) → {no_m['peso_global_pct']:.4f}% de Ω",
+                    "forca": max(0.8, no_m["raio"] / 8.0),
+                })
+
+        for a, r_d, m_d, r_p, m_p in cruzamentos_met:
+            nid_d = f"met:{r_d['id']}:{m_d['codigo']}"
+            nid_p = f"met:{r_p['id']}:{m_p['codigo']}"
+            if nid_d in mets_no_ids and nid_p in mets_no_ids:
+                vk = (nid_d, nid_p, a["tipo"])
+                if vk not in vistas_aresta:
+                    arestas.append({
+                        "de": nid_d,
+                        "para": nid_p,
+                        "tipo": a["tipo"],
+                        "rotulo": a["rotulo"],
+                        "forca": float(a.get("forca") or 3.5),
+                        "dim_de": m_d["dimensao"],
+                        "dim_para": m_p["dimensao"],
+                    })
+                    vistas_aresta.add(vk)
+
+    met_nos = [n for n in nos if n["tipo"] == "metrica"]
+    return {
+        "escopo": escopo,
+        "entidade_id": eid_arg or None,
+        "pilar_id": pilar_id or None,
+        "filtro": f_norm,
+        "dimensao": dim_filtro or None,
+        "omega_pct": snap["omega_pct"],
+        "nivel": snap["nivel"],
+        "total_metricas_ecossistema": snap["total_metricas"],
+        "total_nos": len(nos),
+        "total_metricas_visiveis": len(met_nos),
+        "metricas_ok_visiveis": sum(1 for n in met_nos if n["ok"]),
+        "metricas_falhando_visiveis": sum(1 for n in met_nos if not n["ok"]),
+        "total_arestas": len(arestas),
+        "total_amarracoes_cruzadas": sum(1 for a in arestas if a["tipo"] != "compoe"),
+        "soma_pesos_metricas_visiveis_pct": round(sum(n["peso_global_pct"] for n in met_nos if not n.get("externa")), 3),
+        "nos": nos,
+        "arestas": arestas,
+        "calculado_em": snap["calculado_em"],
+    }
+
+
 def historico_omega(limit: int = 40) -> list[dict[str, Any]]:
     try:
         return db.query(

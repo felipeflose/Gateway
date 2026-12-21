@@ -405,6 +405,45 @@ def omega_grafo_publico(forcar: bool = Query(default=False)):
     }
 
 
+def _servir_grafo_metricas(entidade_id: str, pilar: str, filtro: str, dimensao: str, limite: int, forcar: bool):
+    try:
+        return omega.grafo_metricas(
+            entidade_id=entidade_id or None,
+            pilar_id=pilar or None,
+            filtro=filtro,
+            dimensao=dimensao or None,
+            limite=limite,
+            forcar=forcar,
+        )
+    except KeyError:
+        raise HTTPException(404, f"entidade '{entidade_id}' não encontrada em Ω Ômega")
+
+
+@router.get("/v1/omega/grafo-metricas")
+def omega_grafo_metricas_publico(
+    entidade_id: str = Query(default=""),
+    pilar: str = Query(default=""),
+    filtro: str = Query(default="todas"),
+    dimensao: str = Query(default=""),
+    limite: int = Query(default=120, ge=10, le=700),
+    forcar: bool = Query(default=False),
+):
+    return _servir_grafo_metricas(entidade_id, pilar, filtro, dimensao, limite, forcar)
+
+
+@router.get("/v1/admin/omega/grafo-metricas")
+def omega_grafo_metricas_admin(
+    entidade_id: str = Query(default=""),
+    pilar: str = Query(default=""),
+    filtro: str = Query(default="todas"),
+    dimensao: str = Query(default=""),
+    limite: int = Query(default=120, ge=10, le=700),
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    return _servir_grafo_metricas(entidade_id, pilar, filtro, dimensao, limite, forcar)
+
+
 @router.get("/v1/omega/agente/{entidade_id}")
 def omega_entidade_publica(entidade_id: str, forcar: bool = Query(default=False)):
     try:

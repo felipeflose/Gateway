@@ -25,6 +25,7 @@
   window._om = window._om || {
     sel: "cerbero",
     hover: null,
+    modoGrafo: "agentes", // agentes | metricas_global | metricas_entidade
     modoAresta: "todas", // todas | foco | cruzadas | compoe
     pilarFiltro: "",
     detalhes: {},
@@ -32,6 +33,12 @@
     fSt: "",
     fQ: "",
     mostrarForm: false,
+    metFiltro: "todas", // todas | criticas | falhando | verdes
+    metLimite: 120,
+    metDim: "",
+    metTam: "peso", // peso | alavanca
+    metSel: null,
+    grafoMetCache: {},
   };
 
   function layoutGrafo(data) {
@@ -167,6 +174,176 @@
     </svg>`;
   }
 
+  function layoutGrafoMetricas(gm) {
+    const cx = 600, cy = 360;
+    const nos = gm.nos || [];
+    const arestas = gm.arestas || [];
+    const pos = {};
+    const hubs = gm.escopo === "entidade"
+      ? nos.filter((n) => n.tipo === "dimensao")
+      : nos.filter((n) => n.tipo === "agente");
+    const raiz = gm.escopo === "entidade"
+      ? nos.find((n) => n.tipo === "agente")
+      : nos.find((n) => n.tipo === "omega");
+    if (raiz) pos[raiz.id] = { x: cx, y: cy };
+
+    const metsInt = nos.filter((n) => n.tipo === "metrica" && !n.externa);
+    const metsExt = nos.filter((n) => n.tipo === "metrica" && n.externa);
+
+    const nHub = Math.max(1, hubs.length);
+    const setorBase = (2 * Math.PI) / nHub;
+    const angHubMap = {};
+    const porHub = {};
+    hubs.forEach((h) => { porHub[h.id] = []; });
+
+    metsInt.forEach((m) => {
+      const hid = gm.escopo === "entidade" ? `dim:${gm.entidade_id}:${m.dimensao}` : m.entidade_id;
+      if (!porHub[hid]) porHub[hid] = [];
+      porHub[hid].push(m);
+    });
+
+    const totalInt = metsInt.length;
+    const nBandas = totalInt > 240 ? 4 : (totalInt > 70 ? 2 : 1);
+    const raiosBanda = nBandas === 4 ? [220, 275, 330, 385] : (nBandas === 2 ? [255, 342] : [295]);
+
+    hubs.forEach((h, idx) => {
+      const ang = -Math.PI / 2 + idx * setorBase;
+      angHubMap[h.id] = ang;
+      pos[h.id] = {
+        x: Math.max(85, Math.min(1115, cx + Math.cos(ang) * 185)),
+        y: Math.max(70, Math.min(650, cy + Math.sin(ang) * 126)),
+      };
+      const filhos = (porHub[h.id] || []).slice().sort((a, b) => (a.ok === b.ok ? (a.codigo || "").localeCompare(b.codigo || "") : a.ok ? 1 : -1));
+      const nf = filhos.length;
+      const span = Math.max(0.18, setorBase * 0.88);
+      filhos.forEach((m, j) => {
+        const banda = j % nBandas;
+        const naBanda = Math.max(1, Math.ceil((nf - banda) / nBandas));
+        const posNaBanda = Math.floor(j / nBandas);
+        const frac = naBanda === 1 ? 0.5 : posNaBanda / (naBanda - 1);
+        const angM = ang - span / 2 + frac * span;
+        const rad = raiosBanda[banda];
+        pos[m.id] = {
+          x: Math.max(36, Math.min(1164, cx + Math.cos(angM) * rad * 1.42)),
+          y: Math.max(34, Math.min(682, cy + Math.sin(angM) * rad * 0.86)),
+        };
+      });
+    });
+
+    // Métricas externas parceiras ficam na órbita externa mais próxima da dimensão conectada
+    const angPadrao = [];
+    metsExt.forEach((m, idx) => {
+      const aLig = arestas.find((a) => (a.de === m.id || a.para === m.id) && a.tipo !== "compoe");
+      const peerId = aLig ? (aLig.de === m.id ? aLig.para : aLig.de) : null;
+      const pPeer = peerId && pos[peerId];
+      let angE = pPeer ? Math.atan2(pPeer.y - cy, pPeer.x - cx) : (-Math.PI / 2 + (idx / Math.max(1, metsExt.length)) * 2 * Math.PI);
+      while (angPadrao.some((x) => Math.abs(Math.atan2(Math.sin(x - angE), Math.cos(x - angE))) < 0.19)) {
+        angE += 0.21;
+      }
+      angPadrao.push(angE);
+      pos[m.id] = {
+        x: Math.max(44, Math.min(1156, cx + Math.cos(angE) * 538)),
+        y: Math.max(40, Math.min(680, cy + Math.sin(angE) * 316)),
+      };
+    });
+
+    return { pos, nos, arestas };
+  }
+
+  function renderSvgGrafoMetricas(gm) {
+    const st = window._om;
+    const { pos, nos, arestas } = layoutGrafoMetricas(gm);
+    const nosById = Object.fromEntries(nos.map((n) => [n.id, n]));
+    const metNos = nos.filter((n) => n.tipo === "metrica");
+    const focoId = (st.metSel && nosById[st.metSel]) ? st.metSel : null;
+    const usarAlav = st.metTam === "alavanca";
+    const raioNo = (n) => (n.tipo === "metrica" ? Number((usarAlav ? n.raio_alavanca : n.raio) || 10) : Number(n.raio || 18));
+
+    const vizinhos = new Set();
+    if (focoId) {
+      arestas.forEach((a) => {
+        if (a.de === focoId) vizinhos.add(a.para);
+        if (a.para === focoId) vizinhos.add(a.de);
+      });
+    }
+
+    const edgesFiltradas = arestas.filter((a) => {
+      if (st.modoAresta === "compoe" && a.tipo !== "compoe") return false;
+      if (st.modoAresta === "cruzadas" && a.tipo === "compoe") return false;
+      if (st.modoAresta === "foco" && focoId && a.de !== focoId && a.para !== focoId) return false;
+      return Boolean(pos[a.de] && pos[a.para] && nosById[a.de] && nosById[a.para]);
+    });
+
+    const linesSvg = edgesFiltradas.map((a, i) => {
+      const p1 = pos[a.de], p2 = pos[a.para];
+      const n1 = nosById[a.de], n2 = nosById[a.para];
+      const r1 = raioNo(n1), r2 = raioNo(n2);
+      const dx = p2.x - p1.x, dy = p2.y - p1.y, d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      const x1 = p1.x + ux * (r1 + 1.5), y1 = p1.y + uy * (r1 + 1.5);
+      const x2 = p2.x - ux * (r2 + 5), y2 = p2.y - uy * (r2 + 5);
+      const cruz = a.tipo !== "compoe";
+      const curv = cruz ? ((i % 2 ? -1 : 1) * Math.min(54, d * 0.16)) : 0;
+      const mx = (x1 + x2) / 2 - uy * curv, my = (y1 + y2) / 2 + ux * curv;
+      const ligadoFoco = !focoId || a.de === focoId || a.para === focoId;
+      const cor = cruz ? (TIPO_COR[a.tipo] || "#38bdf8") : (n1.status === "bad" ? "#ef4444" : "#334155");
+      const op = cruz ? (ligadoFoco ? 0.92 : 0.15) : (ligadoFoco ? (focoId ? 0.65 : 0.28) : 0.08);
+      const sw = cruz ? Math.max(1.4, Math.min(3.6, (a.forca || 2.5) * 0.68)) : (n1.status === "bad" && ligadoFoco ? 1.3 : 0.85);
+      return `<path d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" `
+        + `fill="none" stroke="${cor}" stroke-opacity="${op}" stroke-width="${sw.toFixed(1)}" `
+        + `${cruz ? 'marker-end="url(#omArr)"' : ""}${a.tipo === "escala" ? ' stroke-dasharray="5 3"' : ""}>`
+        + `<title>${esc(a.de)} → ${esc(a.para)}: ${esc(a.rotulo)}</title></path>`;
+    }).join("");
+
+    const mostrarLabelMetricas = metNos.length <= 135;
+    const nodesSvg = nos.map((n) => {
+      const p = pos[n.id];
+      if (!p) return "";
+      const r = raioNo(n);
+      const ligado = !focoId || n.id === focoId || vizinhos.has(n.id);
+      const op = ligado ? 1.0 : 0.26;
+      const ativo = n.id === focoId;
+
+      if (n.tipo !== "metrica") {
+        const corBorda = n.cor || corPct(n.nota_pct);
+        const lbl = n.tipo === "omega" ? "Ω Ômega"
+          : (n.tipo === "dimensao" ? n.dimensao_id : (n.nome || n.id).replace(/\s*\([^)]*\)/, "").slice(0, 14));
+        const clickJs = n.tipo === "agente"
+          ? `omFocarAgenteNoGrafo('${esc(n.id)}')`
+          : (n.tipo === "dimensao" ? `omFiltrarDimGrafo('${esc(n.dimensao_id)}')` : "");
+        return `<g ${clickJs ? `style="cursor:pointer;opacity:${op}" onclick="${clickJs}"` : `style="opacity:${op}"`}>`
+          + `<title>${esc(n.nome)}&#10;Peso Ω: ${n.peso_global_pct}%&#10;Maturidade: ${n.nota_pct}% (${n.metricas_ok}/${n.total_metricas})</title>`
+          + `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="#0f172a" stroke="${corBorda}" stroke-width="${n.tipo === "omega" ? 3.5 : 2.2}" />`
+          + `<text x="${p.x.toFixed(1)}" y="${(p.y + 1).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="${Math.max(10, Math.min(20, Math.round(r * 0.66)))}" fill="#f8fafc">${n.tipo === "omega" ? "Ω" : (n.tipo === "dimensao" ? esc(n.dimensao_id) : esc(n.icone || "🤖"))}</text>`
+          + `<text x="${p.x.toFixed(1)}" y="${(p.y + r + 11).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#e2e8f0">${esc(lbl)}</text>`
+          + `</g>`;
+      }
+
+      const corStatus = n.status === "ok" ? "#22c55e" : (n.status === "warn" ? "#f59e0b" : "#ef4444");
+      const corBorda = ativo ? "#38bdf8" : corStatus;
+      const showLbl = ativo || vizinhos.has(n.id) || n.externa || !n.ok || mostrarLabelMetricas;
+      return `<g style="cursor:pointer;opacity:${op}" onclick="omSelecionarMetrica('${esc(n.id)}')">`
+        + `<title>${esc(n.codigo)} — ${esc(n.nome)}&#10;${esc(n.entidade_icone || "")} ${esc(n.entidade_nome)} · Dim ${esc(n.dimensao)}${n.externa ? " (parceira externa)" : ""}&#10;Valor: ${esc(n.valor)} | Meta: ${esc(n.meta)}&#10;Peso em Ω Ômega: ${Number(n.peso_global_pct).toFixed(4)}% (Raio ${r}px)&#10;Ganho se subir: +${Number(n.ganho_max_omega_pct || 0).toFixed(4)}%</title>`
+        + `${ativo ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r + 4.5}" fill="none" stroke="#38bdf8" stroke-width="2" />` : ""}`
+        + `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${n.externa ? "#1e1b4b" : (n.ok ? "#0b1926" : "#261015")}" `
+        + `stroke="${corBorda}" stroke-width="${ativo ? 3 : (!n.ok ? 2.2 : 1.5)}" ${n.externa ? 'stroke-dasharray="3 2"' : ""} />`
+        + (showLbl
+          ? `<text x="${p.x.toFixed(1)}" y="${(p.y + 0.5).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-size="${r >= 13 ? 7.8 : 6.8}" font-weight="700" fill="${ativo ? "#38bdf8" : (n.ok ? "#cbd5e1" : "#fca5a5")}" font-family="ui-monospace,Menlo,monospace">${esc(n.codigo)}</text>`
+          : "")
+        + `</g>`;
+    }).join("");
+
+    return `<svg viewBox="0 0 1200 720" style="width:100%;min-width:860px;height:auto;display:block;background:radial-gradient(circle at 50% 50%, #111827 0%, #090d16 100%);border-radius:12px">
+      <defs>
+        <marker id="omArr" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L10,5 L0,9 z" fill="#94a3b8" />
+        </marker>
+      </defs>
+      ${linesSvg}
+      ${nodesSvg}
+    </svg>`;
+  }
+
   function renderSubgrafoDimensoes(det) {
     const ent = det.entidade || {};
     const dims = ent.dimensoes || [];
@@ -190,6 +367,10 @@
     }).join("");
     const corEnt = corPct(ent.nota_pct);
     return `<div style="overflow-x:auto;margin-top:8px;background:#090d16;border:1px solid var(--line);border-radius:10px;padding:6px">
+      <div class="row" style="justify-content:space-between;margin:0 4px 4px">
+        <span class="muted small">Subgrafo por dimensões (clique numa dimensão para filtrar a tabela ou abra o grafo completo pelas métricas):</span>
+        <button class="small primary" onclick="omAbrirGrafoMetricasEntidade('${esc(ent.id)}')">🔬 Ver grafo das ${ent.total_metricas} métricas de ${esc(ent.nome)} ↑</button>
+      </div>
       <svg viewBox="0 0 1040 275" style="width:100%;min-width:740px;height:auto;display:block">
         ${svgDims}
         <circle cx="${cx}" cy="${cy - 45}" r="36" fill="#111827" stroke="${corEnt}" stroke-width="3.2" />
@@ -200,6 +381,51 @@
     </div>`;
   }
 
+  window.omSetModoGrafo = function (modo) {
+    window._om.modoGrafo = modo;
+    window._om.metSel = null;
+    if (modo !== "metricas_entidade") window._om.metDim = "";
+    render(true);
+  };
+
+  window.omAbrirGrafoMetricasEntidade = async function (eid, dim) {
+    window._om.sel = eid;
+    window._om.modoGrafo = "metricas_entidade";
+    window._om.metDim = dim || "";
+    window._om.metSel = null;
+    if (!window._om.metLimite || window._om.metLimite < 100) window._om.metLimite = 120;
+    if (!window._om.detalhes[eid]) {
+      try {
+        window._om.detalhes[eid] = await api(`/v1/admin/omega/agente/${encodeURIComponent(eid)}`);
+      } catch (e) {}
+    }
+    render(true);
+    const el = document.getElementById("omGrafoCard");
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  window.omFocarAgenteNoGrafo = async function (eid) {
+    if (!eid) return;
+    if (window._om.modoGrafo === "metricas_global") {
+      await omSelecionar(eid);
+      window._om.modoGrafo = "metricas_entidade";
+      window._om.metDim = "";
+      window._om.metSel = null;
+      render(true);
+    }
+  };
+
+  window.omFiltrarDimGrafo = function (dim) {
+    window._om.metDim = window._om.metDim === dim ? "" : dim;
+    window._om.metSel = null;
+    render(true);
+  };
+
+  window.omSelecionarMetrica = function (id) {
+    window._om.metSel = window._om.metSel === id ? null : id;
+    render(true);
+  };
+
   window.omSelecionar = async function (id) {
     if (!id || id === "omega" || id.startsWith("pilar:")) {
       window._om.pilarFiltro = id && id.startsWith("pilar:") ? (window._om.pilarFiltro === id.slice(6) ? "" : id.slice(6)) : "";
@@ -208,6 +434,8 @@
     }
     window._om.sel = id;
     window._om.fDim = "";
+    window._om.metDim = "";
+    window._om.metSel = null;
     if (!window._om.detalhes[id]) {
       try {
         window._om.detalhes[id] = await api(`/v1/admin/omega/agente/${encodeURIComponent(id)}`);
@@ -231,6 +459,7 @@
       window._om.mostrarForm = false;
       window._om.sel = r.registrado.id;
       delete window._om.detalhes[r.registrado.id];
+      window._om.grafoMetCache = {};
       toast(`Agente ${r.registrado.nome} embarcado em Ω Ômega com ${r.entidade.total_metricas} métricas.`);
       render();
     } catch (e) {
@@ -246,6 +475,34 @@
         st.detalhes[st.sel] = await api(`/v1/admin/omega/agente/${encodeURIComponent(st.sel)}`);
       } catch (e) {}
     }
+
+    let gmData = null;
+    if (st.modoGrafo !== "agentes") {
+      const qs = new URLSearchParams();
+      if (st.modoGrafo === "metricas_entidade" && st.sel) qs.set("entidade_id", st.sel);
+      else if (st.pilarFiltro) qs.set("pilar", st.pilarFiltro);
+      if (st.metDim && st.modoGrafo === "metricas_entidade") qs.set("dimensao", st.metDim);
+      qs.set("filtro", st.metFiltro || "todas");
+      qs.set("limite", String(st.metLimite || 120));
+      const cKey = `${qs.toString()}@${data.calculado_em || 0}`;
+      if (st.grafoMetCache[cKey]) {
+        gmData = st.grafoMetCache[cKey];
+      } else {
+        gmData = await api(`/v1/admin/omega/grafo-metricas?${qs.toString()}`);
+        st.grafoMetCache = { [cKey]: gmData };
+      }
+    }
+
+    const gmNosById = gmData ? Object.fromEntries((gmData.nos || []).map((n) => [n.id, n])) : {};
+    const metInsp = gmData
+      ? ((st.metSel && gmNosById[st.metSel])
+        || (gmData.nos || []).find((n) => n.tipo === "metrica" && !n.ok)
+        || (gmData.nos || []).find((n) => n.tipo === "metrica")
+        || null)
+      : null;
+    const metInspArestas = (gmData && metInsp)
+      ? (gmData.arestas || []).filter((a) => a.de === metInsp.id || a.para === metInsp.id)
+      : [];
 
     const nv = data.nivel || {};
     const conf = data.auditoria_conformidade || {};
@@ -278,7 +535,7 @@
           </div>
           <div class="row" style="margin-top:0">
             ${spark}
-            <button class="primary small" onclick="act('Recalcular Ω Ômega (${data.total_metricas} métricas)',async()=>{window._om.detalhes={};return await post('/v1/admin/omega/recalcular')})">↻ Recalcular Ω (${data.total_metricas})</button>
+            <button class="primary small" onclick="act('Recalcular Ω Ômega (${data.total_metricas} métricas)',async()=>{window._om.detalhes={};window._om.grafoMetCache={};return await post('/v1/admin/omega/recalcular')})">↻ Recalcular Ω (${data.total_metricas})</button>
             <button class="small" onclick="window._om.mostrarForm=!window._om.mostrarForm;render(true)">➕ Embarcar novo agente</button>
           </div>
         </div>
@@ -306,24 +563,74 @@
         <div class="card kpi"><div class="muted small">Pior Pilar Atual</div><div class="v" style="color:${corCss((data.pior_pilar || {}).nota_pct)}">${data.pior_pilar ? `${data.pior_pilar.icone} ${data.pior_pilar.nota_pct}%` : "-"}</div><div class="small muted">${esc((data.pior_pilar || {}).nome || "-")}</div></div>
       </div>
 
-      <div class="card" style="margin-bottom:12px">
+      <div id="omGrafoCard" class="card" style="margin-bottom:12px">
         <div class="row" style="justify-content:space-between;margin-top:0">
           <div>
-            <h3 style="margin:0">🕸️ Grafo de Amarrações das Métricas <span class="chip">Tamanho do nó ∝ peso em Ω Ômega</span></h3>
-            <div class="muted small">Clique em qualquer agente para abrir as 10 dimensões, ligações cruzadas e impacto exato em Ω · Clique num pilar para filtrar.</div>
+            <h3 style="margin:0">🕸️ Grafo de Amarrações ${st.modoGrafo === "agentes" ? "— Agentes & Semideuses" : (st.modoGrafo === "metricas_global" ? "— Pelas Métricas (Ecossistema)" : `— Pelas Métricas (${esc((entSel || {}).nome || st.sel)})`)}
+              <span class="chip">${st.modoGrafo === "agentes" ? "Tamanho do nó ∝ peso em Ω Ômega" : (st.metTam === "alavanca" ? "Tamanho ∝ ganho em Ω se subir" : "Tamanho da métrica ∝ peso em Ω Ômega")}</span>
+            </h3>
+            <div class="muted small">${st.modoGrafo === "agentes"
+              ? "Alterne acima para enxergar o grafo pelas <b>métricas individuais</b> · Clique num agente para detalhar dimensões/métricas ou num pilar para filtrar."
+              : `Exibindo <b>${(gmData || {}).total_metricas_visiveis || 0}</b> métricas (${(gmData || {}).metricas_falhando_visiveis || 0} fora da meta · ${(gmData || {}).total_amarracoes_cruzadas || 0} amarrações cruzadas entre métricas) · Clique em qualquer bolha para inspecionar.`}
+            </div>
           </div>
           <div class="row" style="margin-top:0">
-            ${[["todas", "Todas ligações"], ["foco", "Só foco selecionado"], ["cruzadas", "Só amarrações cruzadas"], ["compoe", "Só hierarquia Ω"]].map(([k, lbl]) =>
+            <button class="small ${st.modoGrafo === "agentes" ? "primary" : ""}" onclick="omSetModoGrafo('agentes')">🕸️ Agentes &amp; Semideuses</button>
+            <button class="small ${st.modoGrafo === "metricas_global" ? "primary" : ""}" onclick="omSetModoGrafo('metricas_global')">🔬 Pelas Métricas (Ecossistema)</button>
+            <button class="small ${st.modoGrafo === "metricas_entidade" ? "primary" : ""}" onclick="omSetModoGrafo('metricas_entidade')">🎯 Métricas de ${esc(((entSel || {}).nome || st.sel).replace(/\s*\([^)]*\)/, ""))}</button>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin:8px 0 6px">
+          <div class="row" style="margin-top:0">
+            ${[["todas", "Todas ligações"], ["foco", "Só foco"], ["cruzadas", "Só amarrações cruzadas"], ["compoe", "Só hierarquia Ω"]].map(([k, lbl]) =>
               `<button class="small ${st.modoAresta === k ? "primary" : ""}" onclick="window._om.modoAresta='${k}';render(true)">${lbl}</button>`
             ).join("")}
             ${st.pilarFiltro ? `<button class="small" onclick="window._om.pilarFiltro='';render(true)">Mostrar todos pilares</button>` : ""}
           </div>
+          ${st.modoGrafo !== "agentes" ? `<div class="row" style="margin-top:0">
+            ${[["todas", "Todas"], ["falhando", "🔴 Só falhando"], ["criticas", "⚡ Críticas"], ["verdes", "🟢 Verdes"]].map(([fk, fl]) =>
+              `<button class="small ${st.metFiltro === fk ? "primary" : ""}" onclick="window._om.metFiltro='${fk}';window._om.metSel=null;render(true)">${fl}</button>`
+            ).join("")}
+            ${[80, 120, 200].concat(st.modoGrafo === "metricas_entidade" && ((entSel || {}).total_metricas || 0) > 200 ? [700] : []).map((nLim) =>
+              `<button class="small ${Number(st.metLimite) === nLim ? "primary" : ""}" onclick="window._om.metLimite=${nLim};render(true)">${nLim === 700 ? "Todas (700)" : nLim}</button>`
+            ).join("")}
+            <button class="small ${st.metTam === "alavanca" ? "primary" : ""}" onclick="window._om.metTam=(window._om.metTam==='peso'?'alavanca':'peso');render(true)">${st.metTam === "peso" ? "📏 Raio: Peso Ω" : "🚀 Raio: Ganho Ω"}</button>
+            ${st.metDim ? `<button class="small" onclick="omFiltrarDimGrafo('${esc(st.metDim)}')">Dim: ${esc(st.metDim)} ✕</button>` : ""}
+          </div>` : ""}
         </div>
-        <div class="row small" style="margin:6px 0 8px">
+        <div class="row small" style="margin:4px 0 8px">
           ${Object.entries(TIPO_LABEL).map(([k, lbl]) => `<span class="chip" style="border-left:4px solid ${TIPO_COR[k]}">${lbl}</span>`).join("")}
-          <span class="chip" style="border-left:4px solid #a855f7">★ Auto-embarcado</span>
+          ${st.modoGrafo !== "agentes" ? `<span class="chip" style="border-left:4px solid #22c55e">🟢 OK</span><span class="chip" style="border-left:4px solid #ef4444">🔴 Falhando</span><span class="chip" style="border-left:4px solid #a855f7">┄ Parceira externa</span>` : `<span class="chip" style="border-left:4px solid #a855f7">★ Auto-embarcado</span>`}
         </div>
-        <div style="overflow-x:auto">${renderSvgGrafo(data)}</div>
+        <div style="overflow-x:auto">${st.modoGrafo === "agentes" ? renderSvgGrafo(data) : renderSvgGrafoMetricas(gmData || { nos: [], arestas: [] })}</div>
+        ${(st.modoGrafo !== "agentes" && metInsp) ? `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-left:4px solid ${metInsp.ok ? "var(--ok)" : "var(--bad)"};border-radius:8px;background:var(--bg)">
+          <div class="row" style="justify-content:space-between;margin-top:0">
+            <div>
+              <code>${esc(metInsp.codigo)}</code> <b>${esc(metInsp.nome)}</b>
+              <span class="chip">${esc(metInsp.entidade_icone || "")} ${esc(metInsp.entidade_nome)} · Dim ${esc(metInsp.dimensao)}</span>
+              <span class="chip">Peso Ω: <b>${Number(metInsp.peso_global_pct || 0).toFixed(4)}%</b> (Raio ${metInsp.raio}px)</span>
+              <span class="chip" style="color:${Number(metInsp.ganho_max_omega_pct || 0) > 0 ? "var(--warn)" : "var(--ok)"}">${Number(metInsp.ganho_max_omega_pct || 0) > 0 ? `Ganho Ω: +${Number(metInsp.ganho_max_omega_pct).toFixed(4)}%` : "✓ 100% na meta"}</span>
+            </div>
+            <div class="row" style="margin-top:0">
+              ${st.modoGrafo === "metricas_global" ? `<button class="small primary" onclick="omAbrirGrafoMetricasEntidade('${esc(metInsp.entidade_id)}')">🎯 Abrir todas métricas de ${esc((metInsp.entidade_nome || metInsp.entidade_id).replace(/\s*\([^)]*\)/, ""))}</button>` : ""}
+              ${metInsp.externa ? `<button class="small primary" onclick="omAbrirGrafoMetricasEntidade('${esc(metInsp.entidade_id)}')">Ir para ${esc(metInsp.entidade_nome)} →</button>` : ""}
+            </div>
+          </div>
+          <div class="small" style="margin-top:6px">
+            <b>Valor:</b> <code>${esc(metInsp.valor)}</code> · <b>Meta:</b> <code>${esc(metInsp.meta)}</code>
+            ${metInsp.o_que_e ? ` · <span class="muted">${esc(metInsp.o_que_e)}</span>` : ""}
+            ${!metInsp.ok && metInsp.como_subir ? `<div style="margin-top:4px;color:var(--warn)"><b>Como subir:</b> ${esc(metInsp.como_subir)}</div>` : ""}
+          </div>
+          ${metInspArestas.length ? `<div class="row small" style="margin-top:6px">
+            <span class="muted"><b>Ligações (${metInspArestas.length}):</b></span>
+            ${metInspArestas.map((a) => {
+              const outro = a.de === metInsp.id ? a.para : a.de;
+              const seta = a.de === metInsp.id ? "→" : "←";
+              const clickM = outro.startsWith("met:") ? `onclick="omSelecionarMetrica('${esc(outro)}')" style="cursor:pointer;border-left:3px solid ${TIPO_COR[a.tipo] || "#64748b"}"` : `style="border-left:3px solid ${TIPO_COR[a.tipo] || "#64748b"}"`;
+              return `<span class="chip" ${clickM}>${seta} ${esc(outro.replace(/^met:[^:]+:/, ""))}: ${esc(a.rotulo)}</span>`;
+            }).join("")}
+          </div>` : ""}
+        </div>` : ""}
       </div>
 
       ${entSel ? `<div class="card" style="margin-bottom:12px;border-left:5px solid ${corPct(entSel.nota_pct)}">
