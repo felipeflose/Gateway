@@ -150,6 +150,21 @@ def register(manifest: dict, *, rotate_token: bool = False) -> tuple[dict, Optio
         if rotate_token:
             token = rotate(m["name"])
     _invalidate()
+    try:
+        from . import omega
+        omega.registrar_agente(
+            m["name"],
+            nome=f"Semideus ({m['name']})",
+            icone="⚔️",
+            pilar="apps_semideuses",
+            categoria="semideus",
+            criticidade=4.5,
+            tab="semideuses",
+            dependencias=["odisseu", "demeter", "egide", "argos", "cerbero"],
+            persistir_banco=True,
+        )
+    except Exception:
+        pass
     return get(m["name"]), token
 
 

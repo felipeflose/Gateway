@@ -28,6 +28,7 @@ from . import (
     egide,
     hermes,
     hestia,
+    iris,
     mnemosine,
     nemesis,
     odisseu,
@@ -57,6 +58,7 @@ _GUARDIOES_MOD = {
     "arquimedes": arquimedes,
     "demeter": demeter,
     "socrates": socrates,
+    "iris": iris,
 }
 
 _ALIASES_APPS = {
@@ -119,6 +121,18 @@ def resumo_executivo() -> dict[str, Any]:
     ints_soc = socrates.listar_interrogatorios(limit=20)
     ciclos_soc = int(db.kv_get("socrates_ciclos") or 0)
     linhas.append(f"🗣️ **Sócrates (Ciclo #{ciclos_soc}):** {len(ints_soc)} questionário(s) recente(s) cobrando o Olimpo → N1 → N2")
+    try:
+        saude_iris = iris.coletar_saude()
+        av_iris = iris.slos_agente(saude_iris)
+        ordem_i = ", ".join(saude_iris.get("fila_ordem") or []) or "vazia"
+        linhas.append(
+            f"🌈 **Íris (Muse · Prioridade Total):** {saude_iris.get('cards_ativos', 0)} ativo(s) · "
+            f"Zeus OK {saude_iris.get('confirmados_zeus', 0)} · SLA 1 ciclo {saude_iris.get('cobertura_sla_pct', 100.0)}% · "
+            f"SLOs {av_iris.get('nota_slos_pct', 100.0)}% · topo: {ordem_i}"
+        )
+    except Exception:
+        saude_iris = {}
+        av_iris = {}
 
     return {
         "timestamp": time.time(),
@@ -131,6 +145,7 @@ def resumo_executivo() -> dict[str, Any]:
         "arsenal": armas,
         "socrates_ciclos": ciclos_soc,
         "interrogatorios_socrates": ints_soc,
+        "iris": {"saude": saude_iris, "nota_slos_pct": av_iris.get("nota_slos_pct")},
         "agentes": [
             {
                 "id": a["id"], "nome": a["nome"], "icone": a["icone"], "n2_nome": a["n2_nome"],
@@ -190,6 +205,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
 
     # 3. Comandos diretos para os 13 Guardiões
     regras_guardioes = (
+        ("iris", ("íris", "iris", "muse", "prioridade-total", "prioridade total", "kan-2397")),
         ("socrates", ("sócrates", "socrates", "platão", "platao", "interrogar", "cobrar métricas", "cobrar metricas", "cobrar kpis", "moscardo")),
         ("cerbero", ("cérbero", "cerbero", "memória", "memoria", "ram", "swap", "zumbi", "fila de ia", "destravar fila", "liberar ram")),
         ("prometeu", ("prometeu", "modelo", "modelos", "arma", "armas", "arsenal", "calibrar", "quarentena", "titular", "arena", "garimpo")),
@@ -233,7 +249,8 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- nemesis (auditoria, erros 24h, retenção)\n"
         "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n"
         "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n"
-        "- socrates (questionador incansável de todos os KPIs, cadeia Sócrates -> Olimpo -> N1 -> N2)\n\n"
+        "- socrates (questionador incansável de todos os KPIs, cadeia Sócrates -> Olimpo -> N1 -> N2)\n"
+        "- iris (mensageira externa Muse, cards `iris/prioridade-total`, KAN-2397)\n\n"
         "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
         "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
         "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"
@@ -287,7 +304,7 @@ def executar_pedido(
 
     if acao == "rodar_guardiao" and alvo in _GUARDIOES_MOD:
         mod = _GUARDIOES_MOD[alvo]
-        meta = panteao.PANTEAO[alvo]
+        meta = iris.META_IRIS if alvo == "iris" else panteao.PANTEAO[alvo]
         if alvo == "cerbero" and any(k in msg.lower() for k in ("ram", "memória", "memoria", "swap")):
             resultado_exec = cerbero.rodar_ciclo(forcar_ram=True)
         else:
@@ -375,6 +392,7 @@ _ARQUIVO_GUARDIAO = {
     "nemesis": "gateway/nemesis.py, gateway/audit.py",
     "arquimedes": "gateway/arquimedes.py",
     "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
+    "iris": "gateway/iris.py, gateway/iris_metricas.py",
 }
 _KV_SOCRATES_CARDS = "socrates_cards_esteira"
 # 0 = sem teto artificial diário (cada KPI já é deduplicado por kpi_id em _KV_SOCRATES_CARDS)
@@ -401,6 +419,7 @@ _TESTE_FOCADO_GUARDIAO = {
     "mnemosine": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "arquimedes": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "hestia": ".venv/bin/python -m pytest -q tests/test_panteao.py tests/test_olimpo_arsenal.py",
+    "iris": ".venv/bin/python -m pytest -q tests/test_iris.py",
 }
 
 
@@ -582,9 +601,9 @@ def responder_socrates(kpi: dict[str, Any], pergunta: str, *, jira=None) -> dict
             "status": "cobrado_n2",
         }
 
-    # Caso 3: KPI pertence a um dos Guardiões N1
+    # Caso 3: KPI pertence a um dos Guardiões N1 (ou 🌈 Íris)
     mod = _GUARDIOES_MOD.get(alvo)
-    meta_g = panteao.PANTEAO.get(alvo) or {"nome": alvo, "icone": "⚡", "n2_nome": "N2", "n2_icone": "⚖️"}
+    meta_g = iris.META_IRIS if alvo == "iris" else (panteao.PANTEAO.get(alvo) or {"nome": alvo, "icone": "⚡", "n2_nome": "N2", "n2_icone": "⚖️"})
     resp_ol = f"👑 Olimpo recebeu o questionamento de Sócrates e cobrou {meta_g['icone']} {meta_g['nome']} para ajustar '{kpi_nome}'."
 
     # Degrau 1: Autocura N1

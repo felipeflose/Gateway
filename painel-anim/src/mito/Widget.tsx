@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, CURA, HERCULES, INTERROGATORIOS, NOMES, PANTEAO, SDLC, SEMIDEUSES, TARTARO, TARTARO_ERROS } from "./dados";
+import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, CURA, HERCULES, INTERROGATORIOS, IRIS, NOMES, PANTEAO, SDLC, SEMIDEUSES, TARTARO, TARTARO_ERROS } from "./dados";
 import { CenaOficio } from "./oficios/CenaOficio";
 import { GERAIS, nomeDoEvento, OFICIOS } from "./oficios/gerais";
 import { eventosDaEsteira, eventosDaObra, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, intercala, type Evento } from "./oficios/logs";
@@ -17,6 +17,8 @@ import { CenaCura } from "./cura/CenaCura";
 import { consultaDe } from "./cura/dados";
 import { CenaHercules } from "./hercules/CenaHercules";
 import { lutaDe } from "./hercules/dados";
+import { CenaIris } from "./iris/CenaIris";
+import { cenaIrisDe } from "./iris/dados";
 
 // Palco mitológico no topo de cada aba do painel, no formato da Fila de IA (Remotion Player).
 // Montado uma vez fora do #view (o render das abas não encosta nele) e segue a aba pelo location.hash.
@@ -50,7 +52,9 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   const resumo = dados[TARTARO] ?? null, erros = dados[TARTARO_ERROS] ?? null, abismo = useMemo(() => abismoDe(resumo, erros, Date.now() / 1000), [resumo, erros]);
   const estadoCura = dados[CURA] ?? null, consulta = useMemo(() => consultaDe(estadoCura, Date.now() / 1000), [estadoCura]);
   const estadoHer = dados[HERCULES] ?? null, luta = useMemo(() => lutaDe(estadoHer, Date.now() / 1000), [estadoHer]);
+  const estadoIris = dados[IRIS] ?? null, irisDados = useMemo(() => cenaIrisDe(estadoIris, Date.now() / 1000), [estadoIris]);
   if (cena === null) return null;
+  if (cena.tipo === "iris") return estadoIris === null ? null : <CenaIris key="iris" i={irisDados} />;
   if (cena.tipo === "hercules") return estadoHer === null ? null : <CenaHercules key="hercules" l={luta} />;
   if (cena.tipo === "cura") return estadoCura === null ? null : <CenaCura key="cura" c={consulta} />;
   if (cena.tipo === "tartaro") return resumo === null && erros === null ? null : <CenaTartaro key="tartaro" ab={abismo} armas={armas} />;

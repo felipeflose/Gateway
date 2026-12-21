@@ -12,6 +12,7 @@ Fluxo:
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import os
@@ -23,16 +24,19 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from . import ai_queue, atlas, audit, config, db, registry, sdlc, sdlc_agente
+from . import ai_queue, atlas, audit, config, db, iris, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
 CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
+PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
 # Começa no primeiro card aberto (KAN-1 em diante) e percorre TODOS os cards abertos (sem limite de 50!)
 JQL_ENTRADA = 'project = KAN AND statusCategory != Done AND issuetype != Epic ORDER BY created ASC'
+JQL_IRIS = iris.JQL_IRIS
+JQL_IRIS_EPICOS = iris.JQL_IRIS_EPICOS
 
 KV_ESTADO = "odisseu_estado"
 KV_PASSOS = "odisseu_passos"
@@ -116,12 +120,16 @@ def _apps_com_sdlc() -> dict[str, dict]:
 
 
 def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str | None, dict]:
-    """Identifica a app pela label ou pelo épico pai (`jira_epic`)."""
+    """Identifica a app pela label simples, por `sdlc/<app>/pronto-para-ia` ou pelo épico pai (`jira_epic`)."""
     apps = _apps_com_sdlc()
     for lb in labels or []:
         lb_low = str(lb).strip().lower()
         if lb_low in apps:
             return lb_low, apps[lb_low]
+    for lb in labels or []:
+        app_lbl = sdlc.extrair_app_label(str(lb))
+        if app_lbl and app_lbl in apps:
+            return app_lbl, apps[app_lbl]
     if parent_key:
         for nome, m in apps.items():
             if (m.get("jira_epic") or "").upper() == parent_key.upper():
@@ -254,7 +262,15 @@ def auditar_card(issue: dict) -> dict:
         else:
             problemas.append("descrição vaga/curta demais para um modelo local implementar sem errar")
 
-    label_app_falta = bool(app_nome and app_nome not in [str(x).lower() for x in labels])
+    labels_low = [str(x).strip().lower() for x in labels]
+    tem_label_app = bool(
+        app_nome
+        and (
+            app_nome in labels_low
+            or any(sdlc.extrair_app_label(lb) == app_nome for lb in labels_low)
+        )
+    )
+    label_app_falta = bool(app_nome and not tem_label_app)
     if label_app_falta:
         problemas.append(f"falta label '{app_nome}' no card")
 
@@ -327,8 +343,10 @@ def pedir_llm(
     titulo: str,
     modelo: str | None = None,
     timeout: int = 600,
+    prioridade: int | None = None,
 ) -> dict:
-    """Chama LLM local pela fila oficial de IA (P2) usando a arma do Prometeu e o playbook `docs/playbooks/odisseu.md`."""
+    """Chama LLM local pela fila oficial de IA (P2 ou P1 para cards da Íris) usando a arma do Prometeu."""
+    prio = PRIORIDADE if prioridade is None else int(prioridade)
     m, options = _arma_odisseu(modelo)
     try:
         from . import playbooks
@@ -363,7 +381,7 @@ def pedir_llm(
                     payload=payload,
                     category=CATEGORIA,
                     title=titulo_completo,
-                    priority=PRIORIDADE,
+                    priority=prio,
                     caller="odisseu",
                     acao="refinar_card_jira",
                 )
@@ -386,7 +404,7 @@ def pedir_llm(
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
     corpo = {
         "model": m, "prompt": prompt_final, "category": CATEGORIA, "title": titulo_completo,
-        "priority": PRIORIDADE, "wait": True, "options": payload["options"],
+        "priority": prio, "wait": True, "options": payload["options"],
     }
     try:
         req = urllib.request.Request(url, headers=headers, data=json.dumps(corpo).encode("utf-8"))
@@ -394,10 +412,10 @@ def pedir_llm(
             data = json.load(r)
         txt = data.get("response", "")
         if not txt.strip():
-            return {"ok": False, "error": "resposta vazia", "response": "", "model": m, "task_id": data.get("task_id"), "priority": PRIORIDADE}
-        return {"ok": True, "response": txt, "model": m, "task_id": data.get("task_id"), "priority": PRIORIDADE}
+            return {"ok": False, "error": "resposta vazia", "response": "", "model": m, "task_id": data.get("task_id"), "priority": prio}
+        return {"ok": True, "response": txt, "model": m, "task_id": data.get("task_id"), "priority": prio}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": PRIORIDADE}
+        return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": prio}
 
 
 def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
@@ -463,16 +481,188 @@ def _salvar_card(
     )
 
 
+def _chamar_pedir(pedir: Callable[..., dict], prompt: str, titulo: str, *, prioridade: int | None = None) -> dict:
+    """Chama `pedir` passando `prioridade` só quando a função aceita esse argumento (mantém compatibilidade com fakes)."""
+    if prioridade is not None:
+        try:
+            sig = inspect.signature(pedir)
+            if "prioridade" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                return pedir(prompt, titulo, prioridade=prioridade)
+        except (TypeError, ValueError):
+            pass
+    return pedir(prompt, titulo)
+
+
+def _comentarios_jira_texto(issue: dict) -> list[str]:
+    """Extrai comentários textuais de um issue do Jira para detectar avisos já publicados."""
+    bloco = ((issue.get("fields") or {}).get("comment") or {}).get("comments") or []
+    out: list[str] = []
+    for c in bloco:
+        body = c.get("body")
+        if isinstance(body, str) and body.strip():
+            out.append(body.strip())
+        elif isinstance(body, dict):
+            txt = sdlc.adf_to_text(body)
+            if txt.strip():
+                out.append(txt.strip())
+    return out
+
+
+def _plano_iris_uma_linha(aud: dict, app: str | None) -> str:
+    """Gera plano objetivo em uma linha para comentário de assumido em cards da Íris."""
+    app_txt = app or "indefinida"
+    label_exec = next((str(lb) for lb in (aud.get("labels") or []) if sdlc.extrair_app_label(str(lb))), None)
+    if not label_exec and app:
+        label_exec = f"sdlc/{app}/pronto-para-ia"
+    if aud.get("pronto"):
+        return f"Validar card pronto na app '{app_txt}' e encaminhar execução imediata via {label_exec or 'esteira SDLC'}."
+    if not app or not aud.get("pasta"):
+        return f"Identificar app/pasta faltante e escalar spec para destravar execução prioritária ({aud.get('nota', 0)}/100)."
+    return f"Refinar spec SDD na app '{app_txt}' (nota {aud.get('nota', 0)}/100) e liberar para {label_exec or 'esteira SDLC'}."
+
+
+def _comentar_e_mover_iris(jira, key: str, *, comentario: str | None = None, novo_status: str | None = None) -> None:
+    """Comenta resultado no card da Íris e move o status no Jira quando disponível."""
+    if jira is None:
+        jira = sdlc_agente._jira()
+    if comentario:
+        try:
+            jira.comentar(key, comentario)
+        except Exception as e:
+            log.warning("Odisseu erro ao comentar resultado em %s: %s", key, e)
+    if novo_status and hasattr(jira, "mover"):
+        try:
+            jira.mover(key, novo_status)
+        except Exception as e:
+            log.warning("Odisseu erro ao mover %s para %s: %s", key, novo_status, e)
+
+
+def _sync_iris(
+    issue: dict,
+    *,
+    app: str | None,
+    odisseu_status: str,
+    nota_odisseu: int,
+    plano: str = "",
+    ordem_fila: int = 1,
+    dec_zeus: dict | None = None,
+) -> None:
+    """Atualiza o estado do card da Íris mantendo `iris_cards` coerente com o resultado do Odisseu."""
+    if not iris.eh_card_iris(issue):
+        return
+    f = issue.get("fields") or {}
+    parent_key = str((f.get("parent") or {}).get("key") or "") or iris.EPICO_PADRAO
+    st_jira = str((f.get("status") or {}).get("name") or "Tarefas pendentes")
+    try:
+        iris.registrar_card(
+            card_key=str(issue.get("key") or "?"),
+            epico=parent_key,
+            app=app,
+            titulo=str(f.get("summary") or ""),
+            labels=list(f.get("labels") or []),
+            eh_epico=False,
+            status_jira=st_jira,
+            ordem_fila=ordem_fila,
+            zeus_decisao=("rebaixado" if (dec_zeus or {}).get("rebaixada") else "aprovado") if dec_zeus is not None else None,
+            zeus_motivo=(dec_zeus or {}).get("motivo"),
+            odisseu_status=odisseu_status,
+            nota_odisseu=nota_odisseu,
+            plano_uma_linha=plano or None,
+            criado_jira_em=f.get("created"),
+        )
+    except Exception as e:
+        log.warning("Odisseu erro ao sincronizar card Íris %s: %s", issue.get("key"), e)
+
+
 def processar_card(
     issue: dict,
     *,
     jira=None,
     pedir: Callable[..., dict] = pedir_llm,
+    ordem_fila: int = 1,
 ) -> dict:
-    """Audita um card; se ruim, tenta ajustar via LLM local (fila de IA); se não conseguir, delega ao N2."""
+    """Audita um card; prioriza `iris/prioridade-total` com confirmação do Zeus e ajusta/delega."""
     aud = auditar_card(issue)
     key = aud["key"]
     app = aud["app"]
+    eh_iris = iris.eh_card_iris(issue) and not iris.eh_epico_iris(issue)
+    f_issue = issue.get("fields") or {}
+    parent_key = str((f_issue.get("parent") or {}).get("key") or "") or iris.EPICO_PADRAO
+    status_jira = str((f_issue.get("status") or {}).get("name") or "Tarefas pendentes")
+    criado_jira = f_issue.get("created")
+    plano_iris = ""
+    dec_zeus: dict | None = None
+    comentarios_txt: list[str] = []
+    card_iris_atual: dict = {}
+
+    if eh_iris:
+        dec_zeus = zeus.confirmar_prioridade_iris(issue, app=app)
+        card_iris_atual = iris.obter_card(key) or {}
+        comentarios_txt = _comentarios_jira_texto(issue)
+        ja_com_reb = bool(card_iris_atual.get("comentario_rebaixado")) or any(
+            "[Zeus]" in c and "rebaixad" in c.lower() for c in comentarios_txt
+        )
+        if dec_zeus["rebaixada"]:
+            if not ja_com_reb:
+                try:
+                    if jira is None:
+                        jira = sdlc_agente._jira()
+                    jira.comentar(key, dec_zeus["comentario_zeus"])
+                except Exception as e:
+                    log.warning("Odisseu erro ao comentar rebaixamento do Zeus em %s: %s", key, e)
+            iris.marcar_rebaixado(
+                key,
+                app=app,
+                titulo=aud["titulo"],
+                labels=aud["labels"],
+                epico=parent_key,
+                status_jira=status_jira,
+                ordem_fila=ordem_fila,
+                zeus_res=dec_zeus,
+                criado_jira_em=criado_jira,
+            )
+            _marcar_passo("rebaixado_zeus", key, f"⚡ Zeus rebaixou prioridade: {dec_zeus['motivo'][:120]}")
+            _salvar_card(
+                card_key=key, app=app, titulo=aud["titulo"],
+                nota_antes=aud["nota"], nota_depois=aud["nota"],
+                problemas=[f"Zeus rebaixou: {dec_zeus['motivo']}"], status="rebaixado_zeus",
+                resumo_acao=f"Zeus rebaixou prioridade total: {dec_zeus['motivo']}",
+            )
+            audit.record("odisseu", "iris_rebaixado_zeus", app=_app_valida_fk(app), target=key, status="ok", ref=dec_zeus["motivo"][:200])
+            return {"key": key, "status": "rebaixado_zeus", "iris": True, "zeus": dec_zeus, "motivo": dec_zeus["motivo"]}
+
+        plano_iris = _plano_iris_uma_linha(aud, app)
+        ja_com_ass = bool(card_iris_atual.get("comentario_assumido")) or any(
+            "[Odisseu]" in c and ("assumi" in c.lower() or "prioridade total" in c.lower()) for c in comentarios_txt
+        )
+        if not ja_com_ass:
+            try:
+                if jira is None:
+                    jira = sdlc_agente._jira()
+                jira.comentar(
+                    key,
+                    f"🧭 [Odisseu] Assumi card da 🌈 Íris (`iris/prioridade-total`) no topo da fila "
+                    f"(⚡ Zeus confirmou prioridade máxima).\n"
+                    f"Plano: {plano_iris}",
+                )
+            except Exception as e:
+                log.warning("Odisseu erro ao comentar assumido em %s: %s", key, e)
+        iris.marcar_assumido(
+            key,
+            app=app,
+            titulo=aud["titulo"],
+            labels=aud["labels"],
+            epico=parent_key,
+            status_jira=status_jira,
+            ordem_fila=ordem_fila,
+            zeus_res=dec_zeus,
+            plano=plano_iris,
+            nota_odisseu=aud["nota"],
+            odisseu_status="assumido",
+            criado_jira_em=criado_jira,
+        )
 
     # Caso 1: Já está pronto para a esteira!
     if aud["pronto"]:
@@ -481,9 +671,21 @@ def processar_card(
             card_key=key, app=app, titulo=aud["titulo"],
             nota_antes=aud["nota"], nota_depois=aud["nota"],
             problemas=[], status="aprovado",
-            resumo_acao="Card já atende ao contrato da esteira.",
+            resumo_acao="Card já atende ao contrato da esteira." + (f" ({plano_iris})" if eh_iris else ""),
         )
-        return {"key": key, "status": "aprovado", "nota": aud["nota"]}
+        if eh_iris:
+            ja_res = any("[Odisseu] Resultado (🌈 Íris):" in c for c in comentarios_txt) or card_iris_atual.get("odisseu_status") == "pronto_esteira"
+            _comentar_e_mover_iris(
+                jira,
+                key,
+                comentario=None if ja_res else (
+                    f"🧭 [Odisseu] Resultado (🌈 Íris): card validado ({aud['nota']}/100) "
+                    f"e liberado no topo da fila para execução na app '{app or '?'}'."
+                ),
+                novo_status="Em andamento",
+            )
+            _sync_iris(issue, app=app, odisseu_status="pronto_esteira", nota_odisseu=aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
+        return {"key": key, "status": "aprovado", "nota": aud["nota"], "iris": eh_iris}
 
     # Caso 2: Sem app/pasta conhecida -> delega direto ao N2 (não há como inferir arquivos reais)
     if not app or not aud["pasta"]:
@@ -505,23 +707,41 @@ def processar_card(
             resumo_acao=f"Delegado ao N2: {motivo[:250]}",
             delegacao_id=d["delegacao_id"],
         )
-        return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "motivo": motivo}
+        if eh_iris:
+            _comentar_e_mover_iris(
+                jira,
+                key,
+                comentario=f"🧭 [Odisseu] Resultado (🌈 Íris): card escalado ao agente N2 ({d['delegacao_id']}) por pendência de contrato: {motivo[:300]}",
+                novo_status="Em análise",
+            )
+            _sync_iris(issue, app=app, odisseu_status="delegado", nota_odisseu=aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
+        return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "motivo": motivo, "iris": eh_iris}
 
     # Caso 3: Só faltava a label da app (conteúdo já tem nota >= 80 e só 1 problema de label!)
     if aud["label_app_falta"] and len(aud["problemas"]) == 1:
         try:
             if jira is None:
                 jira = sdlc_agente._jira()
-            jira.atualizar_card(key, aud["descricao"], add_labels=[app])
-            _marcar_passo("ajustado", key, f"Label '{app}' adicionada automaticamente ao card")
+            labels_add = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app]
+            labels_add = [lb for lb in labels_add if lb not in [str(x).lower() for x in aud["labels"]]]
+            jira.atualizar_card(key, aud["descricao"], add_labels=labels_add)
+            _marcar_passo("ajustado", key, f"Label(s) adicionada(s) automaticamente ao card ({', '.join(labels_add) or app})")
             _salvar_card(
                 card_key=key, app=app, titulo=aud["titulo"],
                 nota_antes=aud["nota"], nota_depois=100,
                 problemas=aud["problemas"], status="ajustado",
-                resumo_acao=f"Adicionada label '{app}' faltante (conteúdo já estava pronto).",
+                resumo_acao=f"Adicionada label '{', '.join(labels_add) or app}' faltante (conteúdo já estava pronto).",
             )
             audit.record("odisseu", "card_ajustado", app=_app_valida_fk(app), target=key, status="ok")
-            return {"key": key, "status": "ajustado", "nota_depois": 100}
+            if eh_iris:
+                _comentar_e_mover_iris(
+                    jira,
+                    key,
+                    comentario=f"🧭 [Odisseu] Resultado (🌈 Íris): card ajustado com label de execução e enviado ao topo da esteira.",
+                    novo_status="Em andamento",
+                )
+                _sync_iris(issue, app=app, odisseu_status="pronto_esteira", nota_odisseu=100, plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
+            return {"key": key, "status": "ajustado", "nota_depois": 100, "iris": eh_iris}
         except Exception as e:
             log.warning("Odisseu erro ao adicionar label em %s: %s", key, e)
 
@@ -529,8 +749,9 @@ def processar_card(
     pasta = Path(aud["pasta"])
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
     m_pref, _ = _arma_odisseu()
-    _marcar_passo("fila_ia", key, f"Enviado à fila de IA (P{PRIORIDADE}) · {m_pref} para refinar card", modelo=m_pref)
-    resp = pedir(_prompt_ajuste(aud, lista_arquivos), f"refinar {key}")
+    prio_llm = PRIORIDADE_IRIS if eh_iris else None
+    _marcar_passo("fila_ia", key, f"Enviado à fila de IA (P{prio_llm or PRIORIDADE}) · {m_pref} para refinar card", modelo=m_pref)
+    resp = _chamar_pedir(pedir, _prompt_ajuste(aud, lista_arquivos), f"refinar {key}", prioridade=prio_llm)
 
     if not resp.get("ok"):
         motivo = f"Fila de IA falhou ao refinar {key}: {resp.get('error', '?')}"
@@ -544,7 +765,7 @@ def processar_card(
             titulo=f"Refinar card {key} para a esteira",
             acao_pedida=f"Corrigir problemas do card: {'; '.join(aud['problemas'])}",
             contexto=f"Erro da LLM local: {motivo}\nDescrição atual:\n{(aud['descricao'] or '')[:800]}",
-            prioridade="media",
+            prioridade="alta" if eh_iris else "media",
             app=app,
             origem="odisseu",
         )
@@ -555,7 +776,15 @@ def processar_card(
             resumo_acao=f"Delegado ao N2 após falha na fila: {resp.get('error', '?')[:200]}",
             modelo=resp.get("model"), task_id=resp.get("task_id"), delegacao_id=d["delegacao_id"],
         )
-        return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"]}
+        if eh_iris:
+            _comentar_e_mover_iris(
+                jira,
+                key,
+                comentario=f"🧭 [Odisseu] Resultado (🌈 Íris): card escalado ao N2 ({d['delegacao_id']}) após falha da fila local: {motivo[:250]}",
+                novo_status="Em análise",
+            )
+            _sync_iris(issue, app=app, odisseu_status="delegado", nota_odisseu=aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
+        return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "iris": eh_iris}
 
     dados = atlas._extrair_json(resp.get("response", ""))
     if not isinstance(dados, dict):
@@ -568,12 +797,13 @@ def processar_card(
     # Portão de validação pós-LLM (não confia cegamente na LLM!)
     re_aud = None
     if conseguiu and desc_nova:
+        extra_simul = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app, "sdlc", "pronto-para-ia"]
         issue_simul = {
             "key": key,
             "fields": {
                 "summary": aud["titulo"],
-                "labels": list(set(aud["labels"] + [app, "sdlc", "pronto-para-ia"])),
-                "parent": (issue.get("fields") or {}).get("parent"),
+                "labels": list(set(aud["labels"] + extra_simul)),
+                "parent": f_issue.get("parent"),
                 "description": desc_nova,
             },
         }
@@ -583,13 +813,20 @@ def processar_card(
         try:
             if jira is None:
                 jira = sdlc_agente._jira()
-            add_labels = [lb for lb in (app, "sdlc", "pronto-para-ia") if lb not in [str(x).lower() for x in aud["labels"]]]
+            alvo_labels = (f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE) if eh_iris else (app, "sdlc", "pronto-para-ia")
+            add_labels = [lb for lb in alvo_labels if lb not in [str(x).lower() for x in aud["labels"]]]
             jira.atualizar_card(key, desc_nova, add_labels=add_labels)
             jira.comentar(
                 key,
-                f"🧭 [Odisseu] Card ajustado para o padrão da esteira (nota {aud['nota']} → {re_aud['nota']}/100).\n"
+                f"🧭 [Odisseu] {'Resultado (🌈 Íris): c' if eh_iris else 'C'}ard ajustado para o padrão da esteira "
+                f"(nota {aud['nota']} → {re_aud['nota']}/100).\n"
                 f"Resumo: {resumo_llm}",
             )
+            if eh_iris and hasattr(jira, "mover"):
+                try:
+                    jira.mover(key, "Em andamento")
+                except Exception as e:
+                    log.warning("Odisseu erro ao mover %s para Em andamento: %s", key, e)
             _marcar_passo("ajustado", key, f"Card atualizado no Jira ({aud['nota']} → {re_aud['nota']}/100)", modelo=resp.get("model"))
             _salvar_card(
                 card_key=key, app=app, titulo=aud["titulo"],
@@ -598,7 +835,8 @@ def processar_card(
                 resumo_acao=resumo_llm, modelo=resp.get("model"), task_id=resp.get("task_id"),
             )
             audit.record("odisseu", "card_ajustado", app=_app_valida_fk(app), target=key, status="ok")
-            return {"key": key, "status": "ajustado", "nota_antes": aud["nota"], "nota_depois": re_aud["nota"], "modelo": resp.get("model")}
+            _sync_iris(issue, app=app, odisseu_status="pronto_esteira", nota_odisseu=re_aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
+            return {"key": key, "status": "ajustado", "nota_antes": aud["nota"], "nota_depois": re_aud["nota"], "modelo": resp.get("model"), "iris": eh_iris}
         except Exception as e:
             motivo_del = f"Falha ao gravar atualização no Jira: {str(e)[:200]}"
 
@@ -618,6 +856,8 @@ def processar_card(
         if jira is None:
             jira = sdlc_agente._jira()
         jira.comentar(key, f"🧭 [Odisseu] Card incompleto para a esteira ({aud['nota']}/100). Delegado ao agente N2 ({d['delegacao_id']}): {motivo_final[:400]}")
+        if eh_iris and hasattr(jira, "mover"):
+            jira.mover(key, "Em análise")
     except Exception:
         pass
     _marcar_passo("delegado", key, f"Delegado ao N2 ({d['delegacao_id']}): {motivo_final[:120]}", modelo=resp.get("model"))
@@ -628,8 +868,72 @@ def processar_card(
         resumo_acao=f"Delegado ao N2: {motivo_final[:300]}",
         modelo=resp.get("model"), task_id=resp.get("task_id"), delegacao_id=d["delegacao_id"],
     )
+    _sync_iris(issue, app=app, odisseu_status="delegado", nota_odisseu=re_aud["nota"] if re_aud else aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
     audit.record("odisseu", "card_delegado", app=_app_valida_fk(app), target=key, status="ok")
-    return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "motivo": motivo_final}
+    return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "motivo": motivo_final, "iris": eh_iris}
+
+
+def _coletar_issues_iris(jira, issues_normais: list[dict]) -> list[dict]:
+    """Varre o Jira por `iris/prioridade-total`, registra épicos guarda-chuva e ordena os cards no topo."""
+    buscar_fn = getattr(jira, "buscar_todos", None) or jira.buscar
+    extras: list[dict] = []
+    try:
+        extras = buscar_fn(JQL_IRIS) or []
+    except Exception as e:
+        log.warning("Odisseu erro ao varrer cards da Íris: %s", e)
+    try:
+        epicos = buscar_fn(JQL_IRIS_EPICOS) or []
+    except Exception:
+        epicos = []
+
+    epico_keys: set[str] = {iris.EPICO_PADRAO}
+    for ep in [*epicos, *extras, *issues_normais]:
+        if iris.eh_epico_iris(ep) and iris.eh_card_iris(ep):
+            ek = str(ep.get("key") or "").upper()
+            if ek:
+                epico_keys.add(ek)
+            try:
+                ef = ep.get("fields") or {}
+                iris.registrar_card(
+                    card_key=str(ep.get("key") or iris.EPICO_PADRAO),
+                    app=None,
+                    titulo=str(ef.get("summary") or ""),
+                    labels=list(ef.get("labels") or []),
+                    eh_epico=True,
+                    status_jira=str((ef.get("status") or {}).get("name") or "Tarefas pendentes"),
+                    ordem_fila=0,
+                    zeus_decisao="aprovado",
+                    zeus_motivo="Épico guarda-chuva da Íris",
+                    odisseu_status="guarda_chuva",
+                    criado_jira_em=ef.get("created"),
+                )
+            except Exception:
+                pass
+
+    mapa: dict[str, dict] = {}
+    for it in [*extras, *issues_normais]:
+        if iris.eh_card_iris(it, epico_keys) and not iris.eh_epico_iris(it):
+            k = it.get("key")
+            if k and k not in mapa:
+                mapa[k] = it
+    return iris.ordenar_cards_iris(list(mapa.values()))
+
+
+def _iris_precisa_processar(issue: dict, *, ja_processados: dict[str, float], iris_mapa: dict[str, dict], forcar: bool) -> bool:
+    """Garante que nenhum card da Íris fique >1 ciclo sem comentário de assumido ou rebaixamento do Zeus."""
+    key = issue.get("key") or ""
+    if forcar or not key:
+        return True
+    if key not in ja_processados:
+        return True
+    row = iris_mapa.get(key) or {}
+    if not row:
+        return True
+    if row.get("zeus_decisao") == "rebaixado":
+        return True
+    if not row.get("comentario_assumido") and not row.get("comentario_rebaixado"):
+        return True
+    return False
 
 
 def rodar_ciclo(
@@ -639,40 +943,82 @@ def rodar_ciclo(
     pedir: Callable[..., dict] = pedir_llm,
     forcar: bool = False,
 ) -> dict:
-    """Busca cards em `A fazer` no Jira, audita todos e ajusta/delega os que não estão prontos."""
+    """Varre a Íris (`iris/prioridade-total`) no topo da fila e depois audita/refina o backlog normal."""
     if not _lock.acquire(blocking=False):
         return {"ok": False, "motivo": "odisseu já está em execução"}
     inicio = time.time()
     try:
-        _marcar_passo("buscando_jira", "jira", "Paginando TODOS os cards abertos no Jira (KAN-1 em diante)...", progresso="0/0")
+        _marcar_passo("buscando_jira", "jira", "Varrendo cards da Íris (`iris/prioridade-total`) e backlog aberto no Jira...", progresso="0/0")
         if jira is None:
             jira = sdlc_agente._jira()
         buscar_fn = getattr(jira, "buscar_todos", None) or jira.buscar
         issues = buscar_fn(JQL_ENTRADA) or []
+        iris_issues = _coletar_issues_iris(jira, issues)
+        iris_keys = {it.get("key") for it in iris_issues if it.get("key")}
+        iris_fila_ordem = [it.get("key") for it in iris_issues if it.get("key")]
 
         ja_processados = {
             r["card_key"]: float(r.get("atualizado_em") or 0)
-            for r in db.query("SELECT card_key, atualizado_em FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado')")
+            for r in db.query("SELECT card_key, atualizado_em FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado', 'rebaixado_zeus')")
         }
-        pendentes = [it for it in issues if forcar or it.get("key") not in ja_processados]
-        lote = pendentes[:max_cards]
-        if issues:
-            faixa = f"{issues[0].get('key', '?')}..{issues[-1].get('key', '?')}"
-            _marcar_passo("buscando_jira", "jira", f"{len(issues)} cards no Jira ({faixa}) · {len(pendentes)} pendentes · lote {len(lote)}", progresso=f"0/{len(lote)}")
+        try:
+            iris._tabela()
+            iris_mapa = {r["card_key"]: r for r in db.query("SELECT * FROM iris_cards")}
+        except Exception:
+            iris_mapa = {}
+
+        pendentes_iris = [
+            it for it in iris_issues
+            if _iris_precisa_processar(it, ja_processados=ja_processados, iris_mapa=iris_mapa, forcar=forcar)
+        ]
+        pendentes_normais = [
+            it for it in issues
+            if it.get("key") not in iris_keys
+            and not iris.eh_epico_iris(it)
+            and (forcar or it.get("key") not in ja_processados)
+        ]
+        n_normais = max(0, max_cards - len(pendentes_iris))
+        lote = pendentes_iris + pendentes_normais[:n_normais]
+        pendentes = pendentes_iris + pendentes_normais
+
+        if issues or iris_issues:
+            faixa = f"{issues[0].get('key', '?')}..{issues[-1].get('key', '?')}" if issues else "0 normais"
+            _marcar_passo(
+                "buscando_jira",
+                "jira",
+                f"{len(iris_issues)} card(s) 🌈 Íris na frente ({', '.join(iris_fila_ordem[:4]) or '—'}) · "
+                f"{len(issues)} abertos ({faixa}) · lote {len(lote)}",
+                progresso=f"0/{len(lote)}",
+            )
 
         resultados = []
+        ordem_iris_map = {k: idx + 1 for idx, k in enumerate(iris_fila_ordem)}
         for idx, issue in enumerate(lote, 1):
             key = issue.get("key", "?")
-            _marcar_passo("auditando", key, f"Auditando card {idx}/{len(lote)}: {key}", progresso=f"{idx}/{len(lote)}")
-            resultados.append(processar_card(issue, jira=jira, pedir=pedir))
+            prefixo = "🌈 Íris P1" if key in iris_keys else "Auditando"
+            _marcar_passo("auditando", key, f"{prefixo} {idx}/{len(lote)}: {key}", progresso=f"{idx}/{len(lote)}")
+            if key in iris_keys:
+                resultados.append(processar_card(issue, jira=jira, pedir=pedir, ordem_fila=ordem_iris_map.get(key, 1)))
+            else:
+                resultados.append(processar_card(issue, jira=jira, pedir=pedir))
 
         fim = time.time()
-        resumo_fim = f"Ciclo concluído em {round(fim - inicio, 1)}s · {len(resultados)} card(s) avaliados ({len(pendentes) - len(resultados)} restantes)"
+        resumo_fim = (
+            f"Ciclo concluído em {round(fim - inicio, 1)}s · "
+            f"{len(iris_fila_ordem)} Íris topo · {len(resultados)} card(s) avaliados ({len(pendentes) - len(resultados)} restantes)"
+        )
         _marcar_passo("ocioso", "", resumo_fim, progresso=f"{len(resultados)}/{len(lote)}")
         est = db.kv_get(KV_ESTADO) or {}
-        est.update({"ultima_rodada": fim, "duracao_s": round(fim - inicio, 1), "total_jira": len(issues), "pendentes_jira": len(pendentes)})
+        est.update({
+            "ultima_rodada": fim,
+            "duracao_s": round(fim - inicio, 1),
+            "total_jira": len(issues),
+            "pendentes_jira": len(pendentes),
+            "iris_fila_ordem": iris_fila_ordem,
+            "iris_total": len(iris_fila_ordem),
+        })
         db.kv_set(KV_ESTADO, est)
-        return {"ok": True, "estado": est, "resultados": resultados}
+        return {"ok": True, "estado": est, "iris_fila_ordem": iris_fila_ordem, "resultados": resultados}
     except Exception as e:
         _marcar_passo("erro", "jira", f"Erro no ciclo do Odisseu: {str(e)[:200]}")
         audit.record("odisseu", "ciclo_erro", status="erro", error=str(e)[:200])

@@ -43,7 +43,7 @@ class Jira:
         """Busca cards com JQL customizada (1ª página)."""
         import urllib.parse
         url = self.base + "/rest/api/3/search/jql"
-        params = {"jql": jql, "fields": "summary,labels,description,parent,status"}
+        params = {"jql": jql, "fields": "summary,labels,description,parent,status,issuetype,created,priority"}
         req = urllib.request.Request(url + "?" + urllib.parse.urlencode(params), headers=self.cab, method="GET")
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())["issues"]
@@ -57,7 +57,7 @@ class Jira:
         while len(todos) < max_total:
             params = {
                 "jql": jql,
-                "fields": "summary,labels,description,parent,status",
+                "fields": "summary,labels,description,parent,status,issuetype,created,priority",
                 "maxResults": min(100, max_total - len(todos)),
             }
             if token:
@@ -73,7 +73,7 @@ class Jira:
         return todos
 
     def ler(self, key):
-        return self._req("GET", f"/rest/api/3/issue/{key}?fields=summary,labels,description,parent,status")
+        return self._req("GET", f"/rest/api/3/issue/{key}?fields=summary,labels,description,parent,status,issuetype,created,priority")
 
     def atualizar_card(self, key, descricao, add_labels=()):
         paragrafos = [{"type": "paragraph", "content": [{"type": "text", "text": linha}]}
@@ -169,6 +169,16 @@ def _validar_e_marcar_pronto(card, jira):
     return True
 
 
+def _tirar_label_execucao(jira, key: str, card: dict) -> None:
+    """Remove label de execução sem nunca apagar `iris/prioridade-total`."""
+    labels = [str(x) for x in (card.get("labels") or [])]
+    if not labels or any(x.lower() == "pronto-para-ia" for x in labels):
+        jira.tirar_label(key, "pronto-para-ia")
+    for lb in labels:
+        if sdlc.extrair_app_label(lb):
+            jira.tirar_label(key, lb)
+
+
 def _rodada(jira, cards=None):
     if cards is None:
         buscar_fn = getattr(jira, "buscar_todos", None) or getattr(jira, "buscar", None)
@@ -215,7 +225,7 @@ def _rodada(jira, cards=None):
         ok_ent, mot_ent = sdlc_validar.validar_card_entrada(card, pasta)
         if not ok_ent:
             jira.comentar(key, f"Esteira: card barrado no portão de entrada — {mot_ent}. Ajuste e devolva `pronto-para-ia`.")
-            jira.tirar_label(key, "pronto-para-ia")
+            _tirar_label_execucao(jira, key, card)
             audit.record("sdlc", "entrada_barrada", app=card.get("app"), target=key, error=mot_ent[:200])
             sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=mot_ent[:200])
             return {"key": key, "app": card.get("app"), "status": "entrada_barrada", "motivo": mot_ent}
@@ -235,7 +245,8 @@ def _rodada(jira, cards=None):
         res = {"status": "falhou", "voltas": 0, "diff": "", "motivo": str(e)[:500], "log": traceback.format_exc()}
     ex = {"key": key, "app": card.get("app"), "status": res["status"], "voltas": res["voltas"],
           "motivo": res.get("motivo", ""), "diff": res.get("diff", "")[:20000], "inicio": inicio, "fim": time.time(),
-          "nivel": res.get("nivel", ""), "modelo": res.get("modelo", ""), "log": res.get("log", "")[-100000:]}
+          "nivel": res.get("nivel", ""), "modelo": res.get("modelo", ""), "log": res.get("log", "")[-100000:],
+          "iris_prioridade": bool(card.get("iris_prioridade"))}
     if ex["status"] == "aprovado":
         pasta_worktree = sdlc.preparar(pasta, key)
         subprocess.run(["git", "-C", str(pasta_worktree), "add", "-A"], check=True, capture_output=True)
@@ -256,7 +267,7 @@ def _rodada(jira, cards=None):
                 ex["motivo"] = "Nenhuma alteração para commitar no worktree (diff vazio)"
                 jira.comentar(key, f"Esteira: {ex['motivo']}")
                 jira.mover(key, "Tarefas pendentes")
-                jira.tirar_label(key, "pronto-para-ia")
+                _tirar_label_execucao(jira, key, card)
                 _salvar(ex)
                 sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
                 audit.record("sdlc", "diff_vazio", app=card.get("app"), target=key)
@@ -276,7 +287,7 @@ def _rodada(jira, cards=None):
                 relatorio = sdlc_seguranca.gerar_relatorio_seguranca(resultado_seg, "markdown")
                 jira.comentar(key, f"🔴 **GATE DE SEGURANÇA FALHOU** — Merge bloqueado.\n\n{relatorio}")
                 jira.mover(key, "Tarefas pendentes")
-                jira.tirar_label(key, "pronto-para-ia")
+                _tirar_label_execucao(jira, key, card)
                 ex["status"] = "falhou_seguranca"
                 ex["motivo"] = (
                     "Gate de segurança falhou: "
@@ -311,7 +322,7 @@ def _rodada(jira, cards=None):
             print(f"[sdlc_agente] 🔴 Erro no gate de segurança (fail-closed): {e}", flush=True)
             jira.comentar(key, f"🔴 **GATE DE SEGURANÇA BLOQUEOU (erro interno)** — {str(e)[:300]}")
             jira.mover(key, "Tarefas pendentes")
-            jira.tirar_label(key, "pronto-para-ia")
+            _tirar_label_execucao(jira, key, card)
             ex["status"] = "falhou_seguranca"
             ex["motivo"] = f"Gate de segurança com erro (fail-closed): {str(e)[:200]}"
             _salvar(ex)
@@ -334,7 +345,7 @@ def _rodada(jira, cards=None):
                 ex["motivo"] = "Suíte completa da app falhou antes do merge: " + (suite_res["saida"] or "")[-300:]
                 jira.comentar(key, f"🔴 **Suíte completa da app falhou** (`{suite_cmd}`) — Merge bloqueado.\n\n```\n{(suite_res['saida'] or '')[-2000:]}\n```")
                 jira.mover(key, "Tarefas pendentes")
-                jira.tirar_label(key, "pronto-para-ia")
+                _tirar_label_execucao(jira, key, card)
                 _salvar(ex)
                 sdlc_agora.marcar(card["app"], key, card["spec"], "falhou", nota=ex["motivo"][:200])
                 audit.record("sdlc", "falhou_suite", app=card.get("app"), target=key, error=ex["motivo"][:200])
@@ -368,7 +379,7 @@ def _rodada(jira, cards=None):
             pass
     else:
         jira.mover(key, "Tarefas pendentes")
-        jira.tirar_label(key, "pronto-para-ia")
+        _tirar_label_execucao(jira, key, card)
         jira.comentar(key, f"Esteira: {ex['status']}. Motivo: {ex['motivo']}"
                       + (f"\n\nLog completo:\n{ex['log']}" if ex.get("log") else ""))
         try:
@@ -439,6 +450,14 @@ def aplicar(key, jira):
     ex["status"] = "aplicado"
     ex["aplicado_em"] = agora
     _salvar(ex)
+    if ex.get("iris_prioridade"):
+        try:
+            resumo_concl = f"Entrega concluída e aplicada em `{ex.get('app')}` ({ex.get('voltas', 1)} volta(s), {ex.get('modelo') or 'local'})."
+            jira.comentar(key, f"✅ [Esteira · 🌈 Íris] {resumo_concl} Status movido para Concluído.")
+            from . import iris
+            iris.marcar_concluido(key, ex.get("app"), resumo_concl)
+        except Exception:
+            pass
     # Detecta retrabalho e tempo de recuperação (DORA) a partir do histórico de deploys
     deploys_prev = db.kv_get("sdlc_deploys") or []
     ja_entregue = any(d.get("key") == key for d in deploys_prev)

@@ -258,6 +258,31 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
         "por_que_importa": "Mostra com precisão cirúrgica o quão madura, segura e autônoma está cada aplicação e quais ações concretas fazem subir de nível.",
         "quem_age": "Cada Semideus acompanha suas 100 métricas, abre cards SDD na Esteira e é cobrado pelo 🗣️ Sócrates abaixo do Nível 4 (75%).",
     },
+    "iris_cobertura_sla": {
+        "o_que_e": "Percentual de cards da 🌈 Íris (`iris/prioridade-total`) com resposta de assumido ou rebaixamento do Zeus em até 1 ciclo do Odisseu.",
+        "por_que_importa": "Garante que todo pedido do Felipe via Íris receba resposta imediata no Jira e feedback no WhatsApp sem fila travada.",
+        "quem_age": "🧭 Odisseu varre `iris/prioridade-total` em toda rodada e 🌈 Íris acompanha até a entrega.",
+    },
+    "iris_aprovacao_zeus": {
+        "o_que_e": "Percentual de cards da 🌈 Íris confirmados como prioridade máxima pelo ⚡ Zeus.",
+        "por_que_importa": "Cards da Íris nascem aprovados no topo; Zeus só rebaixa diante de conflito crítico de segurança ou SLO crítico estourado.",
+        "quem_age": "⚡ Zeus decide e registra justificativa no Jira; 🌈 Íris reporta qualquer rebaixamento.",
+    },
+    "iris_roteamento_app": {
+        "o_que_e": "Porcentagem dos cards da 🌈 Íris que já carregam app válida via `sdlc/<app>/pronto-para-ia`.",
+        "por_que_importa": "Permite encaminhar imediatamente para a esteira da app certa (ex.: falador ou gateway).",
+        "quem_age": "🧭 Odisseu resolve a app e 🌈 Íris valida o contrato duplo.",
+    },
+    "iris_taxa_entrega": {
+        "o_que_e": "Percentual dos cards prioritários da 🌈 Íris já assumidos ou entregues com status concluído.",
+        "por_que_importa": "Mede vazão real da linha expressa da mensageira externa até a produção.",
+        "quem_age": "🌈 Íris + 🧭 Odisseu + 🏛️ Atlas (Esteira SDLC).",
+    },
+    "omega_maturidade": {
+        "o_que_e": "Métrica Superior Ω Ômega (0–100%): maturidade ponderada por criticidade somando TODOS os agentes, Semideuses, Tártaro e camadas (>= 100 métricas cada).",
+        "por_que_importa": "Une cada indicador do sistema num placar único com pesos reais, grafo de amarrações e auto-entrada obrigatória de novos agentes.",
+        "quem_age": "Ω Ômega consolidado no Panteão; abra a aba Ω Ômega para ver o grafo ponderado.",
+    },
 }
 
 
@@ -327,13 +352,14 @@ def _timeline_ao_vivo(limit: int = 40) -> list[dict[str, Any]]:
             "FROM panteao_acoes ORDER BY criado_em DESC LIMIT 20"
         ):
             ag = str(r.get("agente") or "")
-            ic = (panteao.PANTEAO.get(ag) or {}).get("icone", "⚡")
+            meta_ag = panteao.PANTEAO.get(ag) or ({"icone": "🌈", "nome": "Íris"} if ag == "iris" else {})
+            ic = meta_ag.get("icone", "⚡")
             st = str(r.get("status") or "")
             eventos.append({
                 "ts": float(r.get("criado_em") or 0),
                 "fonte": "guardioes",
                 "icone": ic,
-                "ator": (panteao.PANTEAO.get(ag) or {}).get("nome", ag),
+                "ator": meta_ag.get("nome", ag),
                 "titulo": f"{r.get('tipo')} · {r.get('alvo') or '-'}",
                 "detalhe": str(r.get("acao_tomada") or "")[:220],
                 "modelo": r.get("modelo") or "",
@@ -531,6 +557,19 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
     sc_arq = float(arq.get("score_arquitetura_pct") or 0.0)
     _add_m("score_arquitetura_pct", "Global", "Arquimedes", "🏛️", "Nota Global da Arquitetura", f"{sc_arq}%", ">= 80%",
            sc_arq >= 80.0, sc_arq < 55.0, f"{arq.get('saudaveis', 0)}/{arq.get('total_pilares', 8)} pilares verdes", "arquitetura")
+    try:
+        from . import omega
+        om = omega.obter_omega_resumo_salvo(max_age_s=86400.0)
+        if om:
+            _add_m(
+                "omega_maturidade", "Global", "Ω Ômega", "Ω", "Métrica Superior Ω Ômega",
+                f"{om['nota_pct']}% (Nv.{om['nivel_int']}/5)", ">= 75%",
+                float(om["nota_pct"]) >= 75.0, float(om["nota_pct"]) < 50.0,
+                f"{om['metricas_ok']}/{om['total_metricas']} métricas OK · {om['agentes_conformes']}/{om['total_entidades']} entidades >=100",
+                "omega",
+            )
+    except Exception:
+        pass
     slos_glob = float(rg.get("nota_slos_global_pct") or 0.0)
     _add_m("nota_slos_global", "Global", "Olimpo", "👑", "SLOs Globais do Panteão", f"{slos_glob}%", ">= 80%",
            slos_glob >= 80.0, slos_glob < 55.0, f"{rg.get('slos_verdes', 0)}/{rg.get('slos_total', 0)} metas verdes", "olimpo")
@@ -615,6 +654,49 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             f"{m_ok}/100 OK · Pior dimensão: {pior.get('id', '-')} {pior.get('nome', '')} ({pior.get('nota_pct', 0)}%)",
             "olimpo",
         )
+
+    # 🌈 Íris (Mensageira Externa & Fila Prioritária)
+    try:
+        from . import iris, iris_metricas
+        est_i = iris.estado_completo()
+        sa_i = est_i.get("saude") or {}
+        av_i_live = est_i.get("ao_vivo") or {}
+        mat_i = est_i.get("maturidade") or iris_metricas.obter_maturidade_iris_salva()
+        nota_i_slos = float(est_i.get("nota_slos_pct") or 100.0)
+        mat_txt_i = f" · 🏆 Nível {mat_i['nivel_int']}/5 ({mat_i['nota_pct']}%)" if mat_i else ""
+        agentes_agora.append({
+            "id": "iris",
+            "tipo": "guardiao",
+            "icone": "🌈",
+            "nome": "Íris",
+            "parceiro_n2": "Zeus / Odisseu",
+            "etapa": (est_i.get("estado") or {}).get("etapa") or "vigiando",
+            "alvo": ", ".join(sa_i.get("fila_ordem") or [])[:40] or "KAN-2397",
+            "detalhe": (av_i_live.get("mensagem") or f"{sa_i.get('cards_ativos', 0)} ativo(s) · SLA {sa_i.get('cobertura_sla_pct', 100.0)}%") + mat_txt_i,
+            "quando": (est_i.get("estado") or {}).get("atualizado_em"),
+            "arma": (armas_kv.get("iris") or {}).get("modelo") or "-",
+            "nota_slos_pct": nota_i_slos,
+            "maturidade_nivel": mat_i.get("nivel_int") if mat_i else None,
+            "maturidade_pct": mat_i.get("nota_pct") if mat_i else None,
+            "status": "ok" if nota_i_slos >= 75.0 else ("warn" if nota_i_slos >= 50.0 else "bad"),
+            "tab": "iris",
+        })
+        for s in est_i.get("slos") or []:
+            sid = str(s.get("id") or "")
+            ok = bool(s.get("ok"))
+            sev = str(s.get("severidade") or ("ok" if ok else "atencao"))
+            val = f"{s.get('valor')}{s.get('unidade', '')}"
+            _add_m(sid, "🌈 Íris", "Íris", "🌈", str(s.get("nome") or sid), val, str(s.get("meta") or ""),
+                   ok, sev == "critica", str(s.get("detalhe") or ""), "iris")
+        if mat_i:
+            nv_i = int(mat_i.get("nivel_int") or 0)
+            nota_m = float(mat_i.get("nota_pct") or 0.0)
+            m_ok = int(mat_i.get("metricas_ok") or 0)
+            _add_m("agente_maturidade", "🌈 Íris", "Íris", "🏆", "Íris · Maturidade (100 métricas)",
+                   f"Nível {nv_i}/5 ({nota_m}%)", ">= Nível 4 (75%)", nota_m >= 75.0, nv_i <= 2,
+                   f"{m_ok}/100 métricas OK", "iris")
+    except Exception:
+        pass
 
     # SLOs dos 5 Semideuses
     for sm in pan.get("semideuses") or []:

@@ -1,0 +1,237 @@
+"""Testes do Motor Superior Ω Ômega (0-100%), Grafo Ponderado, Complementares (500 métricas) e Auto-Entrada."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from gateway import (
+    ai_queue,
+    config,
+    db,
+    main,
+    omega,
+    registry,
+    socrates,
+    tempo_real,
+)
+from gateway.maturidade_agentes.complementares import AVALIADORES_COMPLEMENTARES
+from tests.conftest import manifest
+
+
+def _mock_infra(monkeypatch):
+    monkeypatch.setattr("gateway.procs.launchd_jobs", lambda: [])
+    monkeypatch.setattr("gateway.demeter.coletar_saude", lambda: {"postgres_ativo": False, "bancos": [], "backup": {}})
+    monkeypatch.setattr("gateway.egide.coletar_saude", lambda: {"postura_pct": 100.0, "segredos_ativos": 0, "portas_publicas": 0, "criticas_altas": 0})
+    monkeypatch.setattr("gateway.hestia.coletar_saude", lambda: {"ssd_livre_gb": 50.0, "livre_gb": 50.0})
+    monkeypatch.setattr("gateway.macmem.estado", lambda max_age_s=0.0: {"nivel": 1, "livre_gb": 6.0, "swap_gb": 0.2, "total_gb": 16.0})
+    monkeypatch.setattr(ai_queue.AIQueue, "ollama_up", lambda self: False)
+    monkeypatch.setattr(ai_queue.AIQueue, "installed_models", lambda self: [])
+    monkeypatch.setattr(ai_queue.AIQueue, "loaded_models", lambda self: [])
+    omega.limpar_cache()
+    omega._REGISTRO_MEMORIA.clear()
+
+
+def test_todos_agentes_minimo_100_metricas_e_zero_colisoes(monkeypatch):
+    """Todos os agentes, complementares, Semideuses e Tártaro somam >=3.300 métricas únicas em Ω Ômega."""
+    _mock_infra(monkeypatch)
+    for app in ("falador", "investigador", "obsidian-graph", "pilulas", "gateway"):
+        db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, '{}', 'active', 0, 0)", (app,))
+
+    # 1. Valida diretamente os 5 novos motores complementares
+    for ag, fn in AVALIADORES_COMPLEMENTARES.items():
+        r = fn(persistir=True)
+        assert r["total_metricas"] == 100, ag
+        assert len(r["metricas"]) == 100, ag
+        assert len(r["dimensoes"]) == 10, ag
+        assert 0.0 <= r["nota_pct"] <= 100.0
+
+    # 2. Executa cálculo global unificado Ω Ômega com todas as métricas
+    snap = omega.calcular_omega(forcar=True, persistir=True, incluir_detalhe_metricas=True)
+    assert snap["total_entidades"] >= 28
+    assert snap["total_metricas"] >= 3300
+    assert snap["todas_com_minimo_100"] is True
+    assert snap["auditoria_conformidade"]["conforme"] is True
+    assert 0.0 <= snap["omega_pct"] <= 100.0
+    assert 0 <= snap["nivel_int"] <= 5
+    assert abs(snap["soma_pesos_pct"] - 100.0) < 0.05
+
+    ids: list[str] = []
+    cods: list[str] = []
+    nomes: list[str] = []
+    dim_ids: list[str] = []
+    soma_metricas_omega = 0.0
+
+    for item in snap["ranking"]:
+        mets = item["metricas"]
+        dims = item["dimensoes"]
+        assert len(mets) >= 100, f"{item['id']} tem apenas {len(mets)} métricas"
+        assert len(dims) >= 10, f"{item['id']} tem apenas {len(dims)} dimensões"
+        for m in mets:
+            ids.append(m["id"])
+            cods.append(m["codigo"])
+            nomes.append(m["nome"])
+            assert m["peso_global_pct"] > 0
+            soma_metricas_omega += float(m["pontos"]) * float(m["peso_global_pct"])
+        for d in dims:
+            dim_ids.append(d["id"])
+
+    n = len(ids)
+    assert n == snap["total_metricas"]
+    assert len(set(ids)) == n
+    assert len(set(cods)) == n
+    dups = {}
+    for item in snap["ranking"]:
+        for m in item["metricas"]:
+            dups.setdefault(m["nome"], []).append((item["id"], m["codigo"]))
+    colisoes = {k: v for k, v in dups.items() if len(v) > 1}
+    assert not colisoes, f"Colisões de nomes: {colisoes}"
+    assert len(set(dim_ids)) == len(dim_ids)
+    # A soma ponderada individual das >=3.300 métricas bate com Ω Ômega!
+    assert abs(soma_metricas_omega - snap["omega_pct"]) < 0.5
+
+
+def test_grafo_amarracoes_e_tamanho_no_proporcional_ao_peso(monkeypatch):
+    """O grafo amarra todas as entidades a pilares e Ômega com raio estritamente proporcional ao peso."""
+    _mock_infra(monkeypatch)
+    for app in ("falador", "investigador", "obsidian-graph", "pilulas", "gateway"):
+        db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, '{}', 'active', 0, 0)", (app,))
+
+    snap = omega.calcular_omega(forcar=True, persistir=False)
+    grafo = snap["grafo"]
+    nos = {n["id"]: n for n in grafo["nos"]}
+    assert "omega" in nos
+    pilares = [n for n in grafo["nos"] if n["tipo"] == "pilar"]
+    entidades = [n for n in grafo["nos"] if n["tipo"] == "agente"]
+    assert len(pilares) == 5
+    assert len(entidades) >= 28
+
+    # Tamanho visual (raio) é estritamente monotônico com o peso no Ômega
+    for a in entidades:
+        for b in entidades:
+            if a["peso_global_pct"] > b["peso_global_pct"] + 0.02:
+                assert a["raio"] > b["raio"], f"{a['id']} ({a['peso_global_pct']}%) vs {b['id']} ({b['peso_global_pct']}%)"
+
+    # Nenhuma entidade fica solta (todas ligam ao pilar e há amarrações cruzadas)
+    arestas = grafo["arestas"]
+    origens = {a["de"] for a in arestas}
+    for e in entidades:
+        assert e["id"] in origens
+    tipos = {a["tipo"] for a in arestas}
+    assert {"compoe", "cobra", "alimenta", "depende", "socorre", "escala"} <= tipos
+
+
+def test_auto_onboarding_novo_agente_nova_app_e_trava_minimo(monkeypatch):
+    """Qualquer app ou agente novo entra automaticamente em Ω Ômega com >=100 métricas e amarrações."""
+    _mock_infra(monkeypatch)
+    base = omega.calcular_omega(forcar=True, persistir=True)
+    qtd_base = base["total_entidades"]
+    met_base = base["total_metricas"]
+
+    # 1. Cria nova app pelo registro oficial -> entra como Semideus em Ω Ômega automaticamente
+    registry.register(manifest("app_futura_omega"))
+
+    # 2. Registra novo agente autônomo -> entra automaticamente com baseline >= 100 métricas
+    omega.registrar_agente(
+        "apolo_guardiao",
+        nome="Apolo Sol",
+        icone="☀️",
+        pilar="autocura_governanca",
+        criticidade=5.0,
+        dependencias=["olimpo", "socrates", "hermes"],
+    )
+
+    # 3. Registra agente com avaliador incompleto (< 100) -> Ômega completa até 100 e sinaliza violação
+    omega.registrar_agente(
+        "agente_incompleto",
+        nome="Incompleto",
+        criticidade=3.0,
+        avaliador=lambda ent: {
+            "prefixo": "INC",
+            "nota_pct": 100.0,
+            "dimensoes": [{"id": "IN01", "icone": "🧪", "nome": "Parcial", "total": 5, "ok": 5, "warn": 0, "bad": 0, "nota_pct": 100.0}],
+            "metricas": [
+                {"id": f"inc_{i}", "codigo": f"INC-{i:03d}", "dimensao": "IN01", "nome": f"Parcial {i}",
+                 "valor": "ok", "meta": "ok", "ok": True, "pontos": 1.0, "status": "ok", "nivel_exigido": 2,
+                 "o_que_e": "t", "por_que_importa": "t", "como_subir": "t"}
+                for i in range(1, 6)
+            ],
+        },
+    )
+
+    depois = omega.calcular_omega(forcar=True, persistir=True, incluir_detalhe_metricas=True)
+    assert depois["total_entidades"] == qtd_base + 3
+    assert depois["total_metricas"] == met_base + 300
+    assert abs(depois["soma_pesos_pct"] - 100.0) < 0.05
+
+    por_id = {r["id"]: r for r in depois["ranking"]}
+    assert por_id["app_futura_omega"]["total_metricas"] == 100
+    assert por_id["apolo_guardiao"]["total_metricas"] == 100
+    assert por_id["apolo_guardiao"]["conforme_100"] is True
+    assert len(por_id["agente_incompleto"]["metricas"]) == 100
+    assert por_id["agente_incompleto"]["conforme_100"] is False
+    assert any(v["entidade"] == "agente_incompleto" for v in depois["auditoria_conformidade"]["violacoes"])
+
+    # Amarrações automáticas conectaram o novo agente no grafo
+    arestas_apolo = [a for a in depois["grafo"]["arestas"] if a["de"] == "apolo_guardiao"]
+    destinos = {a["para"] for a in arestas_apolo}
+    assert {"pilar:autocura_governanca", "olimpo", "socrates", "hermes"} <= destinos
+
+
+def test_rotas_http_socrates_tempo_real_e_ui_omega(monkeypatch):
+    """Valida banco (PKS/FKS), rotas HTTP /v1/omega*, Sócrates, Tempo Real e UI em panel.html."""
+    _mock_infra(monkeypatch)
+    assert "omega_maturidade" in db.PKS
+    assert "omega_maturidade_hist" in db.PKS
+    assert "omega_agentes_registro" in db.PKS
+    assert any(f[0] == "omega_maturidade_hist" and f[2] == "omega_maturidade" for f in db.FKS)
+
+    c = TestClient(main.app)
+    hdr = {"Authorization": f"Bearer {config.ADMIN_TOKEN}"}
+
+    r_redir = c.get("/omega", follow_redirects=False)
+    assert r_redir.status_code == 307 and r_redir.headers["location"] == "/#omega"
+
+    assert c.get("/v1/admin/omega").status_code == 401
+    assert c.post("/v1/admin/omega/recalcular").status_code == 401
+    assert c.post("/v1/admin/omega/agentes", json={"id": "x"}).status_code == 401
+
+    r_rec = c.post("/v1/admin/omega/recalcular", headers=hdr)
+    assert r_rec.status_code == 200
+    d_rec = r_rec.json()
+    assert d_rec["total_metricas"] >= 2800
+    assert d_rec["todas_com_minimo_100"] is True
+    assert len(d_rec["historico"]) >= 1
+
+    r_pub = c.get("/v1/omega")
+    assert r_pub.status_code == 200
+    r_gr = c.get("/v1/omega/grafo")
+    assert r_gr.status_code == 200 and r_gr.json()["grafo"]["total_nos"] >= 34
+    r_det = c.get("/v1/omega/agente/cura")
+    assert r_det.status_code == 200 and len(r_det.json()["entidade"]["metricas"]) == 100
+    assert c.get("/v1/omega/agente/nao_existe_999").status_code == 404
+
+    r_novo = c.post(
+        "/v1/admin/omega/agentes",
+        headers=hdr,
+        json={"id": "hefesto_api", "nome": "Hefesto Forja", "icone": "⚒️", "criticidade": 6.0},
+    )
+    assert r_novo.status_code == 200
+    dn = r_novo.json()
+    assert dn["ok"] is True
+    assert dn["entidade"]["total_metricas"] == 100
+    assert dn["todas_com_minimo_100"] is True
+
+    # Sócrates monitora Ômega e os novos agentes
+    monkeypatch.setattr(socrates, "coletar_kpis_modelos_arsenal", lambda: [])
+    foto = socrates.coletar_todos_kpis(pan={"agentes": [], "semideuses": [], "resumo_global": {}})
+    kpis = {k["kpi_id"]: k for k in foto["kpis"]}
+    assert "omega:global:maturidade" in kpis
+    for ag in ("hercules", "hercules_perf", "cura", "iolau", "zeus", "conselho_n2", "oraculo_n3"):
+        assert f"agente:{ag}:maturidade" in kpis
+
+    # Tempo Real e Painel HTML/JS presentes
+    assert "omega_maturidade" in tempo_real.EXPLICACOES_METRICAS
+    html = Path("gateway/panel.html").read_text(encoding="utf-8")
+    assert "VIEW_OMEGA" in html and "/static/omega_painel.js" in html
+    assert Path("gateway/static/omega_painel.js").is_file()

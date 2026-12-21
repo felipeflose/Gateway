@@ -8,12 +8,14 @@ export type Cena =
   | { tipo: "rede" }
   | { tipo: "tartaro" }
   | { tipo: "cura" }
-  | { tipo: "hercules" };
+  | { tipo: "hercules" }
+  | { tipo: "iris" };
 
 // Cada aba operacional mostra o guardião que cuida dela (a mesma dupla da barra do painel).
 // "ai" e "esteira" já têm animação própria (fila.js e esteira_anim.js): ficam sem palco.
 const ABAS: Record<string, Cena> = {
   aovivo: { tipo: "olimpo" }, overview: { tipo: "olimpo" }, olimpo: { tipo: "olimpo" },
+  iris: { tipo: "iris" },
   tartaro: { tipo: "tartaro" },
   cura: { tipo: "cura" },
   hercules: { tipo: "hercules" },
@@ -49,11 +51,12 @@ export const TARTARO = "/v1/tartaro", TARTARO_ERROS = "/v1/tartaro/erros?limit=5
 /** ⚕️ Templo de Asclépio: etapa ao vivo, cota do agy, próximo paciente e histórico (rápido, relido como log). */
 export const CURA = "/v1/admin/cura";
 export const HERCULES = "/v1/admin/hercules";
+export const IRIS = "/v1/admin/iris";
 /** O log de um guardião: ações, passos, metas e estado. O do Arquimedes e o do Sócrates passam de 1 min: usam o Panteão. */
 export const logDe = (id: string) => `/v1/panteao/${id}`;
 /** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
-export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates" };
-export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota === TARTARO || rota === CURA || rota === HERCULES || rota.startsWith("/v1/panteao/");
+export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates", iris: "Íris" };
+export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota === TARTARO || rota === CURA || rota === HERCULES || rota === IRIS || rota.startsWith("/v1/panteao/");
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
   if (c === null) return [];
@@ -61,6 +64,7 @@ export function rotasDaCena(c: Cena | null): string[] {
   if (c.tipo === "tartaro") return [TARTARO, TARTARO_ERROS, ARENA];
   if (c.tipo === "cura") return [CURA];
   if (c.tipo === "hercules") return [HERCULES];
+  if (c.tipo === "iris") return [IRIS];
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
   if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA, logDe("prometeu")];

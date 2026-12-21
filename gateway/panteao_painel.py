@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, panteao, playbooks, prometeu, socrates, tempo_real
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, omega, panteao, playbooks, prometeu, socrates, tempo_real
 
 router = APIRouter()
 
@@ -352,3 +352,117 @@ def agente_retomar(agente: str, _: str = Depends(auth.require_admin)):
     if agente in ("atlas", "cerbero", "odisseu"):
         return _MODULOS[agente].set_pausado(False)
     return panteao.set_pausado(agente, False)
+
+
+# ======================= Ω Ômega: Maturidade Superior (0-100%) & Grafo =======================
+
+@router.get("/omega")
+def omega_redirect():
+    return RedirectResponse(url="/#omega", status_code=307)
+
+
+@router.get("/v1/omega")
+def omega_publico(
+    forcar: bool = Query(default=False),
+    incluir_metricas: bool = Query(default=False),
+):
+    res = omega.calcular_omega(forcar=forcar, persistir=False, incluir_detalhe_metricas=incluir_metricas)
+    return {**res, "historico": omega.historico_omega(30)}
+
+
+@router.get("/v1/admin/omega")
+def omega_admin(
+    forcar: bool = Query(default=False),
+    incluir_metricas: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    res = omega.calcular_omega(forcar=forcar, persistir=False, incluir_detalhe_metricas=incluir_metricas)
+    return {**res, "historico": omega.historico_omega(40)}
+
+
+@router.post("/v1/admin/omega/recalcular")
+def omega_recalcular(_: str = Depends(auth.require_admin)):
+    res = omega.calcular_omega(forcar=True, persistir=True)
+    return {**res, "historico": omega.historico_omega(40)}
+
+
+@router.get("/v1/omega/grafo")
+def omega_grafo_publico(forcar: bool = Query(default=False)):
+    res = omega.calcular_omega(forcar=forcar, persistir=False)
+    return {
+        "omega_pct": res["omega_pct"],
+        "nivel": res["nivel"],
+        "total_entidades": res["total_entidades"],
+        "total_metricas": res["total_metricas"],
+        "metricas_ok": res["metricas_ok"],
+        "todas_com_minimo_100": res["todas_com_minimo_100"],
+        "soma_pesos_pct": res["soma_pesos_pct"],
+        "pilares": res["pilares"],
+        "alavancas_omega": res["alavancas_omega"],
+        "auditoria_conformidade": res["auditoria_conformidade"],
+        "grafo": res["grafo"],
+        "calculado_em": res["calculado_em"],
+    }
+
+
+@router.get("/v1/omega/agente/{entidade_id}")
+def omega_entidade_publica(entidade_id: str, forcar: bool = Query(default=False)):
+    try:
+        return omega.detalhe_entidade_omega(entidade_id, forcar=forcar)
+    except KeyError:
+        raise HTTPException(404, f"entidade '{entidade_id}' não encontrada em Ω Ômega")
+
+
+@router.get("/v1/admin/omega/agente/{entidade_id}")
+def omega_entidade_admin(
+    entidade_id: str,
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    try:
+        return omega.detalhe_entidade_omega(entidade_id, forcar=forcar)
+    except KeyError:
+        raise HTTPException(404, f"entidade '{entidade_id}' não encontrada em Ω Ômega")
+
+
+@router.get("/v1/omega/conformidade")
+def omega_conformidade_publica(forcar: bool = Query(default=False)):
+    res = omega.calcular_omega(forcar=forcar, persistir=False)
+    return {
+        "omega_pct": res["omega_pct"],
+        "total_entidades": res["total_entidades"],
+        "total_metricas": res["total_metricas"],
+        "todas_com_minimo_100": res["todas_com_minimo_100"],
+        "minimo_exigido_por_agente": res["minimo_exigido_por_agente"],
+        "soma_pesos_pct": res["soma_pesos_pct"],
+        **res["auditoria_conformidade"],
+    }
+
+
+@router.post("/v1/admin/omega/agentes")
+def omega_registrar_agente_admin(body: dict = Body(...), _: str = Depends(auth.require_admin)):
+    eid = str(body.get("id") or body.get("entidade_id") or "").strip()
+    if not eid or not re.fullmatch(r"[a-zA-Z0-9_-]{2,40}", eid):
+        raise HTTPException(400, "id de agente inválido (use 2-40 letras/números/_/-)")
+    entry = omega.registrar_agente(
+        eid,
+        nome=body.get("nome"),
+        icone=str(body.get("icone") or "🤖"),
+        pilar=str(body.get("pilar") or "escalonamento_superior"),
+        criticidade=float(body.get("criticidade") or 4.0),
+        prefixo=body.get("prefixo"),
+        tab=str(body.get("tab") or "omega"),
+        dependencias=body.get("dependencias") if isinstance(body.get("dependencias"), list) else None,
+        persistir_banco=True,
+    )
+    snap = omega.calcular_omega(forcar=True, persistir=True)
+    alvo = next((r for r in snap["ranking"] if r["id"] == entry["id"]), None)
+    return {
+        "ok": True,
+        "registrado": entry,
+        "entidade": alvo,
+        "omega_pct": snap["omega_pct"],
+        "total_entidades": snap["total_entidades"],
+        "total_metricas": snap["total_metricas"],
+        "todas_com_minimo_100": snap["todas_com_minimo_100"],
+    }

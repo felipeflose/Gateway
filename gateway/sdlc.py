@@ -9,7 +9,17 @@ import time
 from gateway import db, audit
 
 RAIZ = Path.home() / ".sdlc"
-_NON_APP_LABELS = {"sdlc", "pronto-para-ia", "auto-melhoria", "aguarda-r2", "aguarda-grandes", "executor"}
+LABEL_IRIS_PRIORIDADE = "iris/prioridade-total"
+_SDLC_APP_LABEL_RE = re.compile(r"^sdlc/([a-z0-9_-]+)/pronto-para-ia$", re.I)
+_NON_APP_LABELS = {
+    "sdlc",
+    "pronto-para-ia",
+    "auto-melhoria",
+    "aguarda-r2",
+    "aguarda-grandes",
+    "executor",
+    LABEL_IRIS_PRIORIDADE,
+}
 _NIVEL_MAP = {"1": "junior", "junior": "junior", "2": "pleno", "pleno": "pleno", "3": "senior", "senior": "senior"}
 
 
@@ -53,6 +63,55 @@ def dividir_arquivos(raw: str | None, *, manter_anotacao: bool = False) -> list[
     return out
 
 
+def extrair_app_label(label: str) -> str | None:
+    """Extrai `<app>` da label composta `sdlc/<app>/pronto-para-ia` (ignora `sdlc/iris/pronto-para-ia`)."""
+    m = _SDLC_APP_LABEL_RE.fullmatch(str(label or "").strip())
+    if not m:
+        return None
+    app_nome = m.group(1).strip().lower()
+    return None if app_nome == "iris" else app_nome
+
+
+def tem_label_execucao(labels: list[str]) -> bool:
+    """True se o card tem `pronto-para-ia` ou `sdlc/<app>/pronto-para-ia`."""
+    for lb in labels or []:
+        low = str(lb).strip().lower()
+        if low == "pronto-para-ia" or extrair_app_label(low):
+            return True
+    return False
+
+
+def eh_label_iris(labels: list[str]) -> bool:
+    return any(str(lb).strip().lower() == LABEL_IRIS_PRIORIDADE for lb in (labels or []))
+
+
+def _key_num(key: str) -> int:
+    m = re.search(r"-(\d+)$", str(key or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _created_ts(val: str | None) -> float:
+    if not val:
+        return 0.0
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(val).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _labels_execucao_sdlc() -> list[str]:
+    nomes = {"gateway", "falador", "investigador", "pilulas", "obsidian-graph"}
+    try:
+        rows = db.query("SELECT name, manifest FROM apps WHERE status != 'removida'")
+        for r in rows:
+            if '"sdlc"' in str(r.get("manifest") or ""):
+                nomes.add(str(r["name"]).strip().lower())
+    except Exception:
+        pass
+    return [f"sdlc/{n}/pronto-para-ia" for n in sorted(nomes)]
+
+
 def _resolver_app(labels: list[str], parent_key: str | None = None) -> str | None:
     try:
         rows = db.query("SELECT name, manifest FROM apps WHERE status != 'removida'")
@@ -71,6 +130,9 @@ def _resolver_app(labels: list[str], parent_key: str | None = None) -> str | Non
         low = str(lb).strip().lower()
         if low in sdlc_apps:
             return low
+        app_comp = extrair_app_label(low)
+        if app_comp and app_comp in sdlc_apps:
+            return app_comp
     if parent_key:
         for nome, m in sdlc_apps.items():
             if (m.get("jira_epic") or "").upper() == parent_key.upper():
@@ -79,7 +141,18 @@ def _resolver_app(labels: list[str], parent_key: str | None = None) -> str | Non
             if any(str(p).upper() == parent_key.upper() for p in parents):
                 return nome
     if not sdlc_apps:
-        return next((str(lb).strip().lower() for lb in (labels or []) if str(lb).strip().lower() not in _NON_APP_LABELS), None)
+        for lb in labels or []:
+            app_comp = extrair_app_label(str(lb))
+            if app_comp:
+                return app_comp
+        return next(
+            (
+                str(lb).strip().lower()
+                for lb in (labels or [])
+                if str(lb).strip().lower() not in _NON_APP_LABELS and not _SDLC_APP_LABEL_RE.fullmatch(str(lb).strip())
+            ),
+            None,
+        )
     return None
 
 
@@ -87,16 +160,42 @@ def cards_prontos(buscar=None):
     base = os.environ.get("GATEWAY_JIRA_URL", "https://feelipflose.atlassian.net")
     email = os.environ.get("GATEWAY_JIRA_EMAIL")
     token = os.environ.get("GATEWAY_JIRA_TOKEN")
-    jql = 'labels = "pronto-para-ia" AND statusCategory = "To Do" ORDER BY created'
-    issues = buscar(jql) if buscar else requests.get(base + "/rest/api/3/search/jql", params={"jql": jql, "fields": "labels,description,parent"}, auth=(email, token), timeout=30).json()["issues"]
+    labels_exec = ["pronto-para-ia", *_labels_execucao_sdlc()]
+    in_clause = ", ".join(f'"{lb}"' for lb in labels_exec)
+    jql = (
+        f'((labels in ({in_clause}) AND statusCategory = "To Do") '
+        f'OR (labels = "{LABEL_IRIS_PRIORIDADE}" AND statusCategory != Done AND issuetype != Epic)) '
+        f'ORDER BY created'
+    )
+    issues = buscar(jql) if buscar else requests.get(
+        base + "/rest/api/3/search/jql",
+        params={"jql": jql, "fields": "summary,labels,description,parent,status,issuetype,created,priority"},
+        auth=(email, token),
+        timeout=30,
+    ).json()["issues"]
     cards = []
-    for issue in issues:
+    _STATUS_BLOQUEADOS_ESTEIRA = {"em revisão", "em revisao", "em análise", "em analise", "concluído", "concluido", "done"}
+    _PRIO_MAP = {"highest": 4, "high": 3, "medium": 2, "low": 1, "lowest": 0}
+    for idx, issue in enumerate(issues or []):
         fields = issue.get("fields") or {}
-        labels = fields.get("labels") or []
+        if str((fields.get("issuetype") or {}).get("name") or "").strip().lower() == "epic":
+            continue
+        status_nome = str((fields.get("status") or {}).get("name") or "").strip().lower()
+        if status_nome in _STATUS_BLOQUEADOS_ESTEIRA:
+            continue
+        labels = list(fields.get("labels") or [])
         parent_key = (fields.get("parent") or {}).get("key")
+        iris_prio = eh_label_iris(labels)
+        if not tem_label_execucao(labels) and not iris_prio:
+            continue
         app = _resolver_app(labels, parent_key)
+        tem_app_composta = any(extrair_app_label(lb) for lb in labels)
         if not app:
-            cards.append({"key": issue["key"], "erro": "falta app"})
+            item_err: dict = {"key": issue["key"], "erro": "falta app", "_idx": idx}
+            if iris_prio or tem_app_composta:
+                item_err["labels"] = labels
+                item_err["iris_prioridade"] = iris_prio
+            cards.append(item_err)
             continue
         desc = adf_to_text(fields.get("description"))
         spec = _campo(desc, "Spec")
@@ -104,10 +203,62 @@ def cards_prontos(buscar=None):
         arquivos = _campo(desc, "Arquivos")
         pedido = _campo(desc, "Pedido")
         if not spec or not aceite or not arquivos:
-            cards.append({"key": issue["key"], "erro": f"falta {', '.join(filter(None, ['Spec', 'Aceite', 'Arquivos'] if not spec else ['Aceite', 'Arquivos'] if not aceite else ['Arquivos']))}"})
+            item_inc: dict = {
+                "key": issue["key"],
+                "app": app,
+                "_idx": idx,
+                "erro": f"falta {', '.join(filter(None, ['Spec', 'Aceite', 'Arquivos'] if not spec else ['Aceite', 'Arquivos'] if not aceite else ['Arquivos']))}",
+            }
+            if iris_prio or tem_app_composta:
+                item_inc["labels"] = labels
+                item_inc["iris_prioridade"] = iris_prio
+            cards.append(item_inc)
             continue
+
+        zeus_ok = True
+        zeus_motivo = ""
+        if iris_prio:
+            try:
+                from . import zeus
+                z = zeus.confirmar_prioridade_iris(issue, app=app)
+                zeus_ok = bool(z.get("aprovada"))
+                zeus_motivo = str(z.get("motivo") or "")
+            except Exception:
+                zeus_ok = True
+
         nivel = normalizar_nivel(_campo(desc, "Nível"))
-        cards.append({"key": issue["key"], "app": app, "spec": spec, "aceite": aceite.strip("`"), "arquivos": dividir_arquivos(arquivos), "pedido": pedido, "descricao": desc, "nivel": nivel})
+        prio_nome = str((fields.get("priority") or {}).get("name") or "medium").strip().lower()
+        card_out: dict = {
+            "key": issue["key"],
+            "app": app,
+            "spec": spec,
+            "aceite": aceite.strip("`"),
+            "arquivos": dividir_arquivos(arquivos),
+            "pedido": pedido,
+            "descricao": desc,
+            "nivel": nivel,
+            "_prio_rank": _PRIO_MAP.get(prio_nome, 2),
+            "_created_ts": _created_ts(fields.get("created")),
+            "_key_num": _key_num(issue["key"]),
+            "_idx": idx,
+        }
+        if iris_prio or tem_app_composta:
+            card_out["labels"] = labels
+        if iris_prio:
+            card_out["iris_prioridade"] = bool(zeus_ok)
+            card_out["zeus_rebaixada"] = bool(not zeus_ok)
+            card_out["zeus_motivo"] = zeus_motivo
+        cards.append(card_out)
+
+    def _ordem(c: dict) -> tuple:
+        if c.get("iris_prioridade") and not c.get("zeus_rebaixada"):
+            return (0, -int(c.get("_prio_rank", 2)), -float(c.get("_created_ts", 0.0)), -int(c.get("_key_num", 0)))
+        return (1, int(c.get("_idx", 0)), 0, 0)
+
+    cards.sort(key=_ordem)
+    for c in cards:
+        for k_tmp in ("_prio_rank", "_created_ts", "_key_num", "_idx"):
+            c.pop(k_tmp, None)
     return cards
 
 def _campo(descricao, nome):

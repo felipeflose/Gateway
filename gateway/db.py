@@ -543,6 +543,51 @@ CREATE TABLE IF NOT EXISTS curas_manuais (
     criado_em REAL NOT NULL,
     avaliado_em REAL
 );
+
+CREATE TABLE IF NOT EXISTS omega_maturidade (
+    escopo TEXT PRIMARY KEY,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    total_entidades INTEGER NOT NULL,
+    total_metricas INTEGER NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    agentes_conformes INTEGER NOT NULL,
+    pilares_json TEXT NOT NULL,
+    ranking_json TEXT NOT NULL,
+    alavancas_json TEXT NOT NULL,
+    grafo_json TEXT NOT NULL,
+    calculado_em REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS omega_maturidade_hist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    escopo TEXT NOT NULL,
+    nivel_int INTEGER NOT NULL,
+    nivel_float REAL NOT NULL,
+    nota_pct REAL NOT NULL,
+    total_entidades INTEGER NOT NULL,
+    total_metricas INTEGER NOT NULL,
+    metricas_ok INTEGER NOT NULL,
+    calculado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_omega_mat_hist ON omega_maturidade_hist(escopo, calculado_em DESC);
+
+CREATE TABLE IF NOT EXISTS omega_agentes_registro (
+    entidade_id TEXT PRIMARY KEY,
+    nome TEXT NOT NULL,
+    icone TEXT NOT NULL,
+    pilar TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    criticidade REAL NOT NULL,
+    prefixo TEXT NOT NULL,
+    tab TEXT NOT NULL DEFAULT 'omega',
+    origem TEXT NOT NULL,
+    dependencias_json TEXT NOT NULL DEFAULT '[]',
+    auto_registrado INTEGER NOT NULL DEFAULT 0,
+    criado_em REAL NOT NULL,
+    atualizado_em REAL NOT NULL
+);
 """
 
 
@@ -565,7 +610,9 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "tartaro_maturidade": ["escopo"], "tartaro_maturidade_hist": ["id"],
        "n3_escalonamentos": ["escalonamento_id"],
        "hercules_trabalhos": ["trabalho_id"], "iolau_acoes": ["iolau_id"],
-       "curas_manuais": ["cura_id"]}
+       "curas_manuais": ["cura_id"],
+       "omega_maturidade": ["escopo"], "omega_maturidade_hist": ["id"],
+       "omega_agentes_registro": ["entidade_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -619,6 +666,7 @@ FKS = [
     ("iolau_acoes", "trabalho_id", "hercules_trabalhos", "trabalho_id", "SET NULL"),
     ("iolau_acoes", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
     ("iolau_acoes", "modelo", "modelos", "nome", None),
+    ("omega_maturidade_hist", "escopo", "omega_maturidade", "escopo", "CASCADE"),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -640,6 +688,7 @@ _PAI_NOVO = {
     "tartaro_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM tartaro_maturidade p WHERE p.escopo = c.{col})",
     "hercules_trabalhos": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
                           "AND NOT EXISTS (SELECT 1 FROM hercules_trabalhos p WHERE p.trabalho_id = c.{col})",
+    "omega_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM omega_maturidade p WHERE p.escopo = c.{col})",
 }
 
 

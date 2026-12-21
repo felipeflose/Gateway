@@ -36,6 +36,7 @@ from .semideuses_painel import router as _semideuses_router; app.include_router(
 from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
 from .cura_painel import router as _cura_router; app.include_router(_cura_router)   # ⚕️ Templo de Asclépio
 from .hercules_painel import router as _hercules_router; app.include_router(_hercules_router)   # 💪 Hércules
+from .iris_painel import router as _iris_router; app.include_router(_iris_router)   # 🌈 Íris (Mensageira Externa)
 from .tartaro_painel import router as _tartaro_router; app.include_router(_tartaro_router)
 STARTED = time.time()
 
@@ -1190,7 +1191,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, playbooks, prometeu, semideuses, socrates
+    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, semideuses, socrates
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
     try:
         playbooks.sincronizar_enxoval_playbooks()
@@ -1209,6 +1210,7 @@ def _startup():
     arquimedes.start_worker()       # agente Arquimedes: valida % dos 8 pilares da arquitetura e N2 offline (N2: Euclides)
     demeter.start_worker()          # agente Deméter: guardiã dos bancos PostgreSQL, FKs, diagramas e backups (N2: Perséfone)
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
+    iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
@@ -1217,6 +1219,13 @@ def _startup():
         garimpo.retomar_se_ligado()   # o garimpo continua de onde parou depois de reiniciar
     except Exception:  # noqa: BLE001
         log.warning("garimpo não retomou", exc_info=True)
+    def _omega_boot():
+        try:
+            from . import omega
+            omega.calcular_omega(forcar=False, persistir=True)
+        except Exception:
+            log.warning("omega boot sync falhou", exc_info=True)
+    threading.Thread(target=_omega_boot, daemon=True, name="gateway-omega-boot").start()
     audit.record("core", "gateway_started", direction="admin")
 
 

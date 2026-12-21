@@ -15,10 +15,17 @@ Regras (número menor = mais prioridade, de 0 a 5):
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 
 from . import db
+
+LABEL_IRIS_PRIORIDADE = "iris/prioridade-total"
+_PERIGO_IRIS_RE = re.compile(
+    r"(rm\s+-rf|rm\s+-fr|git\s+push|git\s+reset\s+--hard|sudo\b|mkfs\b|dd\s+if=|curl\b.*\|\s*(?:ba)?sh)",
+    re.I,
+)
 
 PISO = 20          # pontos mínimos para o Zeus adiantar
 TOPO = 3           # quantos sobem 2 degraus
@@ -122,3 +129,126 @@ def ajustar(app: str, category: str, caller: str | None, prio: int) -> tuple[int
     elif info["sobe"] and nova == prio and esperando >= NA_FILA:
         motivo += f"; não adiantou porque já tem {esperando} esperando"
     return nova, {"agente": agente, "antes": prio, "depois": nova, "motivo": motivo}
+
+
+def confirmar_prioridade_iris(
+    issue: dict,
+    *,
+    app: str | None = None,
+    seguranca: dict | None = None,
+    mem: dict | None = None,
+    slos: list[dict] | None = None,
+    disco_saude: dict | None = None,
+) -> dict:
+    """Confirma prioridade máxima de card da Íris (`iris/prioridade-total`).
+
+    Regra:
+      - Todo card com `iris/prioridade-total` já nasce aprovado como prioridade máxima (pedido do Felipe via Íris).
+      - Zeus só rebaixa se houver conflito crítico de segurança ou SLO crítico estourado, registrando o motivo.
+    """
+    from . import egide, hestia, macmem, sdlc
+
+    key = str(issue.get("key") or "?")
+    fields = issue.get("fields") or {}
+    labels = [str(x).strip().lower() for x in (fields.get("labels") or [])]
+    parent_key = str((fields.get("parent") or {}).get("key") or "").upper()
+    eh_iris = (LABEL_IRIS_PRIORIDADE in labels) or (parent_key == "KAN-2397")
+    desc = sdlc.adf_to_text(fields.get("description"))
+    titulo = str(fields.get("summary") or "")
+
+    # 1. Conflito crítico de segurança (no próprio card ou na postura ativa da Égide)
+    if _PERIGO_IRIS_RE.search(f"{titulo}\n{desc}"):
+        motivo = "Conflito crítico de segurança detectado no comando/especificação do card."
+        return {
+            "card_key": key,
+            "app": app,
+            "eh_iris": eh_iris,
+            "aprovada": False,
+            "rebaixada": True,
+            "motivo_tipo": "conflito_seguranca",
+            "motivo": motivo,
+            "prioridade_fila": 4,
+            "comentario_zeus": f"⚡ [Zeus] Prioridade máxima de `{LABEL_IRIS_PRIORIDADE}` rebaixada (segurança).\nMotivo: {motivo}",
+            "verificado_em": time.time(),
+        }
+
+    seg = seguranca if seguranca is not None else egide.coletar_saude()
+    seg_alertas: list[str] = []
+    if int(seg.get("segredos_ativos") or 0) > 0:
+        seg_alertas.append(f"{seg['segredos_ativos']} segredo(s) exposto(s)")
+    if int(seg.get("portas_publicas") or 0) > 0:
+        seg_alertas.append(f"{seg['portas_publicas']} porta(s) pública(s) aberta(s)")
+    if int(seg.get("criticas_altas") or 0) > 0:
+        seg_alertas.append(f"{seg['criticas_altas']} vulnerabilidade(s) crítica(s)/alta(s)")
+    if seg_alertas:
+        motivo = "Conflito crítico de segurança na Égide: " + ", ".join(seg_alertas) + "."
+        return {
+            "card_key": key,
+            "app": app,
+            "eh_iris": eh_iris,
+            "aprovada": False,
+            "rebaixada": True,
+            "motivo_tipo": "conflito_seguranca",
+            "motivo": motivo,
+            "prioridade_fila": 4,
+            "comentario_zeus": f"⚡ [Zeus] Prioridade máxima de `{LABEL_IRIS_PRIORIDADE}` rebaixada (segurança).\nMotivo: {motivo}",
+            "verificado_em": time.time(),
+        }
+
+    # 2. SLO crítico estourado (RAM crítica do macOS, SSD < 10 GB, fila colapsada < 50% ou SLO crítico explícito)
+    slo_alertas: list[str] = []
+    mem_st = mem if mem is not None else macmem.estado()
+    if int(mem_st.get("nivel") or 1) >= macmem.CRITICO:
+        slo_alertas.append(f"RAM crítica (nível {mem_st.get('nivel')}, livre {mem_st.get('livre_gb', '?')} GB)")
+
+    ssd_st = disco_saude if disco_saude is not None else hestia.coletar_saude()
+    ssd_gb = ssd_st.get("ssd_livre_gb")
+    if ssd_gb is not None and float(ssd_gb) < 10.0:
+        slo_alertas.append(f"SSD crítico ({float(ssd_gb):.1f} GB livres < 10 GB)")
+
+    if slos is not None:
+        for s in slos:
+            if not s.get("ok") and str(s.get("severidade") or "").lower() == "critica":
+                slo_alertas.append(f"SLO {s.get('nome', s.get('id', 'critico'))}={s.get('valor')}{s.get('unidade', '')}")
+    else:
+        try:
+            r24 = db.one(
+                "SELECT COUNT(*) AS tot, SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS ok "
+                "FROM ai_tasks WHERE created_at >= ? AND status IN ('completed', 'failed')",
+                (time.time() - 86400,),
+            ) or {}
+            tot24 = int(r24.get("tot") or 0)
+            ok24 = int(r24.get("ok") or 0)
+            if tot24 >= 10 and (ok24 / tot24) < 0.5:
+                slo_alertas.append(f"SLO taxa de sucesso da Fila de IA estourado ({round(ok24 / tot24 * 100, 1)}% < 50%)")
+        except Exception:
+            pass
+
+    if slo_alertas:
+        motivo = "SLO crítico estourado: " + "; ".join(slo_alertas) + "."
+        return {
+            "card_key": key,
+            "app": app,
+            "eh_iris": eh_iris,
+            "aprovada": False,
+            "rebaixada": True,
+            "motivo_tipo": "slo_estourado",
+            "motivo": motivo,
+            "prioridade_fila": 4,
+            "comentario_zeus": f"⚡ [Zeus] Prioridade máxima de `{LABEL_IRIS_PRIORIDADE}` rebaixada (SLO estourado).\nMotivo: {motivo}",
+            "verificado_em": time.time(),
+        }
+
+    motivo_ok = "Prioridade máxima confirmada pelo Zeus (pedido do Felipe via Íris; segurança e SLOs sem conflito)."
+    return {
+        "card_key": key,
+        "app": app,
+        "eh_iris": eh_iris,
+        "aprovada": True,
+        "rebaixada": False,
+        "motivo_tipo": "aprovado_iris",
+        "motivo": motivo_ok,
+        "prioridade_fila": 0,
+        "comentario_zeus": "",
+        "verificado_em": time.time(),
+    }

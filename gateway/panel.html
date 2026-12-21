@@ -15,6 +15,7 @@ header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:
 header b{font-size:16px}nav{display:flex;gap:4px;flex-wrap:wrap}
 nav a{padding:5px 8px;border-radius:8px;color:var(--muted);text-decoration:none;cursor:pointer;font-size:13px}nav a.on{background:var(--chip);color:var(--fg);font-weight:600}nav a.ag{border:1px dashed var(--line);margin-right:4px}
 nav a[data-k="tartaro"]{border-color:var(--bad);color:var(--bad);font-weight:600}nav a[data-k="tartaro"].on{background:var(--bad);color:#fff}
+nav a[data-k="omega"]{border-color:var(--accent);color:var(--accent);font-weight:700}nav a[data-k="omega"].on{background:var(--accent);color:#fff}
 .app-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center;width:100%;padding-top:6px;border-top:1px dashed var(--line);font-size:12px}
 .app-links a{padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--fg);text-decoration:none;border:1px solid var(--line)}
 .app-links a:hover{border-color:var(--accent);color:var(--accent)}
@@ -61,9 +62,11 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <div id="toast"></div>
 <script src="/static/cura_painel.js"></script>
 <script src="/static/hercules_painel.js"></script>
+<script src="/static/iris_painel.js"></script>
+<script src="/static/omega_painel.js"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["tartaro","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -81,12 +84,14 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=TABS.map(([k,v])=>`<a data-k="${k}" class="${GUARD_TABS.has(k)?"ag":""}" onclick="go('${k}')">${v}</a>`).join("");
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view");if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR")}
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+omega:v=>window.VIEW_OMEGA(v),
+iris:v=>window.VIEW_IRIS(v),
 cura:v=>window.VIEW_CURA(v),
 hercules:v=>window.VIEW_HERCULES(v),   // 💪 Hércules: /static/hercules_painel.js   // ⚕️ Templo de Asclépio: /static/cura_painel.js
 async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
@@ -719,6 +724,7 @@ async odisseu(v){const d=await api("/v1/admin/odisseu");const est=d.estado||{};c
   <h3><span><span class="dot ${trabalhando?"ok pulse":est.pausado?"bad":""}"></span>AO VIVO — O que o Odisseu está fazendo agora</span>
    <span><span class="chip" style="color:${corLive}">${lblFila}</span>${est.progresso?` <span class="chip">${esc(est.progresso)}</span>`:""}</span></h3>
   <div style="margin-top:6px"><b>Etapa:</b> <span class="chip">${esc(est.pausado?"pausado":(est.etapa||"ocioso"))}</span> ${est.alvo_atual&&est.alvo_atual.startsWith("KAN-")?`<b>Card:</b> ${linkKey(est.alvo_atual)} · `:""}<span>${esc(est.detalhe_atual||av.mensagem||"Aguardando próxima varredura do Jira")}</span></div>
+  ${(est.iris_fila_ordem||[]).length?`<div class="small" style="margin-top:6px">🌈 <b>Topo Íris (`+"`iris/prioridade-total`"+`):</b> ${(est.iris_fila_ordem||[]).map(k=>linkKey(k)).join(" → ")} <button class="small" onclick="go('iris')">Abrir aba 🌈 Íris</button></div>`:""}
   ${av.mensagem&&av.status!=="livre"?`<div class="small" style="margin-top:6px;color:${corLive}"><b>Fila IA:</b> ${esc(av.mensagem)}</div>`:""}
   ${av.tail?`<pre style="margin:8px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.35;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto">${esc(av.tail)}</pre>`:""}
   ${passos.length?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="muted small" style="margin-bottom:4px">Atividade recente (tempo real):</div><div style="max-height:140px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px">${passos.slice(0,10).map(p=>`<div style="padding:2px 0"><span class="muted">${fmtHora(p.ts)}</span> <span class="chip">${esc(p.etapa)}</span> ${p.alvo?`<b>${esc(p.alvo)}</b> · `:""}${esc(p.detalhe)}</div>`).join("")}</div></div>`:""}
@@ -1363,7 +1369,7 @@ async audit(v){const f=window._af||{since_h:"24",limit:"200"};
  <div class="row" style="margin-bottom:10px">
   <input placeholder="buscar ação, alvo, erro…" value="${esc(f.q||"")}" style="min-width:210px" onchange="window._af={...(window._af||{}),q:this.value};render()">
   <input placeholder="app" value="${esc(f.app||"")}" style="width:120px" onchange="window._af={...(window._af||{}),app:this.value};render()">
-  <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","http","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","demeter","socrates","olimpo","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
+  <select onchange="window._af={...(window._af||{}),module:this.value};render()">${["","http","core","ai","whatsapp","catalog","procs","jira","disco","sdlc","cerbero","odisseu","atlas","hestia","egide","hermes","prometeu","argos","mnemosine","nemesis","arquimedes","demeter","socrates","olimpo","iris","semideus"].map(m=>`<option ${m===(f.module||"")?"selected":""} value="${m}">${m||"todos os módulos"}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),status:this.value};render()">${[["","todos os status"],["erro","erros & falhas"],["denied","negados (denied)"],["ok","ok / completed"],["warn","warn"]].map(([val,lbl])=>`<option ${val===(f.status||"")?"selected":""} value="${val}">${lbl}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),since_h:this.value};render()">${[["1","última 1h"],["6","últimas 6h"],["24","últimas 24h"],["168","últimos 7 dias"],["","todo o histórico"]].map(([val,lbl])=>`<option ${val===String(f.since_h??"24")?"selected":""} value="${val}">${lbl}</option>`).join("")}</select>
   <select onchange="window._af={...(window._af||{}),limit:this.value};render()">${["200","500","1000"].map(n=>`<option ${n===String(f.limit||"200")?"selected":""} value="${n}">${n} linhas</option>`).join("")}</select>

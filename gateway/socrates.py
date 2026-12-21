@@ -272,6 +272,47 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
     except Exception:
         pass
 
+    # SLOs & Maturidade (100 métricas) da 🌈 Íris (mensageira externa)
+    try:
+        from . import iris, iris_metricas
+        av_i = iris.slos_agente()
+        for s in av_i.get("slos") or []:
+            ok = bool(s.get("ok"))
+            sev = str(s.get("severidade") or ("ok" if ok else "atencao"))
+            kpis.append({
+                "kpi_id": f"iris:{s.get('id')}",
+                "kpi_nome": f"🌈 Íris · {s.get('nome', '')}".strip(),
+                "alvo_agente": "iris",
+                "app": None,
+                "valor": f"{s.get('valor')}{s.get('unidade', '')}",
+                "meta": str(s.get("meta") or ""),
+                "detalhe": str(s.get("detalhe") or ""),
+                "ok": ok,
+                "severidade": sev,
+                "veredito_obj": "BOM" if ok else ("RUIM" if sev == "critica" else "ATENCAO"),
+            })
+        mat_i = iris_metricas.obter_maturidade_iris_salva()
+        if mat_i:
+            nv_i = int(mat_i.get("nivel_int") or 0)
+            nota_m = float(mat_i.get("nota_pct") or 0.0)
+            m_ok = int(mat_i.get("metricas_ok") or 0)
+            ok_m = nota_m >= 75.0
+            sev_m = "ok" if ok_m else ("critica" if nv_i <= 2 else "atencao")
+            kpis.append({
+                "kpi_id": "agente:iris:maturidade",
+                "kpi_nome": "🌈 Íris · Maturidade (100 métricas)",
+                "alvo_agente": "iris",
+                "app": None,
+                "valor": f"Nível {nv_i}/5 ({nota_m}% · {m_ok}/100)",
+                "meta": ">= Nível 4 (75%)",
+                "detalhe": f"{m_ok}/100 métricas OK",
+                "ok": ok_m,
+                "severidade": sev_m,
+                "veredito_obj": "BOM" if ok_m else ("RUIM" if sev_m == "critica" else "ATENCAO"),
+            })
+    except Exception:
+        pass
+
     for sm in snap.get("semideuses") or []:
         app = sm.get("app")
         if app == "esteira-demo":
@@ -328,6 +369,69 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
                 })
         except Exception:
             pass
+
+    # Maturidade dos Agentes Complementares/Autônomos, Camadas (N2/N3), Hércules e Auto-Embarcados no Ômega
+    try:
+        from . import omega
+        extras_ids = ("hercules", "hercules_perf", "cura", "iolau", "zeus", "conselho_n2", "oraculo_n3")
+        vistos_m = {a.get("id") for a in (snap.get("agentes") or []) if a.get("id")} | {"olimpo", "iris"}
+        for aid_e in extras_ids:
+            if aid_e in vistos_m:
+                continue
+            row_e = db.one(
+                "SELECT nivel_int, nota_pct, metricas_ok, total_metricas, dimensoes_json, alavancas_json FROM agente_maturidade WHERE agente=?",
+                (aid_e,),
+            )
+            if not row_e:
+                continue
+            nv_i = int(row_e.get("nivel_int") or 0)
+            nota_m = float(row_e.get("nota_pct") or 0.0)
+            m_ok = int(row_e.get("metricas_ok") or 0)
+            m_tot = int(row_e.get("total_metricas") or 100)
+            ok_m = nota_m >= 75.0
+            sev_m = "ok" if ok_m else ("critica" if nv_i <= 2 else "atencao")
+            kpis.append({
+                "kpi_id": f"agente:{aid_e}:maturidade",
+                "kpi_nome": f"⚡ {aid_e} · Maturidade ({m_tot} métricas)",
+                "alvo_agente": aid_e,
+                "app": None,
+                "valor": f"Nível {nv_i}/5 ({nota_m}% · {m_ok}/{m_tot})",
+                "meta": ">= Nível 4 (75%)",
+                "detalhe": f"{m_ok}/{m_tot} métricas OK",
+                "ok": ok_m,
+                "severidade": sev_m,
+                "veredito_obj": "BOM" if ok_m else ("RUIM" if sev_m == "critica" else "ATENCAO"),
+            })
+        om_res = omega.obter_omega_resumo_salvo(max_age_s=86400.0)
+        if om_res:
+            nv_om = int(om_res.get("nivel_int") or 0)
+            nota_om = float(om_res.get("nota_pct") or 0.0)
+            ok_om = nota_om >= 75.0
+            sev_om = "ok" if ok_om else ("critica" if nv_om <= 2 else "atencao")
+            pior_p = om_res.get("pior_pilar") or {}
+            top_al = om_res.get("top_alavanca") or {}
+            kpis.append({
+                "kpi_id": "omega:global:maturidade",
+                "kpi_nome": "Ω Ômega · Maturidade Superior do Ecossistema (0–100%)",
+                "alvo_agente": "olimpo",
+                "app": None,
+                "valor": f"Nível {nv_om}/5 ({nota_om}% · {om_res.get('metricas_ok', 0)}/{om_res.get('total_metricas', 0)})",
+                "meta": ">= 75% (Nível 4)",
+                "detalhe": (
+                    f"{om_res.get('agentes_conformes', 0)}/{om_res.get('total_entidades', 0)} conformes >=100 · "
+                    f"Pior pilar: {pior_p.get('nome', '-')} ({pior_p.get('nota_pct', 0)}%)"
+                ),
+                "pergunta_custom": (
+                    f"👑 Olimpo, por que a métrica superior Ω Ômega está em {nota_om}% (Nível {nv_om}/5)? "
+                    f"Como destravar `{top_al.get('codigo', '-')}` em `{top_al.get('entidade', '-')}` "
+                    f"(ganho +{top_al.get('ganho_omega_pct', 0)}% no Ômega)?"
+                ),
+                "ok": ok_om,
+                "severidade": sev_om,
+                "veredito_obj": "BOM" if ok_om else ("RUIM" if sev_om == "critica" else "ATENCAO"),
+            })
+    except Exception:
+        pass
 
     # Também fiscaliza a própria fila de delegações N2 (ninguém escapa do Sócrates!)
     rg = snap.get("resumo_global") or {}

@@ -22,10 +22,8 @@ Só marque `precisa_n2=true` quando um card SDD cirúrgico na esteira local ou a
 - Seja direto, curto e cite apenas fatos presentes nos dados recebidos.
 
 ## Lições Aprendidas (Calibração do Prometeu)
-- Delegação N2 atingiu 34.1% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20801]
-- Delegação N2 atingiu 19.8% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20802]
-- Delegação N2 atingiu 10.1% com arma estável (llama3:8b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20803]
 - Delegação N2 atingiu 9.0% com arma estável (qwen2.5-coder:1.5b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20804]
 - Delegação N2 atingiu 7.2% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20805]
 - Delegação N2 atingiu 5.7% com arma estável (qwen2.5-coder:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20806]
 - Delegação N2 atingiu 4.9% com arma estável (qwen2.5-coder:7b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20807]
+- Delegação N2 atingiu 4.4% com arma estável (phi4:14b): esgote TODAS as ações de autocura N1 antes de abrir delegação e retorne JSON estrito. [anti_n2_20808]

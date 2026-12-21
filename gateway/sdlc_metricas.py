@@ -304,6 +304,24 @@ def exportar_prometheus() -> str:
     except Exception:
         pass
 
+    # Métricas da 🌈 Íris (Mensageira Externa & Prioridade Total)
+    try:
+        from . import iris, iris_metricas
+        est_i = iris.estado_completo()
+        mi = est_i.get("metricas") or {}
+        for k in ("cards_total", "cards_ativos", "cards_concluidos", "confirmados_zeus",
+                  "rebaixados_zeus", "assumidos_odisseu", "sem_comentario_sla",
+                  "cobertura_sla_pct", "zeus_aprovacao_pct", "roteamento_app_pct", "taxa_entrega_pct"):
+            if mi.get(k) is not None:
+                linhas.append(f'iris_{k} {mi[k]}')
+        if est_i.get("nota_slos_pct") is not None:
+            linhas.append(f'iris_nota_slos_pct {est_i["nota_slos_pct"]}')
+        mat_i = est_i.get("maturidade") or iris_metricas.obter_maturidade_iris_salva()
+        if mat_i and mat_i.get("nota_pct") is not None:
+            linhas.append(f'iris_maturidade_pct {mat_i["nota_pct"]}')
+    except Exception:
+        pass
+
     # Métricas de controle dos Semideuses (chat + milagres criados no Jira)
     try:
         from . import semideuses

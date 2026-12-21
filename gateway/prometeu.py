@@ -68,6 +68,7 @@ PERFIS_ARMAS_AGENTE: dict[str, dict] = {
     "olimpo":     {"funcao": "triagem_json", "missao": "Roteamento Master / OpenBot",     "faixa_ideal": "3B–7B",  "preferencia": _PREF_RAPIDA,     "num_ctx": 4096, "temperature": 0.1,  "por_que": "Interativo com o Felipe — precisa responder rápido em JSON enxuto."},
     "semideus":   {"funcao": "sdd_spec",     "missao": "Chat de produto e card SDD",      "faixa_ideal": "7B–14B", "preferencia": _PREF_CODIGO,     "num_ctx": 8192, "temperature": 0.2,  "por_que": "Traduz ideias vagas em cards SDD claros e analisa erros das apps."},
     "socrates":   {"funcao": "juiz_kpi",     "missao": "Julgar KPI (BOM/ATENCAO/RUIM)",   "faixa_ideal": "0.5B–3B","preferencia": _PREF_MICRO_KPI,  "num_ctx": 2048, "temperature": 0.0,  "por_que": "LLM pequena e ultrarrápida treinada só para julgar se um KPI está bom ou ruim e cobrar o Olimpo sem parar."},
+    "iris":       {"funcao": "triagem_json", "missao": "Mensageira Externa (Muse) & Fila Prioritária", "faixa_ideal": "3B–7B", "preferencia": _PREF_RAPIDA, "num_ctx": 4096, "temperature": 0.1, "por_que": "Orquestra fila prioritária no Jira e diagnósticos curtos para reportar ao Felipe no WhatsApp."},
 }
 
 # Modelos de visão para quadros/imagens e regras de contexto seguro nos 16 GB
@@ -416,7 +417,7 @@ def arma_para_agente(
 
     info_esc = por_m.get(escolhido) or {}
     st_ag_esc = st_map.get((ag, escolhido)) or {"total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": None, "dur_s": 0.0}
-    pb = playbooks.ler_playbook(ag) if ag in playbooks.AGENTES_PLAYBOOK else {"versao_hash": None, "licoes_count": 0, "tamanho_chars": 0}
+    pb = playbooks.ler_playbook(ag) if (ag in playbooks.AGENTES_PLAYBOOK or (playbooks.PLAYBOOKS_DIR / f"{ag}.md").is_file()) else {"versao_hash": None, "licoes_count": 0, "tamanho_chars": 0}
     return {
         "agente": ag,
         "funcao": perfil.get("funcao", "triagem_json"),
@@ -463,6 +464,7 @@ def escolher_arma_para_tarefa(
         "investigador": "analise", "analisar": "analise", "sintese": "analise", "analise": "analise", "conversar": "analise",
         "visao": "visao", "vision": "visao", "frames": "visao", "imagens": "visao",
     }
+    mapa_cat["iris"] = "triagem_json"
     fn = (funcao or "").strip().lower()
     if tem_imagens or fn in ("visao", "vision", "frames", "imagens"):
         fn = "visao"
