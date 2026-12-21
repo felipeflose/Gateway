@@ -113,6 +113,17 @@ def validar_card_entrada(card: dict, pasta: Path) -> tuple[bool, str]:
         return False, "campo Spec vazio"
     if spec.lower() != "card" and not (pasta / spec).is_file():
         return False, f"spec '{spec}' não encontrada em {pasta}"
+    desc = card.get("descricao") or ""
+    if "texto completo do card contendo obrigatoriamente:" in desc.lower():
+        return False, "card contém texto vazado do prompt do Odisseu (refinar especificação)"
+    m_arq = re.search(r"^(?:\*\*)?Arquivos(?:\*\*)?:\s*(.+)$", desc, flags=re.I | re.M)
+    if m_arq:
+        for parte in m_arq.group(1).split(","):
+            if "(novo)" in parte.lower():
+                arq_limpo = re.sub(r"\s*\([^)]*\)", "", parte).strip().strip("`")
+                if arq_limpo and not os.path.isabs(arq_limpo) and ".." not in Path(arq_limpo).parts:
+                    if (pasta / arq_limpo).exists():
+                        return False, f"card marca '{arq_limpo} (novo)', mas arquivo já existe no repositório"
     return True, "ok"
 
 

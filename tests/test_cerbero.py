@@ -381,3 +381,21 @@ def test_cerbero_nao_mata_sdlc_esperando_em_fila_ativa_ou_apos_sono_e_ceder(monk
     cerbero.limpar_zumbis_fila(agora=relogio["wall"])
     assert t_zumbi.status == "cancelled"
     assert db.one("SELECT error FROM ai_tasks WHERE task_id='t_sdlc_zumbi'")["error"] == "Cérbero: tarefa zumbi (>30 min)"
+
+
+def test_cerbero_persiste_cooldown_pull_no_banco_apos_reinicio(monkeypatch):
+    from gateway import hestia
+    cerbero._COOLDOWN_PULL_FALHA.clear()
+    monkeypatch.setattr(cerbero, "_estimar_tamanho_gb_arma", lambda mod: 2.0)
+    monkeypatch.setattr(
+        hestia, "garantir_espaco_para_arma",
+        lambda mod, tam, **kw: {"ok": False, "detalhe": "SSD em 19 GB"},
+    )
+    r1 = cerbero.preparar_e_instalar_arma("qwen2.5-coder:3b", instalados_override=[], sincrono=False)
+    assert r1["status"] == "sem_espaco_ssd"
+    # Simula reinício limpando memória RAM: DB preserva o cooldown
+    cerbero._COOLDOWN_PULL_FALHA.clear()
+    monkeypatch.setattr(hestia, "garantir_espaco_para_arma", lambda *a, **k: (_ for _ in ()).throw(AssertionError("não deveria chamar Héstia")))
+    r2 = cerbero.preparar_e_instalar_arma("qwen2.5-coder:3b", instalados_override=[], sincrono=False)
+    assert r2["status"] == "cooldown_ssd"
+    cerbero._COOLDOWN_PULL_FALHA.clear()

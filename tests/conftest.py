@@ -33,10 +33,13 @@ config.LEGACY_CLIENT = ""
 
 @pytest.fixture(autouse=True)
 def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
-    """Nenhum teste fala com a NVIDIA de verdade nem com o Gateway que está rodando (porta 3050)."""
-    from gateway import nvidia_api
+    """Nenhum teste fala com a NVIDIA, o Ollama real (:11434) nem o Gateway que está rodando (porta 3050)."""
+    from gateway import ai_queue, nvidia_api
     monkeypatch.setattr(nvidia_api, "URL", "http://nvidia.bloqueada.test/v1/chat/completions")
     monkeypatch.setattr(config, "PORT", 9)
+    monkeypatch.setattr(config, "OLLAMA_URL", "http://ollama.bloqueado.test:11434")
+    monkeypatch.setenv("OLLAMA_URL", "http://ollama.bloqueado.test:11434")
+    monkeypatch.setattr(ai_queue, "_queue", None)
 
 
 @pytest.fixture(autouse=True)

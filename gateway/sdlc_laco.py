@@ -140,6 +140,50 @@ def _reprovacao_valida(spec, resposta):
     return len(frase) >= 10 and normal(frase) in normal(spec)
 
 
+def _apenas_ruido_removido(removidas: list[str]) -> bool:
+    """True se todas as linhas removidas são vazias, comentários (#) ou docstrings ('''/\"\"\")."""
+    doc_delim = None
+    for s in removidas:
+        st = s.strip()
+        if not st:
+            continue
+        if doc_delim:
+            if doc_delim in st:
+                doc_delim = None
+            continue
+        if st.startswith("#"):
+            continue
+        for delim in ('"""', "'''"):
+            if st.startswith(delim):
+                resto = st[len(delim):]
+                if delim not in resto:
+                    doc_delim = delim
+                break
+        else:
+            return False
+    return True
+
+
+def _diff_valido(d: str) -> tuple[bool, str]:
+    """Recusa diff vazio ou que apenas apaga docstrings/comentários/linhas em branco sem implementar código."""
+    if not (d or "").strip():
+        return False, "nenhuma alteração gerada no worktree (diff vazio)"
+    adicionadas: list[str] = []
+    removidas: list[str] = []
+    for ln in d.splitlines():
+        if ln.startswith("+++") or ln.startswith("---"):
+            continue
+        if ln.startswith("+"):
+            adicionadas.append(ln[1:])
+        elif ln.startswith("-"):
+            removidas.append(ln[1:])
+    rem_set = {s.strip() for s in removidas if s.strip()}
+    novas_reais = [s.strip() for s in adicionadas if s.strip() and s.strip() not in rem_set]
+    if not novas_reais and _apenas_ruido_removido(removidas):
+        return False, "diff apenas apagou docstrings/linhas em branco sem implementar código"
+    return True, ""
+
+
 def _tentar_modelo(modelo, prompt, temperatura, perguntar, w, card, base, log, volta, pasta_app=None):
     """Tenta um modelo específico com uma temperatura. Retorna (ok, resposta, erro, novo_erro)."""
     resposta = perguntar(modelo, prompt, temperatura=temperatura)
@@ -161,7 +205,12 @@ def _tentar_modelo(modelo, prompt, temperatura, perguntar, w, card, base, log, v
         erro = t["saida"][-3000:]
         log.append(f"--- {modelo} · volta {volta} · temp {temperatura}: teste falhou ---\n{t['saida']}")
         return False, resposta, erro, erro
-    
+
+    ok_d, erro_d = _diff_valido(diff(w))
+    if not ok_d:
+        log.append(f"--- {modelo} · volta {volta} · temp {temperatura}: diff inválido ---\n{erro_d}")
+        return False, resposta, erro_d, erro_d
+
     return True, resposta, "", ""
 
 
@@ -256,7 +305,12 @@ def executar(card, pasta_app, perguntar):
                 if ok:
                     # Teste passou! Vai para revisão
                     res = _revisar(card, spec, w, coder, perguntar, pasta_app=pasta_app)
-                    res.update(voltas=volta, nivel=n, modelo=coder)
+                    ok_rev, erro_rev = _diff_valido(res.get("diff") or "")
+                    if not ok_rev:
+                        erro = erro_rev
+                        log.append(f"--- {coder} · volta {volta}: revisão produziu diff inválido ---\n{erro_rev}")
+                        continue
+                    res.update(voltas=volta, nivel=n, modelo=coder, log="\n\n".join(log))
                     
                     # Registra sucesso no perfil
                     sdlc_perfil.tirar(coder, "resposta_fora_formato")

@@ -522,10 +522,15 @@ def gerir_memoria_ram(
 
     # Camada A: NUNCA deixar 2+ modelos simultâneos na RAM de 16 GB
     if len(carregados) > 1:
-        manter = ativo_t.model if ativo_t else (na_fila[0].model if na_fila else None)
+        with q._lock:
+            ativo_atual = q._active
+        manter = ativo_atual.model if ativo_atual else (na_fila[0].model if na_fila else None)
         extras = [m for m in carregados if m.get("name") != manter]
         ejetados, vram_est = [], 0.0
         for m in extras:
+            with q._lock:
+                if q._active is not None and q._active.model == m.get("name"):
+                    continue
             if _ejetar_modelo_especifico(q, m["name"]):
                 ejetados.append(m["name"])
                 vram_est += float(m.get("size_vram_gb") or 0)
@@ -547,27 +552,34 @@ def gerir_memoria_ram(
     ocioso_s = (time.time() - ultimo_prog) if ultimo_prog else 0.0
     sob_pressao = forcar or nivel_antes >= macmem.AVISO or livre_antes < RAM_MIN_LIVRE_GB or swap_antes >= SWAP_PRESSAO_GB
     ocioso_demais = bool(carregados and ativo_t is None and not na_fila and ocioso_s >= MODELO_OCIOSO_S)
-    if (sob_pressao or ocioso_demais) and carregados and ativo_t is None:
+    with q._lock:
+        ocupado_agora = q._active is not None
+    if (sob_pressao or ocioso_demais) and carregados and ativo_t is None and not ocupado_agora:
         nomes = [m["name"] for m in carregados]
         vram_est = sum(float(m.get("size_vram_gb") or 0) for m in carregados)
-        q.evict_all(only_mine=False)
-        time.sleep(0.5)
-        mem_pos = macmem.estado(max_age_s=0)
-        ganho = max(0.0, float(mem_pos.get("livre_gb") or 0) - livre_antes)
-        ram_lib = round(ganho if ganho > 0.2 else vram_est, 2)
-        motivo = "ocioso" if (ocioso_demais and not sob_pressao) else f"pressão/swap ({swap_antes:.1f} GB)"
-        msg = f"Ejetou {', '.join(nomes)} ({motivo}; RAM {livre_antes:.1f} → {mem_pos.get('livre_gb', 0):.1f} GB)"
-        _marcar_passo("liberar_ram", ",".join(nomes), msg)
-        acoes.append(_registrar_acao(
-            tipo="liberar_ram",
-            alvo=",".join(nomes)[:120],
-            severidade="alta" if nivel_antes >= macmem.CRITICO else "media",
-            detalhe=f"Pressão={mem_antes.get('nome')}, livre={livre_antes:.1f} GB, swap={swap_antes:.1f} GB",
-            acao_tomada=msg,
-            ram_liberada_gb=ram_lib,
-            status="autocura",
-        ))
-        carregados = []
+        ejetados_n = q.evict_all(only_mine=False)
+        with q._lock:
+            ocupado_depois = q._active is not None
+        if ejetados_n == 0 and ocupado_depois:
+            nomes = []
+        if nomes:
+            time.sleep(0.5)
+            mem_pos = macmem.estado(max_age_s=0)
+            ganho = max(0.0, float(mem_pos.get("livre_gb") or 0) - livre_antes)
+            ram_lib = round(ganho if ganho > 0.2 else vram_est, 2)
+            motivo = "ocioso" if (ocioso_demais and not sob_pressao) else f"pressão/swap ({swap_antes:.1f} GB)"
+            msg = f"Ejetou {', '.join(nomes)} ({motivo}; RAM {livre_antes:.1f} → {mem_pos.get('livre_gb', 0):.1f} GB)"
+            _marcar_passo("liberar_ram", ",".join(nomes), msg)
+            acoes.append(_registrar_acao(
+                tipo="liberar_ram",
+                alvo=",".join(nomes)[:120],
+                severidade="alta" if nivel_antes >= macmem.CRITICO else "media",
+                detalhe=f"Pressão={mem_antes.get('nome')}, livre={livre_antes:.1f} GB, swap={swap_antes:.1f} GB",
+                acao_tomada=msg,
+                ram_liberada_gb=ram_lib,
+                status="autocura",
+            ))
+            carregados = []
 
     # Camada C: Se não há tarefa nem modelo carregado, caçar `ollama runner` / `llama-server` órfão segurando >=1 GB
     if ativo_t is None and not carregados and not runner_em_uso and (sob_pressao or ps_stdout is not None):
@@ -1197,9 +1209,13 @@ def preparar_e_instalar_arma(
         cadeia.append(f"🐺 Cérbero confirmou `{mod}` já instalada — pronta na Fila de IA")
         return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
 
-    # Cooldown para chamadas automáticas em background após falha recente (evita loop de erros de SSD/pull)
+    # Cooldown para chamadas automáticas em background após falha recente (persistido no DB p/ sobreviver reinícios)
     if not sincrono and hestia_fn is None and pull_fn is None:
         ult_falha = _COOLDOWN_PULL_FALHA.get(mod, 0.0)
+        if not ult_falha:
+            ult_falha = float((db.kv_get("cerbero_cooldown_pull") or {}).get(mod) or 0.0)
+            if ult_falha:
+                _COOLDOWN_PULL_FALHA[mod] = ult_falha
         if ult_falha and (time.time() - ult_falha) < _COOLDOWN_PULL_S:
             falta_min = max(1, int((_COOLDOWN_PULL_S - (time.time() - ult_falha)) / 60))
             cadeia.append(f"🐺 Cérbero em cooldown de {falta_min} min para `{mod}` após falha recente de SSD/pull")
@@ -1215,9 +1231,15 @@ def preparar_e_instalar_arma(
     if not res_h.get("ok"):
         if hestia_fn is None and pull_fn is None and not sincrono:
             # SSD cheio é condição do Mac, não falha do Gateway: a chamada automática em background entra em
-            # cooldown (30 min) e NÃO registra erro no Tártaro — senão cada ronda do Prometeu vira um erro
-            # novo (família ssd_disco) para a mesma condição de disco. O evento continua na auditoria.
-            _COOLDOWN_PULL_FALHA[mod] = time.time()
+            # cooldown (30 min, persistido no DB) e NÃO registra erro no Tártaro.
+            agora_cd = time.time()
+            _COOLDOWN_PULL_FALHA[mod] = agora_cd
+            try:
+                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
+                cds[mod] = agora_cd
+                db.kv_set("cerbero_cooldown_pull", cds)
+            except Exception:
+                pass
             _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown de {int(_COOLDOWN_PULL_S / 60)} min)")
             return {"ok": False, "status": "sem_espaco_ssd", "model": mod, "arma": arma, "hestia": res_h, "cadeia": cadeia}
         _registrar_acao(
@@ -1247,10 +1269,27 @@ def preparar_e_instalar_arma(
         ok_p, why_p = fn_p(mod)
         if ok_p:
             _COOLDOWN_PULL_FALHA.pop(mod, None)
+            try:
+                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
+                if mod in cds:
+                    cds.pop(mod, None)
+                    db.kv_set("cerbero_cooldown_pull", cds)
+            except Exception:
+                pass
             db.garantir_modelo(mod)
             atlas._MODELOS_CACHE["ts"] = 0.0
         elif pull_fn is None:
-            _COOLDOWN_PULL_FALHA[mod] = time.time()
+            agora_cd = time.time()
+            _COOLDOWN_PULL_FALHA[mod] = agora_cd
+            try:
+                cds = dict(db.kv_get("cerbero_cooldown_pull") or {})
+                cds[mod] = agora_cd
+                db.kv_set("cerbero_cooldown_pull", cds)
+            except Exception:
+                pass
+            if not sincrono and any(p in str(why_p or "").lower() for p in ("ssd", "espaço", "space", "cooldown")):
+                _marcar_passo("vigiando", "", f"Instalação de {mod} aguardando espaço no SSD (cooldown)")
+                return ok_p, str(why_p or "")
         _registrar_acao(
             tipo="instalar_arma", alvo=mod, severidade="media" if ok_p else "alta",
             detalhe=f"Cadeia {solicitante} → Cérbero → Héstia → Fila de IA ({tam_gb:.1f} GB)",

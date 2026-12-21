@@ -357,8 +357,16 @@ def garantir(livre_alvo_gb: float, q=None, *, pode_apagar_modelo: bool = True, m
         fim = livre_gb()
         ok = fim >= livre_alvo_gb
         if feito or not ok:
-            audit.record("core", "disk_cleanup", target=motivo or None, status="ok" if ok else "error",
-                         error=f"{inicio:.1f} → {fim:.1f} GB livres (alvo {livre_alvo_gb:.0f}); " + "; ".join(feito))
+            registrar_audit = True
+            if not ok and not feito and motivo == "vigia":
+                ult = db.kv_get("disco_ult_alerta_vigia") or {}
+                if (time.time() - float(ult.get("ts") or 0)) < 3600 and abs(float(ult.get("livre") or -1) - round(fim, 1)) < 0.5:
+                    registrar_audit = False
+                else:
+                    db.kv_set("disco_ult_alerta_vigia", {"ts": time.time(), "livre": round(fim, 1)})
+            if registrar_audit:
+                audit.record("core", "disk_cleanup", target=motivo or None, status="ok" if ok else "error",
+                             error=f"{inicio:.1f} → {fim:.1f} GB livres (alvo {livre_alvo_gb:.0f}); " + "; ".join(feito))
         return {"ok": ok, "livre_gb": round(fim, 1), "antes_gb": round(inicio, 1), "feito": feito}
 
 

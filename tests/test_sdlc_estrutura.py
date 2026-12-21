@@ -268,3 +268,71 @@ def test_sdlc_pedir_manda_timeout_1800_e_cancela_tarefa_em_504(monkeypatch):
     assert chamadas[0]["timeout"] > 1800
     assert chamadas[1]["method"] == "DELETE"
     assert chamadas[1]["url"].endswith("/v1/ai/tasks/ai_504_orfa")
+
+
+def test_portao_barra_prompt_vazado_e_novo_ja_existente(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "x.py").write_text("X = 1\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x_ok.py").write_text("def test_ok(): assert True\n")
+
+    ok1, m1 = sdlc_validar.validar_card_entrada(
+        {
+            "arquivos": ["app/x.py"],
+            "aceite": "pytest -q tests/test_x_ok.py",
+            "spec": "card",
+            "descricao": "texto completo do card contendo OBRIGATORIAMENTE:\n**Arquivos:** app/x.py",
+        },
+        tmp_path,
+    )
+    assert ok1 is False and "Odisseu" in m1
+
+    ok2, m2 = sdlc_validar.validar_card_entrada(
+        {
+            "arquivos": ["app/x.py", "tests/test_x_ok.py"],
+            "aceite": "pytest -q tests/test_x_ok.py",
+            "spec": "card",
+            "descricao": "**Arquivos:** app/x.py, tests/test_x_ok.py (novo)\n**Aceite:** pytest -q tests/test_x_ok.py",
+        },
+        tmp_path,
+    )
+    assert ok2 is False and "(novo)" in m2
+
+
+def test_sdlc_laco_recusa_diff_vazio_e_apenas_remocao_docstring(tmp_path, monkeypatch):
+    r = tmp_path / "repo"
+    r.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(r)], check=True, capture_output=True)
+    (r / "mod.py").write_text('"""Doc antiga."""\n\ndef ok():\n    return 1\n')
+    (r / "test_mod.py").write_text("from mod import ok\n\ndef test_ok():\n    assert ok() == 1\n")
+    subprocess.run(["git", "-C", str(r), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"], check=True, capture_output=True)
+
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    monkeypatch.setattr(sdlc_laco, "_modelos_disponiveis", lambda: ["qwen2.5-coder:7b"])
+    monkeypatch.setattr(sdlc_laco, "MAX_VOLTAS_TOTAL", 2)
+    monkeypatch.setattr(sdlc_laco, "MAX_VOLTAS_POR_NIVEL", 2)
+    monkeypatch.setattr(sdlc_laco, "TEMPERATURAS", [0.2])
+
+    from gateway import arena_prometeu
+    monkeypatch.setattr(arena_prometeu, "armas_por_nivel", lambda n, padrao=(), **_: ["qwen2.5-coder:7b"] if n == "pleno" else [])
+
+    # 1) Resposta devolve exatamente o arquivo atual (diff vazio), mesmo com teste passando -> recusa!
+    res1 = sdlc_laco.executar(
+        {"key": "KAN-901", "spec": "card", "descricao": "mudar", "nivel": "pleno",
+         "arquivos": ["mod.py"], "aceite": f"{Path(subprocess.__file__).parent.parent.parent / 'bin' / 'python' if False else __import__('sys').executable} -m pytest -q test_mod.py"},
+        r,
+        lambda *a, **k: '=== mod.py ===\n"""Doc antiga."""\n\ndef ok():\n    return 1\n=== fim ===\n',
+    )
+    assert res1["status"] == "falhou"
+    assert "diff vazio" in res1["motivo"] and res1["log"]
+
+    # 2) Resposta só apaga docstring -> recusa!
+    res2 = sdlc_laco.executar(
+        {"key": "KAN-902", "spec": "card", "descricao": "mudar", "nivel": "pleno",
+         "arquivos": ["mod.py"], "aceite": f"{__import__('sys').executable} -m pytest -q test_mod.py"},
+        r,
+        lambda *a, **k: '=== mod.py ===\ndef ok():\n    return 1\n=== fim ===\n',
+    )
+    assert res2["status"] == "falhou"
+    assert "docstring" in res2["motivo"]

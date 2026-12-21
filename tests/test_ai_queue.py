@@ -832,3 +832,50 @@ def test_qwen_coder_fica_no_ssd():
     assert q.is_protected("qwen2.5-coder:7b")[0] is False        # 13/12: só phi4 e coder 14b ficam fixos
     assert q.is_protected("qwen2.5-coder:14b") == (True, "modelo base protegido")   # 10/12 (Felipe): "Fixa só o coder 14b"
     assert q.is_protected("qwen2.5-coder:32b")[0] is False      # os outros tamanhos seguem a regra normal
+
+
+def test_evict_all_protege_ativo_e_cooldown_ssd_evita_loop(monkeypatch):
+    from gateway import config, disco, hestia
+    # Em testes, o default da fila nunca aponta para :11434 real
+    q_default = ai_queue.AIQueue(start_worker=False)
+    assert q_default.ollama_url == "http://ollama.bloqueado.test:11434"
+    assert config.OLLAMA_URL == "http://ollama.bloqueado.test:11434"
+
+    ejetados = []
+
+    def fake(req):
+        if req.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [
+                {"name": "qwen2.5-coder:7b", "size_vram": 4 * 1024**3},
+                {"name": "phi4:14b", "size_vram": 8 * 1024**3},
+            ]})
+        if req.url.path == "/api/generate" and json.loads(req.content).get("keep_alive") == 0:
+            ejetados.append(json.loads(req.content)["model"])
+            return httpx.Response(200, json={})
+        if req.url.path == "/api/version":
+            return httpx.Response(200, json={"version": "0.21.2"})
+        return httpx.Response(200, json={"models": []})
+
+    q = make_queue(fake, start=False)
+    q._active = ai_queue.Task(priority=4, seq=1, task_id="t_run", app="admin", category="sdlc",
+                              title="", model="qwen2.5-coder:7b", kind="generate")
+    n = q.evict_all()
+    assert n == 1
+    assert ejetados == ["phi4:14b"]  # nunca ejeta o modelo ativo
+
+    # _after em tarefa que falhou sem carregar não dispara POST /api/generate
+    ejetados.clear()
+    t_fail = ai_queue.Task(priority=4, seq=2, task_id="t_fail", app="investigador", category="investigador",
+                           title="", model="qwen2.5vl:3b", kind="generate", status="failed")
+    q._after(t_fail, "qwen2.5vl:3b")
+    assert ejetados == []
+
+    # pull falho por SSD entra em cooldown curto sem refazer faxina repetida
+    faxinas = []
+    monkeypatch.setattr(hestia, "espaco_modelos_ollama", lambda: {"externo": False})
+    monkeypatch.setattr(disco, "garantir_download", lambda *a, **k: faxinas.append(1) or {"ok": False, "livre_gb": 19.0, "feito": []})
+    monkeypatch.setattr(ai_queue.shutil, "disk_usage", lambda p: type("U", (), {"free": int(19.0 * 1024**3)})())
+    ok1, _ = q.pull("qwen2.5vl:3b")
+    ok2, why2 = q.pull("qwen2.5vl:3b")
+    assert ok1 is False and ok2 is False and "cooldown" in why2
+    assert len(faxinas) == 1

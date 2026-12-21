@@ -290,8 +290,10 @@ def _garantir_dono(espera_s: float = 30.0) -> None:
 
 
 class AIQueue:
-    def __init__(self, ollama_url: str = config.OLLAMA_URL, start_worker: bool = True):
-        self.ollama_url = ollama_url
+    SSD_COOLDOWN_S = 600.0
+
+    def __init__(self, ollama_url: Optional[str] = None, start_worker: bool = True):
+        self.ollama_url = config.OLLAMA_URL if ollama_url is None else ollama_url
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._heap: list[Task] = []
@@ -316,6 +318,7 @@ class AIQueue:
         # Depois da virada (gateway dono exclusivo), troca de modelo libera tudo, como a fila do Falador fazia.
         self.exclusive_ollama: bool = bool(db.kv_get("ai_exclusive_ollama", False))
         self._mine: set[str] = set()
+        self._ssd_pull_fail: dict[str, tuple[float, float]] = {}
         self._aovivo: Optional[dict] = None   # fim do texto da tarefa ativa (só memória, para o painel)
         self._worker = None
         _garantir_dono()
@@ -742,11 +745,16 @@ class AIQueue:
             return False
 
     def evict_all(self, only_mine: bool = False) -> int:
+        with self._lock:
+            active_model = self._active.model if self._active is not None else None
         n = 0
         for m in self.loaded_models():
             name = m["name"]
             if not name or (only_mine and name not in self._mine):
                 continue
+            with self._lock:
+                if self._active is not None and (self._active.model == name or active_model == name):
+                    continue
             if self.evict(name):
                 self._mine.discard(name)
                 n += 1
@@ -876,13 +884,20 @@ class AIQueue:
             if livre_ext < precisa_ext:
                 return False, f"volume externo ({vol_mod.get('caminho')}) com {livre_ext:.1f} GB livres (precisa {precisa_ext:.1f} GB)"
         else:
+            prev_ts, prev_gb = self._ssd_pull_fail.get(model, (0.0, 0.0))
+            cur_gb = shutil.disk_usage("/").free / 1024 ** 3
+            if prev_ts and (time.time() - prev_ts) < self.SSD_COOLDOWN_S and cur_gb < prev_gb + 0.5:
+                return False, f"faxina do SSD em cooldown ({cur_gb:.1f} GB livres; aguarde liberar espaço para '{model}')"
             resultado = disco.garantir_download(disco.estimar_gb(model), self, motivo=f"baixar {model}")
             free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
             if not resultado.get("ok"):
+                self._ssd_pull_fail[model] = (time.time(), float(free_gb))
                 feito = "; ".join(resultado.get("feito", [])) or "nada foi liberado"
                 return False, f"faxina do SSD não conseguiu liberar espaço suficiente: {feito} (livre: {free_gb:.1f} GB, precisa: {MIN_FREE_DISK_GB} GB)"
             if free_gb < MIN_FREE_DISK_GB:
+                self._ssd_pull_fail[model] = (time.time(), float(free_gb))
                 return False, f"SSD com {free_gb:.1f} GB livres (mínimo {MIN_FREE_DISK_GB}) mesmo depois da faxina"
+            self._ssd_pull_fail.pop(model, None)
         self._pulling = True
         # cada download tem o seu progresso (03/12/2026: dois pulls ao mesmo tempo — um terminava, zerava o campo
         # e o outro quebrava com "'NoneType' object has no attribute 'update'")
@@ -1509,12 +1524,17 @@ class AIQueue:
             # PRÓXIMA tarefa da fila já é dele (não descarrega e recarrega o mesmo modelo à toa)
             proximo_igual = any(q.status == "queued" and q.model == t.model for q in self._heap)
             if (self.evict_after_task and not proximo_igual) or alta:
-                if alta:
-                    action = "ejetado (pressão de memória)"
-                elif action == "mantido":
-                    action = "ejetado"
-                if self.evict(model):
-                    self._mine.discard(model)
+                carregados_nomes = {m.get("name") for m in self.loaded_models()} if t.status == "failed" else None
+                precisa_ejetar = carregados_nomes is None or model in carregados_nomes or f"{model}:latest" in carregados_nomes
+                if precisa_ejetar:
+                    if alta:
+                        action = "ejetado (pressão de memória)"
+                    elif action == "mantido":
+                        action = "ejetado"
+                    if self.evict(model):
+                        self._mine.discard(model)
+                else:
+                    action = "nao carregado (falhou antes)"
             elif proximo_igual:
                 action = "mantido (a próxima tarefa usa o mesmo modelo)"
             if t.auto_lifecycle:
