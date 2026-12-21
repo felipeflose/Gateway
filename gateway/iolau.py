@@ -366,6 +366,16 @@ def destravar_esperando(*, agora: float | None = None, reinicia: Callable[[], in
             out.append({"iolau_id": iid, "status": "superado"})
         else:
             out.append({"iolau_id": iid, "status": "esperando", "sujos": sujos})
+
+    for a in db.query(
+        "SELECT a.iolau_id, a.trabalho_id, h.status AS h_status, h.erro "
+        "FROM iolau_acoes a JOIN hercules_trabalhos h ON h.trabalho_id=a.trabalho_id "
+        "WHERE a.status='esperando' AND h.status!='esperando'"
+    ):
+        st = "superado" if a["h_status"] in ("sem_efeito", "sem_mudanca") else a["h_status"]
+        db.execute("UPDATE iolau_acoes SET status=?, terminado_em=?, erro=? WHERE iolau_id=?",
+                   (st, agora, a.get("erro"), a["iolau_id"]))
+        out.append({"iolau_id": a["iolau_id"], "trabalho_id": a["trabalho_id"], "status": st})
     return out
 
 

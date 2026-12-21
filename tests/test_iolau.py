@@ -336,3 +336,13 @@ def test_destrava_esperando_fecha_conflito_permanente_e_retenta_iolau_acoes(repo
     assert any(x.get("iolau_id") == "ia_esp" and x["status"] == "aplicado" for x in out2)
     assert db.one("SELECT status FROM iolau_acoes WHERE iolau_id='ia_esp'")["status"] == "aplicado"
     assert db.one("SELECT status FROM tartaro_erros WHERE erro_id=?", (e_h["erro_id"],))["status"] == "resolvido"
+
+    # 3. braco_reserva em iolau_acoes que já foi fechado em hercules_trabalhos sincroniza status
+    db.execute(
+        "INSERT INTO iolau_acoes(iolau_id, tipo, trabalho_id, status, commit_sha, criado_em) "
+        "VALUES('ia_sync', 'braco_reserva', 't_conf', 'esperando', 'deadbeef', ?)",
+        (time.time() - 20,),
+    )
+    out3 = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
+    assert any(x.get("iolau_id") == "ia_sync" and x["status"] == "superado" for x in out3)
+    assert db.one("SELECT status FROM iolau_acoes WHERE iolau_id='ia_sync'")["status"] == "superado"
