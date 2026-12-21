@@ -116,6 +116,11 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
         # autocura do Cérbero: tarefa ficou >30 min na fila e foi cancelada; é timeout de fila, não "desconhecido"
         return "timeout", "media", f"Tarefa ficou mais de 30 min na fila e o Cérbero a cancelou: {txt[:180]}"
 
+    if "session_lost" in low:
+        # WhatsApp (Baileys) cai e reconecta sozinho com frequência; "session_lost: timed out" é oscilação
+        # transitória de rede do socket, não timeout de LLM: não inflar a família timeout com falso alarme
+        return "rede_http", "baixa", f"Queda transitória da sessão WhatsApp (reconecta sozinha): {txt[:180]}"
+
     if "timed out" in low or "timeout" in low or "llama-server" in low or "sem progresso" in low:
         return "timeout", "alta", f"Timeout na geração ou subida do llama-server nos 16 GB: {txt[:180]}"
 
