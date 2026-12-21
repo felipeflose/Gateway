@@ -391,6 +391,8 @@ def test_odisseu_preserva_links_instagram_e_urls_originais_ao_reescrever(tmp_pat
     url_ig_3 = "https://www.instagram.com/reel/DhNPmdNRp8l/"
     urls_v, linhas_v = odisseu._extrair_links_originais(f"*Vídeo:* {url_ig_3} (Autor Teste)")
     assert urls_v == [url_ig_3] and linhas_v == [f"Vídeo: {url_ig_3} (Autor Teste)"]
+    urls_wiki, linhas_wiki = odisseu._extrair_links_originais(f"Origem: [{url_ig_3}|{url_ig_3}|smart-link] (Autor)")
+    assert urls_wiki == [url_ig_3] and linhas_wiki == [f"Origem: {url_ig_3} (Autor)"]
 
     issue_caso3 = {
         "key": "KAN-9902",

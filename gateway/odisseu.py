@@ -143,7 +143,7 @@ def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str
 _PLACEHOLDER_ARQS = {"tests/test_x.py", "test_x.py", "arquivo.py", "caminho/do/arquivo"}
 
 
-_URL_RE = re.compile(r"https?://[^\s<>\"']+")
+_URL_RE = re.compile(r"https?://[^\s<>\"'|\[\]]+")
 
 
 def _limpar_url(raw: str) -> str:
@@ -199,6 +199,8 @@ def _extrair_links_originais(desc_txt: str, *, raw_desc=None) -> tuple[list[str]
     for linha in (desc_txt or "").splitlines():
         ls = re.sub(r"^[>\s•\-]+", "", linha.strip())
         ls = re.sub(r"^\*+([^*\n:]+:)\*+\s*", r"\1 ", ls).lstrip("* ").strip()
+        ls = re.sub(r"\[((?:https?://)[^|\]]+)\|[^\]]*\]", r"\1", ls)
+        ls = re.sub(r"\[([^|\]]+)\|(https?://[^|\]]+)\]", r"\1 (\2)", ls)
         achadas = [_limpar_url(x.group(0)) for x in _URL_RE.finditer(ls)]
         achadas = [x for x in achadas if x]
         if achadas and len(ls) <= 320:

@@ -6,7 +6,7 @@ from .sdlc import SdlcErro
 INTERVALO = 300  # fallback se event-driven falhar
 
 
-_URL_ADF_RE = re.compile(r"(https?://[^\s<>\"']+)")
+_URL_ADF_RE = re.compile(r"(https?://[^\s<>\"'|\[\]]+)")
 
 
 def _nos_texto_adf(linha: str) -> list[dict]:
