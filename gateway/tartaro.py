@@ -112,6 +112,11 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "não cabe em" in low or "num_ctx" in low or "context length" in low or "pedido de ~" in low:
         return "contexto_estouro", "media", f"Tamanho do prompt/contexto excedeu o limite da GPU: {txt[:180]}"
 
+    if "tarefa interna órfã limpa" in low:
+        # faxina de reinício da fila: tarefa interna (atlas/sdlc/...) que não volta sozinha; é limpeza de rotina,
+        # não falha — não conta como erro no Tártaro (mesma decisão do Cérbero: zumbi interno não é erro)
+        return "gateway_reinicio", "ignorar", f"Tarefa interna órfã limpa no reinício do Gateway (limpeza de rotina): {txt[:180]}"
+
     if "tarefa zumbi" in low or "tarefa interna expirada" in low:
         # autocura do Cérbero: tarefa ficou >30 min na fila e foi cancelada; é timeout de fila, não "desconhecido"
         return "timeout", "media", f"Tarefa ficou mais de 30 min na fila e o Cérbero a cancelou: {txt[:180]}"
@@ -223,6 +228,8 @@ def registrar_erro(
     bruto = " ".join(str(erro_bruto or motivo or "").split())[:2000]
     cat_auto, sev_auto, mot_auto = classificar_erro(bruto, org, acao_origem or "")
     cat = categoria_erro if categoria_erro in CATEGORIAS_ERRO else cat_auto
+    if cat_auto == "gateway_reinicio" and sev_auto == "ignorar":
+        return {"ok": True, "ignorado": True, "categoria_erro": cat_auto, "motivo": mot_auto}   # limpeza de rotina: não é erro
     sev = severidade if severidade in ("critica", "alta", "media", "baixa") else sev_auto
     mot = (motivo or mot_auto or bruto or "Erro registrado no Tártaro")[:400]
 
