@@ -121,9 +121,14 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
     erros = por_st.get("erro", 0) + por_st.get("error", 0) + por_st.get("failed", 0)
     negados = por_st.get("denied", 0)
     ok_n = por_st.get("ok", 0) + por_st.get("completed", 0)
-    # Latência média ponderada de serviços/API (exclui `module='ai'`, cuja inferência local de 10-40s é medida pelo Cérbero)
+    # Latência média ponderada de serviços/API (exclui `module='ai'` e wrappers HTTP síncronos bloqueantes de IA/disco/memória)
     r_lat = db.one(
-        "SELECT AVG(latency_ms) AS lat FROM audit_events WHERE ts >= ? AND latency_ms IS NOT NULL AND COALESCE(module, '') != 'ai'",
+        "SELECT AVG(latency_ms) AS lat FROM audit_events "
+        "WHERE ts >= ? AND latency_ms IS NOT NULL AND COALESCE(module, '') != 'ai' "
+        "AND NOT (COALESCE(module, '') = 'http' AND ("
+        "COALESCE(action, '') LIKE 'POST /v1/ai/%' "
+        "OR COALESCE(action, '') LIKE 'POST /v1/disk/%' "
+        "OR COALESCE(action, '') LIKE 'POST /v1/mem/%'))",
         (corte,),
     )
     r_lat_ai = db.one(

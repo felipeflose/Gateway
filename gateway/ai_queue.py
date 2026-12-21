@@ -63,21 +63,34 @@ MAX_WAIT_S = int(os.environ.get("AI_QUEUE_MAX_WAIT_S", "1800"))  # 30 min timeou
 _ctx_max_cache: dict[str, int] = {}
 
 
+TOKENS_POR_IMAGEM = 1600
+
+
 def _chars_per_token(model: str) -> float:
     m = (model or "").lower()
     return next((r for fam, r in CHARS_PER_TOKEN_FAMILY.items() if m.startswith(fam)), CHARS_PER_TOKEN)
 
 
-def tokens_precisos(chars: int, num_predict: Optional[int], model: str = "") -> int:
-    """Tokens que o pedido precisa: texto (estimado) + resposta + folga."""
+def _contar_imagens(payload: Optional[dict]) -> int:
+    if not isinstance(payload, dict):
+        return 0
+    n = len(payload.get("images") or ())
+    for m in payload.get("messages") or ():
+        if isinstance(m, dict) and m.get("images"):
+            n += len(m["images"])
+    return n
+
+
+def tokens_precisos(chars: int, num_predict: Optional[int], model: str = "", imagens: int = 0) -> int:
+    """Tokens que o pedido precisa: texto (estimado) + imagens + resposta + folga."""
     out = int(num_predict) if num_predict else EXPECTED_OUTPUT
-    return int((chars or 0) / _chars_per_token(model)) + out + 256
+    return int((chars or 0) / _chars_per_token(model)) + int(imagens or 0) * TOKENS_POR_IMAGEM + out + 256
 
 
 def fit_num_ctx(prompt: str, num_ctx: int, num_predict: Optional[int], model: str = "",
-                ctx_max: Optional[int] = None) -> int:
-    """Menor degrau >= pedido onde cabem prompt + resposta + folga. Nunca diminui o pedido."""
-    need = tokens_precisos(len(prompt or ""), num_predict, model)
+                ctx_max: Optional[int] = None, imagens: int = 0) -> int:
+    """Menor degrau >= pedido onde cabem prompt + imagens + resposta + folga. Nunca diminui o pedido."""
+    need = tokens_precisos(len(prompt or ""), num_predict, model, imagens=imagens)
     if need <= num_ctx:
         return num_ctx
     chosen = next((s for s in NUM_CTX_STEPS if s >= need and s >= num_ctx), max(num_ctx, NUM_CTX_STEPS[-1]))
@@ -603,10 +616,11 @@ class AIQueue:
             asked = int(opts.get("num_ctx") or payload.get("num_ctx") or 4096)
             text = payload.get("prompt") or "".join(
                 str(m.get("content", "")) for m in payload.get("messages") or [])
+            n_imgs = _contar_imagens(payload)
             opts.setdefault("num_predict", DEFAULT_NUM_PREDICT)
-            need = tokens_precisos(len(text), opts.get("num_predict"), model)
+            need = tokens_precisos(len(text), opts.get("num_predict"), model, imagens=n_imgs)
             ctx_max = self.model_context_max(model) if need > asked else None
-            opts["num_ctx"] = fit_num_ctx(text, asked, opts.get("num_predict"), model=model, ctx_max=ctx_max)
+            opts["num_ctx"] = fit_num_ctx(text, asked, opts.get("num_predict"), model=model, ctx_max=ctx_max, imagens=n_imgs)
             if ctx_max and need > int(ctx_max):
                 audit.record("ai", "denied_too_long", app=app["name"], target=model, status="denied",
                              error=f"~{need} tokens > {ctx_max}")
@@ -617,6 +631,8 @@ class AIQueue:
             payload.pop("num_ctx", None)
             meta["num_ctx"] = opts["num_ctx"]
             meta["prompt_chars"] = len(text)
+            if n_imgs:
+                meta["imagens"] = n_imgs
         t = Task(priority=prio, seq=0, task_id=f"ai_{uuid.uuid4().hex[:12]}", app=app["name"],
                  category=category, title=(title or "")[:160], model=model, kind=kind, payload=payload,
                  auto_lifecycle=auto_lifecycle, meta=meta, queued_while_held=self._held())
@@ -1352,7 +1368,8 @@ class AIQueue:
             disco0 = next((m["size_gb"] for m in self.installed_models() if m["name"] == model), 0.0)
             teto = self.teto_ctx(disco0)
             if opts0 is not None and teto and int(opts0.get("num_ctx") or 0) > teto:
-                need = tokens_precisos(int(t.meta.get("prompt_chars") or 0), opts0.get("num_predict"), model)
+                n_imgs0 = int(t.meta.get("imagens") or _contar_imagens(t.payload))
+                need = tokens_precisos(int(t.meta.get("prompt_chars") or 0), opts0.get("num_predict"), model, imagens=n_imgs0)
                 alvo = teto if need <= teto else next((s_ for s_ in NUM_CTX_STEPS if s_ >= need), need)
                 if alvo > TETO_GRANDE_MAX:
                     raise PedidoGrandeDemais(
@@ -1433,11 +1450,16 @@ class AIQueue:
                 break
             time.sleep(5)
         # aviso (não crítico) e cabe pelo menos boa parte: carrega com contexto mínimo
-        if e["nivel"] < macmem.CRITICO and e["livre_gb"] >= precisa * 0.6:
+        # Nunca burla a trava de swap >= 4.5 GB para modelos > 5 GB (evita travar o Mac de 16 GB em swap)
+        swap_atual = float(e.get("swap_gb") or 0.0)
+        if e["nivel"] < macmem.CRITICO and e["livre_gb"] >= precisa * 0.6 and not (swap_atual >= 4.5 and precisa > 5.0):
             if opts is not None:
-                opts["num_ctx"] = min(int(opts.get("num_ctx") or 4096), 4096)
+                n_imgs1 = int(t.meta.get("imagens") or _contar_imagens(t.payload))
+                need_min = tokens_precisos(int(t.meta.get("prompt_chars") or 0), opts.get("num_predict"), model, imagens=n_imgs1)
+                piso_ctx = 8192 if need_min > 4096 else 4096
+                opts["num_ctx"] = min(int(opts.get("num_ctx") or piso_ctx), piso_ctx)
                 t.meta["num_ctx"] = opts["num_ctx"]
-            t.meta["memoria"] = "carregado sob aviso com num_ctx 4096"
+            t.meta["memoria"] = f"carregado sob aviso com num_ctx {opts['num_ctx'] if opts is not None else 4096}"
             return
         audit.record("ai", "denied_memory", app=t.app, target=model, ref=t.task_id, status="denied",
                      error=f"livre {e['livre_gb']} GB, precisa ~{precisa:.1f} GB, pressão {e['nome']}")
@@ -1572,8 +1594,12 @@ class AIQueue:
                 from . import disco
                 # menos de 150 GB livres: o de garimpo/teste usou, sai do disco; produção e reservado ficam (03/12/2026)
                 if disco.pode_apagar_depois_de_usar(model, self):
-                    ok, why = self.delete_model(model, exclude_task=t.task_id, forcar=True)
-                    action = (f"{action}; apagado do disco" if ok else f"{action}; fica no disco ({why})")
+                    prot_p, why_p = self.is_protected(model, exclude_task=t.task_id)
+                    if prot_p and not str(why_p).startswith("pin de"):
+                        action = f"{action}; fica no disco ({why_p})"
+                    else:
+                        ok, why = self.delete_model(model, exclude_task=t.task_id, forcar=True)
+                        action = (f"{action}; apagado do disco" if ok else f"{action}; fica no disco ({why})")
         except Exception as e:  # noqa: BLE001
             action = f"aviso ({e})"
         t.meta["lifecycle_action"] = action

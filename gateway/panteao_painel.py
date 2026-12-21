@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, auth, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, omega, panteao, playbooks, prometeu, socrates, tempo_real
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, audit, auth, catalog, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, omega, panteao, playbooks, prometeu, socrates, tempo_real
 
 router = APIRouter()
 
@@ -504,4 +504,76 @@ def omega_registrar_agente_admin(body: dict = Body(...), _: str = Depends(auth.r
         "total_entidades": snap["total_entidades"],
         "total_metricas": snap["total_metricas"],
         "todas_com_minimo_100": snap["todas_com_minimo_100"],
+    }
+
+
+# ======================= Nêmesis (Auditoria de Métricas) & Mnemosine (Catálogo Real) =======================
+
+@router.get("/v1/nemesis/auditoria-metricas")
+def nemesis_auditoria_metricas_publico(forcar: bool = Query(default=False)):
+    if not forcar:
+        salva = nemesis.obter_auditoria_metricas_salva()
+        if salva is not None:
+            return salva
+    return nemesis.auditar_metricas(persistir=True)
+
+
+@router.get("/v1/admin/nemesis/auditoria-metricas")
+def nemesis_auditoria_metricas_admin(
+    forcar: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    if not forcar:
+        salva = nemesis.obter_auditoria_metricas_salva()
+        if salva is not None:
+            return salva
+    return nemesis.auditar_metricas(persistir=True)
+
+
+@router.post("/v1/admin/nemesis/auditar-metricas")
+def nemesis_auditar_metricas_post(
+    recalcular_omega: bool = Query(default=False),
+    _: str = Depends(auth.require_admin),
+):
+    snap = None
+    if recalcular_omega:
+        omega.limpar_cache()
+        snap = omega.calcular_omega(forcar=True, persistir=True, incluir_detalhe_metricas=True)
+    res = nemesis.auditar_metricas(omega_snap=snap, persistir=True)
+    audit.record(
+        "nemesis", "auditar_metricas", target="omega_maturidade", direction="admin",
+        status="ok" if int(res.get("falsos_verdes") or 0) == 0 else "erro",
+        error=(f"{res['falsos_verdes']} falso(s) verde(s)" if int(res.get("falsos_verdes") or 0) > 0 else None),
+    )
+    return {"ok": True, **res}
+
+
+@router.get("/v1/mnemosine/auditoria-catalogo")
+def mnemosine_auditoria_catalogo(forcar: bool = Query(default=False)):
+    if forcar:
+        mnemosine._om_cache.update(ts=0.0, val=None)
+        catalog.limpar_cache_auditoria()
+    return mnemosine.coletar_saude(max_age_s=0.0 if forcar else 60.0)
+
+
+@router.post("/v1/admin/mnemosine/sincronizar-tudo")
+def mnemosine_sincronizar_tudo(
+    incluir_omega: bool = Query(default=True),
+    _: str = Depends(auth.require_admin),
+):
+    mnemosine._om_cache.update(ts=0.0, val=None)
+    res = catalog.sincronizar_tudo_ecossistema(incluir_omega=incluir_omega)
+    aud = res.get("auditoria") or {}
+    audit.record(
+        "catalog", "sincronizar_tudo", target="openmetadata", direction="admin",
+        status="ok" if res.get("ok") else "error",
+        error=None if res.get("ok") else str(res.get("error") or "sync_incompleto")[:200],
+    )
+    return {
+        "ok": bool(res.get("ok")),
+        "cobertura_total_pct": aud.get("cobertura_total_pct"),
+        "tabelas_no_om": aud.get("tabelas_no_om"),
+        "tabelas_pg_total": aud.get("tabelas_pg_total"),
+        "tudo_no_catalogo": aud.get("tudo_no_catalogo"),
+        **res,
     }

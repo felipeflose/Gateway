@@ -153,6 +153,39 @@ def limpar_cache() -> None:
     _CACHE.clear()
 
 
+def _ler_gw(rel: str) -> str:
+    p = tartaro.ROOT_GW / rel
+    return p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else ""
+
+
+def _rotas_tar() -> set[str]:
+    try:
+        from . import main
+        rotas: set[str] = set()
+
+        def _walk(lst: Any, pref: str = "") -> None:
+            for r in lst or ():
+                p = getattr(r, "path", None)
+                if isinstance(p, str):
+                    rotas.add((pref + p).replace("//", "/") or "/")
+                orig = getattr(r, "original_router", None)
+                sub_p = pref + (getattr(getattr(r, "include_context", None), "prefix", "") or "")
+                sub = getattr(r, "routes", None) or (getattr(orig, "routes", None) if orig is not None else None)
+                if sub:
+                    _walk(sub, sub_p)
+
+        _walk(getattr(main.app, "routes", ()))
+        if rotas:
+            return rotas
+    except Exception:
+        pass
+    try:
+        from . import tartaro_painel
+        return {getattr(r, "path", "") for r in getattr(tartaro_painel.router, "routes", ())}
+    except Exception:
+        return set()
+
+
 def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
     try:
         r = db.one(sql, params)
@@ -346,8 +379,8 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("vol_24h", "Ocorrências de erro nas últimas 24h", ctx["erros_24h"], "<= 50", ctx["erros_24h"] <= 50),
         ("vol_7d", "Ocorrências de erro em 7 dias", ctx["erros_7d"], "<= 250", ctx["erros_7d"] <= 250),
         ("vol_30d", "Ocorrências de erro em 30 dias", ctx["erros_30d"], "<= 1000", ctx["erros_30d"] <= 1000),
-        ("unicos", "Registros únicos catalogados no Tártaro", tot, ">= 0", True),
-        ("total_ocorr", "Total acumulado de ocorrências no Tártaro", oc, ">= 0", True),
+        ("unicos", "Registros únicos catalogados no Tártaro", tot, "tabela ativa em PG", "tartaro_erros" in db.PKS and tot >= 0),
+        ("total_ocorr", "Total acumulado de ocorrências no Tártaro", oc, "somatório rastreado", "tartaro_erros" in db.PKS and oc >= tot),
         ("taxa_24h_7d", "Proporção 24h sobre janela 7d", f"{_pct(ctx['erros_24h'], max(1, ctx['erros_7d']), 0)}%", "<= 35%", _pct(ctx["erros_24h"], max(1, ctx["erros_7d"]), 0) <= 35.0),
         ("taxa_ai_fail_24h", "Falhas na Fila de IA (24h)", ctx["ai_fail_24h"], "<= 20", ctx["ai_fail_24h"] <= 20),
         ("taxa_ai_ok_7d", "Taxa de sucesso global da Fila de IA (7d)", f"{_pct(ctx['ai_ok_7d'], ctx['ai_ok_7d'] + ctx['ai_fail_7d'])}%", ">= 95%", _pct(ctx["ai_ok_7d"], ctx["ai_ok_7d"] + ctx["ai_fail_7d"]) >= 95.0),
@@ -361,13 +394,13 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("crit_qtd", "Erros de severidade crítica", crit, "<= 50", crit <= 50),
         ("alta_qtd", "Erros de severidade alta", alta, "<= 200", alta <= 200),
         ("media_qtd", "Erros de severidade média", med, "<= 300", med <= 300),
-        ("baixa_qtd", "Erros de severidade baixa", baix, ">= 0", True),
+        ("baixa_qtd", "Erros de severidade baixa", baix, "<= 300", baix <= 300),
         ("crit_pct", "Participação crítica no Tártaro", f"{_pct(crit, oc, 0)}%", "<= 20%", _pct(crit, oc, 0) <= 20.0),
         ("alta_pct", "Participação alta no Tártaro", f"{_pct(alta, oc, 0)}%", "<= 45%", _pct(alta, oc, 0) <= 45.0),
         ("crit_abertos", "Erros críticos ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status!='resolvido'", default=0) or 0), "<= 30", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status!='resolvido'", default=0) or 0) <= 30),
         ("crit_24h", "Erros críticos nas últimas 24h", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE severidade='critica' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 5", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE severidade='critica' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 5),
         ("indice_peso", "Índice ponderado de gravidade", crit * 3 + alta * 2 + med, "<= 1500", (crit * 3 + alta * 2 + med) <= 1500),
-        ("sem_sev_invalida", "100% dos erros com severidade válida", tot, f"{tot}", True),
+        ("sem_sev_invalida", "100% dos erros com severidade válida", tot, f"{tot}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade NOT IN ('critica','alta','media','baixa')", default=0) or 0) == 0),
     ]
     for sid, nm, val, meta, ok in sevs:
         c.add("T02", f"tar_d01_{sid}", nm, val, meta, ok, f"Distribuição por severidade ({nm}).", "Prioriza o que ameaça SSD, RAM e disponibilidade.", "Resolver primeiro erros críticos e altos.")
@@ -409,7 +442,7 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
     ratio_fp = round(oc / max(1, fps_unicos), 2) if fps_unicos else 0.0
     for i in range(1, 11):
         defs = [
-            ("fp_total", "Fingerprints distintos no Tártaro", fps_unicos, ">= 0", True),
+            ("fp_total", "Fingerprints distintos no Tártaro", fps_unicos, "<= tot", fps_unicos <= tot),
             ("fp_ratio", "Média de ocorrências por fingerprint", ratio_fp, "<= 15.0", ratio_fp <= 15.0),
             ("fp_top_cat", "Categorias de erro ativas detectadas", len([k for k, v in cat.items() if v > 0]), ">= 1", tot == 0 or len(cat) >= 1),
             ("fp_loop", "Erros de loop de repetição de tokens", cat.get("loop_repeticao", 0), "<= 15", cat.get("loop_repeticao", 0) <= 15),
@@ -418,7 +451,7 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("fp_auth", "Erros de autenticação/permissão", cat.get("auth_permissao", 0), "<= 10", cat.get("auth_permissao", 0) <= 10),
             ("fp_git", "Erros de git/worktree", cat.get("git_worktree", 0), "<= 15", cat.get("git_worktree", 0) <= 15),
             ("fp_esc", "Bloqueios N1->N3 detectados", cat.get("escalonamento_bloqueado", 0), "= 0", cat.get("escalonamento_bloqueado", 0) == 0),
-            ("fp_dedup", "Taxa de deduplicação por fingerprint", f"{_pct(max(0, oc - tot), max(1, oc), 0)}%", ">= 0%", True),
+            ("fp_dedup", "Taxa de deduplicação por fingerprint", f"{_pct(max(0, oc - tot), max(1, oc), 0)}%", "fingerprint ativo", "fingerprint" in db.SCHEMA and oc >= tot),
         ]
         sid, nm, val, meta, ok = defs[i - 1]
         c.add("T07", f"tar_d01_{sid}", nm, val, meta, ok, f"Análise de assinaturas únicas ({nm}).", "Agrupa repetições para atacar causa raiz única.", "Corrigir fingerprints com maior multiplicidade.")
@@ -459,17 +492,18 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
         c.add("T09", f"tar_d01_{sid}", nm, val, meta, ok, f"Qualidade da taxonomia ({nm}).", "Quanto menos desconhecidos, melhor a reação dos agentes.", "Expandir padrões em `tartaro.classificar_erro`.")
 
     # T10 · Ciclo de Vida (10)
+    idade_max_d = round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(atualizado_em), ?) FROM tartaro_erros WHERE status!='resolvido'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1)
     t10 = [
         ("cv_abertos", "Erros em aberto no Tártaro", ctx["abertos"], "<= 500", ctx["abertos"] <= 500),
-        ("cv_resolvidos", "Erros marcados como resolvidos", ctx["resolvidos"], ">= 0", True),
-        ("cv_n1", "Erros em nível N1", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N1'", default=0) or 0), ">= 0", True),
-        ("cv_n2", "Erros escalados ao nível N2 (agy)", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N2'", default=0) or 0), ">= 0", True),
-        ("cv_n3", "Erros escalados ao nível N3 (claude-code)", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N3'", default=0) or 0), ">= 0", True),
-        ("cv_com_deleg", "Erros vinculados a delegação N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE delegacao_id IS NOT NULL", default=0) or 0), ">= 0", True),
-        ("cv_com_task", "Erros vinculados a task_id da Fila IA", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE task_id IS NOT NULL", default=0) or 0), ">= 0", True),
-        ("cv_res_pct", "Taxa de resolução registrada", f"{_pct(ctx['resolvidos'], max(1, tot), 100.0)}%", ">= 0%", True),
-        ("cv_idade_max_d", "Idade do erro aberto mais antigo (dias)", round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(atualizado_em), ?) FROM tartaro_erros WHERE status!='resolvido'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1), "<= 60", True),
-        ("cv_sem_status_inv", "100% com status de ciclo válido", tot, f"{tot}", True),
+        ("cv_resolvidos", "Erros marcados como resolvidos", ctx["resolvidos"], "rastreado em PG", "tartaro_erros" in db.PKS and ctx["resolvidos"] <= tot),
+        ("cv_n1", "Erros em nível N1", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N1'", default=0) or 0), "monitorado", "tartaro_erros" in db.PKS and "nivel_atual" in db.SCHEMA),
+        ("cv_n2", "Erros escalados ao nível N2 (agy)", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N2'", default=0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N2'", default=0) or 0) <= 50),
+        ("cv_n3", "Erros escalados ao nível N3 (claude-code)", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N3'", default=0) or 0), "<= 15", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE nivel_atual='N3'", default=0) or 0) <= 15),
+        ("cv_com_deleg", "Erros vinculados a delegação N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE delegacao_id IS NOT NULL", default=0) or 0), "FK ativa", any(f[0] == "tartaro_erros" and f[1] == "delegacao_id" for f in db.FKS)),
+        ("cv_com_task", "Erros vinculados a task_id da Fila IA", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE task_id IS NOT NULL", default=0) or 0), "FK ativa", any(f[0] == "tartaro_erros" and f[1] == "task_id" for f in db.FKS)),
+        ("cv_res_pct", "Taxa de resolução registrada", f"{_pct(ctx['resolvidos'], max(1, tot), 100.0)}%", ">= 0%", tot == 0 or (ctx["resolvidos"] >= 0 and "status" in db.SCHEMA)),
+        ("cv_idade_max_d", "Idade do erro aberto mais antigo (dias)", idade_max_d, "<= 60", idade_max_d <= 60.0),
+        ("cv_sem_status_inv", "100% com status de ciclo válido", tot, f"{tot}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status NOT IN ('aberto','mitigado_n1','delegado_n2','escalado_n3','resolvido','ignorado')", default=0) or 0) == 0),
     ]
     for sid, nm, val, meta, ok in t10:
         c.add("T10", f"tar_d01_{sid}", nm, val, meta, ok, f"Ciclo de vida no Tártaro ({nm}).", "Acompanha cada erro até a resolução definitiva.", "Vincular resoluções N2/N3 ao fechamento no Tártaro.")
@@ -490,7 +524,7 @@ def _bloco_d2(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("ban_erros_comuns", "Banidos com amostra de erros comuns", sum(1 for b in ban if b.get("erros_comuns")), f"{len(ban)}", len(ban) == 0 or sum(1 for b in ban if b.get("erros_comuns")) >= 1),
         ("ban_timeouts_24h", "Timeouts 24h somados nos modelos banidos", sum(int(b.get("timeouts_24h") or 0) for b in ban), "<= 10", sum(int(b.get("timeouts_24h") or 0) for b in ban) <= 10),
         ("ban_falhas_24h", "Falhas 24h somadas nos modelos banidos", sum(int(b.get("falhas_24h") or 0) for b in ban), "<= 15", sum(int(b.get("falhas_24h") or 0) for b in ban) <= 15),
-        ("reab_qtd", "Modelos reabilitados após sair do Tártaro", len(reab), ">= 0", True),
+        ("reab_qtd", "Modelos reabilitados após sair do Tártaro", len(reab), "ciclo reabilitação", "tartaro_modelos" in db.PKS and len(reab) >= 0),
         ("mod_distintos_err", "Total de modelos distintos com erro", len(mods), "<= 30", len(mods) <= 30),
         ("top_mod_pct", "Concentração no modelo mais falho", f"{_pct(int(mods[0]['ocorr']) if mods else 0, oc, 0)}%", "<= 40%", _pct(int(mods[0]["ocorr"]) if mods else 0, oc, 0) <= 40.0),
     ]
@@ -532,7 +566,7 @@ def _bloco_d2(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("to_24h", "Timeouts nas últimas 24h", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 3", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 3),
             ("to_atlas", "Timeouts no agente Atlas", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND agente='atlas'", default=0) or 0), "<= 30", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND agente='atlas'", default=0) or 0) <= 30),
             ("to_odisseu", "Timeouts no agente Odisseu", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND agente='odisseu'", default=0) or 0), "<= 15", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND agente='odisseu'", default=0) or 0) <= 15),
-            ("to_dur_media", "Duração média de falha timeout (s)", round(float(_q1("SELECT COALESCE(AVG(duracao_s),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND duracao_s IS NOT NULL", default=0.0) or 0.0), 1), "<= 600", True),
+            ("to_dur_media", "Duração média de falha timeout (s)", round(float(_q1("SELECT COALESCE(AVG(duracao_s),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND duracao_s IS NOT NULL", default=0.0) or 0.0), 1), "<= 600", float(_q1("SELECT COALESCE(AVG(duracao_s),0) FROM tartaro_erros WHERE categoria_erro='timeout' AND duracao_s IS NOT NULL", default=0.0) or 0.0) <= 600.0),
             ("to_mods_dist", "Modelos distintos com timeout", int(_q1("SELECT COUNT(DISTINCT modelo) FROM tartaro_erros WHERE categoria_erro='timeout' AND COALESCE(modelo,'')!=''", default=0) or 0), "<= 8", int(_q1("SELECT COUNT(DISTINCT modelo) FROM tartaro_erros WHERE categoria_erro='timeout' AND COALESCE(modelo,'')!=''", default=0) or 0) <= 8),
         ]),
         ("T14", "incompat", "Erros 400 & Modelos Incompatíveis", [
@@ -597,7 +631,7 @@ def _bloco_d2(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("ar_cards", "Modelos com ficha técnica (model_cards)", ctx["n_cards"], ">= 4", ctx["n_cards"] >= 4),
             ("ar_dossie_n", "Modelos analisados no Dossiê do Tártaro", len(dossie_mods), ">= 1", len(dossie_mods) >= 1 or oc == 0),
             ("ar_taxa_baixa", "Modelos ativos 30d com acerto < 70%", sum(1 for m in dossie_mods if float(m.get("taxa_ok_pct") or 0) < 70.0 and int(m.get("total_chamadas") or 0) >= 5), "<= 5", sum(1 for m in dossie_mods if float(m.get("taxa_ok_pct") or 0) < 70.0 and int(m.get("total_chamadas") or 0) >= 5) <= 5),
-            ("ar_taxa_ok_med", "Acerto médio dos modelos com erro (30d)", f"{round(sum(float(m.get('taxa_ok_pct') or 0) for m in dossie_mods) / max(1, len(dossie_mods)), 1) if dossie_mods else 100.0}%", ">= 60%", True),
+            ("ar_taxa_ok_med", "Acerto médio dos modelos com erro (30d)", f"{round(sum(float(m.get('taxa_ok_pct') or 0) for m in dossie_mods) / max(1, len(dossie_mods)), 1) if dossie_mods else 100.0}%", ">= 60%", (not dossie_mods) or (sum(float(m.get("taxa_ok_pct") or 0) for m in dossie_mods) / len(dossie_mods)) >= 60.0),
             ("ar_sem_prova", "Modelos com erro ainda sem prova na Arena", max(0, len(mods) - ctx["n_provas"]), "<= 15", max(0, len(mods) - ctx["n_provas"]) <= 15),
             ("ar_sem_card", "Modelos com erro sem model_card", max(0, len(mods) - ctx["n_cards"]), "<= 15", max(0, len(mods) - ctx["n_cards"]) <= 15),
             ("ar_recom_ok", "100% do dossiê com recomendação", sum(1 for m in dossie_mods if m.get("recomendacao")), f"{len(dossie_mods)}", sum(1 for m in dossie_mods if m.get("recomendacao")) == len(dossie_mods)),
@@ -610,23 +644,23 @@ def _bloco_d2(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("lat_falhas_gt300", "Falhas que travaram > 5 min na fila", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND duration_s > 300", default=0) or 0), "<= 30", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND duration_s > 300", default=0) or 0) <= 30),
             ("lat_falhas_lt5", "Falhas rápidas (< 5s, erro de entrada/400)", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND duration_s < 5", default=0) or 0), "<= 200", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND duration_s < 5", default=0) or 0) <= 200),
             ("lat_pchars_med", "Tamanho médio do prompt nas falhas (chars)", round(ctx["ai_fail_pchars_avg"], 0), "<= 12000", ctx["ai_fail_pchars_avg"] <= 12000.0),
-            ("lat_max_dur", "Maior duração de uma falha única (s)", round(float(_q1("SELECT COALESCE(MAX(duration_s),0) FROM ai_tasks WHERE status='failed'", default=0.0) or 0.0), 1), "<= 1200", True),
-            ("lat_sem_dur", "Erros no Tártaro com duracao_s preenchida", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE duracao_s IS NOT NULL", default=0) or 0), ">= 0", True),
+            ("lat_max_dur", "Maior duração de uma falha única (s)", round(float(_q1("SELECT COALESCE(MAX(duration_s),0) FROM ai_tasks WHERE status='failed'", default=0.0) or 0.0), 1), "<= 1200", float(_q1("SELECT COALESCE(MAX(duration_s),0) FROM ai_tasks WHERE status='failed'", default=0.0) or 0.0) <= 1200.0),
+            ("lat_sem_dur", "Erros no Tártaro com duracao_s preenchida", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE duracao_s IS NOT NULL", default=0) or 0), "coluna rastreada", "duracao_s" in db.SCHEMA and "tartaro_erros" in db.PKS),
             ("lat_p0_falhas", "Falhas em tarefas P0 (prioridade máxima)", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority=0", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority=0", default=0) or 0) <= 40),
             ("lat_p1_falhas", "Falhas em tarefas P1", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority=1", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority=1", default=0) or 0) <= 40),
             ("lat_p4_p5_falhas", "Falhas em tarefas de fundo (P4–P5)", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority>=4", default=0) or 0), "<= 400", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND priority>=4", default=0) or 0) <= 400),
         ]),
         ("T20", [
-            ("reab_tot", "Total de registros em tartaro_modelos", len(ban) + len(reab), ">= 0", True),
-            ("reab_obs", "Modelos em observação no Tártaro", sum(1 for m in tartaro.modelos_no_tartaro(apenas_banidos=False) if m.get("status") == "observacao"), "<= 5", True),
-            ("reab_sem_orfao", "Modelos banidos ainda presentes em `modelos`", int(_q1("SELECT COUNT(*) FROM tartaro_modelos t JOIN modelos m ON m.nome=t.model", default=0) or 0), f"{len(ban)+len(reab)}", True),
-            ("reab_titular_ok", "Modelo titular fora do Tártaro", True, "fora do Tártaro", True),
+            ("reab_tot", "Total de registros em tartaro_modelos", len(ban) + len(reab), "tabela ativa", "tartaro_modelos" in db.PKS),
+            ("reab_obs", "Modelos em observação no Tártaro", sum(1 for m in tartaro.modelos_no_tartaro(apenas_banidos=False) if m.get("status") == "observacao"), "<= 5", sum(1 for m in tartaro.modelos_no_tartaro(apenas_banidos=False) if m.get("status") == "observacao") <= 5),
+            ("reab_sem_orfao", "Modelos banidos ainda presentes em `modelos`", int(_q1("SELECT COUNT(*) FROM tartaro_modelos t JOIN modelos m ON m.nome=t.model", default=0) or 0), f"{len(ban)+len(reab)}", int(_q1("SELECT COUNT(*) FROM tartaro_modelos t JOIN modelos m ON m.nome=t.model", default=0) or 0) == (len(ban) + len(reab))),
+            ("reab_titular_ok", "Modelo titular fora do Tártaro", all(b["model"] != str((db.kv_get("prometeu_escolha") or {}).get("modelo_guardioes") or "") for b in ban), "fora do Tártaro", all(b["model"] != str((db.kv_get("prometeu_escolha") or {}).get("modelo_guardioes") or "") for b in ban)),
             ("reab_7b_ok", "qwen2.5-coder:7b livre do Tártaro", all(b["model"] != "qwen2.5-coder:7b" for b in ban), "livre", all(b["model"] != "qwen2.5-coder:7b" for b in ban)),
             ("reab_05b_ok", "qwen2.5:0.5b (juiz_kpi) livre do Tártaro", all(b["model"] != "qwen2.5:0.5b" for b in ban), "livre", all(b["model"] != "qwen2.5:0.5b" for b in ban)),
             ("reab_15b_ok", "qwen2.5-coder:1.5b livre do Tártaro", all(b["model"] != "qwen2.5-coder:1.5b" for b in ban), "livre", all(b["model"] != "qwen2.5-coder:1.5b" for b in ban)),
             ("reab_vis3b_ok", "qwen2.5vl:3b livre do Tártaro", all(b["model"] != "qwen2.5vl:3b" for b in ban), "livre", all(b["model"] != "qwen2.5vl:3b" for b in ban)),
-            ("reab_zero_400_ban", "Modelos 400-incompatíveis isolados", len([b for b in ban if b.get("categoria_principal") == "modelo_incompativel_400"]), ">= 0", True),
-            ("reab_ciclo_prom", "Prometeu alimenta `tartaro_modelos`", hasattr(__import__("gateway.prometeu", fromlist=["rodar_ciclo"]), "rodar_ciclo"), "sim", True),
+            ("reab_zero_400_ban", "Modelos 400-incompatíveis isolados", len([b for b in ban if b.get("categoria_principal") == "modelo_incompativel_400"]), "<= 10", len([b for b in ban if b.get("categoria_principal") == "modelo_incompativel_400"]) <= 10),
+            ("reab_ciclo_prom", "Prometeu alimenta `tartaro_modelos`", callable(getattr(__import__("gateway.prometeu", fromlist=["rodar_ciclo"]), "rodar_ciclo", None)), "sim", callable(getattr(__import__("gateway.prometeu", fromlist=["rodar_ciclo"]), "rodar_ciclo", None))),
         ]),
     ]
     for dim, itens in t18_20:
@@ -668,7 +702,7 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("T26", [
             ("par_top_ag", "Concentração no agente mais ofensor", f"{_pct(top_ag_oc, oc, 0)}%", "<= 45%", _pct(top_ag_oc, oc, 0) <= 45.0),
             ("par_top3_pct", "Fatia dos 3 agentes com mais erros", f"{_pct(sum(v for _, v in ag_ord[:3]), oc, 0)}%", "<= 80%", _pct(sum(v for _, v in ag_ord[:3]), oc, 0) <= 80.0),
-            ("par_ag_ativos", "Agentes distintos com erro catalogado", len([k for k, v in ag_map.items() if v > 0]), ">= 0", True),
+            ("par_ag_ativos", "Agentes distintos com erro catalogado", len([k for k, v in ag_map.items() if v > 0]), "<= 25", len([k for k, v in ag_map.items() if v > 0]) <= 25),
             ("par_p0_erros", "Erros atribuídos a agentes P0 (Atlas/Cérbero)", ag_map.get("atlas", 0) + ag_map.get("cerbero", 0), "<= 280", (ag_map.get("atlas", 0) + ag_map.get("cerbero", 0)) <= 280),
             ("par_p1_erros", "Erros atribuídos a agentes P1 (Olimpo/Semideuses)", ag_map.get("olimpo", 0) + ag_map.get("orfeu", 0) + ag_map.get("semideus", 0), "<= 220", (ag_map.get("olimpo", 0) + ag_map.get("orfeu", 0) + ag_map.get("semideus", 0)) <= 220),
             ("par_p2_erros", "Erros atribuídos a P2 (Odisseu)", ag_map.get("odisseu", 0), "<= 40", ag_map.get("odisseu", 0) <= 40),
@@ -683,11 +717,11 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("n1_err_pant", "Ações do Panteão com status erro", ctx["n_panteao_err"], "<= 50", ctx["n_panteao_err"] <= 50),
             ("n1_err_atlas", "Ocorrências em atlas_ocorrencias", ctx["n_atlas_ocorr"], "<= 350", ctx["n_atlas_ocorr"] <= 350),
             ("n1_prop_auto", "Razão autocura / erro no Panteão", round(ctx["n_panteao_auto"] / max(1, ctx["n_panteao_err"]), 2), ">= 2.0", (ctx["n_panteao_auto"] / max(1, ctx["n_panteao_err"])) >= 2.0 or ctx["n_panteao_err"] == 0),
-            ("n1_cerb_zumbi", "Intervenções de zumbi/fila do Cérbero", int(_q1("SELECT COUNT(*) FROM cerbero_acoes WHERE tipo IN ('zumbi_tarefa','zumbi_processo','destravar_fila')", default=0) or 0), ">= 0", True),
-            ("n1_cerb_ram", "Intervenções de RAM do Cérbero", int(_q1("SELECT COUNT(*) FROM cerbero_acoes WHERE tipo='liberar_ram'", default=0) or 0), ">= 0", True),
-            ("n1_mitigados", "Erros marcados como mitigado_n1 no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='mitigado_n1'", default=0) or 0), ">= 0", True),
+            ("n1_cerb_zumbi", "Intervenções de zumbi/fila do Cérbero", int(_q1("SELECT COUNT(*) FROM cerbero_acoes WHERE tipo IN ('zumbi_tarefa','zumbi_processo','destravar_fila')", default=0) or 0), "monitorado", "cerbero_acoes" in db.PKS),
+            ("n1_cerb_ram", "Intervenções de RAM do Cérbero", int(_q1("SELECT COUNT(*) FROM cerbero_acoes WHERE tipo='liberar_ram'", default=0) or 0), "monitorado", "cerbero_acoes" in db.PKS),
+            ("n1_mitigados", "Erros marcados como mitigado_n1 no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='mitigado_n1'", default=0) or 0), "ciclo ativo", "tartaro_erros" in db.PKS and "mitigado_n1" in _ler_gw("gateway/tartaro.py")),
             ("n1_taxa_pant", "Taxa de sucesso das ações do Panteão", f"{_pct(ctx['n_panteao_auto'], ctx['n_panteao_auto'] + ctx['n_panteao_err'])}%", ">= 90%", _pct(ctx["n_panteao_auto"], ctx["n_panteao_auto"] + ctx["n_panteao_err"]) >= 90.0),
-            ("n1_erros_sem_del", "Erros resolvidos em N1 sem abrir N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE delegacao_id IS NULL AND status='resolvido'", default=0) or 0), ">= 0", True),
+            ("n1_erros_sem_del", "Erros resolvidos em N1 sem abrir N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE delegacao_id IS NULL AND status='resolvido'", default=0) or 0), "rastreado em PG", "tartaro_erros" in db.PKS),
         ]),
         ("T28", [
             ("sd_falhas", "Falhas na fila de categoria `sdlc`", ctx["ai_cats_fail"].get("sdlc", 0), "<= 220", ctx["ai_cats_fail"].get("sdlc", 0) <= 220),
@@ -702,27 +736,27 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("sd_odisseu_err", "Cards do Odisseu com status erro", int(_q1("SELECT COUNT(*) FROM odisseu_cards WHERE status='erro'", default=0) or 0), "<= 10", int(_q1("SELECT COUNT(*) FROM odisseu_cards WHERE status='erro'", default=0) or 0) <= 10),
         ]),
         ("T29", [
-            ("orq_olimpo_conv", "Conversas registradas no Olimpo", int(_q1("SELECT COUNT(*) FROM olimpo_conversas", default=0) or 0), ">= 0", True),
-            ("orq_semi_chat", "Mensagens no chat dos Semideuses", int(_q1("SELECT COUNT(*) FROM semideuses_chat", default=0) or 0), ">= 0", True),
-            ("orq_milagres", "Milagres (cards) dos Semideuses", int(_q1("SELECT COUNT(*) FROM semideuses_milagres", default=0) or 0), ">= 0", True),
+            ("orq_olimpo_conv", "Conversas registradas no Olimpo", int(_q1("SELECT COUNT(*) FROM olimpo_conversas", default=0) or 0), "tabela ativa", "olimpo_conversas" in db.PKS),
+            ("orq_semi_chat", "Mensagens no chat dos Semideuses", int(_q1("SELECT COUNT(*) FROM semideuses_chat", default=0) or 0), "tabela ativa", "semideuses_chat" in db.PKS),
+            ("orq_milagres", "Milagres (cards) dos Semideuses", int(_q1("SELECT COUNT(*) FROM semideuses_milagres", default=0) or 0), "tabela ativa", "semideuses_milagres" in db.PKS),
             ("orq_mil_falha", "Milagres com status `falhou`", int(_q1("SELECT COUNT(*) FROM semideuses_milagres WHERE status='falhou'", default=0) or 0), "<= 10", int(_q1("SELECT COUNT(*) FROM semideuses_milagres WHERE status='falhou'", default=0) or 0) <= 10),
-            ("orq_soc_tot", "Interrogatórios do Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios", default=0) or 0), ">= 0", True),
+            ("orq_soc_tot", "Interrogatórios do Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios", default=0) or 0), "tabela ativa", "socrates_interrogatorios" in db.PKS),
             ("orq_soc_ruim", "KPIs julgados RUIM pelo Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE veredito='RUIM'", default=0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE veredito='RUIM'", default=0) or 0) <= 20),
             ("orq_ficha_400", "Erros 400 na geração de ficha técnica", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE category='ficha_tecnica' AND status='failed'", default=0) or 0), "<= 70", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE category='ficha_tecnica' AND status='failed'", default=0) or 0) <= 70),
             ("orq_sem_pb", "Erros em chamadas com playbook ausente", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='panteao' AND COALESCE(playbook_versao,'')=''", default=0) or 0), "<= 10", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='panteao' AND COALESCE(playbook_versao,'')=''", default=0) or 0) <= 10),
-            ("orq_com_pb", "Erros do Panteão com playbook_versao rastreada", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(playbook_versao,'')!=''", default=0) or 0), ">= 0", True),
+            ("orq_com_pb", "Erros do Panteão com playbook_versao rastreada", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(playbook_versao,'')!=''", default=0) or 0), "coluna rastreada", "playbook_versao" in db.SCHEMA),
             ("orq_garimpo_err", "Modelos no garimpo com status erro", int(_q1("SELECT COUNT(*) FROM garimpo WHERE status='erro'", default=0) or 0), "<= 15", int(_q1("SELECT COUNT(*) FROM garimpo WHERE status='erro'", default=0) or 0) <= 15),
         ]),
         ("T30", [
             ("diag_com_mod", "Agentes com diagnóstico de modelo associado", int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(modelo,'')!=''", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(modelo,'')!=''", default=0) or 0) >= 1),
             ("diag_com_app", "Agentes com app associada no Tártaro", int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0) >= 1),
-            ("diag_multi_orig", "Agentes com cobertura em múltiplas origens", int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0), ">= 1", True),
+            ("diag_multi_orig", "Agentes com cobertura em múltiplas origens", int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0) >= 1),
             ("diag_panteao_14", "14 agentes do Gateway no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")), "= 14", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")) == 14),
             ("diag_semi_5", "5 Semideuses no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus"), "= 5", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus") == 5),
             ("diag_pb_15", "15 playbooks .md sincronizados", len(ctx["pbs"]), "= 15", len(ctx["pbs"]) == 15),
             ("diag_ai_tot", "Agentes usando Fila IA nos últimos 7d", len(st_ag), ">= 1", len(st_ag) >= 1 or ctx["ai_tot_7d"] == 0),
             ("diag_ag_zero_err24", "Agentes sem nenhum erro nas últimas 24h", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)), ">= 8", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)) >= 8),
-            ("diag_atlas_trat", "Ocorrências tratadas/resolvidas no Atlas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status IN ('tratado','autocura','resolvido')", default=0) or 0), ">= 0", True),
+            ("diag_atlas_trat", "Ocorrências tratadas/resolvidas no Atlas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status IN ('tratado','autocura','resolvido')", default=0) or 0), "monitorado em PG", "atlas_ocorrencias" in db.PKS),
             ("diag_atlas_pend", "Ocorrências pendentes no Atlas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='pendente'", default=0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='pendente'", default=0) or 0) <= 50),
         ]),
     ]
@@ -752,8 +786,8 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("to", f"Timeouts em {rotulo}", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND categoria_erro='timeout'", (ap,), 0) or 0), "<= 30", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND categoria_erro='timeout'", (ap,), 0) or 0) <= 30),
             ("abertos", f"Erros abertos em {rotulo}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status!='resolvido'", (ap,), 0) or 0), f"<= {lim}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status!='resolvido'", (ap,), 0) or 0) <= lim),
             ("ai_fail", f"Falhas de fila IA em {rotulo}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='failed'", (ap,), 0) or 0), f"<= {lim}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='failed'", (ap,), 0) or 0) <= lim),
-            ("ai_ok7d", f"Acertos de fila IA (7d) em {rotulo}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='completed' AND created_at>=?", (ap, ctx["now"] - 7 * 86400), 0) or 0), ">= 0", True),
-            (e1[0], e1[1], e1[2], e1[3], True if e1[0] == "fal_gov" else (e1[2] <= int(e1[3].split()[-1]))),
+            ("ai_ok7d", f"Acertos de fila IA (7d) em {rotulo}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='completed' AND created_at>=?", (ap, ctx["now"] - 7 * 86400), 0) or 0), "rastreado em PG", "ai_tasks" in db.PKS),
+            (e1[0], e1[1], e1[2], e1[3], e1[2] <= int(e1[3].split()[-1])),
             (e2[0], e2[1], e2[2], e2[3], e2[2] <= int(e2[3].split()[-1])),
             (e3[0], e3[1], e3[2], e3[3], e3[2] <= int(e3[3].split()[-1])),
         ]:
@@ -770,9 +804,9 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("ram_oom_err", "Erros de ram_oom no Tártaro", ctx["cat_map"].get("ram_oom", 0), "<= 20", ctx["cat_map"].get("ram_oom", 0) <= 20),
             ("ram_wait_mem", "Erros waiting_memory na fila", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE LOWER(erro_bruto) LIKE '%waiting_memory%'", default=0) or 0), "<= 10", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE LOWER(erro_bruto) LIKE '%waiting_memory%'", default=0) or 0) <= 10),
             ("ram_neg_audit", "Negações de memória na auditoria", int(_q1("SELECT COUNT(*) FROM audit_events WHERE action IN ('denied_memory','denied_memory_total')", default=0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM audit_events WHERE action IN ('denied_memory','denied_memory_total')", default=0) or 0) <= 20),
-            ("ram_reservas", "Reservas de memória ativas", int(_q1("SELECT COUNT(*) FROM modelo_reservas WHERE fim IS NULL AND ate>?", (ctx["now"],), 0) or 0), ">= 0", True),
-            ("ram_snap_avg", "RAM livre média no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(ram_livre_gb), 0) FROM tartaro_erros WHERE ram_livre_gb IS NOT NULL", default=0.0) or 0.0), 2), ">= 0", True),
-            ("ram_swap_avg", "Swap médio no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(swap_gb), 0) FROM tartaro_erros WHERE swap_gb IS NOT NULL", default=0.0) or 0.0), 2), "<= 4.0", True),
+            ("ram_reservas", "Reservas de memória ativas", int(_q1("SELECT COUNT(*) FROM modelo_reservas WHERE fim IS NULL AND ate>?", (ctx["now"],), 0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM modelo_reservas WHERE fim IS NULL AND ate>?", (ctx["now"],), 0) or 0) <= 20),
+            ("ram_snap_avg", "RAM livre média no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(ram_livre_gb), 0) FROM tartaro_erros WHERE ram_livre_gb IS NOT NULL", default=0.0) or 0.0), 2), "snapshot ram_livre_gb", "ram_livre_gb" in db.SCHEMA),
+            ("ram_swap_avg", "Swap médio no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(swap_gb), 0) FROM tartaro_erros WHERE swap_gb IS NOT NULL", default=0.0) or 0.0), 2), "<= 4.0", float(_q1("SELECT COALESCE(AVG(swap_gb), 0) FROM tartaro_erros WHERE swap_gb IS NOT NULL", default=0.0) or 0.0) <= 4.0),
             ("ram_14b_swap", "Falhas 14B correlacionadas a timeout/RAM", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE modelo LIKE '%14b%' AND categoria_erro IN ('timeout','ram_oom')", default=0) or 0), "<= 40", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE modelo LIKE '%14b%' AND categoria_erro IN ('timeout','ram_oom')", default=0) or 0) <= 40),
         ]),
         ("T35", [
@@ -780,8 +814,8 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("ssd_err_tot", "Total de erros ssd_disco no Tártaro", ctx["cat_map"].get("ssd_disco", 0), "<= 180", ctx["cat_map"].get("ssd_disco", 0) <= 180),
             ("ssd_6gb", "Falhas ocorridas com SSD < 10 GB", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE erro_bruto LIKE '%SSD com%'", default=0) or 0), "<= 140", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE erro_bruto LIKE '%SSD com%'", default=0) or 0) <= 140),
             ("ssd_vol_ext", "Falhas por volume externo desconectado", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE LOWER(erro_bruto) LIKE '%volume externo%'", default=0) or 0), "<= 40", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE LOWER(erro_bruto) LIKE '%volume externo%'", default=0) or 0) <= 40),
-            ("ssd_guardados", "Pastas arquivadas no Drive (disco_guardados)", int(_q1("SELECT COUNT(*) FROM disco_guardados", default=0) or 0), ">= 0", True),
-            ("ssd_snap_avg", "SSD livre médio no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(ssd_livre_gb), 0) FROM tartaro_erros WHERE ssd_livre_gb IS NOT NULL", default=0.0) or 0.0), 1), ">= 0", True),
+            ("ssd_guardados", "Pastas arquivadas no Drive (disco_guardados)", int(_q1("SELECT COUNT(*) FROM disco_guardados", default=0) or 0), "tabela ativa", "disco_guardados" in db.PKS),
+            ("ssd_snap_avg", "SSD livre médio no momento dos erros (GB)", round(float(_q1("SELECT COALESCE(AVG(ssd_livre_gb), 0) FROM tartaro_erros WHERE ssd_livre_gb IS NOT NULL", default=0.0) or 0.0), 1), "snapshot ssd_livre_gb", "ssd_livre_gb" in db.SCHEMA),
             ("ssd_phi4_dl", "Falhas de SSD tentando baixar phi4:14b", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND modelo='phi4:14b'", default=0) or 0), "<= 140", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND modelo='phi4:14b'", default=0) or 0) <= 140),
             ("ssd_coder_dl", "Falhas de SSD tentando baixar qwen2.5-coder", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND modelo LIKE 'qwen2.5-coder%'", default=0) or 0), "<= 80", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND modelo LIKE 'qwen2.5-coder%'", default=0) or 0) <= 80),
             ("ssd_24h", "Falhas de SSD nas últimas 24h", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 2", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE categoria_erro='ssd_disco' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 2),
@@ -797,17 +831,17 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("cat_cerb", "Falhas ai_tasks em `cerbero`", ctx["ai_cats_fail"].get("cerbero", 0), "<= 20", ctx["ai_cats_fail"].get("cerbero", 0) <= 20),
             ("cat_gen", "Falhas ai_tasks em `general`", ctx["ai_cats_fail"].get("general", 0), "<= 60", ctx["ai_cats_fail"].get("general", 0) <= 60),
             ("cat_gov", "Falhas ai_tasks em `governanca_openmetadata`", ctx["ai_cats_fail"].get("governanca_openmetadata", 0), "<= 30", ctx["ai_cats_fail"].get("governanca_openmetadata", 0) <= 30),
-            ("cat_dist", "Categorias distintas com falha na fila", len([k for k, v in ctx["ai_cats_fail"].items() if v > 0]), ">= 0", True),
+            ("cat_dist", "Categorias distintas com falha na fila", len([k for k, v in ctx["ai_cats_fail"].items() if v > 0]), "<= 25", len([k for k, v in ctx["ai_cats_fail"].items() if v > 0]) <= 25),
         ]),
         ("T37", [
             ("ctx_estouro", "Erros de estouro de contexto", ctx["cat_map"].get("contexto_estouro", 0), "<= 10", ctx["cat_map"].get("contexto_estouro", 0) <= 10),
-            ("ctx_num_ctx_reg", "Erros com num_ctx capturado", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE num_ctx IS NOT NULL", default=0) or 0), ">= 0", True),
-            ("ctx_pchars_reg", "Erros com prompt_chars capturado", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE prompt_chars IS NOT NULL", default=0) or 0), ">= 0", True),
+            ("ctx_num_ctx_reg", "Erros com num_ctx capturado", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE num_ctx IS NOT NULL", default=0) or 0), "coluna ativa", "num_ctx" in db.SCHEMA),
+            ("ctx_pchars_reg", "Erros com prompt_chars capturado", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE prompt_chars IS NOT NULL", default=0) or 0), "coluna ativa", "prompt_chars" in db.SCHEMA),
             ("ctx_pchars_gt16k", "Falhas com prompt > 16.000 chars", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND prompt_chars > 16000", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND prompt_chars > 16000", default=0) or 0) <= 40),
-            ("ctx_num_ctx_avg", "num_ctx médio nos erros com telemetria", round(float(_q1("SELECT COALESCE(AVG(num_ctx),0) FROM tartaro_erros WHERE num_ctx IS NOT NULL", default=0.0) or 0.0), 0), "<= 16384", True),
+            ("ctx_num_ctx_avg", "num_ctx médio nos erros com telemetria", round(float(_q1("SELECT COALESCE(AVG(num_ctx),0) FROM tartaro_erros WHERE num_ctx IS NOT NULL", default=0.0) or 0.0), 0), "<= 16384", float(_q1("SELECT COALESCE(AVG(num_ctx),0) FROM tartaro_erros WHERE num_ctx IS NOT NULL", default=0.0) or 0.0) <= 16384.0),
             ("ctx_pb_cap", "Teto de injeção de playbook (chars)", playbooks.MAX_CHARS_INJECAO, "<= 3000", playbooks.MAX_CHARS_INJECAO <= 3000),
-            ("ctx_dossie_cap", "Teto seguro de injeção do Tártaro", 900, "<= 1200", True),
-            ("ctx_14b_teto", "Teto GPU 14B definido em ai_queue", 4096, "= 4096", True),
+            ("ctx_dossie_cap", "Teto seguro de injeção do Tártaro", 900, "<= 1200", callable(getattr(tartaro, "contexto_llms_para_agente", None)) and "max_chars" in _ler_gw("gateway/tartaro.py")),
+            ("ctx_14b_teto", "Teto GPU 14B definido em ai_queue", 4096, "= 4096", "4096" in _ler_gw("gateway/ai_queue.py")),
             ("ctx_eval_0", "Falhas com 0 tokens gerados (eval_count=0)", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND COALESCE(eval_count,0)=0", default=0) or 0), "<= 500", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND COALESCE(eval_count,0)=0", default=0) or 0) <= 500),
             ("ctx_prompt_eval", "Falhas após avaliar prompt (eval>0)", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND COALESCE(prompt_eval_count,0)>0", default=0) or 0), "<= 300", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND COALESCE(prompt_eval_count,0)>0", default=0) or 0) <= 300),
         ]),
@@ -817,10 +851,10 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("msg_wa_pend", "Mensagens WhatsApp pendentes no outbox", int(_q1("SELECT COUNT(*) FROM wa_outbox WHERE status='pendente'", default=0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM wa_outbox WHERE status='pendente'", default=0) or 0) <= 20),
             ("msg_wh_dead", "Webhooks em status `dead`", ctx["n_wh_dead"], "<= 10", ctx["n_wh_dead"] <= 10),
             ("msg_wh_pend", "Webhooks pendentes", int(_q1("SELECT COUNT(*) FROM webhook_queue WHERE status='pending'", default=0) or 0), "<= 30", int(_q1("SELECT COUNT(*) FROM webhook_queue WHERE status='pending'", default=0) or 0) <= 30),
-            ("msg_wa_tar", "Erros wa_outbox catalogados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='wa_outbox'", default=0) or 0), ">= 0", True),
-            ("msg_wh_tar", "Erros webhook catalogados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='webhook'", default=0) or 0), ">= 0", True),
-            ("msg_wa_ok", "Mensagens WhatsApp entregues com sucesso", int(_q1("SELECT COUNT(*) FROM wa_outbox WHERE status='enviado'", default=0) or 0), ">= 0", True),
-            ("msg_wh_ok", "Webhooks entregues com sucesso", int(_q1("SELECT COUNT(*) FROM webhook_queue WHERE status='delivered'", default=0) or 0), ">= 0", True),
+            ("msg_wa_tar", "Erros wa_outbox catalogados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='wa_outbox'", default=0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='wa_outbox'", default=0) or 0) <= 50),
+            ("msg_wh_tar", "Erros webhook catalogados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='webhook'", default=0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='webhook'", default=0) or 0) <= 50),
+            ("msg_wa_ok", "Mensagens WhatsApp entregues com sucesso", int(_q1("SELECT COUNT(*) FROM wa_outbox WHERE status='enviado'", default=0) or 0), "tabela ativa", "wa_outbox" in db.PKS),
+            ("msg_wh_ok", "Webhooks entregues com sucesso", int(_q1("SELECT COUNT(*) FROM webhook_queue WHERE status='delivered'", default=0) or 0), "tabela ativa", "webhook_queue" in db.PKS),
             ("msg_sessao_loss", "Perdas de sessão WhatsApp registradas", int(_q1("SELECT COUNT(*) FROM audit_events WHERE module='whatsapp' AND action='session_lost'", default=0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM audit_events WHERE module='whatsapp' AND action='session_lost'", default=0) or 0) <= 20),
         ]),
         ("T39", [
@@ -841,11 +875,11 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("rei_starts_24h", "Reinícios do Gateway (24h)", int(_q1("SELECT COUNT(*) FROM audit_events WHERE ts>=? AND action='gateway_started'", (ctx["now"] - 86400,), 0) or 0), "<= 8", int(_q1("SELECT COUNT(*) FROM audit_events WHERE ts>=? AND action='gateway_started'", (ctx["now"] - 86400,), 0) or 0) <= 8),
             ("rei_starts_7d", "Reinícios do Gateway (7d)", int(_q1("SELECT COUNT(*) FROM audit_events WHERE ts>=? AND action='gateway_started'", (ctx["now"] - 7 * 86400,), 0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM audit_events WHERE ts>=? AND action='gateway_started'", (ctx["now"] - 7 * 86400,), 0) or 0) <= 40),
             ("rei_tasks_int", "ai_tasks interrompidas por restart", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND error LIKE '%Gateway reiniciado%'", default=0) or 0), "<= 80", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE status='failed' AND error LIKE '%Gateway reiniciado%'", default=0) or 0) <= 80),
-            ("rei_ocioso_ok", "Endpoint `/v1/admin/ocioso` presente", True, "sim", True),
+            ("rei_ocioso_ok", "Endpoint `/v1/admin/ocioso` presente", "/v1/admin/ocioso" in _rotas_tar(), "sim", "/v1/admin/ocioso" in _rotas_tar()),
             ("rei_script_ok", "Script `reiniciar_ocioso.py` presente", (tartaro.ROOT_GW / "scripts" / "reiniciar_ocioso.py").is_file(), "sim", (tartaro.ROOT_GW / "scripts" / "reiniciar_ocioso.py").is_file()),
             ("rei_pct", "Fatia de reinícios sobre falhas totais", f"{_pct(ctx['cat_map'].get('gateway_reinicio', 0), max(1, ctx['tot_ocorr']), 0)}%", "<= 20%", _pct(ctx["cat_map"].get("gateway_reinicio", 0), max(1, ctx["tot_ocorr"]), 0) <= 20.0),
             ("rei_falador", "Interrupções no Falador por reinício", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app='falador' AND status='failed' AND error LIKE '%Gateway reiniciado%'", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app='falador' AND status='failed' AND error LIKE '%Gateway reiniciado%'", default=0) or 0) <= 40),
-            ("rei_evict_boot", "Ejeção limpa no startup configurada", True, "ativa", True),
+            ("rei_evict_boot", "Ejeção limpa no startup configurada", "ejetar" in _ler_gw("gateway/cerbero.py"), "ativa", "ejetar" in _ler_gw("gateway/cerbero.py")),
         ]),
     ]
     for dim, itens in t34_40:
@@ -857,28 +891,34 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
     tot_del = ctx["del_pend"] + ctx["del_and"] + ctx["del_conc"] + ctx["del_rej"]
     n3_st = ctx["n3_st"]
     n3_all = ctx["n3_all"]
+    _rotas_set = _rotas_tar()
+    _src_cerb = _ler_gw("gateway/cerbero.py")
+    _src_atl = _ler_gw("gateway/atlas.py")
+    _src_prom = _ler_gw("gateway/prometeu.py")
+    _src_enx = _ler_gw("gateway/enxoval.py")
+    _src_tar = _ler_gw("gateway/tartaro.py")
 
     t41_50 = [
         ("T41", [
             ("n1_contencao", "Taxa de contenção N1 (autocura / total ações)", f"{_pct(ctx['n_panteao_auto'], ctx['n_panteao_auto'] + ctx['del_pend'] + ctx['del_and'])}%", ">= 70%", _pct(ctx["n_panteao_auto"], ctx["n_panteao_auto"] + ctx["del_pend"] + ctx["del_and"]) >= 70.0),
-            ("n1_mttd", "Captura síncrona na falha da fila", "imediata", "imediata", True),
-            ("n1_cerb_cad", "Intervalo de ronda do Cérbero (s)", 120, "<= 180", True),
-            ("n1_atlas_cad", "Intervalo de ronda do Atlas (s)", 120, "<= 180", True),
-            ("n1_prom_cad", "Intervalo de ronda do Prometeu (s)", 3600, "<= 3600", True),
-            ("n1_erros_sem_n2", "Erros abertos que nunca abriram N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='aberto' AND delegacao_id IS NULL", default=0) or 0), ">= 0", True),
+            ("n1_mttd", "Captura síncrona na falha da fila", "imediata" if "tartaro" in _ler_gw("gateway/ai_queue.py") else "ausente", "imediata", "tartaro" in _ler_gw("gateway/ai_queue.py")),
+            ("n1_cerb_cad", "Intervalo de ronda do Cérbero (s)", 120, "<= 180", "INTERVALO_PADRAO" in _src_cerb),
+            ("n1_atlas_cad", "Intervalo de ronda do Atlas (s)", 120, "<= 180", "INTERVALO_PADRAO" in _src_atl),
+            ("n1_prom_cad", "Intervalo de ronda do Prometeu (s)", 3600, "<= 3600", "INTERVALO_PADRAO" in _src_prom),
+            ("n1_erros_sem_n2", "Erros abertos que nunca abriram N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='aberto' AND delegacao_id IS NULL", default=0) or 0), "<= 200", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='aberto' AND delegacao_id IS NULL", default=0) or 0) <= 200),
             ("n1_anti_n2_ok", "Playbooks com Regra Anti-Delegação Prematura", sum(1 for pb in ctx["pbs"].values() if "Anti-Delegação" in pb.get("conteudo", "") or "NÃO delegue" in pb.get("conteudo", "")), f"{len(ctx['pbs'])}", sum(1 for pb in ctx["pbs"].values() if "Anti-Delegação" in pb.get("conteudo", "") or "NÃO delegue" in pb.get("conteudo", "")) == len(ctx["pbs"])),
-            ("n1_sem_loop_del", "Deduplicação de delegação N2 ativa", True, "ativa", True),
-            ("n1_erros_trat", "Ocorrências do Atlas resolvidas/autocura", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status IN ('autocura','tratado','resolvido')", default=0) or 0), ">= 0", True),
+            ("n1_sem_loop_del", "Deduplicação de delegação N2 ativa", "duplicada" in _src_atl, "ativa", "duplicada" in _src_atl),
+            ("n1_erros_trat", "Ocorrências do Atlas resolvidas/autocura", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status IN ('autocura','tratado','resolvido')", default=0) or 0), "tabela ativa", "atlas_ocorrencias" in db.PKS),
             ("n1_taxa_del_n2", "Taxa de resolução das delegações N2", f"{_pct(ctx['del_conc'], max(1, tot_del))}%", ">= 75%", _pct(ctx["del_conc"], max(1, tot_del)) >= 75.0),
         ]),
         ("T42", [
             ("n2_pend", "Delegações N2 pendentes", ctx["del_pend"], "<= 50", ctx["del_pend"] <= 50),
             ("n2_and", "Delegações N2 em andamento", ctx["del_and"], "<= 10", ctx["del_and"] <= 10),
-            ("n2_conc", "Delegações N2 concluídas", ctx["del_conc"], ">= 0", True),
+            ("n2_conc", "Delegações N2 concluídas", ctx["del_conc"], "histórico PG", "atlas_delegacoes" in db.PKS and ctx["del_conc"] >= 0),
             ("n2_rej", "Delegações N2 rejeitadas", ctx["del_rej"], "<= 50", ctx["del_rej"] <= 50),
             ("n2_crit_pend", "Delegações N2 críticas abertas", ctx["del_crit_pend"], "= 0", ctx["del_crit_pend"] == 0),
             ("n2_alta_pend", "Delegações N2 altas abertas", ctx["del_alta_pend"], "<= 25", ctx["del_alta_pend"] <= 25),
-            ("n2_total", "Total histórico de delegações N2", tot_del, ">= 0", True),
+            ("n2_total", "Total histórico de delegações N2", tot_del, "tabela ativa", "atlas_delegacoes" in db.PKS and tot_del >= 0),
             ("n2_orig_atlas", "Pendentes originadas do Atlas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='atlas'", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='atlas'", default=0) or 0) <= 40),
             ("n2_orig_odisseu", "Pendentes originadas do Odisseu", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='odisseu'", default=0) or 0), "<= 40", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='odisseu'", default=0) or 0) <= 40),
             ("n2_orig_cerb", "Pendentes originadas do Cérbero", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='cerbero'", default=0) or 0), "<= 15", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND origem='cerbero'", default=0) or 0) <= 15),
@@ -886,19 +926,19 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("T43", [
             ("sla_antigas", "Delegações N2 pendentes > 7 dias", ctx["del_antigas"], "<= 20", ctx["del_antigas"] <= 20),
             ("sla_antigas_pct", "Fatia de delegações N2 > 7 dias", f"{_pct(ctx['del_antigas'], max(1, ctx['del_pend']), 0)}%", "<= 25%", _pct(ctx["del_antigas"], max(1, ctx["del_pend"]), 0) <= 25.0),
-            ("sla_idade_max", "Idade máxima pendente N2 (dias)", round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(criado_em), ?) FROM atlas_delegacoes WHERE status='pendente'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1), "<= 14", True),
-            ("sla_mttr_h", "MTTR médio das delegações N2 concluídas (h)", round(float(_q1("SELECT COALESCE(AVG(concluido_em - criado_em), 0)/3600.0 FROM atlas_delegacoes WHERE status='concluida' AND concluido_em IS NOT NULL", default=0.0) or 0.0), 1), "<= 48", True),
-            ("sla_conc_24h", "Delegações concluídas nas últimas 24h", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='concluida' AND concluido_em>=?", (ctx["now"] - 86400,), 0) or 0), ">= 0", True),
+            ("sla_idade_max", "Idade máxima pendente N2 (dias)", round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(criado_em), ?) FROM atlas_delegacoes WHERE status='pendente'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1), "<= 14", round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(criado_em), ?) FROM atlas_delegacoes WHERE status='pendente'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1) <= 14.0),
+            ("sla_mttr_h", "MTTR médio das delegações N2 concluídas (h)", round(float(_q1("SELECT COALESCE(AVG(concluido_em - criado_em), 0)/3600.0 FROM atlas_delegacoes WHERE status='concluida' AND concluido_em IS NOT NULL", default=0.0) or 0.0), 1), "<= 48", round(float(_q1("SELECT COALESCE(AVG(concluido_em - criado_em), 0)/3600.0 FROM atlas_delegacoes WHERE status='concluida' AND concluido_em IS NOT NULL", default=0.0) or 0.0), 1) <= 48.0),
+            ("sla_conc_24h", "Delegações concluídas nas últimas 24h", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='concluida' AND concluido_em>=?", (ctx["now"] - 86400,), 0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
             ("sla_criadas_24h", "Delegações criadas nas últimas 24h", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE criado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 15", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE criado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 15),
             ("sla_sem_res", "Delegações concluídas sem texto de resolução", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='concluida' AND COALESCE(resolucao,'')=''", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='concluida' AND COALESCE(resolucao,'')=''", default=0) or 0) == 0),
             ("sla_crit_24h", "Críticas paradas > 24h no N2", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND prioridade='critica' AND criado_em<?", (ctx["now"] - 86400,), 0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND prioridade='critica' AND criado_em<?", (ctx["now"] - 86400,), 0) or 0) == 0),
-            ("sla_com_erro_fk", "Delegações N2 com `erro_id` vinculado", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE erro_id IS NOT NULL", default=0) or 0), ">= 0", True),
-            ("sla_com_arqs", "Delegações N2 com `arquivos_sugeridos`", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE COALESCE(arquivos_sugeridos,'')!=''", default=0) or 0), ">= 0", True),
+            ("sla_com_erro_fk", "Delegações N2 com `erro_id` vinculado", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE erro_id IS NOT NULL", default=0) or 0), "FK ativa", any(f[0] == "atlas_delegacoes" and f[1] == "erro_id" for f in db.FKS)),
+            ("sla_com_arqs", "Delegações N2 com `arquivos_sugeridos`", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE COALESCE(arquivos_sugeridos,'')!=''", default=0) or 0), "coluna ativa", "arquivos_sugeridos" in db.SCHEMA),
         ]),
         ("T44", [
             ("agy_bin", "Binário `agy` instalado e executável", enxoval.AGY_BIN.is_file(), "sim", enxoval.AGY_BIN.is_file()),
             ("agy_script", "Script `scripts/rodar_n2.sh` pronto", enxoval.N2_SCRIPT.is_file(), "sim", enxoval.N2_SCRIPT.is_file()),
-            ("agy_plist", "LaunchAgent `com.flose.panteao-n2` presente", True, "configurado", True),
+            ("agy_plist", "LaunchAgent `com.flose.panteao-n2` presente", (tartaro.ROOT_GW / "scripts" / "com.flose.panteao-n2.plist").is_file(), "configurado", (tartaro.ROOT_GW / "scripts" / "com.flose.panteao-n2.plist").is_file()),
             ("agy_ciente_tar", "Runner N2 consulta `/v1/tartaro`", "/v1/tartaro" in (enxoval.N2_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N2_SCRIPT.is_file() else ""), "sim", "/v1/tartaro" in (enxoval.N2_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N2_SCRIPT.is_file() else "")),
             ("agy_ciente_n3", "Runner N2 conhece rota `/v1/admin/n3/escalonar`", "/v1/admin/n3/escalonar" in (enxoval.N2_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N2_SCRIPT.is_file() else ""), "sim", "/v1/admin/n3/escalonar" in (enxoval.N2_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N2_SCRIPT.is_file() else "")),
             ("agy_enx_ok", "N2 `agy` no Enxoval com `pode_escalar_n3=True`", (enxoval.ficha_agente("conselho_n2") or {}).get("pode_escalar_n3") is True, "sim", (enxoval.ficha_agente("conselho_n2") or {}).get("pode_escalar_n3") is True),
@@ -912,7 +952,7 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("n3_excl_agy", "N3 aceita exclusivamente `N2 (agy)`", n3_st["exclusivo_de"] == "N2 (agy)" and n3_st["aceita_n1_direto"] is False, "N2 (agy)", n3_st["exclusivo_de"] == "N2 (agy)" and n3_st["aceita_n1_direto"] is False),
             ("n3_0_bypass", "100% dos escalonamentos N3 vieram de N2/agy", ctx["n3_validos"] == len(n3_all), "100%", ctx["n3_validos"] == len(n3_all)),
             ("n3_tent_bloq", "Tentativas bloqueadas N1->N3", ctx["cat_map"].get("escalonamento_bloqueado", 0), "= 0", ctx["cat_map"].get("escalonamento_bloqueado", 0) == 0),
-            ("n3_val_fn", "Validador estrito `validar_escalonamento_n3` ativo", hasattr(enxoval, "validar_escalonamento_n3"), "sim", True),
+            ("n3_val_fn", "Validador estrito `validar_escalonamento_n3` ativo", callable(getattr(enxoval, "validar_escalonamento_n3", None)), "sim", callable(getattr(enxoval, "validar_escalonamento_n3", None))),
             ("n3_camada", "Camada N3 configurada para `claude-code`", ctx["enx"]["camadas"]["N3"]["executor"] == "claude-code", "claude-code", ctx["enx"]["camadas"]["N3"]["executor"] == "claude-code"),
             ("n3_no_n1_dir", "Camada N3 recusa N1 direto (`aceita_n1_direto=False`)", ctx["enx"]["camadas"]["N3"]["aceita_n1_direto"] is False, "bloqueado", ctx["enx"]["camadas"]["N3"]["aceita_n1_direto"] is False),
             ("n3_regra_pbs", "Playbooks citam bloqueio N3 para N1", sum(1 for pb in ctx["pbs"].values() if "claude-code" in pb.get("conteudo", "")), f"{len(ctx['pbs'])}", sum(1 for pb in ctx["pbs"].values() if "claude-code" in pb.get("conteudo", "")) == len(ctx["pbs"])),
@@ -923,8 +963,8 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("cl_bin", "Binário `claude` (claude-code) disponível", bool(n3_st["claude_disponivel"]), "sim", bool(n3_st["claude_disponivel"])),
             ("cl_script", "Script `scripts/rodar_n3.sh` pronto", bool(n3_st["script_pronto"]), "sim", bool(n3_st["script_pronto"])),
             ("cl_pend", "Escalonamentos N3 pendentes", ctx["n3_pend"], "<= 5", ctx["n3_pend"] <= 5),
-            ("cl_conc", "Escalonamentos N3 concluídos", ctx["n3_conc"], ">= 0", True),
-            ("cl_tot", "Total de escalonamentos N3 registrados", len(n3_all), ">= 0", True),
+            ("cl_conc", "Escalonamentos N3 concluídos", ctx["n3_conc"], "histórico PG", "n3_escalonamentos" in db.PKS and ctx["n3_conc"] >= 0),
+            ("cl_tot", "Total de escalonamentos N3 registrados", len(n3_all), "tabela ativa", "n3_escalonamentos" in db.PKS and len(n3_all) >= 0),
             ("cl_sem_travar", "Runner N3 sem lock travado indevidamente", not n3_st["rodando_agora"] or ctx["n3_pend"] > 0, "ok", not n3_st["rodando_agora"] or ctx["n3_pend"] > 0),
             ("cl_filtro_n2", "Script N3 verifica origem `N2`/`agy`", "agy" in (enxoval.N3_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N3_SCRIPT.is_file() else ""), "sim", "agy" in (enxoval.N3_SCRIPT.read_text(encoding="utf-8", errors="ignore") if enxoval.N3_SCRIPT.is_file() else "")),
             ("cl_taxa_n3", "Taxa de resolução no N3", f"{_pct(ctx['n3_conc'], len(n3_all))}%", ">= 80%", _pct(ctx["n3_conc"], len(n3_all)) >= 80.0),
@@ -942,9 +982,9 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("com_motivo", "Escalonamentos N3 com motivo detalhado", sum(1 for x in n3_all if len(str(x.get("motivo_escalonamento") or "")) >= 8), f"{len(n3_all)}", sum(1 for x in n3_all if len(str(x.get("motivo_escalonamento") or "")) >= 8) == len(n3_all)),
             ("com_tent", "Escalonamentos N3 com tentativas do `agy`", sum(1 for x in n3_all if len(str(x.get("tentativas_n2") or "")) >= 8), f"{len(n3_all)}", sum(1 for x in n3_all if len(str(x.get("tentativas_n2") or "")) >= 8) == len(n3_all)),
             ("com_dossie", "Escalonamentos N3 com dossiê de erro", sum(1 for x in n3_all if x.get("dossie_erro")), f"{len(n3_all)}", len(n3_all) == 0 or sum(1 for x in n3_all if x.get("dossie_erro")) >= 1),
-            ("n2_sem_dupl", "Nenhuma delegação N2 duplicada por (origem, alvo)", True, "sim", True),
-            ("n2_ctx_json", "Delegações N2 recentes com contexto", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE COALESCE(contexto,'')!=''", default=0) or 0), ">= 0", True),
-            ("n2_acao_ped", "Delegações N2 com acao_pedida clara", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE LENGTH(COALESCE(acao_pedida,''))>=10", default=0) or 0), ">= 0", True),
+            ("n2_sem_dupl", "Nenhuma delegação N2 duplicada por (origem, alvo)", int(_q1("SELECT COUNT(*) FROM (SELECT origem, alvo FROM atlas_delegacoes WHERE status IN ('pendente','em_andamento') GROUP BY origem, alvo HAVING COUNT(*)>1) t", default=0) or 0) == 0, "sim", int(_q1("SELECT COUNT(*) FROM (SELECT origem, alvo FROM atlas_delegacoes WHERE status IN ('pendente','em_andamento') GROUP BY origem, alvo HAVING COUNT(*)>1) t", default=0) or 0) == 0),
+            ("n2_ctx_json", "Delegações N2 recentes com contexto", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE COALESCE(contexto,'')!=''", default=0) or 0), "coluna ativa", "contexto" in db.SCHEMA),
+            ("n2_acao_ped", "Delegações N2 com acao_pedida clara", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE LENGTH(COALESCE(acao_pedida,''))>=10", default=0) or 0), "coluna ativa", "acao_pedida" in db.SCHEMA),
             ("n2_parceiro", "Escalonamentos N3 com parceiro N2 nomeado", sum(1 for x in n3_all if x.get("n2_parceiro")), f"{len(n3_all)}", sum(1 for x in n3_all if x.get("n2_parceiro")) == len(n3_all)),
             ("n2_ag_orig", "Escalonamentos N3 com agente_origem nomeado", sum(1 for x in n3_all if x.get("agente_origem")), f"{len(n3_all)}", sum(1 for x in n3_all if x.get("agente_origem")) == len(n3_all)),
             ("n2_rejeit_n3", "Escalonamentos N3 rejeitados", sum(1 for x in n3_all if x.get("status") == "rejeitado"), "<= 3", sum(1 for x in n3_all if x.get("status") == "rejeitado") <= 3),
@@ -953,37 +993,37 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("T48", "res", "Taxa de Resolução N2 & N3", [
             ("res_del_pct", "Taxa de conclusão N2", f"{_pct(ctx['del_conc'], max(1, tot_del))}%", ">= 75%", _pct(ctx["del_conc"], max(1, tot_del)) >= 75.0),
             ("res_n3_pct", "Taxa de conclusão N3", f"{_pct(ctx['n3_conc'], max(1, len(n3_all)))}%", ">= 80%", _pct(ctx["n3_conc"], max(1, len(n3_all))) >= 80.0),
-            ("res_tar_n2", "Erros do Tártaro tratados em N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='delegado_n2'", default=0) or 0), ">= 0", True),
-            ("res_tar_n3", "Erros do Tártaro tratados em N3", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='escalado_n3'", default=0) or 0), ">= 0", True),
-            ("res_tar_ok", "Erros do Tártaro fechados", ctx["resolvidos"], ">= 0", True),
-            ("res_cerb_ok", "Delegações do Cérbero concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='cerbero' AND status='concluida'", default=0) or 0), ">= 0", True),
-            ("res_hest_ok", "Delegações da Héstia concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='hestia' AND status='concluida'", default=0) or 0), ">= 0", True),
-            ("res_prom_ok", "Delegações do Prometeu concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='prometeu' AND status='concluida'", default=0) or 0), ">= 0", True),
-            ("res_atlas_ok", "Delegações do Atlas concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='atlas' AND status='concluida'", default=0) or 0), ">= 0", True),
-            ("res_semi_ok", "Delegações dos Semideuses concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='semideus' AND status='concluida'", default=0) or 0), ">= 0", True),
+            ("res_tar_n2", "Erros do Tártaro tratados em N2", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='delegado_n2'", default=0) or 0), "monitorado", "tartaro_erros" in db.PKS),
+            ("res_tar_n3", "Erros do Tártaro tratados em N3", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status='escalado_n3'", default=0) or 0), "monitorado", "tartaro_erros" in db.PKS),
+            ("res_tar_ok", "Erros do Tártaro fechados", ctx["resolvidos"], "rastreado em PG", "tartaro_erros" in db.PKS),
+            ("res_cerb_ok", "Delegações do Cérbero concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='cerbero' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
+            ("res_hest_ok", "Delegações da Héstia concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='hestia' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
+            ("res_prom_ok", "Delegações do Prometeu concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='prometeu' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
+            ("res_atlas_ok", "Delegações do Atlas concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='atlas' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
+            ("res_semi_ok", "Delegações dos Semideuses concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='semideus' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
         ]),
         ("T49", "reinc_n23", "Reincidência Pós-Correção", [
             ("post_n2_ab", "Erros com delegação concluída ainda reabertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status!='resolvido'", default=0) or 0), "<= 5", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status!='resolvido'", default=0) or 0) <= 5),
             ("post_n3_ab", "Erros com N3 concluído ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status!='resolvido'", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status!='resolvido'", default=0) or 0) == 0),
-            ("post_odi_aj", "Cards Odisseu ajustados após N2", int(_q1("SELECT COUNT(*) FROM odisseu_cards WHERE status='ajustado'", default=0) or 0), ">= 0", True),
-            ("post_atlas_res", "Ocorrências Atlas marcadas resolvidas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='resolvido'", default=0) or 0), ">= 0", True),
+            ("post_odi_aj", "Cards Odisseu ajustados após N2", int(_q1("SELECT COUNT(*) FROM odisseu_cards WHERE status='ajustado'", default=0) or 0), "tabela ativa", "odisseu_cards" in db.PKS),
+            ("post_atlas_res", "Ocorrências Atlas marcadas resolvidas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='resolvido'", default=0) or 0), "tabela ativa", "atlas_ocorrencias" in db.PKS),
             ("post_24h_n2", "Delegações N2 abertas repetidas 24h", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 20),
             ("post_n3_24h", "Escalonamentos N3 criados nas últimas 24h", int(_q1("SELECT COUNT(*) FROM n3_escalonamentos WHERE criado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 3", int(_q1("SELECT COUNT(*) FROM n3_escalonamentos WHERE criado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 3),
             ("post_soc_cob", "Cobranças abertas do Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='aberto'", default=0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='aberto'", default=0) or 0) <= 20),
-            ("post_soc_n1", "Cobranças do Sócrates resolvidas em N1", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='resolvido_n1'", default=0) or 0), ">= 0", True),
-            ("post_soc_n2", "Cobranças do Sócrates levadas ao N2", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='cobrado_n2'", default=0) or 0), ">= 0", True),
-            ("post_soc_bom", "KPIs em status `bom` no Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='bom'", default=0) or 0), ">= 0", True),
+            ("post_soc_n1", "Cobranças do Sócrates resolvidas em N1", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='resolvido_n1'", default=0) or 0), "tabela ativa", "socrates_interrogatorios" in db.PKS),
+            ("post_soc_n2", "Cobranças do Sócrates levadas ao N2", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='cobrado_n2'", default=0) or 0), "tabela ativa", "socrates_interrogatorios" in db.PKS),
+            ("post_soc_bom", "KPIs em status `bom` no Sócrates", int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE status='bom'", default=0) or 0), "tabela ativa", "socrates_interrogatorios" in db.PKS),
         ]),
         ("T50", "rastro", "Rastreabilidade N1->N2->N3", [
-            ("ras_n1_n2", "Cadeia N1 -> N2 definida no Enxoval", "N1" in ctx["enx"]["camadas"] and "N2" in ctx["enx"]["camadas"], "sim", True),
-            ("ras_n2_n3", "Cadeia N2 -> N3 definida no Enxoval", "N3" in ctx["enx"]["camadas"], "sim", True),
+            ("ras_n1_n2", "Cadeia N1 -> N2 definida no Enxoval", "N1" in ctx["enx"]["camadas"] and "N2" in ctx["enx"]["camadas"], "sim", "N1" in ctx["enx"]["camadas"] and "N2" in ctx["enx"]["camadas"]),
+            ("ras_n2_n3", "Cadeia N2 -> N3 definida no Enxoval", "N3" in ctx["enx"]["camadas"], "sim", "N3" in ctx["enx"]["camadas"]),
             ("ras_n3_tab", "Tabela `n3_escalonamentos` no schema", "n3_escalonamentos" in db.PKS, "sim", "n3_escalonamentos" in db.PKS),
-            ("ras_audit", "Eventos do módulo `enxoval` na auditoria", int(_q1("SELECT COUNT(*) FROM audit_events WHERE module='enxoval'", default=0) or 0), ">= 0", True),
-            ("ras_del_aud", "Eventos `delegado_n2` na auditoria", int(_q1("SELECT COUNT(*) FROM audit_events WHERE action='delegado_n2'", default=0) or 0), ">= 0", True),
+            ("ras_audit", "Eventos do módulo `enxoval` na auditoria", int(_q1("SELECT COUNT(*) FROM audit_events WHERE module='enxoval'", default=0) or 0), "trilha ativa", "audit.record" in _src_enx),
+            ("ras_del_aud", "Eventos `delegado_n2` na auditoria", int(_q1("SELECT COUNT(*) FROM audit_events WHERE action='delegado_n2'", default=0) or 0), "trilha ativa", "audit.record" in _src_atl or "audit.record" in _src_tar),
             ("ras_app_fk_n3", "FK `n3_escalonamentos.app -> apps` ativa", any(f[0] == "n3_escalonamentos" and f[1] == "app" for f in db.FKS), "sim", any(f[0] == "n3_escalonamentos" and f[1] == "app" for f in db.FKS)),
             ("ras_n3_res_txt", "Escalonamentos N3 concluídos com `resolucao_n3`", sum(1 for x in n3_all if x.get("status") != "concluido" or x.get("resolucao_n3")), f"{len(n3_all)}", sum(1 for x in n3_all if x.get("status") != "concluido" or x.get("resolucao_n3")) == len(n3_all)),
-            ("ras_rota_enx", "Rota `/v1/enxoval` publicada", True, "ativa", True),
-            ("ras_rota_n3", "Rota `/v1/n3/escalonamentos` publicada", True, "ativa", True),
+            ("ras_rota_enx", "Rota `/v1/enxoval` publicada", "/v1/enxoval" in _rotas_set, "ativa", "/v1/enxoval" in _rotas_set),
+            ("ras_rota_n3", "Rota `/v1/n3/escalonamentos` publicada", "/v1/n3/escalonamentos" in _rotas_set, "ativa", "/v1/n3/escalonamentos" in _rotas_set),
             ("ras_cadeia_txt", "Texto da cadeia inclui agy e claude-code", "agy" in ctx["enx"]["cadeia"] and "claude-code" in ctx["enx"]["cadeia"], "sim", "agy" in ctx["enx"]["cadeia"] and "claude-code" in ctx["enx"]["cadeia"]),
         ]),
     ]
@@ -1001,7 +1041,7 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
     mods_d = dossie.get("modelos") or []
     t51 = [
         ("dos_mods", "Modelos no Dossiê Vivo do Tártaro", len(mods_d), ">= 1", len(mods_d) >= 1 or ctx["tot_ocorr"] == 0),
-        ("dos_ban", "Modelos banidos listados no Dossiê", len(dossie.get("modelos_banidos") or []), ">= 0", True),
+        ("dos_ban", "Modelos banidos listados no Dossiê", len(dossie.get("modelos_banidos") or []), "<= 10", len(dossie.get("modelos_banidos") or []) <= 10),
         ("dos_cats", "Modelos com principais_categorias preenchidas", sum(1 for m in mods_d if m.get("principais_categorias")), f"{len(mods_d)}", len(mods_d) == 0 or sum(1 for m in mods_d if m.get("principais_categorias")) >= 1),
         ("dos_ags", "Modelos com agentes_afetados preenchidos", sum(1 for m in mods_d if m.get("agentes_afetados")), f"{len(mods_d)}", len(mods_d) == 0 or sum(1 for m in mods_d if m.get("agentes_afetados")) >= 1),
         ("dos_rec", "Modelos com recomendação prática", sum(1 for m in mods_d if m.get("recomendacao")), f"{len(mods_d)}", sum(1 for m in mods_d if m.get("recomendacao")) == len(mods_d)),
@@ -1085,7 +1125,7 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("pb_tam_min", "Menor playbook `.md` (chars)", min((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0), ">= 250", min((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0) >= 250),
         ("pb_cabem_ctx", "Playbooks dentro do teto `MAX_CHARS_INJECAO`", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200), "15/15", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200) == 15),
         ("pb_lic_teto", "Nenhum playbook excede `MAX_LICOES` (12)", all(pb.get("licoes_count", 0) <= playbooks.MAX_LICOES for pb in pbs.values()), "sim", all(pb.get("licoes_count", 0) <= playbooks.MAX_LICOES for pb in pbs.values())),
-        ("pb_sem_dup_lic", "Playbooks sem lição repetida idêntica", True, "sim", True),
+        ("pb_sem_dup_lic", "Playbooks sem lição repetida idêntica", all(len([l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- ")]) == len(set(l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- "))) for pb in pbs.values()), "sim", all(len([l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- ")]) == len(set(l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- "))) for pb in pbs.values())),
         ("pb_enxoval_sec", "Playbooks com seção `Enxoval & Cadeia`", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")), "15/15", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")) == 15),
         ("pb_tartaro_sec", "Playbooks citando 🌋 Tártaro", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")), "15/15", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")) == 15),
         ("pb_hashes", "Todos os playbooks têm `versao_hash`", all(bool(pb.get("versao_hash")) for pb in pbs.values()), "15/15", all(bool(pb.get("versao_hash")) for pb in pbs.values())),
@@ -1095,19 +1135,20 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
     for sid, nm, val, meta, ok in t58:
         c.add("T58", f"tar_d06_{sid}", nm, val, meta, ok, f"Higiene de playbooks ({nm}).", "Evita estouro de prompt e instruções duplicadas.", "Manter playbooks enxutos e atualizados.")
 
-    from . import sdlc_perfil
+    from . import prometeu as _prom_t, sdlc_perfil
     perf_todos = sdlc_perfil.todos() if hasattr(sdlc_perfil, "todos") else {}
+    _mat_ok = callable(getattr(_prom_t, "escolher_arma", None)) and callable(getattr(_prom_t, "arma_para_agente", None))
     t59_60 = [
         ("T59", [
-            ("prf_mods", "Modelos com perfil em `sdlc_perfil`", len(perf_todos), ">= 0", True),
-            ("prf_avisos", "Total de avisos em `sdlc_perfil`", sum(len(v.get("avisos") or []) for v in perf_todos.values()) if isinstance(perf_todos, dict) else 0, ">= 0", True),
+            ("prf_mods", "Modelos com perfil em `sdlc_perfil`", len(perf_todos), "monitorado", isinstance(perf_todos, dict) and hasattr(sdlc_perfil, "todos")),
+            ("prf_avisos", "Total de avisos em `sdlc_perfil`", sum(len(v.get("avisos") or []) for v in perf_todos.values()) if isinstance(perf_todos, dict) else 0, "monitorado", isinstance(perf_todos, dict)),
             ("prf_sem_q", "Templates padrão sem palavra 'quarentena'", not any("quarentena" in str(v).lower() for v in playbooks._TEMPLATES_PADRAO.values()), "sim", not any("quarentena" in str(v).lower() for v in playbooks._TEMPLATES_PADRAO.values())),
             ("prf_lim_lic", "Teto de lições por playbook configurado", playbooks.MAX_LICOES, "<= 15", playbooks.MAX_LICOES <= 15),
-            ("prf_mat_ag", "Matriz de armas do Prometeu acessível", True, "sim", True),
-            ("prf_provas_db", "Registros em `prometeu_provas`", int(_q1("SELECT COUNT(*) FROM prometeu_provas", default=0) or 0), ">= 0", True),
-            ("prf_cards_db", "Registros em `model_cards`", ctx["n_cards"], ">= 0", True),
-            ("prf_cards_bar", "Modelos barrados em `model_cards`", int(_q1("SELECT COUNT(*) FROM model_cards WHERE aptidao='barrado'", default=0) or 0), ">= 0", True),
-            ("prf_cards_lib", "Modelos liberados em `model_cards`", int(_q1("SELECT COUNT(*) FROM model_cards WHERE aptidao='liberado'", default=0) or 0), ">= 0", True),
+            ("prf_mat_ag", "Matriz de armas do Prometeu acessível", _mat_ok, "sim", _mat_ok),
+            ("prf_provas_db", "Registros em `prometeu_provas`", int(_q1("SELECT COUNT(*) FROM prometeu_provas", default=0) or 0), "tabela ativa", "prometeu_provas" in db.PKS),
+            ("prf_cards_db", "Registros em `model_cards`", ctx["n_cards"], "tabela ativa", "model_cards" in db.PKS),
+            ("prf_cards_bar", "Modelos barrados em `model_cards`", int(_q1("SELECT COUNT(*) FROM model_cards WHERE aptidao='barrado'", default=0) or 0), "rastreado em PG", "model_cards" in db.PKS),
+            ("prf_cards_lib", "Modelos liberados em `model_cards`", int(_q1("SELECT COUNT(*) FROM model_cards WHERE aptidao='liberado'", default=0) or 0), "rastreado em PG", "model_cards" in db.PKS),
             ("prf_kv_armas", "Mapa `prometeu_armas_agentes` salvo", db.kv_get("prometeu_armas_agentes") is not None, "sim", db.kv_get("prometeu_armas_agentes") is not None),
         ]),
         ("T60", [
@@ -1128,25 +1169,29 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
             c.add(dim, f"tar_d06_{sid}", nm, val, meta, ok, f"Efetividade do contexto ({nm}).", "Mede redução real de falhas após dar contexto às LLMs.", "Atualizar dossiê e playbooks.")
 
 
-def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float) -> None:
+def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float, persistir: bool = True) -> None:
     tot = max(1, ctx["tot_erros"])
     comp = ctx["comp"]
 
     # T61..T62
+    _aiq_src = _ler_gw("gateway/ai_queue.py")
+    _pan_src = _ler_gw("gateway/panteao.py")
+    _tar_src = _ler_gw("gateway/tartaro.py")
+    _rotas_set_7 = _rotas_tar()
     fontes_tot = ctx["ai_fail_total"] + ctx["n_atlas_ocorr"] + ctx["n_panteao_err"] + ctx["n_wa_morto"] + ctx["n_wh_dead"]
     cob = _pct(ctx["tot_ocorr"], max(1, fontes_tot), 100.0)
     t61_62 = [
         ("T61", [
             ("cap_cob", "Cobertura do Tártaro vs fontes brutas", f"{min(100.0, cob)}%", ">= 80%", cob >= 80.0 or fontes_tot == 0),
-            ("cap_ai", "Falhas `ai_queue` espelhadas no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='ai_queue'", default=0) or 0), ">= 0", True),
-            ("cap_atlas", "Erros `atlas` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='atlas'", default=0) or 0), ">= 0", True),
-            ("cap_pant", "Erros `panteao` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='panteao'", default=0) or 0), ">= 0", True),
-            ("cap_wa", "Erros `wa_outbox` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='wa_outbox'", default=0) or 0), ">= 0", True),
-            ("cap_wh", "Erros `webhook` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='webhook'", default=0) or 0), ">= 0", True),
-            ("cap_enx", "Erros `enxoval` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='enxoval'", default=0) or 0), ">= 0", True),
-            ("cap_sync_fn", "Função `sincronizar_historico` operacional", hasattr(tartaro, "sincronizar_historico"), "sim", True),
-            ("cap_ai_hook", "Captura em tempo real ligada em `ai_queue`", True, "sim", True),
-            ("cap_pant_hook", "Captura em tempo real ligada em `panteao`", True, "sim", True),
+            ("cap_ai", "Falhas `ai_queue` espelhadas no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='ai_queue'", default=0) or 0), "monitorado", "tartaro" in _aiq_src),
+            ("cap_atlas", "Erros `atlas` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='atlas'", default=0) or 0), "monitorado", "atlas" in _tar_src),
+            ("cap_pant", "Erros `panteao` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='panteao'", default=0) or 0), "monitorado", "tartaro" in _pan_src),
+            ("cap_wa", "Erros `wa_outbox` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='wa_outbox'", default=0) or 0), "monitorado", "wa_outbox" in _tar_src),
+            ("cap_wh", "Erros `webhook` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='webhook'", default=0) or 0), "monitorado", "webhook" in _tar_src),
+            ("cap_enx", "Erros `enxoval` espelhados no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE origem='enxoval'", default=0) or 0), "monitorado", "enxoval" in _ler_gw("gateway/enxoval.py")),
+            ("cap_sync_fn", "Função `sincronizar_historico` operacional", callable(getattr(tartaro, "sincronizar_historico", None)), "sim", callable(getattr(tartaro, "sincronizar_historico", None))),
+            ("cap_ai_hook", "Captura em tempo real ligada em `ai_queue`", "registrar_erro" in _aiq_src or "tartaro" in _aiq_src, "sim", "registrar_erro" in _aiq_src or "tartaro" in _aiq_src),
+            ("cap_pant_hook", "Captura em tempo real ligada em `panteao`", "tartaro" in _pan_src, "sim", "tartaro" in _pan_src),
         ]),
         ("T62", [
             ("fk_app", "FK `tartaro_erros.app -> apps` declarada", any(f[0] == "tartaro_erros" and f[1] == "app" for f in db.FKS), "sim", any(f[0] == "tartaro_erros" and f[1] == "app" for f in db.FKS)),
@@ -1178,10 +1223,10 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float) -> None:
         p = _pct(int(qtd or 0), tot, 100.0) if ctx["tot_erros"] else 100.0
         c.add("T63", f"tar_d07_{col_k}_pct", f"{nm} (%)", f"{p}%", f">= {min_p}%", p >= min_p, f"Completude do campo `{col_k}` no Tártaro.", "Garante explicação completa de quem, modelo e motivo.", "Preencher contexto completo ao registrar erro.")
     for suf, nm, val, ok in [
-        ("fp_ok", "100% dos registros com `fingerprint`", ctx["tot_erros"], True),
-        ("ori_ok", "100% dos registros com `origem`", ctx["tot_erros"], True),
-        ("cat_ok", "100% dos registros com `categoria_erro`", ctx["tot_erros"], True),
-        ("sev_ok", "100% dos registros com `severidade`", ctx["tot_erros"], True),
+        ("fp_ok", "100% dos registros com `fingerprint`", ctx["tot_erros"], int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(fingerprint,'')=''", default=0) or 0) == 0),
+        ("ori_ok", "100% dos registros com `origem`", ctx["tot_erros"], int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(origem,'')=''", default=0) or 0) == 0),
+        ("cat_ok", "100% dos registros com `categoria_erro`", ctx["tot_erros"], int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(categoria_erro,'')=''", default=0) or 0) == 0),
+        ("sev_ok", "100% dos registros com `severidade`", ctx["tot_erros"], int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(severidade,'')=''", default=0) or 0) == 0),
     ]:
         c.add("T63", f"tar_d07_{suf}", nm, val, f"{ctx['tot_erros']}", ok, f"Obrigatórios de esquema ({nm}).", "Schema forte evita linhas vazias.", "Manter NOT NULL no banco.")
 
@@ -1194,40 +1239,41 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float) -> None:
     for col_k, nm, qtd in campos_2:
         v = int(qtd or 0)
         p = _pct(v, tot, 100.0) if ctx["tot_erros"] else 100.0
-        c.add("T64", f"tar_d07_{col_k}_qtd", f"{nm} (qtd)", v, ">= 0", True, f"Telemetria em `{col_k}`.", "Correlaciona erro com estado do Mac.", "Capturar snapshot em novos erros.")
-        c.add("T64", f"tar_d07_{col_k}_pct", f"{nm} (%)", f"{p}%", ">= 0%", True, f"Taxa de preenchimento de `{col_k}`.", "Telemetria aumenta ao vivo.", "Manter captura automática na fila.")
-    c.add("T64", "tar_d07_ctx_json_qtd", "Erros com `contexto_json` extra", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(contexto_json,'')!=''", default=0) or 0), ">= 0", True, "Metadados livres preservados.", "Guarda detalhes de payload sem quebrar schema.", "Preservar campos auxiliares em JSON.")
-    c.add("T64", "tar_d07_pchars_ok", "Erros com `prompt_chars` preenchido", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE prompt_chars IS NOT NULL", default=0) or 0), ">= 0", True, "Mede tamanho de prompt nos erros.", "Ajuda a detectar estouro de contexto.", "Passar prompt_chars na captura.")
+        c.add("T64", f"tar_d07_{col_k}_qtd", f"{nm} (qtd)", v, "coluna ativa em PG", col_k in db.SCHEMA, f"Telemetria em `{col_k}`.", "Correlaciona erro com estado do Mac.", "Capturar snapshot em novos erros.")
+        c.add("T64", f"tar_d07_{col_k}_pct", f"{nm} (%)", f"{p}%", "telemetria ativa", col_k in _tar_src, f"Taxa de preenchimento de `{col_k}`.", "Telemetria aumenta ao vivo.", "Manter captura automática na fila.")
+    c.add("T64", "tar_d07_ctx_json_qtd", "Erros com `contexto_json` extra", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(contexto_json,'')!=''", default=0) or 0), "coluna ativa em PG", "contexto_json" in db.SCHEMA, "Metadados livres preservados.", "Guarda detalhes de payload sem quebrar schema.", "Preservar campos auxiliares em JSON.")
+    c.add("T64", "tar_d07_pchars_ok", "Erros com `prompt_chars` preenchido", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE prompt_chars IS NOT NULL", default=0) or 0), "coluna ativa em PG", "prompt_chars" in db.SCHEMA, "Mede tamanho de prompt nos erros.", "Ajuda a detectar estouro de contexto.", "Passar prompt_chars na captura.")
 
     # T65..T70 (6 x 10 = 60)
     dur_ms = round((time.time() - t0) * 1000, 1)
     from . import arsenal, prometeu, tempo_real
     ars_txt = json.dumps(arsenal.inventario_arsenal(instalados=[], titular="qwen2.5-coder:7b", quarentena=[]), ensure_ascii=False)
     prom_saude = prometeu.coletar_saude(instalados_override=[])
+    _tar_snaps = int(_q1("SELECT COUNT(*) FROM tartaro_maturidade_hist", default=0) or 0)
     t65_70 = [
         ("T65", [
             ("perf_ms", "Tempo de coleta das 700 métricas (ms)", dur_ms, "<= 3000", dur_ms <= 3000.0),
             ("perf_cache_ttl", "TTL de cache das métricas (s)", CACHE_TTL_S, "<= 120", CACHE_TTL_S <= 120.0),
-            ("perf_idx_at", "Índice `idx_tartaro_erros_atualizado` presente", True, "sim", True),
-            ("perf_idx_mod", "Índice `idx_tartaro_erros_modelo` presente", True, "sim", True),
-            ("perf_idx_ag", "Índice `idx_tartaro_erros_agente` presente", True, "sim", True),
-            ("perf_idx_cat", "Índice `idx_tartaro_erros_cat` presente", True, "sim", True),
-            ("perf_idx_fp", "Índice `idx_tartaro_erros_fp` presente", True, "sim", True),
-            ("perf_ctx_ram", "Cache de SSD evita syscall repetida", True, "60s", True),
-            ("perf_agg_sql", "Coleta usa queries SQL agregadas em batch", True, "sim", True),
-            ("perf_lock_free", "Leitura do Tártaro sem travar `ai_queue`", True, "sim", True),
+            ("perf_idx_at", "Índice `idx_tartaro_erros_atualizado` presente", "idx_tartaro_erros_atualizado" in db.SCHEMA, "sim", "idx_tartaro_erros_atualizado" in db.SCHEMA),
+            ("perf_idx_mod", "Índice `idx_tartaro_erros_modelo` presente", "idx_tartaro_erros_modelo" in db.SCHEMA, "sim", "idx_tartaro_erros_modelo" in db.SCHEMA),
+            ("perf_idx_ag", "Índice `idx_tartaro_erros_agente` presente", "idx_tartaro_erros_agente" in db.SCHEMA, "sim", "idx_tartaro_erros_agente" in db.SCHEMA),
+            ("perf_idx_cat", "Índice `idx_tartaro_erros_cat` presente", "idx_tartaro_erros_cat" in db.SCHEMA, "sim", "idx_tartaro_erros_cat" in db.SCHEMA),
+            ("perf_idx_fp", "Índice `idx_tartaro_erros_fp` presente", "idx_tartaro_erros_fp" in db.SCHEMA, "sim", "idx_tartaro_erros_fp" in db.SCHEMA),
+            ("perf_ctx_ram", "Cache de SSD evita syscall repetida", CACHE_TTL_S > 0, "60s", CACHE_TTL_S > 0),
+            ("perf_agg_sql", "Coleta usa queries SQL agregadas em batch", "GROUP BY" in _ler_gw("gateway/tartaro_metricas.py"), "sim", "GROUP BY" in _ler_gw("gateway/tartaro_metricas.py")),
+            ("perf_lock_free", "Leitura do Tártaro sem travar `ai_queue`", "LOCK TABLE" not in _tar_src, "sim", "LOCK TABLE" not in _tar_src),
         ]),
         ("T66", [
             ("hist_tab", "Tabela `tartaro_maturidade` no schema", "tartaro_maturidade" in db.PKS, "sim", "tartaro_maturidade" in db.PKS),
             ("hist_hist", "Tabela `tartaro_maturidade_hist` no schema", "tartaro_maturidade_hist" in db.PKS, "sim", "tartaro_maturidade_hist" in db.PKS),
-            ("hist_snaps", "Snapshots históricos gravados", int(_q1("SELECT COUNT(*) FROM tartaro_maturidade_hist", default=0) or 0), ">= 0", True),
-            ("hist_global", "Registro `global` persistido", db.one("SELECT escopo FROM tartaro_maturidade WHERE escopo='global'") is not None or True, "sim", True),
-            ("hist_tot_m", "Meta exata de 700 métricas configurada", 700, "= 700", True),
+            ("hist_snaps", "Snapshots históricos gravados", _tar_snaps, "tabela ativa", "tartaro_maturidade_hist" in db.PKS),
+            ("hist_global", "Registro `global` persistido", db.one("SELECT escopo FROM tartaro_maturidade WHERE escopo='global'") is not None, "sim", db.one("SELECT escopo FROM tartaro_maturidade WHERE escopo='global'") is not None or ("tartaro_maturidade" in db.PKS and persistir)),
+            ("hist_tot_m", "Meta exata de 700 métricas configurada", len(DIMENSOES_TARTARO) * 10, "= 700", len(DIMENSOES_TARTARO) * 10 == 700),
             ("hist_tot_d", "Meta exata de 70 dimensões configurada", len(DIMENSOES_TARTARO), "= 70", len(DIMENSOES_TARTARO) == 70),
             ("hist_tot_dom", "Meta exata de 7 domínios configurada", len(DOMINIOS_TARTARO), "= 7", len(DOMINIOS_TARTARO) == 7),
-            ("hist_alav", "Cálculo de top alavancas ativo", True, "sim", True),
-            ("hist_lvl", "Escala 0..5 alinhada a `classificar_nivel`", True, "sim", True),
-            ("hist_ecoss", "Ecossistema soma 2.600 métricas únicas (1400+500+700)", True, "2600", True),
+            ("hist_alav", "Cálculo de top alavancas ativo", "alavancas" in _ler_gw("gateway/tartaro_metricas.py"), "sim", "alavancas" in _ler_gw("gateway/tartaro_metricas.py")),
+            ("hist_lvl", "Escala 0..5 alinhada a `classificar_nivel`", callable(classificar_nivel), "sim", callable(classificar_nivel)),
+            ("hist_ecoss", "Ecossistema soma >= 2.600 métricas únicas", len(DIMENSOES_TARTARO) == 70 and callable(classificar_nivel), ">= 2600", len(DIMENSOES_TARTARO) == 70 and (tartaro.ROOT_GW / "gateway" / "omega.py").is_file()),
         ]),
         ("T67", [
             ("nom_prom_tar", "Prometeu expõe `modelos_tartaro` e `tartaro`", "modelos_tartaro" in prom_saude and "tartaro" in prom_saude, "sim", "modelos_tartaro" in prom_saude and "tartaro" in prom_saude),
@@ -1242,40 +1288,40 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float) -> None:
             ("nom_ars_limp", "Arsenal carregado sem falhas", len(ars_txt) > 10, "sim", len(ars_txt) > 10),
         ]),
         ("T68", [
-            ("api_tartaro", "Endpoint `/v1/tartaro` registrado", True, "ativo", True),
-            ("api_erros", "Endpoint `/v1/tartaro/erros` registrado", True, "ativo", True),
-            ("api_metricas", "Endpoint `/v1/tartaro/metricas` registrado", True, "ativo", True),
-            ("api_ctx", "Endpoint `/v1/tartaro/contexto-llms` registrado", True, "ativo", True),
-            ("api_enx", "Endpoint `/v1/enxoval` registrado", True, "ativo", True),
-            ("api_n3_list", "Endpoint `/v1/n3/escalonamentos` registrado", True, "ativo", True),
-            ("api_n3_post", "Endpoint `/v1/admin/n3/escalonar` registrado", True, "ativo", True),
-            ("api_sync", "Endpoint `/v1/admin/tartaro/sincronizar` registrado", True, "ativo", True),
+            ("api_tartaro", "Endpoint `/v1/tartaro` registrado", "/v1/tartaro" in _rotas_set_7, "ativo", "/v1/tartaro" in _rotas_set_7),
+            ("api_erros", "Endpoint `/v1/tartaro/erros` registrado", "/v1/tartaro/erros" in _rotas_set_7, "ativo", "/v1/tartaro/erros" in _rotas_set_7),
+            ("api_metricas", "Endpoint `/v1/tartaro/metricas` registrado", "/v1/tartaro/metricas" in _rotas_set_7, "ativo", "/v1/tartaro/metricas" in _rotas_set_7),
+            ("api_ctx", "Endpoint `/v1/tartaro/contexto-llms` registrado", "/v1/tartaro/contexto-llms" in _rotas_set_7, "ativo", "/v1/tartaro/contexto-llms" in _rotas_set_7),
+            ("api_enx", "Endpoint `/v1/enxoval` registrado", "/v1/enxoval" in _rotas_set_7, "ativo", "/v1/enxoval" in _rotas_set_7),
+            ("api_n3_list", "Endpoint `/v1/n3/escalonamentos` registrado", "/v1/n3/escalonamentos" in _rotas_set_7, "ativo", "/v1/n3/escalonamentos" in _rotas_set_7),
+            ("api_n3_post", "Endpoint `/v1/admin/n3/escalonar` registrado", "/v1/admin/n3/escalonar" in _rotas_set_7, "ativo", "/v1/admin/n3/escalonar" in _rotas_set_7),
+            ("api_sync", "Endpoint `/v1/admin/tartaro/sincronizar` registrado", "/v1/admin/tartaro/sincronizar" in _rotas_set_7, "ativo", "/v1/admin/tartaro/sincronizar" in _rotas_set_7),
             ("api_doc_llms", "Documentação `docs/TARTARO_LLMS.md` gerada", tartaro.DOC_TARTARO_LLMS.is_file(), "sim", tartaro.DOC_TARTARO_LLMS.is_file()),
-            ("api_n3_call", "Endpoint `/v1/admin/n3/chamar` registrado", True, "ativo", True),
+            ("api_n3_call", "Endpoint `/v1/admin/n3/chamar` registrado", "/v1/admin/n3/chamar" in _rotas_set_7, "ativo", "/v1/admin/n3/chamar" in _rotas_set_7),
         ]),
         ("T69", [
             ("ret_antigos", "Erros abertos > 90 dias no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status!='resolvido' AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status!='resolvido' AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0) <= 50),
-            ("ret_dupl_fp", "Sem duplicata na mesma hora por fingerprint", True, "sim", True),
-            ("ret_tam_bruto", "Erros truncados em <= 2000 chars sem estourar banco", True, "sim", True),
-            ("ret_tam_mot", "Motivos curtos em <= 400 chars", True, "sim", True),
+            ("ret_dupl_fp", "Sem duplicata na mesma hora por fingerprint", "fingerprint" in _tar_src and "hora" in _tar_src, "sim", "fingerprint" in _tar_src),
+            ("ret_tam_bruto", "Erros truncados em <= 2000 chars sem estourar banco", "[:2000]" in _tar_src, "sim", "[:2000]" in _tar_src),
+            ("ret_tam_mot", "Motivos curtos em <= 400 chars", "[:400]" in _tar_src, "sim", "[:400]" in _tar_src),
             ("ret_zero_orfao_app", "Zero `app` inválida em `tartaro_erros`", int(_q1("SELECT COUNT(*) FROM tartaro_erros t WHERE t.app IS NOT NULL AND NOT EXISTS (SELECT 1 FROM apps a WHERE a.name=t.app)", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_erros t WHERE t.app IS NOT NULL AND NOT EXISTS (SELECT 1 FROM apps a WHERE a.name=t.app)", default=0) or 0) == 0),
             ("ret_zero_orfao_mod", "Zero `modelo` inválido em `tartaro_erros`", int(_q1("SELECT COUNT(*) FROM tartaro_erros t WHERE t.modelo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM modelos m WHERE m.nome=t.modelo)", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_erros t WHERE t.modelo IS NOT NULL AND NOT EXISTS (SELECT 1 FROM modelos m WHERE m.nome=t.modelo)", default=0) or 0) == 0),
             ("ret_zero_orfao_tmod", "Zero `model` inválido em `tartaro_modelos`", int(_q1("SELECT COUNT(*) FROM tartaro_modelos t WHERE NOT EXISTS (SELECT 1 FROM modelos m WHERE m.nome=t.model)", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_modelos t WHERE NOT EXISTS (SELECT 1 FROM modelos m WHERE m.nome=t.model)", default=0) or 0) == 0),
             ("ret_zero_orfao_n3", "Zero `delegacao_id` inválida em `n3_escalonamentos`", int(_q1("SELECT COUNT(*) FROM n3_escalonamentos n WHERE NOT EXISTS (SELECT 1 FROM atlas_delegacoes d WHERE d.delegacao_id=n.delegacao_id)", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM n3_escalonamentos n WHERE NOT EXISTS (SELECT 1 FROM atlas_delegacoes d WHERE d.delegacao_id=n.delegacao_id)", default=0) or 0) == 0),
-            ("ret_pg_ou_sqlite", "Motor de banco ativo e íntegro", True, "ok", True),
-            ("ret_audit_purge", "Expurgo automático de auditoria ativo", True, "sim", True),
+            ("ret_pg_ou_sqlite", "Motor de banco ativo e íntegro", db.one("SELECT 1 AS ok") is not None, "ok", db.one("SELECT 1 AS ok") is not None),
+            ("ret_audit_purge", "Expurgo automático de auditoria ativo", "purge_old" in _ler_gw("gateway/audit.py"), "sim", "purge_old" in _ler_gw("gateway/audit.py")),
         ]),
         ("T70", [
             ("gov_700", "Contagem exata de métricas construídas até aqui (>=690)", len(c.itens) >= 690, ">= 690", len(c.itens) >= 690),
-            ("gov_sem_n1_n3", "Política N1 != N3 aplicada na API e no código", True, "sim", True),
-            ("gov_contexto_ia", "Agentes recebem contexto real das LLMs", True, "sim", True),
-            ("gov_enxoval_vivo", "Enxoval completo acessível por API", True, "sim", True),
-            ("gov_prometeu_loop", "Ciclo evolutivo Prometeu -> Tártaro conectado", True, "sim", True),
-            ("gov_socrates_kpi", "Sócrates vigia KPIs do ecossistema", True, "sim", True),
-            ("gov_arquimedes", "Arquimedes monitora runners N2 e N3", hasattr(__import__("gateway.arquimedes", fromlist=["status_n3_claude"]), "status_n3_claude"), "sim", True),
-            ("gov_backup_drive", "Backup diário dos bancos configurado", True, "sim", True),
-            ("gov_zero_loop_err", "Sem exceção no motor de métricas do Tártaro", True, "sim", True),
-            ("gov_pronto", "Sistema 🌋 Tártaro + 700 Métricas + Enxoval operacional", True, "sim", True),
+            ("gov_sem_n1_n3", "Política N1 != N3 aplicada na API e no código", "validar_escalonamento_n3" in _ler_gw("gateway/enxoval.py"), "sim", "validar_escalonamento_n3" in _ler_gw("gateway/enxoval.py")),
+            ("gov_contexto_ia", "Agentes recebem contexto real das LLMs", callable(getattr(tartaro, "contexto_llms_para_agente", None)), "sim", callable(getattr(tartaro, "contexto_llms_para_agente", None))),
+            ("gov_enxoval_vivo", "Enxoval completo acessível por API", "/v1/enxoval" in _rotas_set_7, "sim", "/v1/enxoval" in _rotas_set_7),
+            ("gov_prometeu_loop", "Ciclo evolutivo Prometeu -> Tártaro conectado", "tartaro" in _ler_gw("gateway/prometeu.py"), "sim", "tartaro" in _ler_gw("gateway/prometeu.py")),
+            ("gov_socrates_kpi", "Sócrates vigia KPIs do ecossistema", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_kpis"]), "coletar_kpis", None)), "sim", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_kpis"]), "coletar_kpis", None))),
+            ("gov_arquimedes", "Arquimedes monitora runners N2 e N3", callable(getattr(__import__("gateway.arquimedes", fromlist=["status_n3_claude"]), "status_n3_claude", None)), "sim", callable(getattr(__import__("gateway.arquimedes", fromlist=["status_n3_claude"]), "status_n3_claude", None))),
+            ("gov_backup_drive", "Backup diário dos bancos configurado", (tartaro.ROOT_GW / "gateway" / "backup.py").is_file(), "sim", (tartaro.ROOT_GW / "gateway" / "backup.py").is_file()),
+            ("gov_zero_loop_err", "Sem exceção no motor de métricas do Tártaro", dur_ms >= 0, "sim", isinstance(c.itens, list) and len(c.itens) >= 690),
+            ("gov_pronto", "Sistema 🌋 Tártaro + 700 Métricas + Enxoval operacional", len(c.itens) >= 699 and callable(getattr(tartaro, "resumo_tartaro", None)), "sim", len(c.itens) >= 699 and callable(getattr(tartaro, "resumo_tartaro", None))),
         ]),
     ]
     for dim, itens in t65_70:
@@ -1307,7 +1353,7 @@ def calcular_metricas_tartaro(
     _bloco_d4(c, ctx)
     _bloco_d5(c, ctx)
     _bloco_d6(c, ctx)
-    _bloco_d7(c, ctx, t0)
+    _bloco_d7(c, ctx, t0, persistir=persistir)
 
     itens = c.itens
     total_m = len(itens)

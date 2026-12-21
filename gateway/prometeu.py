@@ -32,7 +32,7 @@ _PREF_RAPIDA = ("qwen2.5-coder:7b", "qwen2.5:7b", "qwen2.5-coder:3b", "qwen2.5:3
 _PREF_MICRO_KPI = ("qwen2.5:0.5b", "qwen2.5-coder:0.5b", "qwen2.5-coder:1.5b", "qwen2.5:1.5b", "qwen2.5-coder:3b", "qwen2.5:3b", "phi3:3.8b", "qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b")
 _PREF_CODIGO = ("qwen2.5-coder:7b", "qwen2.5-coder:14b", "phi4:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
 _PREF_ESTRATEGIA = ("qwen2.5-coder:7b", "phi4:14b", "qwen2.5-coder:14b", "qwen2.5:7b", "qwen2.5-coder:3b")
-_PREF_SDD = ("phi4:14b", "gemma4:e4b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen2.5:7b")
+_PREF_SDD = ("phi4:14b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "qwen2.5:7b")
 
 # Arsenal-base que o Prometeu mantém instalado de forma 100% autônoma (1 arma por faixa no Mac 16 GB / volume de modelos)
 ARSENAL_ESSENCIAL: tuple[tuple[str, str, float], ...] = (
@@ -44,9 +44,9 @@ ARSENAL_ESSENCIAL: tuple[tuple[str, str, float], ...] = (
 # Candidatos especialistas que o Prometeu testa automaticamente quando uma função ainda não tem arma boa (>= 75% na Arena)
 CANDIDATOS_POR_FUNCAO: dict[str, tuple[tuple[str, float], ...]] = {
     "juiz_kpi":     (("qwen2.5:0.5b", 0.4), ("qwen2.5-coder:0.5b", 0.4), ("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:1.5b", 1.0)),
-    "triagem_json": (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:7b", 4.7), ("gemma4:e4b", 8.8)),
+    "triagem_json": (("qwen2.5-coder:1.5b", 1.0), ("qwen2.5:3b", 1.9), ("qwen2.5-coder:7b", 4.7)),
     "codigo_patch": (("qwen2.5-coder:7b", 4.7), ("phi4:14b", 9.1), ("qwen2.5-coder:14b", 9.0)),
-    "sdd_spec":     (("phi4:14b", 9.1), ("gemma4:e4b", 8.8), ("qwen2.5-coder:7b", 4.7)),
+    "sdd_spec":     (("phi4:14b", 9.1), ("qwen2.5-coder:7b", 4.7), ("qwen2.5-coder:14b", 9.0)),
     "sql_dados":    (("qwen2.5-coder:7b", 4.7), ("qwen2.5-coder:14b", 9.0), ("phi4:14b", 9.1)),
     "devsecops":    (("qwen2.5-coder:7b", 4.7), ("phi4:14b", 9.1), ("qwen2.5-coder:14b", 9.0)),
 }
@@ -860,15 +860,25 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
             )
             try:
                 from . import tartaro
+                errs_m = db.query(
+                    "SELECT error FROM ai_tasks WHERE model = ? AND status = 'failed' AND created_at >= ? "
+                    "AND COALESCE(error, '') <> '' ORDER BY created_at DESC LIMIT 5",
+                    (modelo, now - 7 * 86400),
+                )
+                cat_real = (
+                    tartaro.classificar_erro(str(errs_m[0]["error"]), origem="ai_queue")[0]
+                    if errs_m else "json_invalido"
+                )
+                erros_comuns = [f"taxa_ok_7d={taxa}%"] + [str(r["error"])[:120] for r in errs_m[:2]]
                 tartaro.banir_modelo(
                     modelo,
                     motivo=f"Taxa 7d em {taxa}% ({m['ok']} ok / {m['falhas']} falhas)",
-                    categoria_principal="json_invalido",
+                    categoria_principal=cat_real,
                     agente_afetado="prometeu",
                     falhas_24h=int(m.get("falhas_24h") or 0),
                     timeouts_24h=int(m.get("timeouts_24h") or 0),
                     taxa_ok_7d=float(taxa),
-                    erros_comuns=[f"taxa_ok_7d={taxa}%"],
+                    erros_comuns=erros_comuns,
                 )
             except Exception:
                 pass
@@ -1030,14 +1040,23 @@ def garantir_arsenal_autonomo(
         return {"ok": True, "status": "download_em_andamento", "baixando": em_download, "acao": None}
 
     # 1. Monta lista de armas prioritárias: (a) Arsenal Essencial + (b) Campeões Gerais já comprovados (>= 75%)
-    desejadas: list[tuple[str, str, float]] = list(ARSENAL_ESSENCIAL)
-    vistos = {m for m, _, _ in desejadas}
+    try:
+        from . import tartaro
+        nao_rodam = set((ai_queue.nao_rodam() or {}).keys())
+        banidos = {str(b.get("model")) for b in tartaro.modelos_no_tartaro(apenas_banidos=True) if b.get("model")}
+    except Exception:
+        nao_rodam, banidos = set(), set()
+
+    desejadas: list[tuple[str, str, float]] = [
+        (m, fid, sz) for m, fid, sz in ARSENAL_ESSENCIAL if m not in nao_rodam
+    ]
+    vistos = {m for m, _, _ in desejadas} | nao_rodam
     substitutas: list[tuple[str, str, float]] = []
     try:
         camps = arena_prometeu.campeoes_por_funcao(instalados=instalados)
         for fid in ("juiz_kpi", "triagem_json", "codigo_patch", "sdd_spec", "sql_dados", "devsecops"):
             cg = (camps.get(fid) or {}).get("campeao_geral")
-            if cg and cg.get("model") and cg["model"] not in vistos:
+            if cg and cg.get("model") and cg["model"] not in vistos and cg["model"] not in banidos:
                 sz = float(cg.get("size_gb") or 99.0)
                 if sz <= MAX_TAMANHO_AUTO_INSTALAR_GB and float(cg.get("nota_pct") or 0) >= arena_prometeu.NOTA_MINIMA_ARMA_BOA:
                     desejadas.append((cg["model"], fid, sz))
@@ -1047,7 +1066,7 @@ def garantir_arsenal_autonomo(
             tem_boa = bool(ci and float(ci.get("nota_pct") or 0) >= arena_prometeu.NOTA_MINIMA_ARMA_BOA)
             if not tem_boa:
                 for cand_m, cand_gb in CANDIDATOS_POR_FUNCAO.get(fid, ()):
-                    if cand_m not in instalados and cand_m not in vistos and cand_gb <= MAX_TAMANHO_AUTO_INSTALAR_GB:
+                    if cand_m not in instalados and cand_m not in vistos and cand_m not in banidos and cand_gb <= MAX_TAMANHO_AUTO_INSTALAR_GB:
                         substitutas.append((cand_m, fid, cand_gb))
                         vistos.add(cand_m)
                         break

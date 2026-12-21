@@ -33,20 +33,26 @@ config.LEGACY_CLIENT = ""
 
 @pytest.fixture(autouse=True)
 def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
-    """Nenhum teste fala com a NVIDIA, o Ollama real (:11434) nem o Gateway que está rodando (porta 3050)."""
-    from gateway import ai_queue, nvidia_api
+    """Nenhum teste fala com a NVIDIA, o Ollama real (:11434), OpenMetadata (:8585) nem o Gateway que está rodando (porta 3050)."""
+    from gateway import ai_queue, catalog, nvidia_api
     monkeypatch.setattr(nvidia_api, "URL", "http://nvidia.bloqueada.test/v1/chat/completions")
     monkeypatch.setattr(config, "PORT", 9)
     monkeypatch.setattr(config, "OLLAMA_URL", "http://ollama.bloqueado.test:11434")
     monkeypatch.setenv("OLLAMA_URL", "http://ollama.bloqueado.test:11434")
+    monkeypatch.setattr(config, "OPENMETADATA_URL", "http://openmetadata.bloqueado.test/api/v1")
+    monkeypatch.setattr(catalog, "_om", None)
     monkeypatch.setattr(ai_queue, "_queue", None)
 
 
 @pytest.fixture(autouse=True)
 def fresh_db(tmp_path):
+    from gateway import catalog, mnemosine, nemesis
     db.set_db_path(tmp_path / "gw.db")
     registry._invalidate()
     registry._rl.clear()
+    mnemosine._om_cache.update(ts=0.0, val=None)
+    catalog.limpar_cache_auditoria()
+    nemesis._AUD_CACHE.update(ts=0.0, val=None)
     yield
 
 

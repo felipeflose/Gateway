@@ -850,7 +850,7 @@ def calcular_maturidade_hercules(
           "Mantém a fila limpa para os pedidos reais das apps.",
           "Manter `'hercules'` e `'iolau'` na lista de descarte de `_retomar_do_banco()`.", nv=2)
     c.add("HC10", "hc10_hist_maturidade", "Histórico evolutivo gravado em `agente_maturidade_hist` para o Hércules",
-          ctx["hist_cnt"], ">= 0", True,
+          ctx["hist_cnt"], ">= 1", ctx["hist_cnt"] >= 1,
           "Registra série histórica de evolução de nota e nível N0–N5.",
           "Permite medir se o Hércules e o Iolau estão evoluindo ao longo dos dias.",
           "Recalcular maturidade periodicamente ou pelo painel.", nv=3)

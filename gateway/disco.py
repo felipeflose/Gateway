@@ -199,6 +199,16 @@ def plano_modelos(q) -> list[dict]:
     for p in pins:
         com_pin.setdefault(p["model"].split(":latest")[0], []).append(p.get("app") or "?")
     core = getattr(q, "PROTECTED_CORE_MODELS", None) or _core()
+    em_fila: set[str] = set()
+    if hasattr(q, "_lock") and hasattr(q, "_heap"):
+        try:
+            with q._lock:
+                for t in [getattr(q, "_active", None), *list(getattr(q, "_heap", ()) or ())]:
+                    if t and getattr(t, "status", None) in ("queued", "running") and getattr(t, "model", None):
+                        em_fila.add(t.model)
+                        em_fila.add(t.model.split(":")[0])
+        except Exception:  # noqa: BLE001
+            pass
     res, prod = reservados(), producao(q)
     agora = time.time()
     out, cand = [], []
@@ -212,6 +222,8 @@ def plano_modelos(q) -> list[dict]:
              "grupo": "pin" if base in com_pin else "manifesto" if base in de_app else "sem app"}
         if nome in carregados:
             d["protegido"] = "carregado na memória agora"
+        elif nome in em_fila or base in em_fila:
+            d["protegido"] = "em uso na fila"
         elif base in res:
             d["protegido"] = "reservado por app"
         elif nome in core or base in core:
@@ -363,8 +375,9 @@ def garantir(livre_alvo_gb: float, q=None, *, pode_apagar_modelo: bool = True, m
         if feito or not ok:
             registrar_audit = True
             ganho_relevante = liberado_bytes >= int(0.3 * 2**30)
-            if not ok and not ganho_relevante and motivo in ("vigia", "hestia"):
-                chave = "disco_ult_alerta_vigia" if motivo == "vigia" else f"disco_ult_alerta_{motivo}"
+            if not ok and not ganho_relevante and (motivo in ("vigia", "hestia") or motivo.startswith(("hestia_arma:", "baixar "))):
+                bucket = "vigia" if motivo == "vigia" else ("arma" if motivo.startswith(("hestia_arma:", "baixar ")) else motivo)
+                chave = f"disco_ult_alerta_{bucket}"
                 ult = db.kv_get(chave) or {}
                 if (time.time() - float(ult.get("ts") or 0)) < 3600 and abs(float(ult.get("livre") or -1) - round(fim, 1)) < 2.0:
                     registrar_audit = False
@@ -669,6 +682,13 @@ def grande_de_app(model: str, q=None) -> bool:
 
 def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
     base = model.split(":latest")[0]
+    core = getattr(q, "PROTECTED_CORE_MODELS", None) or _core()
+    if model in core or base in core:
+        return False
+    if q is not None and hasattr(q, "is_protected"):
+        prot, why = q.is_protected(model)
+        if prot and not str(why).startswith("pin de"):
+            return False
     return not guardar_modelos() and base not in reservados() and not grande_de_app(model, q)
 
 

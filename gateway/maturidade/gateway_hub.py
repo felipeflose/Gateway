@@ -210,7 +210,10 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     pa_pct = round(n_pa_ok / max(1, n_pa) * 100, 1) if n_pa else 100.0
     c.add("G04", "gw_g04_autocura_global", "Taxa global de autocura N1 dos Guardiões", f"{pa_pct}%", ">= 45%", pa_pct >= 45.0,
           "Porcentagem de incidentes resolvidos direto em N1 sem ir ao N2.", "Quanto maior, menos o ecossistema depende de intervenção N2.", "Fortalecer rotinas determinísticas N1 e playbooks.", 4, warn=(pa_pct >= 25.0))
-    c.add("G04", "gw_g04_semideuses_5", "Todos os 5 Semideuses reais registrados", "5/5", "5/5", True,
+    from .. import registry as _reg
+    _ativos_s = {a["name"] for a in _reg.all_apps() if a.get("status") != "removida"}
+    _n_semis = sum(1 for _s in ("falador", "investigador", "pilulas", "obsidian-graph") if _s in _ativos_s) + (1 if repo["tem_semideus_code"] else 0)
+    c.add("G04", "gw_g04_semideuses_5", "Todos os 5 Semideuses reais registrados", f"{_n_semis}/5", "5/5", _n_semis >= 5,
           "Falador, Investigador, Pílulas, Obsidian Graph e Gateway ativos.", "Garante cobertura completa em todas as aplicações do Mac.", "Manter manifestos das 5 apps íntegros.", 1)
     c.add("G04", "gw_g04_milagres_tot", "Milagres acompanhados (`semideuses_milagres`)", n_mil, ">= 5", n_mil >= 5,
           "Cards criados via conversa com Semideuses acompanhados no Gateway.", "Prova o fluxo ideia vaga → card SDD → Jira → Esteira.", "Acompanhar entrega dos milagres abertos.", 3)
@@ -385,7 +388,10 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Rapidez média de resposta HTTP, catálogo e WhatsApp.", "Garante UI e webhooks ágeis sem confundir com duração LLM.", "Otimizar rotas lentas caso ultrapasse 2000 ms.", 3)
     c.add("G09", "gw_g09_denied_24h", "Acessos bloqueados (`status='denied'` 24h)", ag_den, "<= 5", ag_den <= 5,
           "Tentativas 401/403 registradas na Nêmesis.", "Ajuda a detectar tokens inválidos ou probes.", "Verificar clientes com `401` nos logs de auditoria.", 4, warn=(ag_den <= 20))
-    c.add("G09", "gw_g09_retencao_30d", "Política de expurgo 30d ativa (`audit.purge_old`)", "sim", "ativa", True,
+    from .. import audit as _aud, nemesis as _nem
+    _ret_dias = int(getattr(_nem, "RETENCAO_DIAS", 0) or 0)
+    _ret_ok = callable(getattr(_aud, "purge_old", None)) and 1 <= _ret_dias <= 30
+    c.add("G09", "gw_g09_retencao_30d", "Política de expurgo 30d ativa (`audit.purge_old`)", f"{_ret_dias}d" if _ret_ok else "inativa", "30d", _ret_ok,
           "Limpa eventos expirados acima de 30 dias automaticamente.", "Controla o crescimento do banco `gateway_db`.", "Garantir ronda diária da ⚖️ Nêmesis.", 2)
     c.add("G09", "gw_g09_auth_hmac", "Autenticação tempo-constante (`hmac.compare_digest`)", "sim" if auth_hmac else "não", "sim", auth_hmac,
           "Validação segura de tokens em `gateway/auth.py`.", "Protege contra timing attacks na API local.", "Preservar `hmac.compare_digest` para admin e apps.", 2)
@@ -401,7 +407,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     c.add("G10", "gw_g10_maturidade_5", "Motor de Maturidade 0–5 ativo nos 5 Semideuses", f"{mat_apps} app(s) no PG", "5 apps (500 met.)", mat_apps >= 5 or _tem(pasta, "gateway/maturidade/base.py"),
           "Avalia 100 métricas exclusivas para cada Semideus (500 únicas).", "Garante evolução objetiva app por app de 0 a 5.", "Recalcular maturidade pela aba ⚔️ Semideuses.", 2)
     prom_ok = _tem(pasta, "gateway/sdlc_metricas.py") and ("exportar_prometheus" in (pasta / "gateway" / "sdlc_metricas.py").read_text(errors="ignore") if pasta else False)
-    c.add("G10", "gw_g10_prometheus", "Exportação Prometheus (`/v1/sdlc/metricas/prometheus`)", "sim" if prom_ok else "não", "sim", prom_ok,
+    c.add("G10", "gw_g10_prometheus", "Exportação Prometheus (`sdlc_metricas.exportar_prometheus`)", "sim" if prom_ok else "não", "sim", prom_ok,
           "Expõe DORA, Guardiões, Bancos, Arquitetura e Semideuses no formato Prometheus.", "Permite coleta externa por scrapers/dashboards.", "Manter endpoint de métricas compatível com OpenMetrics.", 3)
     c.add("G10", "gw_g10_quiron_embutido", "Endpoint próprio de Quíron (`/semideus`) ativo", "sim" if repo["tem_semideus_code"] else "não", "sim", repo["tem_semideus_code"],
           "Permite conversar com Quíron sobre o próprio Gateway em `/semideus`.", "Cumpre o padrão Semideus também no Hub.", "Manter rotas `/semideus` e `/api/semideus` ativas.", 2)

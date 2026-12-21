@@ -588,6 +588,37 @@ CREATE TABLE IF NOT EXISTS omega_agentes_registro (
     criado_em REAL NOT NULL,
     atualizado_em REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS nemesis_auditoria_metricas (
+    auditoria_id TEXT PRIMARY KEY,
+    omega_escopo TEXT NOT NULL DEFAULT 'global',
+    total_metricas INTEGER NOT NULL,
+    verdes_totais INTEGER NOT NULL,
+    verdes_confiaveis INTEGER NOT NULL,
+    falsos_verdes INTEGER NOT NULL,
+    hardcoded_true INTEGER NOT NULL,
+    sem_evidencia INTEGER NOT NULL,
+    contradicoes INTEGER NOT NULL,
+    falsos_vermelhos INTEGER NOT NULL,
+    confiabilidade_pct REAL NOT NULL,
+    resumo_json TEXT NOT NULL,
+    executado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nemesis_aud_met_ts ON nemesis_auditoria_metricas(executado_em DESC);
+
+CREATE TABLE IF NOT EXISTS nemesis_auditoria_itens (
+    item_id TEXT PRIMARY KEY,
+    auditoria_id TEXT NOT NULL,
+    entidade_id TEXT,
+    codigo TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    status_declarado TEXT NOT NULL,
+    veredito TEXT NOT NULL,
+    categoria_falha TEXT NOT NULL,
+    evidencia TEXT NOT NULL,
+    criado_em REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nemesis_aud_itens ON nemesis_auditoria_itens(auditoria_id, categoria_falha);
 """
 
 
@@ -612,7 +643,8 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "hercules_trabalhos": ["trabalho_id"], "iolau_acoes": ["iolau_id"],
        "curas_manuais": ["cura_id"],
        "omega_maturidade": ["escopo"], "omega_maturidade_hist": ["id"],
-       "omega_agentes_registro": ["entidade_id"]}
+       "omega_agentes_registro": ["entidade_id"],
+       "nemesis_auditoria_metricas": ["auditoria_id"], "nemesis_auditoria_itens": ["item_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
 # banco novo nasce com elas (_com_fks); o PostgreSQL que já existe ganha por _pg_migrar_fks (completa os pais que
@@ -667,6 +699,9 @@ FKS = [
     ("iolau_acoes", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
     ("iolau_acoes", "modelo", "modelos", "nome", None),
     ("omega_maturidade_hist", "escopo", "omega_maturidade", "escopo", "CASCADE"),
+    ("nemesis_auditoria_metricas", "omega_escopo", "omega_maturidade", "escopo", None),
+    ("nemesis_auditoria_itens", "auditoria_id", "nemesis_auditoria_metricas", "auditoria_id", "CASCADE"),
+    ("nemesis_auditoria_itens", "entidade_id", "omega_agentes_registro", "entidade_id", "SET NULL"),
 ]
 # como criar o pai que falta (migração): app que sumiu vira 'removida'
 _PAI_NOVO = {
@@ -689,6 +724,9 @@ _PAI_NOVO = {
     "hercules_trabalhos": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
                           "AND NOT EXISTS (SELECT 1 FROM hercules_trabalhos p WHERE p.trabalho_id = c.{col})",
     "omega_maturidade": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM omega_maturidade p WHERE p.escopo = c.{col})",
+    "nemesis_auditoria_metricas": "DELETE FROM {tab} c WHERE NOT EXISTS (SELECT 1 FROM nemesis_auditoria_metricas p WHERE p.auditoria_id = c.{col})",
+    "omega_agentes_registro": "UPDATE {tab} c SET {col} = NULL WHERE c.{col} IS NOT NULL "
+                              "AND NOT EXISTS (SELECT 1 FROM omega_agentes_registro p WHERE p.entidade_id = c.{col})",
 }
 
 

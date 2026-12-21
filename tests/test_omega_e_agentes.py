@@ -288,3 +288,111 @@ def test_grafo_pelas_metricas_global_e_por_entidade(monkeypatch):
     r_ent = c.get("/v1/admin/omega/grafo-metricas?entidade_id=cerbero&limite=120", headers=hdr)
     assert r_ent.status_code == 200 and len([n for n in r_ent.json()["nos"] if n["tipo"] == "metrica" and not n.get("externa")]) == 100
     assert c.get("/v1/omega/grafo-metricas?entidade_id=nao_existe_xyz").status_code == 404
+
+
+def test_nemesis_auditoria_metricas_ast_limpo_e_contradicoes(monkeypatch):
+    """Nêmesis verifica 0 hardcoded_true nos 16 módulos e flagra falsos verdes/contradições ao vivo."""
+    import time as _t
+    from gateway import nemesis
+
+    _mock_infra(monkeypatch)
+    for app in ("falador", "investigador", "obsidian-graph", "pilulas", "gateway"):
+        db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, '{}', 'active', 0, 0)", (app,))
+
+    # 1. Prova estática AST nos 16 arquivos de métricas: zero `ok=True` literal / `or True`
+    hits = nemesis.mapear_verificacoes_estaticas()
+    unicos = {(x["arquivo"], x["linha"], x["motivo"]) for x in hits.values()}
+    assert unicos == set(), f"Ainda existem bypasses AST: {sorted(unicos)[:10]}"
+
+    # 2. Auditoria independente detecta falsos verdes injetados (0/0, rota inexistente, OM com lacuna, erro 500)
+    db.execute(
+        "INSERT INTO audit_events(ts, module, action, status, error) VALUES(?, 'http', 'GET /v1/x', 'error', 'HTTP 500')",
+        (_t.time(),),
+    )
+    snap_sint = {
+        "nivel_int": 4,
+        "nivel_float": 4.0,
+        "omega_pct": 80.0,
+        "total_entidades": 2,
+        "total_metricas": 5,
+        "metricas_ok": 4,
+        "entidades_conformes_100": 2,
+        "ranking": [
+            {
+                "id": "mnemosine",
+                "nome": "Mnemosine",
+                "metricas": [
+                    {"codigo": "MNE-T1", "id": "mne_sem_ev", "nome": "Taxa fantasma", "valor": "100.0% (0/0)", "meta": ">= 75%", "ok": True, "status": "ok"},
+                    {"codigo": "MNE-T2", "id": "mne_tabs", "nome": "Tabelas PG no OpenMetadata", "valor": "100%", "meta": "5 bancos", "ok": True, "status": "ok"},
+                ],
+            },
+            {
+                "id": "nemesis",
+                "nome": "Nêmesis",
+                "metricas": [
+                    {"codigo": "NEM-T1", "id": "nem_500", "nome": "Zero erro interno HTTP 500", "valor": "0", "meta": "= 0", "ok": True, "status": "ok"},
+                    {"codigo": "NEM-T2", "id": "nem_rota_fake", "nome": "Rota `/v1/nao_existe_nemesis_999` ativa", "valor": "sim", "meta": "sim", "ok": True, "status": "ok"},
+                    {"codigo": "NEM-T3", "id": "nem_falso_vermelho", "nome": "Rota `/v1/omega` ativa", "valor": "não", "meta": "sim", "ok": False, "status": "bad"},
+                ],
+            },
+        ],
+    }
+    aud = nemesis.auditar_metricas(
+        omega_snap=snap_sint,
+        aud_om={"om_online": True, "tudo_no_catalogo": False, "bancos_faltantes": ["falador_db"], "tabelas_faltantes": ["falador_db.itens"], "apps_faltantes": [], "glossario_omega_ok": False},
+        rotas={"/v1/omega"},
+        persistir=True,
+    )
+    assert aud["total_metricas"] == 5
+    assert aud["falsos_verdes"] == 4
+    assert aud["sem_evidencia"] == 1
+    assert aud["contradicoes"] == 3
+    assert aud["falsos_vermelhos"] == 1
+    cats = {(s["codigo"], s["categoria_falha"]) for s in aud["suspeitas"]}
+    assert {
+        ("MNE-T1", "sem_evidencia"),
+        ("MNE-T2", "contradicao_catalogo"),
+        ("NEM-T1", "contradicao_runtime"),
+        ("NEM-T2", "rota_inexistente"),
+        ("NEM-T3", "falso_vermelho_rota"),
+    } <= cats
+
+    # Persistência PG/SQLite e FKs + 5o SLO da Nêmesis
+    assert "nemesis_auditoria_metricas" in db.PKS
+    assert "nemesis_auditoria_itens" in db.PKS
+    assert any(f[0] == "nemesis_auditoria_itens" and f[2] == "nemesis_auditoria_metricas" for f in db.FKS)
+    salva = nemesis.obter_auditoria_metricas_salva()
+    assert salva is not None and len(salva["suspeitas"]) == 5
+    slos_n = {s["id"]: s for s in nemesis.slos_agente(auditoria_metricas=salva)["slos"]}
+    assert "confiabilidade_metricas" in slos_n and slos_n["confiabilidade_metricas"]["ok"] is False
+
+    # 3. Sócrates cobra quando Nêmesis aponta falso verde e rotas HTTP funcionam
+    monkeypatch.setattr(socrates, "coletar_kpis_modelos_arsenal", lambda: [])
+    foto = socrates.coletar_todos_kpis(pan={"agentes": [], "semideuses": [], "resumo_global": {}})
+    k_nem = next((k for k in foto["kpis"] if k["kpi_id"] == "nemesis:auditoria_metricas"), None)
+    assert k_nem is not None and k_nem["ok"] is False
+
+    c = TestClient(main.app)
+    hdr = {"Authorization": f"Bearer {config.ADMIN_TOKEN}"}
+    assert c.get("/v1/admin/nemesis/auditoria-metricas").status_code == 401
+    assert c.post("/v1/admin/nemesis/auditar-metricas").status_code == 401
+    assert c.get("/v1/nemesis/auditoria-metricas").status_code == 200
+    assert c.get("/v1/admin/nemesis/auditoria-metricas", headers=hdr).status_code == 200
+
+    # Dispara auditoria real completa via POST /v1/admin/nemesis/auditar-metricas
+    r_post = c.post("/v1/admin/nemesis/auditar-metricas?recalcular_omega=true", headers=hdr)
+    assert r_post.status_code == 200, r_post.text
+    dp = r_post.json()
+    assert dp["ok"] is True
+    assert dp["hardcoded_true"] == 0
+    assert dp["total_metricas"] >= 3300
+
+    # Tempo Real + panel.html + omega_painel.js contêm os novos painéis
+    assert "confiabilidade_metricas" in tempo_real.EXPLICACOES_METRICAS
+    assert "cobertura_tabelas_om" in tempo_real.EXPLICACOES_METRICAS
+    html = Path("gateway/panel.html").read_text(encoding="utf-8")
+    assert "/v1/admin/nemesis/auditar-metricas" in html
+    assert "/v1/admin/mnemosine/sincronizar-tudo" in html
+    js_txt = Path("gateway/static/omega_painel.js").read_text(encoding="utf-8")
+    assert "/v1/admin/nemesis/auditoria-metricas" in js_txt
+

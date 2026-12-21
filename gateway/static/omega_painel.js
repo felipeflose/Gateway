@@ -469,7 +469,10 @@
 
   window.VIEW_OMEGA = async function (v) {
     const st = window._om;
-    const data = await api("/v1/admin/omega");
+    const [data, audNem] = await Promise.all([
+      api("/v1/admin/omega"),
+      api("/v1/admin/nemesis/auditoria-metricas").catch(() => null),
+    ]);
     if (st.sel && !st.detalhes[st.sel] && (data.ranking || []).some((r) => r.id === st.sel)) {
       try {
         st.detalhes[st.sel] = await api(`/v1/admin/omega/agente/${encodeURIComponent(st.sel)}`);
@@ -528,6 +531,7 @@
             <h3 style="margin:0">Ω Ômega — Maturidade Superior do Sistema (${data.omega_pct}%)
               <span class="chip" style="color:${esc(nv.cor || "var(--accent)")};font-weight:700">${esc(nv.icone || "🏆")} Nível ${data.nivel_int}/5 · ${esc(data.nivel_nome || "")}</span>
               <span class="chip" style="color:${data.todas_com_minimo_100 ? "var(--ok)" : "var(--bad)"}">${data.todas_com_minimo_100 ? "✓" : "⚠"} ${conf.conformes ?? data.entidades_conformes_100}/${conf.entidades ?? data.total_entidades} agentes &gt;= 100 métricas</span>
+              ${audNem ? `<span class="chip" style="cursor:pointer;color:${audNem.falsos_verdes === 0 && audNem.confiabilidade_pct >= 95 ? "var(--ok)" : "var(--bad)"}" onclick="go('nemesis')" title="Auditoria independente Nêmesis">⚖️ ${audNem.confiabilidade_pct}% veracidade (${audNem.falsos_verdes} fv)</span>` : ""}
             </h3>
             <div class="muted small" style="margin-top:4px">
               <b>Todas as ${data.total_metricas} métricas</b> dos ${data.total_entidades} agentes, Semideuses, Tártaro e camadas compõem Ω Ômega (soma dos pesos = <b>${data.soma_pesos_pct}%</b>). Todo novo agente ou app criado entra automaticamente.

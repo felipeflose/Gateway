@@ -315,3 +315,34 @@ def test_retencao_ai_task_io_e_limpeza_images(monkeypatch):
     saved = json.loads(db.one("SELECT payload FROM ai_task_io WHERE task_id='t_new'")["payload"])
     assert saved["prompt"] == "oi" and "AAAA" not in str(saved["images"])
     assert "com.google.GeminiMacOS" in disco.CACHES if hasattr(disco, "CACHES") else True
+
+
+def test_prometeu_nao_tenta_instalar_modelo_no_tartaro_ou_nao_rodam_e_classifica_erro_real():
+    """Prometeu não busca substituta banida/quebrada (gemma4:e4b) e classifica erro real do modelo no Tártaro."""
+    from gateway import ai_queue, tartaro
+    db.garantir_modelo("qwen2.5vl:7b")
+    db.garantir_modelo("gemma4:e4b")
+    now = time.time()
+    for i in range(6):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'admin', 'investigador', 'frames', 'qwen2.5vl:7b', 'generate', 4, 'failed', ?, 1.0, "
+            "'Ollama 400 [qwen2.5vl:7b]: request (4509 tokens) exceeds the available context size (4096 tokens)')",
+            (f"tv_400_{i}", now - 60),
+        )
+    r = prometeu.rodar_ciclo(agora=now, instalados_override=["qwen2.5-coder:7b", "qwen2.5vl:7b"])
+    assert r["ok"] is True
+    bans = {b["model"]: b for b in tartaro.modelos_no_tartaro(apenas_banidos=True)}
+    assert bans["qwen2.5vl:7b"]["categoria_principal"] != "json_invalido"
+
+    # Substituta banida no Tártaro ou em nao_rodam não é requisitada
+    tartaro.banir_modelo("qwen2.5:3b", motivo="instável")
+    db.kv_set(ai_queue.KV_NAO_RODAM, {"gemma4:e4b": {"motivo": "mlx timeout", "ts": now, "ollama": "", "precisa_ollama_novo": False}})
+    pedidos = []
+    prometeu.garantir_arsenal_autonomo(
+        instalados_override=["qwen2.5:0.5b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b", "phi4:14b"],
+        baixando_override=[],
+        fila_livre_override=False,
+        instalar_fn=lambda mod, **kw: pedidos.append(mod) or {"ok": True, "status": "instalando"},
+    )
+    assert "qwen2.5:3b" not in pedidos and "gemma4:e4b" not in pedidos

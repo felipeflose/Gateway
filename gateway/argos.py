@@ -39,9 +39,14 @@ def coletar_saude(*, apps_override: list[dict] | None = None) -> dict:
                 "status": a["status"],
                 "running": h.get("running"),
                 "processes": h.get("items") or [],
+                "intent_stop": bool(db.kv_get(f"intent_stop:{a['name']}")),
             })
 
-    com_proc = [a for a in itens if a.get("running") is not None]
+    # Apps paradas intencionalmente (intent_stop:<app>) não devem gerar alerta/delegação nem puxar SLOs para baixo
+    com_proc = [
+        a for a in itens
+        if a.get("running") is not None and not (a.get("intent_stop") and a.get("running") is False)
+    ]
     online = [a["name"] for a in com_proc if a.get("running") is True]
     paradas = [a["name"] for a in com_proc if a.get("running") is False and a.get("status") == "active"]
     bloqueadas = [a["name"] for a in itens if a.get("status") == "blocked"]

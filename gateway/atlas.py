@@ -264,6 +264,13 @@ def pedir_llm(
         m = modelo or modelo_preferido()
         prompt_final = prompt
         options = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
+    # Garante que prompts muito longos (tracebacks/diffs/playbooks) não estourem TETO_GRANDE_MAX (8192)
+    if len(prompt_final) > 17500:
+        prompt_final = (
+            prompt_final[:11200]
+            + "\n\n[... trecho intermediário omitido para caber no limite de contexto ...]\n\n"
+            + prompt_final[-5800:]
+        )[:17500]
     payload = {
         "prompt": prompt_final,
         "options": options,

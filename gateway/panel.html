@@ -1453,6 +1453,34 @@ async function renderGuardiao(v,id){
    <div><div class="muted small" style="margin-bottom:4px">Últimos Erros / Negados (24h):</div><div class="tbl" style="max-height:200px"><table><tr><th>Quando</th><th>Módulo</th><th>Ação</th><th>Erro</th></tr>${(dt.saude.ultimos_erros||[]).map(x=>`<tr><td class="small">${ago(x.ts)}</td><td class="small"><b>${esc(x.module)}</b></td><td class="small">${esc(x.action)}</td><td class="small" style="color:var(--bad)">${esc(x.error||x.status)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">✅ nenhum erro nas últimas 24h</td></tr>'}</table></div></div>
   </div>
  </div>`:""}
+ ${id==="nemesis"?(()=>{const am=dt.auditoria_metricas||null;const susp=(am&&am.suspeitas)||[];const conf=am?am.confiabilidade_pct:null;const fv=am?am.falsos_verdes:0;const corAud=am?(fv===0&&conf>=95?"var(--ok)":(fv>0||conf<90?"var(--bad)":"var(--warn)")):"var(--muted)";
+  return `<div class="card" style="margin-bottom:12px;border-left:4px solid ${corAud}">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">⚖️ Auditoria Independente das Métricas Ω Ômega ${am?`<span class="chip" style="color:${corAud}">${conf}% confiáveis</span>`:""}</h3>
+    <div class="muted small">${am?`Verdes confiáveis: <b>${am.verdes_confiaveis}/${am.verdes_totais}</b> de ${am.total_metricas} · Falsos verdes: <b>${fv}</b> (AST hardcoded=${am.hardcoded_true}, sem evidência=${am.sem_evidencia}, contradições=${am.contradicoes}) · Falsos vermelhos: <b>${am.falsos_vermelhos??0}</b>`:"Nenhuma auditoria de métricas salva ainda — execute para validar AST, evidências e contradições ao vivo."}</div></div>
+    <div class="row" style="margin-top:0">
+     <button class="primary small" onclick="act('Reauditar métricas Ω',()=>post('/v1/admin/nemesis/auditar-metricas?recalcular_omega=true'))">🔍 Reauditar métricas</button>
+     <button class="small" onclick="go('omega')">Ω Abrir Ômega</button>
+    </div>
+   </div>
+   ${am?`<div class="tbl" style="max-height:260px;margin-top:8px"><table><tr><th>Entidade</th><th>Código</th><th>Veredito</th><th>Categoria</th><th>Evidência</th></tr>${susp.map(s=>`<tr><td class="small"><b>${esc(s.entidade_id)}</b></td><td class="small"><code>${esc(s.codigo)}</code><div class="muted">${esc(s.nome)}</div></td><td><span class="chip" style="color:${s.veredito==="falso_verde"?"var(--bad)":"var(--warn)"}">${esc(s.veredito)}</span></td><td class="small"><code>${esc(s.categoria_falha)}</code></td><td class="small">${esc(s.evidencia)}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">✅ Zero falsos verdes, hardcoded True ou contradições detectadas nas métricas auditadas!</td></tr>'}</table></div>`:""}
+  </div>`})():""}
+ ${id==="mnemosine"&&dt.saude?(()=>{const ms=dt.saude;const ar=ms.auditoria_real||{};const cob=ms.cobertura_total_pct??0;const cobT=ms.cobertura_tabelas_pct??0;const okCat=ms.om_online&&ms.tudo_no_catalogo;const corM=okCat?"var(--ok)":(ms.om_online&&cob>=80?"var(--warn)":"var(--bad)");const fApps=ar.apps_faltantes||[];const fBancos=ar.bancos_faltantes||[];const fTabs=ar.tabelas_faltantes||[];
+  return `<div class="card" style="margin-bottom:12px;border-left:4px solid ${corM}">
+   <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h3 style="margin:0">📜 Auditoria Real do Catálogo OpenMetadata <span class="chip" style="color:${corM}">${ms.om_online?(okCat?"100% no catálogo ✓":cob+"% cobertura"):"OpenMetadata offline"}</span></h3>
+    <div class="muted small">Tabelas PG no OM: <b>${ms.tabelas_no_om??0}/${ms.tabelas_pg_total??0}</b> (${cobT}%) · Bancos completos: <b>${ms.bancos_completos_om??0}/${ms.bancos_pg_total??0}</b> · Apps: <b>${ms.apps_sincronizadas??0}/${ms.apps_total??0}</b> · Glossário Ω: <b>${ms.glossario_omega_ok?"Omega_Gateway ✓":"pendente"}</b></div></div>
+    <div class="row" style="margin-top:0">
+     <button class="primary small" onclick="act('Sincronizar OpenMetadata integral',()=>post('/v1/admin/mnemosine/sincronizar-tudo'))">🔄 Sincronizar catálogo completo</button>
+     <button class="small" onclick="go('catalog')">📜 Aba Catálogo</button>
+    </div>
+   </div>
+   ${(fBancos.length||fApps.length||fTabs.length)?`<div class="small" style="margin-top:8px">
+    ${fBancos.length?`<div><b style="color:var(--bad)">Bancos ausentes/incompletos:</b> ${fBancos.map(x=>`<code>${esc(x)}</code>`).join(" ")}</div>`:""}
+    ${fApps.length?`<div style="margin-top:4px"><b style="color:var(--bad)">Apps pendentes no OM:</b> ${fApps.map(x=>`<code>${esc(x)}</code>`).join(" ")}</div>`:""}
+    ${fTabs.length?`<div style="margin-top:4px"><b style="color:var(--warn)">Tabelas PG faltando no OM (${fTabs.length}):</b> ${fTabs.slice(0,40).map(x=>`<code>${esc(x)}</code>`).join(" ")}${fTabs.length>40?` <span class="muted">+${fTabs.length-40}…</span>`:""}</div>`:""}
+   </div>`:`<div class="small" style="margin-top:8px;color:var(--ok)">✅ Todos os bancos PostgreSQL, tabelas, pipelines do Gateway e termos Ω Ômega estão confirmados no OpenMetadata!</div>`}
+  </div>`})():""}
  ${id==="socrates"&&dt.saude?(()=>{const sk=dt.saude;const ints=dt.interrogatorios||[];const fora=(sk.kpis||[]).filter(k=>!k.ok);const corV=v=>v==="BOM"?"var(--ok)":v==="ATENCAO"?"var(--warn)":"var(--bad)";
   return `<div class="card" style="margin-bottom:12px;border-left:4px solid #f43f5e">
    <div class="row" style="justify-content:space-between;margin-top:0">

@@ -879,3 +879,63 @@ def test_evict_all_protege_ativo_e_cooldown_ssd_evita_loop(monkeypatch):
     ok2, why2 = q.pull("qwen2.5vl:3b")
     assert ok1 is False and ok2 is False and "cooldown" in why2
     assert len(faxinas) == 1
+
+
+def test_visao_com_imagens_sobe_num_ctx_para_8192(monkeypatch):
+    """Imagens consomem tokens visuais: submit() precisa subir num_ctx de 4096 para 8192."""
+    from gateway import macmem
+    monkeypatch.setenv("GATEWAY_MEM_GUARD", "1")
+    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (True, {"livre_gb": 12.0, "nome": "normal", "nivel": 1, "swap_gb": 0.0}))
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 12.0, "nome": "normal", "nivel": 1, "swap_gb": 0.0})
+    fake = FakeOllama()
+    q = make_queue(fake)
+    monkeypatch.setattr(q, "installed_models", lambda: [{"name": "qwen2.5vl:7b", "size_gb": 6.0}])
+    monkeypatch.setattr(q, "model_context_max", lambda m: 32768)
+    registry.register(manifest(ai={"providers": ["ollama"], "models": ["qwen2.5vl:7b"], "priority": 3}))
+    t = q.submit(
+        registry.get("demo"),
+        kind="generate",
+        model="qwen2.5vl:7b",
+        payload={"prompt": "Descreva os 2 quadros.", "images": ["img1_b64", "img2_b64"],
+                 "options": {"num_ctx": 4096, "num_predict": 700}},
+    )
+    q.wait(t, 10)
+    gen = [b for p, b in fake.calls if p == "/api/generate" and "prompt" in b][0]
+    assert gen["options"]["num_ctx"] == 8192
+
+
+def test_after_nao_gera_model_delete_denied_para_core_nem_fila(monkeypatch):
+    """_after() não deve disparar delete_model() em modelo core ou já em uso na fila (evita falso denied)."""
+    from gateway import audit, disco
+    monkeypatch.setattr(disco, "guardar_modelos", lambda: False)
+    q = make_queue(FakeOllama(), start=False)
+    pais(apps=["demo"], modelos=["qwen2.5-coder:14b", "qwen2.5-coder:0.5b"])
+    t_core = ai_queue.Task(priority=4, seq=1, task_id="t_core", app="demo", category="sdlc",
+                           title="", model="qwen2.5-coder:14b", kind="generate", status="completed")
+    q._after(t_core, "qwen2.5-coder:14b")
+
+    t_q = ai_queue.Task(priority=4, seq=2, task_id="t_q", app="demo", category="socrates",
+                        title="", model="qwen2.5-coder:0.5b", kind="generate", status="queued")
+    q._heap.append(t_q)
+    t_done = ai_queue.Task(priority=4, seq=3, task_id="t_done", app="demo", category="socrates",
+                           title="", model="qwen2.5-coder:0.5b", kind="generate", status="completed")
+    q._after(t_done, "qwen2.5-coder:0.5b")
+
+    negados = [e for e in audit.list_events(module="ai", status="denied") if e["action"] == "model_delete_denied"]
+    assert negados == []
+
+
+def test_guardiao_nao_burla_trava_swap_para_modelo_grande(monkeypatch):
+    """Com swap >= 4.5 GB, modelos > 5 GB não podem furar o macmem.cabe() pelo fallback 0.6x."""
+    from gateway import macmem
+    monkeypatch.setenv("GATEWAY_MEM_GUARD", "1")
+    monkeypatch.setattr(macmem, "cabe", lambda precisa, ja=0.0: (False, {"livre_gb": 7.5, "nome": "aviso", "nivel": 2, "swap_gb": 6.5, "total_gb": 16.0}))
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=3.0: {"livre_gb": 7.5, "nome": "aviso", "nivel": 2, "swap_gb": 6.5, "total_gb": 16.0})
+    q = make_queue(FakeOllama(), start=False)
+    q.GUARDA_ESPERA_S = 0
+    monkeypatch.setattr(q, "installed_models", lambda: [{"name": "qwen2.5-coder:14b", "size_gb": 9.0}])
+    t = ai_queue.Task(priority=4, seq=1, task_id="t_swap", app="admin", category="sdlc",
+                      title="", model="qwen2.5-coder:14b", kind="generate", blocked_reason="waiting_memory",
+                      payload={"prompt": "oi", "options": {"num_ctx": 4096}})
+    with pytest.raises(RuntimeError, match="memória do Mac insuficiente"):
+        q._guardar_memoria(t, "qwen2.5-coder:14b")

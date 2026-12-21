@@ -22,3 +22,21 @@ def test_worktree_isola_testa_e_limpa(tmp_path, monkeypatch):
         sdlc.escrever(w, ["a.py"], {"../fora.py": "x"})
     sdlc.limpar(r, "KAN-9")
     assert not w.exists()
+
+
+def test_worktree_prune_faz_retry_com_backoff(tmp_path, monkeypatch):
+    chamadas = []
+
+    def fake_run(cmd, **kw):
+        chamadas.append((cmd, kw.get("timeout")))
+        if len(chamadas) == 1:
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout") or 90)
+        if len(chamadas) == 2:
+            return subprocess.CompletedProcess(cmd, 1, "", "lock")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(sdlc.subprocess, "run", fake_run)
+    monkeypatch.setattr(sdlc.time, "sleep", lambda s: None)
+    assert sdlc._worktree_prune(tmp_path, timeout=90, tentativas=3, backoff_s=0.1) is True
+    assert len(chamadas) == 3
+    assert all(to == 90 for _, to in chamadas)

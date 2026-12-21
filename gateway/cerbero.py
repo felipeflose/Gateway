@@ -595,7 +595,12 @@ def gerir_memoria_ram(
     if ainda_critico:
         top = top_consumidores_ram(limit=6)
         top_txt = ", ".join(f"{x['nome']} {x['ram_gb']}GB" for x in top)
-        tentou = "; ".join(a["acao_tomada"] for a in acoes) or "nenhum modelo carregado no Ollama para ejetar"
+        if acoes:
+            tentou = "; ".join(a["acao_tomada"] for a in acoes)
+        elif ativo_t is not None and carregados:
+            tentou = f"modelo {ativo_t.model} em uso por tarefa ativa (não pôde ejetar)"
+        else:
+            tentou = "nenhum modelo carregado no Ollama para ejetar"
         d = atlas.criar_delegacao(
             alvo="cerbero:memoria",
             titulo=f"Pressão crítica de RAM/Swap no Mac ({livre_dep:.1f} GB livres · {swap_dep:.1f} GB swap)",
@@ -1228,6 +1233,15 @@ def preparar_e_instalar_arma(
         return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
 
     em_bg = not sincrono and hestia_fn is None and pull_fn is None
+
+    if hestia_fn is None and pull_fn is None:
+        try:
+            recusa = ai_queue.nao_rodam().get(mod)
+        except Exception:
+            recusa = None
+        if recusa:
+            cadeia.append(f"🐺 Cérbero bloqueou `{mod}`: marcado em nao_rodam ({recusa.get('motivo', '?')})")
+            return {"ok": False, "status": "modelo_incompativel", "model": mod, "arma": arma, "cadeia": cadeia}
 
     # Cooldown para chamadas automáticas em background após falha recente (persistido no DB p/ sobreviver reinícios)
     if em_bg:

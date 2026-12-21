@@ -573,3 +573,38 @@ def test_sanear_obsoletas_nao_flood_n2_e_metricas_controle(tmp_path, monkeypatch
     assert cl.get("/v1/admin/atlas/metricas", headers=hdr).status_code == 200
     assert cl.post("/v1/admin/atlas/sanear", headers=hdr).status_code == 200
     assert cl.get("/v1/atlas/delegacoes?status=pendente&origem=atlas&limit=5").json()["delegacoes"][0]["delegacao_id"] == d_atlas
+
+
+def test_atlas_pedir_llm_corta_prompt_gigante_para_caber_no_teto_14b(monkeypatch):
+    """Prompts gigantes do Atlas são truncados com cabeça+cauda antes de bater em PedidoGrandeDemais (8192)."""
+    enviados = []
+
+    class FakeTask:
+        task_id = "ai_trim"
+        priority = 0
+        status = "completed"
+        error = None
+
+        class future:
+            @staticmethod
+            def result(timeout=None):
+                return {"response": "ok"}
+
+    class FakeQ:
+        _worker = type("W", (), {"is_alive": staticmethod(lambda: True)})()
+        _lock = __import__("threading").RLock()
+        _heap = []
+        _active = None
+
+        def submit(self, app, **kw):
+            enviados.append(kw["payload"]["prompt"])
+            return FakeTask()
+
+    monkeypatch.setattr(atlas.ai_queue, "get_queue", lambda: FakeQ())
+    from gateway import prometeu
+    monkeypatch.setattr(prometeu, "preparar_combate", lambda ag, p, modelo_override=None: ("qwen2.5-coder:14b", p, {"num_ctx": 8192, "temperature": 0.15}, {}))
+
+    r = atlas.pedir_llm("A" * 25000, "KAN-999")
+    assert r["ok"] is True
+    assert len(enviados[0]) <= 17500
+    assert "omitido para caber no limite de contexto" in enviados[0]

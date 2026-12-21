@@ -433,6 +433,61 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
     except Exception:
         pass
 
+    # Nêmesis: veracidade das métricas Ω Ômega (falsos verdes, AST bypass e contradições)
+    try:
+        from . import nemesis
+        aud_met = nemesis.obter_auditoria_metricas_salva()
+        if aud_met:
+            conf_pct = float(aud_met.get("confiabilidade_pct") or 0.0)
+            fv_n = int(aud_met.get("falsos_verdes") or 0)
+            fvm_n = int(aud_met.get("falsos_vermelhos") or 0)
+            ok_aud = conf_pct >= 95.0 and fv_n == 0 and fvm_n == 0
+            sev_aud = "ok" if ok_aud else ("critica" if (fv_n > 0 or conf_pct < 90.0) else "atencao")
+            kpis.append({
+                "kpi_id": "nemesis:auditoria_metricas",
+                "kpi_nome": "⚖️ Nêmesis · Confiabilidade & Veracidade das Métricas Ω",
+                "alvo_agente": "nemesis",
+                "app": None,
+                "valor": f"{conf_pct}% ({fv_n} falso(s) verde(s))",
+                "meta": ">= 95% e 0 falsos verdes",
+                "detalhe": (
+                    f"{aud_met.get('verdes_confiaveis', 0)}/{aud_met.get('verdes_totais', 0)} verdes confiáveis · "
+                    f"hardcoded={aud_met.get('hardcoded_true', 0)} · contradições={aud_met.get('contradicoes', 0)} · falsos_vermelhos={fvm_n}"
+                ),
+                "ok": ok_aud,
+                "severidade": sev_aud,
+                "veredito_obj": "BOM" if ok_aud else ("RUIM" if sev_aud == "critica" else "ATENCAO"),
+            })
+    except Exception:
+        pass
+
+    # Mnemosine: cobertura integral real do OpenMetadata (bancos, tabelas, pipelines e glossário Ω)
+    try:
+        from . import mnemosine
+        s_mn = mnemosine.coletar_saude(max_age_s=60.0)
+        aud_r = s_mn.get("auditoria_real") or {}
+        if aud_r:
+            cob_tot = float(s_mn.get("cobertura_total_pct") or 0.0)
+            tudo_ok = bool(s_mn.get("om_online")) and cob_tot >= 100.0 and bool(s_mn.get("tudo_no_catalogo"))
+            sev_mn = "ok" if tudo_ok else ("critica" if cob_tot < 80.0 else "atencao")
+            kpis.append({
+                "kpi_id": "mnemosine:cobertura_integral",
+                "kpi_nome": "📜 Mnemosine · Cobertura Real no Catálogo OpenMetadata",
+                "alvo_agente": "mnemosine",
+                "app": None,
+                "valor": f"{cob_tot}% ({s_mn.get('tabelas_no_om', 0)}/{s_mn.get('tabelas_pg_total', 0)} tabs)",
+                "meta": "= 100%",
+                "detalhe": (
+                    f"{s_mn.get('bancos_completos_om', 0)}/{s_mn.get('bancos_pg_total', 0)} bancos · "
+                    f"glossário Ω={'ok' if s_mn.get('glossario_omega_ok') else 'pendente'}"
+                ),
+                "ok": tudo_ok,
+                "severidade": sev_mn,
+                "veredito_obj": "BOM" if tudo_ok else ("RUIM" if sev_mn == "critica" else "ATENCAO"),
+            })
+    except Exception:
+        pass
+
     # Também fiscaliza a própria fila de delegações N2 (ninguém escapa do Sócrates!)
     rg = snap.get("resumo_global") or {}
     pend_n2 = int(rg.get("delegacoes_pendentes") or 0)

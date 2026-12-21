@@ -286,6 +286,23 @@ def adf_to_text(adf):
             return "\n".join(adf_to_text(x) for x in filhos)
     return str(adf)
 
+def _worktree_prune(pasta_app: Path, *, timeout: int = 90, tentativas: int = 3, backoff_s: float = 1.0) -> bool:
+    """Executa `git worktree prune` com timeout ampliado e retry com backoff exponencial."""
+    for tentativa in range(tentativas):
+        try:
+            r = subprocess.run(
+                ["git", "-C", str(pasta_app), "worktree", "prune"],
+                check=False, capture_output=True, text=True, timeout=timeout,
+            )
+            if r.returncode == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+        if tentativa < tentativas - 1:
+            time.sleep(backoff_s * (2 ** tentativa))
+    return False
+
+
 def preparar(pasta_app, key):
     pasta_worktree = RAIZ / Path(pasta_app).name / key
     pasta_app = Path(pasta_app)
@@ -305,7 +322,7 @@ def preparar(pasta_app, key):
     
     if not pasta_worktree.exists():
         # Prune stale worktrees first
-        subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True, timeout=30)
+        _worktree_prune(pasta_app)
         # Add worktree with better error handling
         try:
             result = subprocess.run(
@@ -315,6 +332,7 @@ def preparar(pasta_app, key):
         except subprocess.CalledProcessError as e:
             # If worktree add fails, try to clean up and retry once
             subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False)
+            _worktree_prune(pasta_app)
             subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False)
             try:
                 subprocess.run(
@@ -391,7 +409,7 @@ def diff(worktree):
 def limpar(pasta_app, key):
     pasta_worktree = RAIZ / Path(pasta_app).name / key
     subprocess.run(["git", "-C", str(pasta_app), "worktree", "remove", "--force", str(pasta_worktree)], check=False, capture_output=True)
-    subprocess.run(["git", "-C", str(pasta_app), "worktree", "prune"], check=False, capture_output=True)
+    _worktree_prune(Path(pasta_app))
     subprocess.run(["git", "-C", str(pasta_app), "branch", "-D", f"esteira/{key}"], check=False, capture_output=True)
 
 
@@ -449,7 +467,7 @@ def limpar_orfaos(pasta_app, *, ignorar_keys: set[str] | None = None) -> dict[st
         if rm.returncode == 0:
             wt_rm += 1
 
-    subprocess.run(["git", "-C", str(pasta), "worktree", "prune"], check=False, capture_output=True)
+    _worktree_prune(pasta)
 
     # Descobre quais branches ainda ficaram presas em worktrees preservados
     presas: set[str] = set()

@@ -60,6 +60,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         ana_texto = pg.count("analises", "analise IS NOT NULL AND analise::text NOT IN ('{}','null','')")
         trans_med = round(float(pg.scalar("SELECT AVG(LENGTH(COALESCE(transcricao->>'text', ''))) FROM analises WHERE COALESCE(transcricao->>'text', '') != ''", default=0) or 0), 0) if pg.table_exists("analises") else 0
 
+        ver_tab_ok = pg.table_exists("verificacoes")
         ver_tot = pg.count("verificacoes")
         ver_ok = pg.count("verificacoes", "COALESCE(veredito,'') != ''")
         ver_repo = pg.count("verificacoes", "COALESCE(repo_url,'') != '' AND COALESCE(resumo,'') != ''")
@@ -167,7 +168,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Reproduz passos descritos no vídeo para confirmar funcionamento.", "Prova empírica antes de trazer uma ideia para o nosso ecossistema.", "Executar reproduções sempre dentro da sandbox.", 3)
     c.add("I04", "inv_i04_molde_mod", "Gerador de molde/roteiro de teste (`app/molde.py`)", "sim" if _tem(pasta, "app/molde.py") else "não", "sim", _tem(pasta, "app/molde.py"),
           "Estrutura casos de prova a partir do material analisado.", "Padroniza critérios de verificação entre vídeos.", "Cobrir novos templates em `app/molde.py`.", 3)
-    c.add("I04", "inv_i04_tabela_verif", "Tabela `verificacoes` criada em `investigador_db`", "sim" if ver_tot >= 0 else "não", "criada", True,
+    c.add("I04", "inv_i04_tabela_verif", "Tabela `verificacoes` criada em `investigador_db`", "sim" if ver_tab_ok else "não", "criada", ver_tab_ok,
           "Garante persistência estruturada das checagens de repositórios.", "Evita repetir verificação do mesmo repositório.", "Persistir cada verificação na tabela `verificacoes`.", 2)
     c.add("I04", "inv_i04_verif_runs", "Verificações de repos executadas", ver_tot, ">= 5", ver_tot >= 5,
           "Quantidade de análises em `verificacoes`.", "Demonstra validação prática contínua de repositórios.", "Rodar verificador em todo vídeo que cite repo GitHub.", 4, warn=(ver_tot >= 1))

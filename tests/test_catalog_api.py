@@ -136,3 +136,119 @@ def test_log_grande_e_rotacionado_e_zerado_no_lugar(tmp_path):
     disco.rotacionar_logs(tmp_path, max_mb=1 / 1024)
     assert gzip.open(tmp_path / "gateway.log.2.gz").read() == b"x" * 2048
     assert gzip.open(tmp_path / "gateway.log.1.gz").read() == b"z" * 2048
+
+
+def test_mnemosine_auditoria_real_e_sincronizar_tudo(monkeypatch):
+    """Mnemosine audita gaps reais no OpenMetadata (apps/bancos/tabelas/glossário Ω) e sincroniza tudo para 100%."""
+    from gateway import mnemosine, socrates
+
+    estado_om = {
+        "pipelineServices": [],
+        "pipelines": [],
+        "databaseServices": [],
+        "databases": [],
+        "databaseSchemas": [],
+        "tables": [],
+        "glossaries": {},
+        "glossaryTerms": [],
+    }
+
+    def om_handler(req: httpx.Request) -> httpx.Response:
+        p = req.url.path.removeprefix("/api/v1")
+        body = json.loads(req.content or b"{}") if req.content else {}
+        if req.method == "GET":
+            if p == "/system/version":
+                return httpx.Response(200, json={"version": "1.6.0-test"})
+            if p == "/services/pipelineServices":
+                return httpx.Response(200, json={"data": estado_om["pipelineServices"], "paging": {"total": len(estado_om["pipelineServices"])}})
+            if p == "/pipelines":
+                return httpx.Response(200, json={"data": estado_om["pipelines"], "paging": {"total": len(estado_om["pipelines"])}})
+            if p == "/services/databaseServices":
+                return httpx.Response(200, json={"data": estado_om["databaseServices"], "paging": {"total": len(estado_om["databaseServices"])}})
+            if p == "/tables":
+                return httpx.Response(200, json={"data": estado_om["tables"], "paging": {"total": len(estado_om["tables"])}})
+            if p == "/glossaries/name/Omega_Gateway":
+                g = estado_om["glossaries"].get("Omega_Gateway")
+                return httpx.Response(200, json=g) if g else httpx.Response(404, json={"message": "not found"})
+            if p == "/glossaryTerms":
+                return httpx.Response(200, json={"data": estado_om["glossaryTerms"], "paging": {"total": len(estado_om["glossaryTerms"])}})
+            return httpx.Response(200, json={"data": []})
+
+        if p == "/services/pipelineServices":
+            nm = body["name"]
+            estado_om["pipelineServices"] = [x for x in estado_om["pipelineServices"] if x["name"] != nm] + [{"name": nm, "fullyQualifiedName": nm}]
+            return httpx.Response(200, json={"id": nm, "name": nm, "fullyQualifiedName": nm})
+        if p == "/pipelines":
+            fqn = f"{body['service']}.{body['name']}"
+            estado_om["pipelines"] = [x for x in estado_om["pipelines"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
+            return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
+        if p == "/services/databaseServices":
+            nm = body["name"]
+            estado_om["databaseServices"] = [x for x in estado_om["databaseServices"] if x["name"] != nm] + [{"name": nm, "fullyQualifiedName": nm}]
+            return httpx.Response(200, json={"id": nm, "name": nm, "fullyQualifiedName": nm})
+        if p == "/databases":
+            fqn = f"{body['service']}.{body['name']}"
+            estado_om["databases"] = [x for x in estado_om["databases"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
+            return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
+        if p == "/databaseSchemas":
+            fqn = f"{body['database']}.{body['name']}"
+            estado_om["databaseSchemas"] = [x for x in estado_om["databaseSchemas"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
+            return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
+        if p == "/tables":
+            fqn = f"{body['databaseSchema']}.{body['name']}"
+            estado_om["tables"] = [x for x in estado_om["tables"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
+            return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
+        if p == "/glossaries":
+            nm = body["name"]
+            estado_om["glossaries"][nm] = {"id": f"g_{nm}", "name": nm, "fullyQualifiedName": nm}
+            return httpx.Response(200, json=estado_om["glossaries"][nm])
+        if p == "/glossaryTerms":
+            nm = body["name"]
+            estado_om["glossaryTerms"] = [x for x in estado_om["glossaryTerms"] if x["name"] != nm] + [{"id": f"t_{nm}", "name": nm, "fullyQualifiedName": f"Omega_Gateway.{nm}"}]
+            return httpx.Response(200, json={"id": f"t_{nm}", "name": nm})
+        return httpx.Response(200, json={})
+
+    cl = _client(monkeypatch, om_handler)
+    monkeypatch.setattr(catalog.db, "usando_postgres", lambda: True)
+    monkeypatch.setattr(catalog, "bancos_ecossistema", lambda: [{"db": "gateway_db", "service": "gateway_postgres", "description": "Hub"}])
+    monkeypatch.setattr(catalog, "_tabelas_pg_com_colunas", lambda banco: {"audit_events": [{"name": "id", "dataType": "BIGINT"}], "apps": [{"name": "name", "dataType": "TEXT"}]})
+
+    registry.register(manifest("falador", catalog={"om_prefixes": ["falador"], "pipelines": [{"name": "fluxo", "description": "vid"}]}))
+
+    # Antes da sincronização integral: gaps reais aparecem e SLOs não dão falso verde
+    r_aud1 = cl.get("/v1/mnemosine/auditoria-catalogo?forcar=1")
+    assert r_aud1.status_code == 200
+    d1 = r_aud1.json()
+    assert d1["om_online"] is True
+    assert d1["tudo_no_catalogo"] is False
+    assert d1["tabelas_pg_total"] == 2 and d1["tabelas_no_om"] == 0
+    assert "gateway" in d1["auditoria_real"]["apps_faltantes"]
+    slos1 = {s["id"]: s for s in mnemosine.slos_agente(d1)["slos"]}
+    assert slos1["cobertura_catalogo"]["ok"] is False
+    assert slos1["cobertura_tabelas_om"]["ok"] is False
+
+    # Executa POST /v1/admin/mnemosine/sincronizar-tudo (exige admin)
+    assert cl.post("/v1/admin/mnemosine/sincronizar-tudo").status_code == 401
+    r_sync = cl.post("/v1/admin/mnemosine/sincronizar-tudo", headers=ADMIN)
+    assert r_sync.status_code == 200, r_sync.text
+    ds = r_sync.json()
+    assert ds["ok"] is True
+    assert ds["tudo_no_catalogo"] is True
+    assert ds["cobertura_total_pct"] == 100.0
+    assert ds["tabelas_no_om"] == 2 and ds["tabelas_pg_total"] == 2
+
+    # Após sincronizar: Mnemosine, SLOs e Sócrates confirmam 100%
+    r_aud2 = cl.get("/v1/mnemosine/auditoria-catalogo?forcar=1")
+    d2 = r_aud2.json()
+    assert d2["tudo_no_catalogo"] is True
+    assert d2["cobertura_tabelas_pct"] == 100.0
+    assert d2["glossario_omega_ok"] is True
+    slos2 = {s["id"]: s for s in mnemosine.slos_agente(d2)["slos"]}
+    assert slos2["cobertura_catalogo"]["ok"] is True
+    assert slos2["cobertura_tabelas_om"]["ok"] is True
+
+    monkeypatch.setattr(socrates, "coletar_kpis_modelos_arsenal", lambda: [])
+    foto = socrates.coletar_todos_kpis(pan={"agentes": [], "semideuses": [], "resumo_global": {}})
+    k_mn = next((k for k in foto["kpis"] if k["kpi_id"] == "mnemosine:cobertura_integral"), None)
+    assert k_mn is not None and k_mn["ok"] is True
+

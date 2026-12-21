@@ -517,3 +517,21 @@ def test_delegar_ajustes_esteira_simula_cria_e_deduplica(monkeypatch, tmp_path):
         jira=JiraFake(),
     )
     assert len(livre["criados"]) == 1 and livre["criados"][0]["nota_odisseu"] >= 80
+
+
+def test_inspecionar_saude_app_ignora_aviso_drive_nao_fatal(tmp_path):
+    """aviso_drive (drive_travado / EDEADLK) não deve disparar erro_ambiente_ou_dep no Perseu."""
+    _registrar_app_sdlc(tmp_path, "investigador", "KAN-24")
+    saude = semideuses.inspecionar_saude_app(
+        "investigador",
+        db_reader=lambda db_name, now: {
+            "jobs_por_status": {"concluido": 10},
+            "jobs_travados": [],
+            "jobs_transitorios": [],
+            "erros_recentes": [
+                {"ts": time.time(), "job_id": "abc", "etapa": "aviso_drive",
+                 "detalhe": "OSError: [Errno 11] Resource deadlock avoided: '/x/videos_guardados/abc.mp4'"}
+            ],
+        },
+    )
+    assert not any(a["tipo"] == "erro_ambiente_ou_dep" for a in saude["achados"])

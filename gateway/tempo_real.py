@@ -283,6 +283,16 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
         "por_que_importa": "Une cada indicador do sistema num placar único com pesos reais, grafo de amarrações e auto-entrada obrigatória de novos agentes.",
         "quem_age": "Ω Ômega consolidado no Panteão; abra a aba Ω Ômega para ver o grafo ponderado.",
     },
+    "confiabilidade_metricas": {
+        "o_que_e": "Percentual das métricas Ω Ômega em verde que passaram na auditoria independente da ⚖️ Nêmesis (zero hardcoded True, zero 0/0 vazio e zero contradição ao vivo).",
+        "por_que_importa": "Garante que nenhum painel exiba verde falso quando o sistema ou catálogo tem problema real.",
+        "quem_age": "⚖️ Nêmesis analisa código (AST), banco PG e OpenMetadata e cobra correções via 🗣️ Sócrates.",
+    },
+    "cobertura_tabelas_om": {
+        "o_que_e": "Porcentagem de todas as tabelas reais dos bancos PostgreSQL do Mac que estão efetivamente catalogadas no OpenMetadata.",
+        "por_que_importa": "Evita app ou tabela nova ficar invisível fora da governança e documentação de dados.",
+        "quem_age": "📜 Mnemosine audita o OpenMetadata (:8585) e dispara sincronização integral automática em N1.",
+    },
 }
 
 

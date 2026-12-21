@@ -813,3 +813,29 @@ def test_pagina_tempo_real_e_todas_metricas_explicadas():
     assert "Todas as Métricas Explicadas" in html
     assert html.count("\nstart();\n") == 1
     assert html.rstrip().endswith("</html>")
+
+
+def test_audit_resumo_janela_ignora_wrappers_http_bloqueantes():
+    """Wrappers HTTP síncronos (/v1/ai/*, /v1/disk/*, /v1/mem/*) não podem distorcer latencia_media_ms da API."""
+    from gateway import audit
+    audit.record("http", "GET /health", status="ok", latency_ms=20)
+    audit.record("http", "POST /v1/ai/generate", status="ok", latency_ms=140000)
+    audit.record("http", "POST /v1/disk/ensure", status="ok", latency_ms=55000)
+    audit.record("http", "POST /v1/mem/lease", status="ok", latency_ms=70000)
+    res = audit.resumo_janela(horas=1)
+    assert res["latencia_media_ms"] == 20.0
+
+
+def test_argos_respeita_intent_stop(monkeypatch):
+    """App parada intencionalmente (intent_stop:<app>=true) não conta como parada nem gera delegação."""
+    monkeypatch.setattr(
+        argos.registry,
+        "all_apps",
+        lambda: [{"name": "falador", "status": "active", "manifest": {"processes": [{"label": "com.flose.falador"}]}}],
+    )
+    monkeypatch.setattr(argos.procs, "app_health", lambda a: {"running": False, "items": [{"label": "com.flose.falador", "running": False}]})
+    db.kv_set("intent_stop:falador", True)
+    r = argos.rodar_ciclo(permitir_restart=False)
+    assert r["ok"] is True
+    assert r["saude"]["apps_paradas"] == []
+    assert atlas.listar_delegacoes(origem="argos") == []

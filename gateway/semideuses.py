@@ -889,7 +889,7 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
         if "events" in tabelas:
             cur.execute(
                 "SELECT ts, job_id, etapa, detalhe FROM events "
-                "WHERE ts >= %s AND (etapa ILIKE '%%erro%%' OR etapa ILIKE '%%falh%%' OR etapa = 'aviso_drive') "
+                "WHERE ts >= %s AND (etapa ILIKE '%%erro%%' OR etapa ILIKE '%%falh%%') "
                 "ORDER BY ts DESC LIMIT 20",
                 (corte,),
             )
@@ -1010,10 +1010,12 @@ def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = Non
             "arquivos_sugeridos": "app/main.py, app/analyzer.py" if app == "investigador" else "",
         })
 
-    # 4. Erros de ambiente / dependência (módulo ausente, SSD baixo, Drive, WhatsApp morto)
+    # 4. Erros de ambiente / dependência (módulo ausente, SSD baixo, Drive bloqueante, WhatsApp morto)
+    # aviso_drive (drive_travado) é aviso não-fatal tratado em segundo plano pelo disco/app, não bloqueia o worker
     erros_env = [
         e for e in erros_app
-        if any(k in str(e.get("detalhe") or "").lower() for k in ("no module named", "ssd com", "resource deadlock", "weekly limit"))
+        if e.get("etapa") != "aviso_drive"
+        and any(k in str(e.get("detalhe") or "").lower() for k in ("no module named", "ssd com", "resource deadlock", "weekly limit"))
     ]
     if erros_env or wa_mortos > 0:
         amostras = [str(e.get("detalhe") or "")[:120] for e in erros_env[:3]]

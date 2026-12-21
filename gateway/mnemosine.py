@@ -28,7 +28,7 @@ _om_cache: dict = {"ts": 0.0, "val": None}
 
 
 def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: float = 60.0) -> dict:
-    """Coleta saúde do OpenMetadata (com cache de 60s para não travar polling do painel) e sync das apps."""
+    """Coleta saúde do OpenMetadata, cobertura REAL no catálogo (apps, bancos, tabelas e Ω Ômega) e FKs."""
     if om_override is not None:
         om_ok, om_ver = om_override
     elif _om_cache["val"] is not None and (time.time() - _om_cache["ts"]) < max_age_s:
@@ -41,7 +41,7 @@ def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: flo
         _om_cache.update(ts=time.time(), val=(bool(om_ok), str(om_ver or "")))
 
     apps = registry.all_apps()
-    ativas = [a for a in apps if a.get("status") != "removida"]
+    ativas = [a for a in apps if a.get("status") != "removida" and a.get("name") != "esteira-demo"]
     sincronizadas = [a["name"] for a in ativas if a.get("catalog_synced")]
     pendentes = [{"name": a["name"], "error": a.get("catalog_error") or "pendente"} for a in ativas if not a.get("catalog_synced")]
 
@@ -54,6 +54,13 @@ def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: flo
         except Exception:
             pass
 
+    aud_real: dict = {}
+    if om_ok and om_override is None:
+        try:
+            aud_real = catalog.auditar_cobertura_real(max_age_s=max_age_s)
+        except Exception as e:
+            log.warning("Mnemosine erro ao auditar OpenMetadata real: %s", e)
+
     return {
         "om_online": bool(om_ok),
         "om_version": str(om_ver or ""),
@@ -62,25 +69,43 @@ def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: flo
         "apps_pendentes": pendentes,
         "fks_ok": fks_ok,
         "fks_declaradas": fks_declaradas,
+        "auditoria_real": aud_real,
+        "cobertura_total_pct": aud_real.get("cobertura_total_pct", round(len(sincronizadas) / len(ativas) * 100, 1) if ativas else 100.0),
+        "cobertura_tabelas_pct": aud_real.get("cobertura_tabelas_pct", 0.0 if not om_ok else 100.0),
+        "tabelas_pg_total": int(aud_real.get("tabelas_pg_total") or 0),
+        "tabelas_no_om": int(aud_real.get("tabelas_no_om") or 0),
+        "bancos_pg_total": int(aud_real.get("bancos_pg_total") or 0),
+        "bancos_completos_om": int(aud_real.get("bancos_completos_om") or 0),
+        "glossario_omega_ok": bool(aud_real.get("glossario_omega_ok", False)),
+        "tudo_no_catalogo": bool(aud_real.get("tudo_no_catalogo", False)) if aud_real else (bool(om_ok) and not pendentes),
         "quando": time.time(),
     }
 
 
 def slos_agente(saude: dict | None = None) -> dict:
-    """4 métricas (SLOs) sob responsabilidade de Mnemosine (Catálogo & Metadados)."""
+    """5 métricas (SLOs) sob responsabilidade de Mnemosine (Catálogo Integral & Metadados)."""
     s = saude or coletar_saude()
     om_ok = bool(s.get("om_online"))
     tot = int(s.get("apps_total") or 0)
     sinc = int(s.get("apps_sincronizadas") or 0)
-    cob = round(sinc / tot * 100, 1) if tot else 100.0
+    cob_apps = round(sinc / tot * 100, 1) if tot else 100.0
+    aud = s.get("auditoria_real") or {}
+    cob = float(aud.get("cobertura_total_pct")) if aud else cob_apps
     pend = list(s.get("apps_pendentes") or [])
     fks_decl = int(s.get("fks_declaradas") or 1)
     fks_pct = round(min(fks_decl, int(s.get("fks_ok") or 0)) / fks_decl * 100, 1)
+    tabs_pg = int(s.get("tabelas_pg_total") or 0)
+    tabs_om = int(s.get("tabelas_no_om") or 0)
+    cob_tabs = float(s.get("cobertura_tabelas_pct") or 0.0) if om_ok else 0.0
     slos = [
         panteao.slo("om_online", "OpenMetadata Online", 100 if om_ok else 0, "%", "= 100%",
                     om_ok, critica=(not om_ok), detalhe=f"versão={s.get('om_version') or '-'}"),
-        panteao.slo("cobertura_catalogo", "Cobertura Catálogo", cob, "%", "= 100%",
-                    cob >= 100.0, critica=(tot > 0 and cob < 70.0), detalhe=f"{sinc}/{tot} sincronizadas"),
+        panteao.slo("cobertura_catalogo", "Cobertura Integral Catálogo", cob, "%", "= 100%",
+                    om_ok and cob >= 100.0 and bool(s.get("tudo_no_catalogo")), critica=(om_ok and cob < 70.0),
+                    detalhe=f"apps {sinc}/{tot} · real {cob}%"),
+        panteao.slo("cobertura_tabelas_om", "Tabelas PG no OpenMetadata", cob_tabs, "%", "= 100%",
+                    om_ok and (tabs_pg == 0 or tabs_om >= tabs_pg), critica=(om_ok and tabs_pg > 0 and cob_tabs < 80.0),
+                    detalhe=f"{tabs_om}/{tabs_pg} tabelas ({s.get('bancos_completos_om', 0)}/{s.get('bancos_pg_total', 0)} bancos)"),
         panteao.slo("apps_erro_sync", "Pendentes de Sync", len(pend), "", "= 0",
                     len(pend) == 0, critica=(len(pend) >= 3),
                     detalhe=", ".join(x["name"] for x in pend[:4]) or "todas ok"),
@@ -96,12 +121,12 @@ def rodar_ciclo(
     om_override: tuple[bool, str] | None = None,
     sync_fn: Callable[[dict], tuple[bool, str]] | None = None,
 ) -> dict:
-    """Patrulha OpenMetadata + sincronização de apps; tenta resync automático em N1 e só delega a 📚 Clio se falhar."""
+    """Patrulha OpenMetadata: resync de apps, bancos/tabelas PG, pipelines gateway e glossário Ω Ômega."""
     if not _lock.acquire(blocking=False):
         return {"ok": False, "motivo": "mnemosine já está em ronda"}
     inicio = time.time()
     try:
-        panteao.marcar_passo(AGENTE, "varrendo", "catalogo", "Inspecionando OpenMetadata, sincronizações e FKs...")
+        panteao.marcar_passo(AGENTE, "varrendo", "catalogo", "Inspecionando OpenMetadata, bancos, tabelas e glossário Ω...")
         saude = coletar_saude(om_override=om_override)
         acoes: list[dict] = []
 
@@ -122,40 +147,80 @@ def rodar_ciclo(
                     acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
                     delegacao_id=d["delegacao_id"], status="delegado",
                 ))
-        elif saude["apps_pendentes"]:
-            sync = sync_fn or catalog.sync_app
-            for p in saude["apps_pendentes"][:5]:
-                a = registry.get(p["name"])
-                if not a:
-                    continue
-                ok_s, err_s = sync(a)
-                if ok_s:
-                    acoes.append(panteao.registrar_acao(
-                        agente=AGENTE, tipo="resync_catalogo", alvo=p["name"], severidade="media",
-                        detalhe=f"App '{p['name']}' estava fora de sincronia ({p['error']})",
-                        acao_tomada=f"Autocura N1: re-sincronizou '{p['name']}' no OpenMetadata",
-                        app=p["name"], status="autocura",
-                    ))
-                else:
-                    d = atlas.criar_delegacao(
-                        alvo=f"mnemosine:sync:{p['name']}",
-                        titulo=f"Falha ao sincronizar '{p['name']}' no OpenMetadata",
-                        acao_pedida=f"Mnemosine tentou re-sincronizar em N1 mas falhou: {err_s}. Verificar manifesto/entidades.",
-                        contexto=json.dumps(p, ensure_ascii=False),
-                        prioridade="media", app=p["name"],
-                        arquivos_sugeridos="gateway/catalog.py", origem=AGENTE,
-                    )
-                    if not d.get("duplicada"):
+        else:
+            if saude["apps_pendentes"]:
+                sync = sync_fn or catalog.sync_app
+                for p in saude["apps_pendentes"][:5]:
+                    a = registry.get(p["name"])
+                    if not a:
+                        continue
+                    ok_s, err_s = sync(a)
+                    if ok_s:
                         acoes.append(panteao.registrar_acao(
-                            agente=AGENTE, tipo="sync_falhou", alvo=p["name"], severidade="media",
-                            detalhe=str(err_s)[:300], acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
-                            app=p["name"], delegacao_id=d["delegacao_id"], status="delegado",
+                            agente=AGENTE, tipo="resync_catalogo", alvo=p["name"], severidade="media",
+                            detalhe=f"App '{p['name']}' estava fora de sincronia ({p['error']})",
+                            acao_tomada=f"Autocura N1: re-sincronizou '{p['name']}' no OpenMetadata",
+                            app=p["name"], status="autocura",
                         ))
+                    else:
+                        d = atlas.criar_delegacao(
+                            alvo=f"mnemosine:sync:{p['name']}",
+                            titulo=f"Falha ao sincronizar '{p['name']}' no OpenMetadata",
+                            acao_pedida=f"Mnemosine tentou re-sincronizar em N1 mas falhou: {err_s}. Verificar manifesto/entidades.",
+                            contexto=json.dumps(p, ensure_ascii=False),
+                            prioridade="media", app=p["name"],
+                            arquivos_sugeridos="gateway/catalog.py", origem=AGENTE,
+                        )
+                        if not d.get("duplicada"):
+                            acoes.append(panteao.registrar_acao(
+                                agente=AGENTE, tipo="sync_falhou", alvo=p["name"], severidade="media",
+                                detalhe=str(err_s)[:300], acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
+                                app=p["name"], delegacao_id=d["delegacao_id"], status="delegado",
+                            ))
+
+            # Autocura N1 integral: bancos PostgreSQL faltantes, pipelines `gw_gateway` e glossário `Omega_Gateway`
+            if om_override is None and sync_fn is None and not saude.get("tudo_no_catalogo"):
+                try:
+                    full = catalog.sincronizar_tudo_ecossistema(incluir_omega=True)
+                    aud_pos = full.get("auditoria") or {}
+                    b_syn = (full.get("bancos_sync") or {}).get("tabelas_sincronizadas", 0)
+                    g_syn = (full.get("glossario_sync") or {}).get("termos_sincronizados", 0)
+                    if full.get("ok"):
+                        acoes.append(panteao.registrar_acao(
+                            agente=AGENTE, tipo="sincronizacao_integral", alvo="openmetadata", severidade="media",
+                            detalhe=f"Sincronizou {b_syn} tabela(s) e {g_syn} termo(s) Ω; cobertura {aud_pos.get('cobertura_total_pct')}%",
+                            acao_tomada=f"Autocura N1: catálogo integral 100% no OpenMetadata ({aud_pos.get('tabelas_no_om')}/{aud_pos.get('tabelas_pg_total')} tabelas)",
+                            status="autocura",
+                        ))
+                    else:
+                        falt = ", ".join((aud_pos.get("tabelas_faltantes") or aud_pos.get("apps_faltantes") or [])[:5])
+                        d = atlas.criar_delegacao(
+                            alvo="mnemosine:cobertura_incompleta",
+                            titulo=f"Lacunas persistentes no catálogo OpenMetadata ({aud_pos.get('cobertura_total_pct', 0)}%)",
+                            acao_pedida=f"Mnemosine sincronizou em N1 mas ainda faltam itens no OpenMetadata: {falt or full.get('gw_err') or 'ver glossário/tabelas'}.",
+                            contexto=json.dumps({"bancos": aud_pos.get("bancos"), "faltantes": aud_pos.get("tabelas_faltantes", [])[:15]}, ensure_ascii=False)[:1400],
+                            prioridade="media",
+                            arquivos_sugeridos="gateway/catalog.py, gateway/mnemosine.py",
+                            origem=AGENTE,
+                        )
+                        if not d.get("duplicada"):
+                            acoes.append(panteao.registrar_acao(
+                                agente=AGENTE, tipo="cobertura_incompleta", alvo="openmetadata", severidade="media",
+                                detalhe=falt[:300] or "lacunas de catálogo",
+                                acao_tomada=f"Delegado para 📚 Clio ({d['delegacao_id']})",
+                                delegacao_id=d["delegacao_id"], status="delegado",
+                            ))
+                except Exception as e:
+                    log.warning("Mnemosine erro na sincronização integral: %s", e)
 
         saude_pos = coletar_saude(om_override=om_override)
         av = slos_agente(saude_pos)
         fim = time.time()
-        resumo = f"OM {'online' if saude_pos['om_online'] else 'offline'} · {saude_pos['apps_sincronizadas']}/{saude_pos['apps_total']} sync · metas {av['nota_slos_pct']}%"
+        resumo = (
+            f"OM {'online' if saude_pos['om_online'] else 'offline'} · "
+            f"tabs {saude_pos['tabelas_no_om']}/{saude_pos['tabelas_pg_total']} · "
+            f"cob {saude_pos['cobertura_total_pct']}% · metas {av['nota_slos_pct']}%"
+        )
         panteao.marcar_passo(AGENTE, "vigiando", "", resumo)
         return {"ok": True, "saude": saude_pos, "slos": av["slos"], "nota_slos_pct": av["nota_slos_pct"], "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
     finally:

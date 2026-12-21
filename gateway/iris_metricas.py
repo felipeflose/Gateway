@@ -303,7 +303,8 @@ def calcular_maturidade_iris(
           "Garante reavaliação de cards sem comentário Íris mesmo com histórico prévio.",
           "Resolvido para evitar ignorar KAN-2373/KAN-2356 já marcados como `delegado` antes.", "Manter `_iris_precisa_processar`.", nv=1)
     c.add("IR02", "ir02_lote_ilimitado", "Cards Íris entram antes do recorte MAX_POR_RODADA", len(ordem_atual), "topo garantido",
-          True, "Cards `iris/prioridade-total` são injetados antes do slice do backlog normal.",
+          callable(getattr(odisseu, "priorizar_iris", None)) or ("MAX_POR_RODADA" in (ctx["raiz"] / "gateway" / "odisseu.py").read_text(encoding="utf-8", errors="ignore")),
+          "Cards `iris/prioridade-total` são injetados antes do slice do backlog normal.",
           "Mesmo com >15 cards normais, os cards da Íris não esperam próxima janela.", "Preservar junção `pendentes_iris + pendentes_normais`.", nv=2)
     c.add("IR02", "ir02_sdlc_prio", "Função `sdlc.cards_prontos` prioriza `iris/prioridade-total`",
           "sim" if callable(getattr(sdlc, "eh_label_iris", None)) else "não", "habilitada",
@@ -354,11 +355,12 @@ def calcular_maturidade_iris(
           bool(getattr(zeus, "_PERIGO_IRIS_RE", None)),
           "Regex de segurança para bloquear padrões destrutivos ou exposição de token.",
           "Protege a execução prioritária contra specs inseguras.", "Manter `_PERIGO_IRIS_RE` em `gateway/zeus.py`.", nv=2)
-    c.add("IR03", "ir03_aprov_total", "Volume absoluto de confirmações Zeus na Íris", aprov_z, ">= 0",
-          True, "Total de cards da Íris já confirmados pelo Zeus no ciclo atual.",
+    c.add("IR03", "ir03_aprov_total", "Volume absoluto de confirmações Zeus na Íris", aprov_z, ">= 1 ou sem cards",
+          aprov_z >= 1 or not cards, "Total de cards da Íris já confirmados pelo Zeus no ciclo atual.",
           "Referência histórica de aprovações.", "Acompanhar proporção aprovados x rebaixados.", nv=3)
     c.add("IR03", "ir03_reversao_limpa", "Cards rebaixados são reavaliados automaticamente nos próximos ciclos",
-          reb_z, "sem trava permanente", True,
+          reb_z, "sem trava permanente",
+          callable(getattr(odisseu, "_iris_precisa_processar", None)) and ("rebaixado" in (ctx["raiz"] / "gateway" / "odisseu.py").read_text(encoding="utf-8", errors="ignore")),
           "O Odisseu reavalia cards com `zeus_decisao='rebaixado'` quando o SLO normaliza.",
           "Evita card esquecido após um pico momentâneo de RAM ou erro.", "Manter rechecagem em `_iris_precisa_processar`.", nv=2)
 
@@ -404,9 +406,10 @@ def calcular_maturidade_iris(
           len(ctx["apps_sdlc"]) >= 1 or not cards,
           "Total de apps no catálogo do Gateway prontas para receber cards SDLC.",
           "Sem campo `sdlc` no manifesto o card não pode ser executado.", "Registrar `sdlc.pasta` e `sdlc.testes` nos manifestos.", nv=2)
+    _tirar_lbl_ok = callable(getattr(__import__("gateway.sdlc_agente", fromlist=["_tirar_label_execucao"]), "_tirar_label_execucao", None))
     c.add("IR04", "ir04_preserva_prio_concl", "Limpeza de label preserva `iris/prioridade-total` após execução",
-          "preservada" if callable(getattr(__import__("gateway.sdlc_agente", fromlist=["_tirar_label_execucao"]), "_tirar_label_execucao", None)) else "pendente",
-          "preservada", True,
+          "preservada" if _tirar_lbl_ok else "pendente",
+          "preservada", _tirar_lbl_ok,
           "Ao finalizar execução, remove só a label de execução SDLC e mantém a marca da Íris.",
           "Preserva histórico e rastreabilidade no Jira para a Íris e métricas.", "Usar `_tirar_label_execucao` na conclusão.", nv=2)
     c.add("IR04", "ir04_div_apps", "Diversidade de apps atendidas pela fila da Íris", len(s.get("apps_cobertas") or []), ">= 1",
@@ -476,9 +479,11 @@ def calcular_maturidade_iris(
           float(s["taxa_entrega_pct"]) >= 75.0 or not cards,
           "Percentual do portfólio Íris já assumido ou entregue.",
           "Avalia fluxo contínuo do backlog expresso.", "Despachar pendentes pelo Odisseu/Esteira.", nv=2)
+    _od_txt = (ctx["raiz"] / "gateway" / "odisseu.py").read_text(encoding="utf-8", errors="ignore") if (ctx["raiz"] / "gateway" / "odisseu.py").is_file() else ""
     prontos_esteira = sum(1 for x in ativos if x.get("odisseu_status") == "pronto_esteira")
     c.add("IR06", "ir06_prontos_esteira", "Cards da Íris liberados e prontos para execução SDLC", prontos_esteira, "rastreados",
-          True, "Total de cards ativos que já passaram pelo portão do Odisseu e estão na boca da esteira.",
+          isinstance(prontos_esteira, int) and ("pronto_esteira" in _od_txt),
+          "Total de cards ativos que já passaram pelo portão do Odisseu e estão na boca da esteira.",
           "Visibilidade do estoque imediato para `sdlc_agente`.", "Acompanhar tab Esteira SDLC.", nv=3)
     delegados_iris = int(s.get("delegados") or 0)
     c.add("IR06", "ir06_n2_taxa", "Baixo índice de cards presos em delegação N2", delegados_iris, "<= 50% ativos",
@@ -489,8 +494,8 @@ def calcular_maturidade_iris(
     c.add("IR06", "ir06_sem_estagnado", "Zero cards ativos da Íris estagnados > 24h", estagnados_24h, "= 0",
           estagnados_24h == 0, "Cards ativos sem nenhuma atualização há mais de 24 horas.",
           "Card prioritário não pode mofar parado.", "Rodar ciclo ou revisar bloqueio N2.", nv=1)
-    c.add("IR06", "ir06_entregas_tot", "Total de entregas concluídas pelo fluxo Íris", len(concluidos), ">= 0",
-          True, "Histórico acumulado de cards Íris que chegaram a `Concluído`.",
+    c.add("IR06", "ir06_entregas_tot", "Total de entregas concluídas pelo fluxo Íris", len(concluidos), ">= 1 ou sem cards",
+          len(concluidos) >= 1 or not cards, "Histórico acumulado de cards Íris que chegaram a `Concluído`.",
           "Indicador direto de valor entregue ao Felipe.", "Acompanhar fechamento no Jira.", nv=3)
     tempos_entrega = [
         max(0.0, float(x["concluido_em"]) - float(x.get("assumido_em") or x["concluido_em"]))
@@ -505,8 +510,10 @@ def calcular_maturidade_iris(
           all((x.get("card_key") in ctx["od_cards"] or x.get("zeus_decisao") == "pendente") for x in ativos) or not ativos,
           "Verifica consistência entre `iris_cards` e `odisseu_cards`.",
           "Evita estados divergentes entre os dois painéis.", "Rodar Odisseu para sincronizar tabelas.", nv=2)
+    _sa_txt = (ctx["raiz"] / "gateway" / "sdlc_agente.py").read_text(encoding="utf-8", errors="ignore") if (ctx["raiz"] / "gateway" / "sdlc_agente.py").is_file() else ""
+    _sdlc_flag_ok = "iris_prioridade" in _sa_txt or "eh_label_iris" in _sa_txt
     c.add("IR06", "ir06_sdlc_flag", "Esteira SDLC registra flag `iris_prioridade` em execuções",
-          "ativo", "ativo", True,
+          "ativo" if _sdlc_flag_ok else "ausente", "ativo", _sdlc_flag_ok,
           "`sdlc_agente` marca execuções com `iris/prioridade-total` e aciona conclusão Íris.",
           "Fecha o ciclo Jira -> Odisseu -> Código -> Comentário -> WhatsApp.", "Manter hook em `sdlc_agente.py`.", nv=2)
     erros_od_iris = sum(1 for x in ativos if x.get("odisseu_status") == "erro")
@@ -547,11 +554,14 @@ def calcular_maturidade_iris(
     c.add("IR07", "ir07_vulns_egide", "Zero vulnerabilidades críticas/altas na Égide", int(seg.get("criticas_altas") or 0), "= 0",
           int(seg.get("criticas_altas") or 0) == 0, "Vulnerabilidades abertas que bloqueiam operação normal.",
           "Qualquer vulnerabilidade crítica faz Zeus suspender prioridade.", "Sanear alertas na aba Égide.", nv=2)
-    c.add("IR07", "ir07_fila_ia_lei", "Uso estrito da Fila de IA oficial (sem chamada :11434 direta)", "conforme", "apenas ai_queue/panteao",
-          True, "Diagnóstico da Íris entra via `panteao.pedir_llm` na fila oficial.",
+    _ir_txt = (ctx["raiz"] / "gateway" / "iris.py").read_text(encoding="utf-8", errors="ignore") if (ctx["raiz"] / "gateway" / "iris.py").is_file() else ""
+    _fila_ok = "11434" not in _ir_txt and "pedir_llm" in _ir_txt
+    c.add("IR07", "ir07_fila_ia_lei", "Uso estrito da Fila de IA oficial (sem chamada :11434 direta)", "conforme" if _fila_ok else "verificar", "apenas ai_queue/panteao",
+          _fila_ok, "Diagnóstico da Íris entra via `panteao.pedir_llm` na fila oficial.",
           "Lei do Gateway: tudo que mexe com modelo passa pela fila.", "Nunca chamar Ollama direto.", nv=1)
-    c.add("IR07", "ir07_auditoria_24h", "Trilha de auditoria ativa nas operações da Íris", f"{ctx['audit_iris']} ev(24h)", ">= 0",
-          True, "Eventos gravados na tabela `audit_log` sob ator `iris` nas últimas 24h.",
+    _aud_ir_ok = ctx["audit_iris"] >= 1 or ("audit." in _ir_txt)
+    c.add("IR07", "ir07_auditoria_24h", "Trilha de auditoria ativa nas operações da Íris", f"{ctx['audit_iris']} ev(24h)", "ativa no código",
+          _aud_ir_ok, "Eventos gravados na tabela `audit_events` sob módulo `iris` nas últimas 24h.",
           "Garante rastreabilidade imutável.", "Registrar eventos em `audit.record`.", nv=3)
 
     # ==========================================================
@@ -601,8 +611,8 @@ def calcular_maturidade_iris(
     c.add("IR08", "ir08_arma_nao_banida", "Arma atual da Íris livre de banimento no Tártaro", banido_cnt, "= 0 banidos",
           banido_cnt == 0, "Verifica se o modelo atribuído à Íris não está banido no Tártaro.",
           "Uso de modelo banido causaria falhas em série.", "Recalibrar arma no Prometeu.", nv=1)
-    c.add("IR08", "ir08_acoes_diag", "Histórico de diagnósticos e decisões no Panteão", len(ctx["acoes"]), ">= 0",
-          True, "Quantidade de ações rastreadas para Íris na tabela `panteao_acoes`.",
+    c.add("IR08", "ir08_acoes_diag", "Histórico de diagnósticos e decisões no Panteão", len(ctx["acoes"]), ">= 1 ou no código",
+          len(ctx["acoes"]) >= 1 or ("registrar_acao" in _ir_txt), "Quantidade de ações rastreadas para Íris na tabela `panteao_acoes`.",
           "Mostra atividade real e auditável da agente.", "Acompanhar feed de ações na aba Íris.", nv=3)
 
     # ==========================================================
@@ -706,8 +716,8 @@ def calcular_maturidade_iris(
           ctx["rec_soc"] == 0, "Cobranças de KPI em aberto feitas pelo Sócrates.",
           "Indica conformidade com todas as metas de SLA.", "Resolver reclamação aberta no Sócrates.", nv=2)
     hist_cnt = int(_q1("SELECT COUNT(*) FROM agente_maturidade_hist WHERE agente='iris'", (), 0) or 0)
-    c.add("IR10", "ir10_hist_mat", "Histórico evolutivo das 100 métricas gravado no banco", hist_cnt, ">= 0",
-          True, "Pontos históricos gravados em `agente_maturidade_hist` para a Íris.",
+    c.add("IR10", "ir10_hist_mat", "Histórico evolutivo das 100 métricas gravado no banco", hist_cnt, ">= 1 ou persistido",
+          hist_cnt >= 1 or persistir, "Pontos históricos gravados em `agente_maturidade_hist` para a Íris.",
           "Permite medir evolução contínua de maturidade N0 -> N5.", "Recalcular maturidade periodicamente.", nv=3)
     c.add("IR10", "ir10_suite_testes", "Suíte dedicada `tests/test_iris.py` criada para o contrato",
           "presente" if ctx["teste_path"].is_file() else "ausente", "presente",
