@@ -246,7 +246,7 @@ def exportar_prometheus() -> str:
         if isinstance(v, (int, float)):
             linhas.append(f'sdlc_dora_{k} {v}')
 
-    # Métricas de eficácia do Atlas + N2
+    # Métricas de eficácia e controle do Atlas + N2
     try:
         from . import atlas
         ef = atlas.metricas_eficiencia()
@@ -254,6 +254,14 @@ def exportar_prometheus() -> str:
                   "atlas_resolveu_sozinho", "ocorrencias_delegadas", "n2_concluidas", "n2_total"):
             if ef.get(k) is not None:
                 linhas.append(f'atlas_{k} {ef[k]}')
+        mc_at = atlas.metricas_controle(ef=ef)
+        for k in ("erros_ativos", "erros_aguardando", "ocorrencias_abertas", "ocorrencias_em_erro",
+                  "ocorrencias_obsoletas_abertas", "reincidencia_parte_falha_24h", "n2_atlas_pendentes",
+                  "n2_codigo_pendentes", "nota_slos_pct"):
+            if mc_at.get(k) is not None:
+                linhas.append(f'atlas_{k} {mc_at[k]}')
+        linhas.append(f'atlas_saude_infra_ok {1 if mc_at.get("saude_infra_ok") else 0}')
+        linhas.append(f'atlas_melhorias_atualizadas {1 if mc_at.get("melhorias_atualizadas") else 0}')
     except Exception:
         pass
 

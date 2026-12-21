@@ -306,7 +306,7 @@ def comum_agente(ctx: dict[str, Any], agente: str) -> dict[str, Any]:
     pasta: Path = ctx["pasta"]
     doc_upper = pasta / "docs" / f"{agente.upper()}.md"
     mod_py = pasta / "gateway" / f"{agente}.py"
-    pb_ok = bool(pb.get("conteudo") and len(str(pb.get("conteudo"))) >= 100)
+    pb_ok = int(pb.get("tamanho_chars") or len(str(pb.get("conteudo") or ""))) >= 100
     return {
         "pa": pa,
         "dl": dl,

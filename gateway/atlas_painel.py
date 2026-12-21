@@ -88,17 +88,38 @@ def atlas_delegar_ocorrencia(
     return res
 
 
+@router.get("/v1/atlas/metricas")
+def atlas_metricas_publico():
+    return atlas.metricas_controle()
+
+
+@router.get("/v1/admin/atlas/metricas")
+def atlas_metricas_admin(_: str = Depends(auth.require_admin)):
+    return atlas.metricas_controle()
+
+
+@router.post("/v1/admin/atlas/sanear")
+def atlas_sanear(_: str = Depends(auth.require_admin)):
+    return atlas.sanear_obsoletas()
+
+
 @router.get("/v1/atlas/delegacoes")
-def atlas_delegacoes_publico(status: str | None = Query(default=None)):
-    return {"delegacoes": atlas.listar_delegacoes(status=status)}
+def atlas_delegacoes_publico(
+    status: str | None = Query(default=None),
+    origem: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    return {"delegacoes": atlas.listar_delegacoes(status=status, limit=limit, origem=origem)}
 
 
 @router.get("/v1/admin/atlas/delegacoes")
 def atlas_delegacoes_admin(
     status: str | None = Query(default=None),
+    origem: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
     _: str = Depends(auth.require_admin),
 ):
-    return {"delegacoes": atlas.listar_delegacoes(status=status)}
+    return {"delegacoes": atlas.listar_delegacoes(status=status, limit=limit, origem=origem)}
 
 
 @router.post("/v1/admin/atlas/delegacoes")

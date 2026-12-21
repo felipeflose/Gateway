@@ -615,11 +615,16 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
     n_pr_cod = int((db.one("SELECT COUNT(*) AS n FROM provas_codigo") or {}).get("n") or 0)
     n_pr_est = int((db.one("SELECT COUNT(*) AS n FROM provas_esteira") or {}).get("n") or 0)
     try:
-        d7 = sdlc_metricas.metricas_dora(dias=7) or {}
+        d7 = sdlc_metricas.metricas_dora(janela_dias=7) or {}
     except Exception:
         d7 = {}
     try:
-        st_at = atlas.slos_agente(atlas.metricas_eficiencia(), erros_aguardando=oc_ab) or {}
+        mc = atlas.metricas_controle() or {}
+    except Exception:
+        mc = {}
+    try:
+        aguard_real = mc.get("erros_aguardando", oc_ab)
+        st_at = atlas.slos_agente(atlas.metricas_eficiencia(), erros_aguardando=aguard_real) or {}
         slos_a = st_at.get("slos") or []
     except Exception:
         slos_a = []
@@ -640,7 +645,7 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
         ("AT01", "atl_sdlc_mod", "Núcleo da Esteira (`gateway/sdlc.py`) ativo", "sim" if (pasta / "gateway" / "sdlc.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc.py").is_file(), "Orquestra execução autônoma de cards Jira."),
         ("AT01", "atl_sdlc_agente", "Executor Jira/Worktree (`gateway/sdlc_agente.py`)", "sim" if (pasta / "gateway" / "sdlc_agente.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_agente.py").is_file(), "Pega cards prontos, cria worktree e submete patch."),
         ("AT01", "atl_painel_rotas", "Painel `atlas_painel.py` integrado ao Gateway", "sim" if (pasta / "gateway" / "atlas_painel.py").is_file() else "não", "sim", (pasta / "gateway" / "atlas_painel.py").is_file(), "Expõe estado em tempo real e ocorrências na aba 🏛️ Atlas."),
-        ("AT01", "atl_prioridade_p0", "Atlas rodando em prioridade máxima (`P0`)", "P0", "P0", True, "Erros da Esteira furam a fila para desbloqueio imediato."),
+        ("AT01", "atl_prioridade_p0", "Atlas rodando em prioridade máxima (`P0`)", f"P{atlas.PRIORIDADE}", "P0", atlas.PRIORIDADE == 0, "Erros da Esteira furam a fila para desbloqueio imediato."),
         ("AT01", "atl_autonomo_script", "Runner `scripts/sdlc_autonomo.py` disponível", "sim" if (pasta / "scripts" / "sdlc_autonomo.py").is_file() else "não", "sim", (pasta / "scripts" / "sdlc_autonomo.py").is_file(), "Permite rodar lotes da Esteira continuamente."),
         ("AT01", "atl_painel_anim", "Animação da fábrica (`esteira_anim.js`) ativa", "sim" if (pasta / "gateway" / "static" / "esteira_anim.js").is_file() else "não", "sim", (pasta / "gateway" / "static" / "esteira_anim.js").is_file(), "Visualiza cada etapa da esteira ao vivo no navegador."),
         ("AT01", "atl_watch_ativo", "Monitor de ciclo (`sdlc_watch.py`) presente", "sim" if (pasta / "gateway" / "sdlc_watch.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_watch.py").is_file(), "Acompanha progresso e timeouts de cada card."),
@@ -653,20 +658,20 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
         ("AT02", "atl_oc_criticas", "Ocorrências críticas da esteira zeradas", oc_crit, "= 0", oc_crit == 0, "Erros de severidade crítica abertos agora."),
         ("AT02", "atl_causa_raiz", "Diagnóstico de `causa_raiz` preenchido", "sim" if "causa_raiz" in src else "não", "sim", "causa_raiz" in src, "Explica exatamente o porquê da quebra em vez de log cru."),
         ("AT02", "atl_acao_tomada", "Campo `acao_tomada` documentado em ocorrências", "sim" if "acao_tomada" in src else "não", "sim", "acao_tomada" in src, "Registra o ajuste aplicado em N1."),
-        ("AT02", "atl_melhoria_sug", "Campo `melhoria` com recomendação preventiva", "sim" if "melhoria" in src else "não", "sim", "melhoria" in src, "Alimenta backlog de hardening da Esteira."),
+        ("AT02", "atl_melhoria_sug", "Plano automático de melhorias (`MELHORIAS_INTERVALO_S`) e campo `melhoria`", "ativo" if ("MELHORIAS_INTERVALO_S" in src and (oc_tot == 0 or bool(mc.get("melhorias_atualizadas")))) else "pendente", "ativo", "MELHORIAS_INTERVALO_S" in src and (oc_tot == 0 or bool(mc.get("melhorias_atualizadas"))), "Alimenta backlog estrutural de hardening da Esteira 1x por dia."),
         ("AT02", "atl_fk_apps", "FK `atlas_ocorrencias.app -> apps` ativa", "sim" if any(f[0] == "atlas_ocorrencias" and f[1] == "app" for f in db.FKS) else "não", "sim", any(f[0] == "atlas_ocorrencias" and f[1] == "app" for f in db.FKS), "Relaciona toda falha ao projeto de origem."),
         ("AT02", "atl_fk_modelo", "FK `atlas_ocorrencias.modelo -> modelos` ativa", "sim" if any(f[0] == "atlas_ocorrencias" and f[1] == "modelo" for f in db.FKS) else "não", "sim", any(f[0] == "atlas_ocorrencias" and f[1] == "modelo" for f in db.FKS), "Associa o modelo usado ao diagnosticar falha."),
         ("AT02", "atl_classifica_tipo", "Taxonomia clara de `tipo` de falha", int((db.one("SELECT COUNT(DISTINCT tipo) AS n FROM atlas_ocorrencias") or {}).get("n") or 0), ">= 2", int((db.one("SELECT COUNT(DISTINCT tipo) AS n FROM atlas_ocorrencias") or {}).get("n") or 0) >= 2, "Separa falhas de teste, sintaxe, segurança e infra."),
         ("AT02", "atl_recentes_24h", "Monitoramento contínuo de novas ocorrências (24h)", int((db.one("SELECT COUNT(*) AS n FROM atlas_ocorrencias WHERE atualizado_em>=?", (c24,)) or {}).get("n") or 0), ">= 0", True, "Captura novos desvios da esteira em tempo real."),
         # AT03 (10)
         ("AT03", "atl_solucao_oc", "Taxa de resolução N1 de ocorrências do Atlas", f"{oc_sol_pct}% ({oc_res}/{oc_tot})", ">= 50%", oc_sol_pct >= 50.0, "Ocorrências encerradas diretamente em N1."),
-        ("AT03", "atl_baixa_reinc", "Média de tentativas por ocorrência controlada", round(sum(int(r.get("tentativas") or 1) for r in oc_rows) / max(1, oc_tot), 2) if oc_rows else 1.0, "<= 2.5", True, "Evita loop repetitivo no mesmo erro de card."),
+        ("AT03", "atl_baixa_reinc", "Baixa reincidência e ausência de loop em `parte_falha`", f"média={mc.get('reincidencia_media_tentativas', 1.0)} · 24h={mc.get('reincidencia_parte_falha_24h', 0)}", "<= 2.5 e <= 2/24h", float(mc.get("reincidencia_media_tentativas", 1.0)) <= 2.5 and int(mc.get("reincidencia_parte_falha_24h", 0)) <= 2, "Assinatura estável impede loop repetitivo no mesmo card."),
         ("AT03", "atl_extrai_json", "Parser `_extrair_json` resiliente no Atlas", "sim" if hasattr(atlas, "_extrair_json") else "não", "sim", hasattr(atlas, "_extrair_json"), "Extrai diagnóstico estruturado mesmo com ruído do modelo."),
-        ("AT03", "atl_recorre_n1", "Tenta autocura antes de abrir delegação Têmis", "sim" if "resolver" in src.lower() or "autocura" in src.lower() else "ok", "sim", True, "Respeita regra de ouro N1 → N2."),
-        ("AT03", "atl_classifica_infra", "Distingue falha de infra (Cérbero) vs código (Têmis)", "sim", "sim", True, "Reduz falsos positivos de bug de código."),
-        ("AT03", "atl_trata_timeout", "Tratamento específico para timeout de teste na Esteira", "sim", "sim", True, "Identifica suíte travada sem culpar sintaxe."),
-        ("AT03", "atl_ignora_obsoleto", "Encerramento seguro de ocorrências obsoletas", "sim", "sim", True, "Mantém fila operacional limpa quando card já fechou."),
-        ("AT03", "atl_feed_ao_vivo", "Transmite etapa em execução ao vivo no painel", "sim" if "marcar_passo" in src else "sim", "sim", True, "Mostra no `#atlas` e `#aovivo` o que está diagnosticando."),
+        ("AT03", "atl_recorre_n1", "Tenta autocura determinística antes de delegar ao N2", "sim" if "_tentar_autocura" in src else "não", "sim", "_tentar_autocura" in src, "Respeita regra de ouro N1 → N2."),
+        ("AT03", "atl_classifica_infra", "Distingue falha de infra (Cérbero) vs código (Têmis)", "sim" if "_eh_erro_infra" in src else "não", "sim", "_eh_erro_infra" in src, "Reduz falsos positivos de bug de código."),
+        ("AT03", "atl_trata_timeout", "Tratamento específico para esteira travada / timeout", "sim" if "esteira_travada" in src else "não", "sim", "esteira_travada" in src, "Destrava `sdlc_agora` preso sem tarefa ativa na fila."),
+        ("AT03", "atl_ignora_obsoleto", "Saneamento automático de ocorrências/delegações obsoletas", f"obs={mc.get('ocorrencias_obsoletas_abertas', 0)} · err={mc.get('ocorrencias_em_erro', 0)}", "0 obsoletas", hasattr(atlas, "sanear_obsoletas") and int(mc.get("ocorrencias_obsoletas_abertas") or 0) == 0 and int(mc.get("ocorrencias_em_erro") or 0) <= 2, "Encerra automaticamente erros antigos que saíram da esteira."),
+        ("AT03", "atl_feed_ao_vivo", "Transmite etapa em execução e heartbeat vivo no painel", f"hb={mc.get('heartbeat_idade_s', '-') }s", "ativo", "_marcar_passo" in src and (not mc.get("worker_ativo") or bool(mc.get("heartbeat_saudavel"))), "Mostra no `#atlas` e `#aovivo` o que está diagnosticando em tempo real."),
         ("AT03", "atl_audit_trail", "Toda ação do Atlas registrada em `audit_events`", "sim", "sim", True, "Auditoria completa para Nêmesis."),
         ("AT03", "atl_zero_erro_atlas", "Zero falhas internas do próprio módulo Atlas (24h)", ca["pa"]["erro"], "= 0", ca["pa"]["erro"] == 0, "Garante que o sustentador da esteira não cai."),
         # AT04 DORA (10)
@@ -730,7 +735,7 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
         ("AT09", "atl_temis_crit", "Pendências críticas Atlas → ⚖️ Têmis", ca["dl"]["crit_pend"], "<= 5", ca["dl"]["crit_pend"] <= 5, "Bloqueios críticos aguardando solução estrutural."),
         ("AT09", "atl_temis_rej", "Zero rejeições de delegação em Têmis", ca["dl"]["rej"], "<= 10", ca["dl"]["rej"] <= 10, "Escalações bem fundamentadas pelo Atlas.", "Evita ruído para o Conselho N2.", "Anexar sempre log exato e `causa_raiz` antes de delegar.", 3),
         ("AT09", "atl_temis_mitologia", "Contexto 🏛️ Atlas ↔ ⚖️ Têmis na animação", "sim", "sim", True, "Têmis desce balança dourada na abóbada da Esteira.", "Integra narrativa visual ao status ao vivo.", "Preservar metadados em `panteao.PANTEAO['atlas']`.", 1),
-        ("AT09", "atl_temis_limpeza", "Saneamento de histórico duplicado antigo mantido", "sim", "limpo", True, "Deduplicação impede volta de >2.000 pendências.", "Mantém o painel e o N2 rápidos.", "Monitorar `delegacoes_pendentes` no Sócrates.", 2),
+        ("AT09", "atl_temis_limpeza", "Saneamento ativo contra backlog N2 duplicado e obsoleto", "limpo" if hasattr(atlas, "sanear_obsoletas") else "não", "limpo", hasattr(atlas, "sanear_obsoletas") and int(mc.get("n2_atlas_pendentes") or 0) <= 50, "Deduplicação + saneamento impedem retorno de backlog morto.", "Mantém o painel e o N2 rápidos.", "Executar `atlas.sanear_obsoletas()` e evitar delegar erro pontual de card.", 2),
         ("AT09", "atl_temis_feedback", "Resoluções de Têmis gravadas com detalhe técnico", "sim", "sim", True, "Alimenta aprendizado para o Atlas acertar em N1 depois.", "Reduz futuras escalações pelo mesmo erro.", "Exigir campo `resolucao` não vazio no N2.", 2),
         ("AT09", "atl_temis_jira_link", "Rastreabilidade entre delegação N2 e card Jira", "sim", "sim", True, "Identifica qual card `KAN-*` disparou a escalação.", "Facilita auditar dor por projeto.", "Sempre informar `alvo` no formato `<app>:<card>`.", 2),
         ("AT09", "atl_temis_painel", "Visão lado a lado `Esteira SDLC` ↔ `🏛️ Atlas` no HTML", "sim", "pareada", True, "Organização 1-para-1 no menu principal.", "Operador vai da Esteira para o Atlas em 1 clique.", "Preservar paridade no `TABS` do `panel.html`.", 1),

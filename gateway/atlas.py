@@ -36,9 +36,15 @@ MODELOS_FALLBACK = ("qwen2.5-coder:14b", "phi4:14b", "qwen2.5-coder:7b")
 INTERVALO_PADRAO = int(os.environ.get("ATLAS_INTERVALO", "120"))
 MAX_POR_RODADA = int(os.environ.get("ATLAS_MAX_POR_RODADA", "3"))
 TRAVA_AGORA_S = int(os.environ.get("ATLAS_TRAVA_S", "2700"))  # 45 min sem tarefa na fila
+MELHORIAS_INTERVALO_S = int(os.environ.get("ATLAS_MELHORIAS_INTERVALO", "86400"))  # 24h
+OBSOLETA_RESOLVER_S = int(os.environ.get("ATLAS_OBSOLETA_S", "86400"))  # 24h fora dos erros ativos -> resolvido
+DELEGACAO_OBSOLETA_S = int(os.environ.get("ATLAS_DEL_OBSOLETA_S", str(3 * 86400)))
+RETENTATIVA_ERRO_S = int(os.environ.get("ATLAS_RETENTATIVA_ERRO_S", "900"))
+MAX_RETENTATIVAS_ERRO = 3
 
 KV_ESTADO = "atlas_estado"
 KV_MELHORIAS = "atlas_melhorias"
+KV_MELHORIAS_TENTATIVA = "atlas_melhorias_tentativa"
 KV_PAUSADO = "atlas_pausado"
 KV_PASSOS = "atlas_passos"
 
@@ -378,8 +384,9 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
     vistos: set[str] = set()
 
     def _add(tipo: str, alvo: str, resumo: str, severidade: str = "media",
-             app: str | None = None, modelo_erro: str | None = None, detalhe: str = ""):
-        eid = _erro_id(tipo, alvo, resumo)
+             app: str | None = None, modelo_erro: str | None = None, detalhe: str = "",
+             chave_id: str | None = None):
+        eid = _erro_id(tipo, alvo, chave_id or resumo)
         if eid in vistos:
             return
         vistos.add(eid)
@@ -476,6 +483,8 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
             ultima = lista[-1]
             alvo = ultima.get("alvo") or f"modelo:{modelo_m}"
             erro_txt = ultima.get("erro") or "falhas recorrentes em partes"
+            # Assinatura estável sem contador volátil (`14x`, `15x`) para evitar re-diagnóstico em loop no mesmo card
+            assinatura = f"{modelo_m}|{alvo}|{' '.join(erro_txt.split())[:140]}"
             _add(
                 tipo="parte_falha",
                 alvo=str(alvo),
@@ -483,6 +492,7 @@ def coletar_erros(agora: float | None = None) -> list[dict]:
                 severidade="media",
                 modelo_erro=modelo_m,
                 detalhe=erro_txt[:2000],
+                chave_id=assinatura,
             )
 
     # 5. Saúde: estado `sdlc_agora` travado sem tarefa na fila
@@ -594,9 +604,9 @@ def _prompt_diagnostico(erro: dict) -> str:
         '  "aviso_modelo": "regra curta para o modelo não repetir o erro (ou string vazia se não for culpa de modelo)",\n'
         '  "melhoria_esteira": "melhoria na esteira/spec/validação para evitar recorrência (ou string vazia)",\n'
         '  "comentario_jira": "mensagem curta pronta para o card do Jira (ou string vazia se não for card KAN-)",\n'
-        '  "delegar_n2": true,\n'
-        '  "tarefa_n2_titulo": "título curto do conserto/melhoria para o agente N2 (ou vazio se delegar_n2=false)",\n'
-        '  "tarefa_n2_acao": "o que o N2 deve alterar no código/spec e como testar (ou vazio se delegar_n2=false)",\n'
+        '  "delegar_n2": false,\n'
+        '  "tarefa_n2_titulo": "só use delegar_n2=true se houver bug estrutural no código/infra da esteira (gateway/sdlc*), nunca por teste pontual de card",\n'
+        '  "tarefa_n2_acao": "o que o N2 deve alterar no código da esteira e como testar (ou vazio se delegar_n2=false)",\n'
         '  "tarefa_n2_arquivos": "caminhos prováveis separados por vírgula (ou vazio)"\n'
         "}\n\n"
         f"TIPO: {erro['tipo']}\n"
@@ -755,10 +765,10 @@ def tratar_erro(
         status="tratado",
     )
 
-    # 5. Delega ao agente N2 quando a LLM indicar ou houver melhoria estrutural em erro crítico/alto
+    # 5. Delega ao agente N2 quando a LLM apontar defeito estrutural ou em falhas sistêmicas da esteira
     delegacao_criada = None
     quer_delegar = bool(dados.get("delegar_n2")) or (
-        bool(melhoria) and erro.get("severidade") in ("critica", "alta")
+        bool(melhoria) and erro.get("tipo") in ("seguranca", "esteira_travada", "auditoria")
     )
     if quer_delegar:
         titulo_n2 = str(dados.get("tarefa_n2_titulo") or f"Corrigir {erro['alvo']}: {erro['tipo']}").strip()
@@ -966,6 +976,7 @@ def listar_delegacoes(status: str | None = None, limit: int = 50, origem: str | 
         f"SELECT * FROM atlas_delegacoes{where} "
         "ORDER BY CASE status WHEN 'em_andamento' THEN 0 WHEN 'pendente' THEN 1 WHEN 'concluida' THEN 2 WHEN 'rejeitada' THEN 3 ELSE 9 END, "
         "CASE prioridade WHEN 'critica' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 WHEN 'baixa' THEN 3 ELSE 9 END, "
+        "CASE WHEN origem='odisseu' THEN 1 ELSE 0 END, "
         "atualizado_em DESC LIMIT ?",
         tuple(params),
     )
@@ -1012,6 +1023,95 @@ def resolver_ocorrencia(erro_id: str, novo_status: str = "resolvido") -> dict:
     return {"ok": True, "erro_id": erro_id, "status": novo_status}
 
 
+def _ids_ja_tratados() -> set[str]:
+    return {
+        str(r["erro_id"])
+        for r in db.query(
+            "SELECT erro_id FROM atlas_ocorrencias WHERE status IN ('tratado', 'autocura', 'resolvido', 'ignorado')"
+        )
+        if r.get("erro_id")
+    }
+
+
+def _aplicados_keys() -> set[str]:
+    keys: set[str] = set()
+    for kv_name in ("sdlc_execucoes", "sdlc_deploys"):
+        for item in (db.kv_get(kv_name) or []):
+            if isinstance(item, dict) and item.get("status") == "aplicado" and item.get("key"):
+                keys.add(str(item["key"]))
+    return keys
+
+
+def sanear_obsoletas(
+    erros_ativos: list[dict] | None = None,
+    agora: float | None = None,
+) -> dict:
+    """Encerra ocorrências e delegações N2 obsoletas cujo erro já saiu da esteira (sem apagar histórico)."""
+    now = time.time() if agora is None else float(agora)
+    ativos = coletar_erros(agora=now) if erros_ativos is None else list(erros_ativos)
+    ativos_ids = {str(e["erro_id"]) for e in ativos if e.get("erro_id")}
+    ativos_alvos = {str(e["alvo"]) for e in ativos if e.get("alvo")}
+    aplicados = _aplicados_keys()
+
+    oc_resolvidas = 0
+    oc_ignoradas = 0
+    corte_oc = now - OBSOLETA_RESOLVER_S
+    rows_oc = db.query(
+        "SELECT erro_id, alvo, status, atualizado_em FROM atlas_ocorrencias "
+        "WHERE status NOT IN ('resolvido', 'ignorado')"
+    )
+    for r in rows_oc:
+        eid = str(r["erro_id"])
+        alvo = str(r.get("alvo") or "")
+        st = str(r.get("status") or "")
+        att = float(r.get("atualizado_em") or 0.0)
+        saiu_ativos = eid not in ativos_ids
+        card_aplicado = bool(alvo and alvo in aplicados)
+        if st in ("tratado", "autocura") and (card_aplicado or (saiu_ativos and att > 100 and att <= corte_oc)):
+            db.execute("UPDATE atlas_ocorrencias SET status='resolvido', atualizado_em=? WHERE erro_id=?", (now, eid))
+            oc_resolvidas += 1
+        elif st == "erro" and saiu_ativos and att > 100 and att <= corte_oc:
+            db.execute("UPDATE atlas_ocorrencias SET status='ignorado', atualizado_em=? WHERE erro_id=?", (now, eid))
+            oc_ignoradas += 1
+
+    del_fechadas = 0
+    corte_del = now - DELEGACAO_OBSOLETA_S
+    rows_del = db.query(
+        "SELECT delegacao_id, erro_id, alvo, atualizado_em FROM atlas_delegacoes "
+        "WHERE origem='atlas' AND status='pendente'"
+    )
+    oc_fechados_ids = {
+        str(r["erro_id"])
+        for r in db.query("SELECT erro_id FROM atlas_ocorrencias WHERE status IN ('resolvido', 'ignorado')")
+    }
+    for d in rows_del:
+        did = str(d["delegacao_id"])
+        deid = str(d.get("erro_id") or "")
+        dalvo = str(d.get("alvo") or "")
+        datt = float(d.get("atualizado_em") or 0.0)
+        if (deid and deid in oc_fechados_ids) or (dalvo and dalvo in aplicados):
+            db.execute(
+                "UPDATE atlas_delegacoes SET status='concluida', resolucao=?, atualizado_em=?, concluido_em=? WHERE delegacao_id=?",
+                ("Encerrada automaticamente pelo Atlas: ocorrência resolvida ou card aplicado na esteira.", now, now, did),
+            )
+            del_fechadas += 1
+        elif dalvo.startswith("KAN-") and dalvo not in ativos_alvos and datt > 100 and datt <= corte_del:
+            db.execute(
+                "UPDATE atlas_delegacoes SET status='rejeitada', resolucao=?, atualizado_em=?, concluido_em=? WHERE delegacao_id=?",
+                ("Encerrada automaticamente pelo Atlas: card sem falha ativa há > 72h.", now, now, did),
+            )
+            del_fechadas += 1
+
+    total = oc_resolvidas + oc_ignoradas + del_fechadas
+    if total > 0:
+        audit.record("atlas", "saneamento_obsoletas", target=f"oc={oc_resolvidas + oc_ignoradas},del={del_fechadas}", status="ok")
+    return {
+        "ocorrencias_resolvidas": oc_resolvidas,
+        "ocorrencias_ignoradas": oc_ignoradas,
+        "delegacoes_fechadas": del_fechadas,
+    }
+
+
 def rodar_ciclo(
     *,
     max_erros: int = MAX_POR_RODADA,
@@ -1025,14 +1125,22 @@ def rodar_ciclo(
     inicio = time.time()
     try:
         _marcar_passo("varrendo", "esteira", "Varrendo as 6 fontes de erro da esteira SDLC...", progresso="0/0")
-        erros = coletar_erros()
-        ja_tratados = {
-            r["erro_id"]
-            for r in db.query(
-                "SELECT erro_id FROM atlas_ocorrencias WHERE status IN ('tratado', 'autocura', 'resolvido')"
-            )
+        erros = coletar_erros(agora=inicio)
+        saneamento = sanear_obsoletas(erros_ativos=erros, agora=inicio)
+        ja_tratados = _ids_ja_tratados()
+        falhas_hist = {
+            str(r["erro_id"]): (int(r.get("tentativas") or 1), float(r.get("atualizado_em") or 0.0))
+            for r in db.query("SELECT erro_id, tentativas, atualizado_em FROM atlas_ocorrencias WHERE status='erro'")
         }
-        pendentes = [e for e in erros if forcar or e["erro_id"] not in ja_tratados]
+        pendentes = []
+        for e in erros:
+            if not forcar and e["erro_id"] in ja_tratados:
+                continue
+            if not forcar and e["erro_id"] in falhas_hist:
+                tent, ult_err = falhas_hist[e["erro_id"]]
+                if tent >= MAX_RETENTATIVAS_ERRO or (inicio - ult_err) < RETENTATIVA_ERRO_S:
+                    continue
+            pendentes.append(e)
         # Prioriza severidade: critica > alta > media > baixa
         ordem_sev = {"critica": 0, "alta": 1, "media": 2, "baixa": 3}
         pendentes.sort(key=lambda e: ordem_sev.get(e["severidade"], 9))
@@ -1067,6 +1175,7 @@ def rodar_ciclo(
             "erros_detectados": len(erros),
             "erros_novos": len(pendentes),
             "tratados_na_rodada": len(resultados),
+            "saneamento": saneamento,
             "progresso": f"{len(resultados)}/{len(lote)}",
         }
         db.kv_set(KV_ESTADO, estado)
@@ -1116,7 +1225,11 @@ def slos_agente(ef: dict | None = None, erros_aguardando: int | None = None) -> 
     execs = db.kv_get("sdlc_execucoes") or []
     aprov = sum(1 for e in execs if e.get("status") in ("aprovado", "aplicado"))
     aprov_pct = round(aprov / len(execs) * 100, 1) if execs else 100.0
-    aguard = len(coletar_erros()) if erros_aguardando is None else int(erros_aguardando)
+    if erros_aguardando is None:
+        ja_tratados = _ids_ja_tratados()
+        aguard = sum(1 for e in coletar_erros() if e["erro_id"] not in ja_tratados)
+    else:
+        aguard = int(erros_aguardando)
     cfr = float(dora.get("change_fail_rate_pct") or 0.0)
     lt = float(dora.get("change_lead_time_s") or 0.0)
     sol = m_ef.get("solucao_atlas_pct")
@@ -1140,6 +1253,97 @@ def slos_agente(ef: dict | None = None, erros_aguardando: int | None = None) -> 
     return panteao.avaliar_slos(slos)
 
 
+def metricas_controle(
+    *,
+    agora: float | None = None,
+    erros_ativos: list[dict] | None = None,
+    ja_tratados: set[str] | None = None,
+    ef: dict | None = None,
+    av: dict | None = None,
+) -> dict:
+    """Métricas operacionais completas de controle de saúde e infraestrutura do Atlas + N2."""
+    from . import sdlc_metricas
+    now = time.time() if agora is None else float(agora)
+    ativos = coletar_erros(agora=now) if erros_ativos is None else list(erros_ativos)
+    trat_ids = _ids_ja_tratados() if ja_tratados is None else set(ja_tratados)
+    aguard = sum(1 for e in ativos if e["erro_id"] not in trat_ids)
+    ativos_ids = {e["erro_id"] for e in ativos}
+
+    est = db.kv_get(KV_ESTADO) or {}
+    ult_rod = est.get("ultima_rodada")
+    heartbeat_idade = round(max(0.0, now - float(ult_rod)), 1) if ult_rod else None
+    worker_vivo = bool(_worker is not None and _worker.is_alive())
+    heartbeat_ok = (not pausado()) and worker_vivo and heartbeat_idade is not None and heartbeat_idade <= (INTERVALO_PADRAO * 3)
+
+    oc_rows = db.query("SELECT erro_id, tipo, status, tentativas, atualizado_em FROM atlas_ocorrencias")
+    oc_tot = len(oc_rows)
+    por_st = {"tratado": 0, "autocura": 0, "resolvido": 0, "ignorado": 0, "erro": 0, "pendente": 0}
+    obsoletas_ab = 0
+    tent_sum = 0
+    parte_24h = 0
+    corte_24h = now - 86400
+    corte_obs = now - OBSOLETA_RESOLVER_S
+    for r in oc_rows:
+        st = str(r.get("status") or "pendente")
+        por_st[st] = por_st.get(st, 0) + 1
+        tent_sum += int(r.get("tentativas") or 1)
+        att = float(r.get("atualizado_em") or 0.0)
+        if st not in ("resolvido", "ignorado") and r["erro_id"] not in ativos_ids and att > 100 and att <= corte_obs:
+            obsoletas_ab += 1
+        if r.get("tipo") == "parte_falha" and att >= corte_24h:
+            parte_24h += 1
+
+    reinc_media = round(tent_sum / max(1, oc_tot), 2) if oc_tot else 1.0
+    mel = db.kv_get(KV_MELHORIAS) or {}
+    mel_quando = mel.get("quando")
+    mel_idade_h = round(max(0.0, now - float(mel_quando)) / 3600, 1) if mel_quando else None
+    mel_ok = mel_idade_h is not None and mel_idade_h <= 48.0 and bool(mel.get("itens"))
+
+    del_atlas_pend = int(
+        (db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem='atlas' AND status IN ('pendente','em_andamento')") or {}).get("n") or 0
+    )
+    del_cod_pend = int(
+        (db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem!='odisseu' AND status IN ('pendente','em_andamento')") or {}).get("n") or 0
+    )
+
+    m_ef = ef or metricas_eficiencia()
+    m_av = av or slos_agente(ef=m_ef, erros_aguardando=aguard)
+    dora = sdlc_metricas.metricas_dora(janela_dias=7, agora=now)
+
+    return {
+        "worker_ativo": worker_vivo,
+        "pausado": pausado(),
+        "heartbeat_idade_s": heartbeat_idade,
+        "heartbeat_saudavel": heartbeat_ok,
+        "erros_ativos": len(ativos),
+        "erros_aguardando": aguard,
+        "ocorrencias_total": oc_tot,
+        "ocorrencias_abertas": sum(v for k, v in por_st.items() if k not in ("resolvido", "ignorado")),
+        "ocorrencias_tratadas": por_st["tratado"],
+        "ocorrencias_autocuras": por_st["autocura"],
+        "ocorrencias_resolvidas": por_st["resolvido"],
+        "ocorrencias_ignoradas": por_st["ignorado"],
+        "ocorrencias_em_erro": por_st["erro"],
+        "ocorrencias_obsoletas_abertas": obsoletas_ab,
+        "reincidencia_media_tentativas": reinc_media,
+        "reincidencia_parte_falha_24h": parte_24h,
+        "melhorias_idade_h": mel_idade_h,
+        "melhorias_atualizadas": mel_ok,
+        "n2_pendentes_total": m_ef["n2_pendentes"],
+        "n2_atlas_pendentes": del_atlas_pend,
+        "n2_codigo_pendentes": del_cod_pend,
+        "n2_concluidas": m_ef["n2_concluidas"],
+        "solucao_atlas_pct": m_ef["solucao_atlas_pct"],
+        "delegacao_n2_pct": m_ef["delegacao_n2_pct"],
+        "solucao_n2_pct": m_ef["solucao_n2_pct"],
+        "nota_slos_pct": m_av["nota_slos_pct"],
+        "dora_amostra_7d": int(dora.get("amostra") or 0),
+        "dora_change_fail_rate_pct": float(dora.get("change_fail_rate_pct") or 0.0),
+        "saude_infra_ok": (aguard <= 2 and obsoletas_ab == 0 and por_st["erro"] <= 2 and (not worker_vivo or heartbeat_ok)),
+        "calculado_em": now,
+    }
+
+
 def estado_completo() -> dict:
     """Snapshot completo para `/v1/atlas`, `/v1/admin/atlas` e o HTML do Gateway."""
     est = db.kv_get(KV_ESTADO) or {}
@@ -1154,23 +1358,25 @@ def estado_completo() -> dict:
         "modelo, task_id, status, tentativas, criado_em, atualizado_em "
         "FROM atlas_ocorrencias ORDER BY atualizado_em DESC LIMIT 50"
     )
-    cont = {"tratado": 0, "autocura": 0, "resolvido": 0, "pendente": 0, "erro": 0}
-    for o in ocorrencias:
-        st = o.get("status") or "pendente"
-        cont[st] = cont.get(st, 0) + 1
+    cont = {"tratado": 0, "autocura": 0, "resolvido": 0, "ignorado": 0, "pendente": 0, "erro": 0}
+    for r in db.query("SELECT status, COUNT(*) AS n FROM atlas_ocorrencias GROUP BY status"):
+        st = str(r.get("status") or "pendente")
+        cont[st] = int(r.get("n") or 0)
+
+    melhorias = db.kv_get(KV_MELHORIAS) or {"quando": None, "itens": []}
+    erros_ativos = coletar_erros()
+    tratados_ids = _ids_ja_tratados()
+    novos_agora = [e for e in erros_ativos if e["erro_id"] not in tratados_ids]
 
     tarefas_fila = db.query(
         "SELECT task_id, model, priority, status, title, created_at, started_at, finished_at "
         "FROM ai_tasks WHERE category = ? ORDER BY created_at DESC LIMIT 20",
         (CATEGORIA,),
     )
-    melhorias = db.kv_get(KV_MELHORIAS) or {"quando": None, "itens": []}
-    erros_ativos = coletar_erros()
-    tratados_ids = {o["erro_id"] for o in ocorrencias if o["status"] in ("tratado", "autocura", "resolvido")}
-    novos_agora = [e for e in erros_ativos if e["erro_id"] not in tratados_ids]
     delegacoes = listar_delegacoes(limit=40)
     ef = metricas_eficiencia()
     av = slos_agente(ef=ef, erros_aguardando=len(novos_agora))
+    ctrl = metricas_controle(erros_ativos=erros_ativos, ja_tratados=tratados_ids, ef=ef, av=av)
 
     return {
         "estado": est,
@@ -1183,6 +1389,7 @@ def estado_completo() -> dict:
             "tratados": cont["tratado"],
             "autocuras": cont["autocura"],
             "resolvidos": cont["resolvido"],
+            "ignorados": cont["ignorado"],
             "com_erro": cont["erro"],
             "chamadas_fila": len(tarefas_fila),
             "delegacoes_pendentes": ef["n2_pendentes"],
@@ -1195,6 +1402,7 @@ def estado_completo() -> dict:
             "solucao_n2_pct": ef["solucao_n2_pct"],
         },
         "eficiencia": ef,
+        "controle": ctrl,
         "ocorrencias": ocorrencias,
         "erros_aguardando": novos_agora[:20],
         "delegacoes": delegacoes,
@@ -1204,6 +1412,15 @@ def estado_completo() -> dict:
         "passos": list(reversed((db.kv_get(KV_PASSOS) or [])[-25:])),
         "dora": sdlc_metricas.metricas_dora(),
     }
+
+
+def _deve_analisar_melhorias(agora: float) -> bool:
+    mel = db.kv_get(KV_MELHORIAS) or {}
+    ult_ok = float(mel.get("quando") or 0.0)
+    if ult_ok and (agora - ult_ok) < MELHORIAS_INTERVALO_S:
+        return False
+    ult_tent = float(db.kv_get(KV_MELHORIAS_TENTATIVA) or 0.0)
+    return (agora - ult_tent) >= 3600.0
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
@@ -1220,6 +1437,10 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
             try:
                 if not pausado():
                     rodar_ciclo()
+                    agora = time.time()
+                    if _deve_analisar_melhorias(agora):
+                        db.kv_set(KV_MELHORIAS_TENTATIVA, agora)
+                        analisar_melhorias()
             except Exception as e:
                 log.warning("Atlas erro no ciclo: %s", e, exc_info=True)
                 audit.record("atlas", "ciclo_erro", status="erro", error=str(e)[:300])

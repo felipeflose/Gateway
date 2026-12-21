@@ -82,9 +82,18 @@ def status_n2_offline() -> dict[str, Any]:
             estado_arquivo = json.loads(N2_STATE.read_text(encoding="utf-8"))
         except Exception:
             estado_arquivo = {}
-    dels = atlas.listar_delegacoes(limit=60)
-    pend = sum(1 for d in dels if d.get("status") in ("pendente", "em_andamento"))
-    ok = sum(1 for d in dels if d.get("status") == "concluida")
+    tot_row = db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes") or {}
+    pend_row = db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE status IN ('pendente', 'em_andamento')") or {}
+    conc_row = db.one("SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE status='concluida'") or {}
+    cod_row = db.one(
+        "SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem!='odisseu' AND status IN ('pendente', 'em_andamento')"
+    ) or {}
+    od_row = db.one(
+        "SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE origem='odisseu' AND status IN ('pendente', 'em_andamento')"
+    ) or {}
+    crit_row = db.one(
+        "SELECT COUNT(*) AS n FROM atlas_delegacoes WHERE prioridade='critica' AND status IN ('pendente', 'em_andamento')"
+    ) or {}
     from . import enxoval
     return {
         "plist_instalado": N2_PLIST.is_file(),
@@ -93,9 +102,12 @@ def status_n2_offline() -> dict[str, Any]:
         "agy_disponivel": AGY_BIN.is_file() and os.access(AGY_BIN, os.X_OK),
         "rodando_agora": N2_LOCK.is_dir(),
         "horario_agendado": "08:00 (diário via launchd com.flose.panteao-n2)",
-        "delegacoes_pendentes": pend,
-        "delegacoes_concluidas": ok,
-        "delegacoes_total": len(dels),
+        "delegacoes_pendentes": int(pend_row.get("n") or 0),
+        "delegacoes_pendentes_codigo": int(cod_row.get("n") or 0),
+        "delegacoes_pendentes_odisseu": int(od_row.get("n") or 0),
+        "delegacoes_criticas_pendentes": int(crit_row.get("n") or 0),
+        "delegacoes_concluidas": int(conc_row.get("n") or 0),
+        "delegacoes_total": int(tot_row.get("n") or 0),
         "ultima_execucao": estado_arquivo,
         "n3_claude": enxoval.status_n3_claude(),
     }

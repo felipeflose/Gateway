@@ -51,7 +51,7 @@ if ! curl -sf "${GATEWAY_URL}/health" >/dev/null 2>&1; then
   exit 1
 fi
 
-PENDENTES=$(curl -sf "${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(len(d.get("delegacoes") or []))' 2>/dev/null || echo "0")
+PENDENTES=$(curl -sf "${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente&limit=100" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(len(d.get("delegacoes") or []))' 2>/dev/null || echo "0")
 if [ "${PENDENTES}" = "0" ] && [ "${FORCAR_N2:-0}" != "1" ]; then
   log "Nenhuma delegação pendente na fila N2. Encerrando sem consumir cota."
   gravar_estado "ocioso" "0 delegações pendentes na última checagem"
@@ -64,9 +64,9 @@ gravar_estado "rodando" "Atendendo ${PENDENTES} delegação(ões) pendente(s) vi
 PROMPT="Você é o Conselho N2 do Panteão do Gateway (Hades, Têmis, Atena, Hefesto, Zeus, Apolo, Métis, Ártemis, Clio, Dike, Euclides, Perséfone e Platão), rodando via agy.
 REGRA DA CADEIA: N1 -> N2 (agy) -> N3 (claude-code). SOMENTE você (N2 agy) pode escalar casos insolúveis para o N3 (claude-code).
 Execute a rotina autônoma N2 agora:
-1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente e também GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/contexto-llms para entender todos os erros recentes e o que as LLMs estão errando.
+1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente&limit=100 e também GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/contexto-llms para entender todos os erros recentes e o que as LLMs estão errando.
 2. Se não houver nenhuma delegação pendente, registre um resumo curto e encerre.
-3. Para cada delegação pendente (ordem: critica -> alta -> media -> baixa, até 5 por rodada):
+3. Para cada delegação pendente (ordem: critica -> alta -> media -> baixa, priorizando bugs reais de código/agentes antes de refinamentos de cards, até 10 por rodada):
    a) Leia ADMIN_TOKEN de ${GATEWAY_DIR}/.env (nunca imprima o token) e marque em_andamento via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id}.
    b) Confira git status --porcelain no repositório alvo; nunca edite arquivos com mudanças não commitadas de outra sessão.
    c) Investigue a causa raiz real no código (cruzando com o 🌋 Tártaro), aplique a menor mudança cirúrgica possível, escreva/rode testes verificáveis (pytest) e rode o gate de segurança (sdlc_seguranca.scan_seguranca_completo).

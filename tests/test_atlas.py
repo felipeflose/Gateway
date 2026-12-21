@@ -440,3 +440,136 @@ def test_modelos_instalados_fila_le_chave_installed_e_ignora_nvidia(monkeypatch)
     monkeypatch.setattr(atlas.urllib.request, "urlopen", lambda *a, **k: RespFake())
     mods = atlas._modelos_instalados_fila(max_age_s=0.0)
     assert mods == ["qwen2.5-coder:14b"]
+
+
+def test_erros_aguardando_consistente_acima_de_50_ocorrencias(tmp_path, monkeypatch):
+    """estado_completo() e slos_agente() devem bater com rodar_ciclo() mesmo com > 50 ocorrências."""
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    _garantir_app("falador")
+    execs = []
+    now = time.time()
+    for i in range(60):
+        key = f"KAN-5{i:02d}"
+        execs.append({"key": key, "app": "falador", "status": "falhou", "motivo": f"erro {i}", "modelo": "qwen2.5-coder:7b"})
+        eid = atlas._erro_id("execucao_falha", key, f"{key} (falhou): erro {i}")
+        db.execute(
+            "INSERT INTO atlas_ocorrencias(erro_id, tipo, app, alvo, severidade, resumo, status, tentativas, criado_em, atualizado_em) "
+            "VALUES(?, 'execucao_falha', 'falador', ?, 'alta', ?, 'tratado', 1, ?, ?)",
+            (eid, key, f"erro {i}", now - 3600 + i, now - 3600 + i),
+        )
+    db.kv_set("sdlc_execucoes", execs)
+
+    est = atlas.estado_completo()
+    assert est["resumo"]["erros_ativos"] == 60
+    assert est["resumo"]["erros_aguardando"] == 0
+    assert est["controle"]["erros_aguardando"] == 0
+    slo_ag = next(s for s in est["slos"] if s["id"] == "erros_aguardando")
+    assert slo_ag["valor"] == 0 and slo_ag["ok"] is True
+    assert atlas.slos_agente()["nota_slos_pct"] == est["nota_slos_pct"]
+
+
+def test_parte_falha_nao_muda_id_quando_sobe_contador_nem_entra_em_loop():
+    db.kv_set("sdlc_partes", [
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+    ])
+    e1 = [e for e in atlas.coletar_erros() if e["tipo"] == "parte_falha"][0]["erro_id"]
+
+    db.kv_set("sdlc_partes", [
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+        {"alvo": "KAN-2373", "modelo": "phi4:14b", "ok": False, "erro": "NameError: Path is not defined"},
+    ])
+    e2 = [e for e in atlas.coletar_erros() if e["tipo"] == "parte_falha"][0]["erro_id"]
+    assert e1 == e2
+
+
+def test_sanear_obsoletas_nao_flood_n2_e_metricas_controle(tmp_path, monkeypatch):
+    from gateway import arquimedes, sdlc_metricas
+
+    monkeypatch.setattr(sdlc, "RAIZ", tmp_path / "sdlc")
+    _garantir_app("falador")
+    now = time.time()
+
+    # Card já aplicado encerra ocorrência e delegação ligada
+    db.kv_set("sdlc_execucoes", [{"key": "KAN-600", "app": "falador", "status": "aplicado"}])
+    db.execute(
+        "INSERT INTO atlas_ocorrencias(erro_id, tipo, app, alvo, severidade, resumo, status, tentativas, criado_em, atualizado_em) "
+        "VALUES('e600', 'execucao_falha', 'falador', 'KAN-600', 'alta', 'antigo', 'tratado', 1, ?, ?)",
+        (now - 3600, now - 3600),
+    )
+    d600 = atlas.criar_delegacao(alvo="KAN-600", titulo="Fix 600", acao_pedida="x", erro_id="e600", app="falador")["delegacao_id"]
+
+    # Ocorrência em erro fora dos ativos > 24h vira 'ignorado'; tratado fora > 24h vira 'resolvido'
+    db.execute(
+        "INSERT INTO atlas_ocorrencias(erro_id, tipo, app, alvo, severidade, resumo, status, tentativas, criado_em, atualizado_em) "
+        "VALUES('e_old_err', 'parte_falha', 'falador', 'KAN-601', 'media', '502', 'erro', 1, ?, ?)",
+        (now - 90000, now - 90000),
+    )
+    db.execute(
+        "INSERT INTO atlas_ocorrencias(erro_id, tipo, app, alvo, severidade, resumo, status, tentativas, criado_em, atualizado_em) "
+        "VALUES('e_old_tr', 'execucao_falha', 'falador', 'KAN-602', 'alta', 'falha', 'tratado', 1, ?, ?)",
+        (now - 90000, now - 90000),
+    )
+    d603 = atlas.criar_delegacao(alvo="KAN-603", titulo="Antiga", acao_pedida="x", prioridade="alta")["delegacao_id"]
+    db.execute("UPDATE atlas_delegacoes SET atualizado_em=? WHERE delegacao_id=?", (now - 4 * 86400, d603))
+
+    san = atlas.sanear_obsoletas(agora=now)
+    assert san["ocorrencias_resolvidas"] == 2
+    assert san["ocorrencias_ignoradas"] == 1
+    assert san["delegacoes_fechadas"] == 2
+    assert db.one("SELECT status FROM atlas_ocorrencias WHERE erro_id='e600'")["status"] == "resolvido"
+    assert db.one("SELECT status FROM atlas_ocorrencias WHERE erro_id='e_old_err'")["status"] == "ignorado"
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d600,))["status"] == "concluida"
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d603,))["status"] == "rejeitada"
+
+    # Falha comum de card com delegar_n2=False não cria delegação mesmo tendo 'melhoria' e severidade 'alta'
+    def pedir_nao_delega(*a, **k):
+        return {
+            "ok": True,
+            "model": "qwen2.5-coder:7b",
+            "task_id": "ai_nd",
+            "priority": 0,
+            "response": json.dumps({
+                "causa_raiz": "Erro pontual no card",
+                "acao_sugerida": "Corrigir no card",
+                "melhoria_esteira": "Sugestão genérica",
+                "delegar_n2": False,
+            }),
+        }
+
+    r_tr = atlas.tratar_erro(
+        {"erro_id": "e700", "tipo": "execucao_falha", "alvo": "KAN-700", "severidade": "alta", "resumo": "falha pontual", "app": "falador"},
+        pedir=pedir_nao_delega,
+        jira=JiraFalso(),
+    )
+    assert r_tr["delegacao_id"] is None
+
+    # Ordenação: > 60 delegações pendentes no N2 são contadas de verdade por Arquimedes, e código vem antes de odisseu
+    for i in range(65):
+        atlas.criar_delegacao(alvo=f"KAN-o{i}", titulo=f"Refinar {i}", acao_pedida="x", prioridade="alta", origem="odisseu")
+    d_atlas = atlas.criar_delegacao(alvo="esteira:bug", titulo="Bug código", acao_pedida="x", prioridade="alta", origem="atlas")["delegacao_id"]
+    pendentes = atlas.listar_delegacoes(status="pendente", limit=10)
+    assert pendentes[0]["delegacao_id"] == d_atlas
+
+    n2_st = arquimedes.status_n2_offline()
+    assert n2_st["delegacoes_pendentes"] == 66
+    assert n2_st["delegacoes_pendentes_odisseu"] == 65
+    assert n2_st["delegacoes_pendentes_codigo"] == 1
+
+    # Métricas de controle + rotas + Prometheus + automação de melhorias
+    assert atlas._deve_analisar_melhorias(now) is True
+    mc = atlas.metricas_controle(agora=now)
+    assert mc["ocorrencias_obsoletas_abertas"] == 0
+    assert mc["n2_pendentes_total"] == 66
+    prom = sdlc_metricas.exportar_prometheus()
+    assert "atlas_ocorrencias_obsoletas_abertas 0" in prom
+    assert "atlas_erros_aguardando 0" in prom
+
+    cl = TestClient(main.app)
+    hdr = {"Authorization": "Bearer admin-test"}
+    assert cl.get("/v1/atlas/metricas").status_code == 200
+    assert cl.get("/v1/admin/atlas/metricas", headers=hdr).status_code == 200
+    assert cl.post("/v1/admin/atlas/sanear", headers=hdr).status_code == 200
+    assert cl.get("/v1/atlas/delegacoes?status=pendente&origem=atlas&limit=5").json()["delegacoes"][0]["delegacao_id"] == d_atlas
