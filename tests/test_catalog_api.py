@@ -195,6 +195,9 @@ def test_mnemosine_auditoria_real_e_sincronizar_tudo(monkeypatch):
             estado_om["databaseSchemas"] = [x for x in estado_om["databaseSchemas"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
             return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
         if p == "/tables":
+            for col in body.get("columns") or []:
+                if col.get("dataType") in ("CHAR", "VARCHAR", "BINARY", "VARBINARY") and not col.get("dataLength"):
+                    return httpx.Response(400, json={"code": 400, "message": "dataLength must not be null"})
             fqn = f"{body['databaseSchema']}.{body['name']}"
             estado_om["tables"] = [x for x in estado_om["tables"] if x["fullyQualifiedName"] != fqn] + [{"name": body["name"], "fullyQualifiedName": fqn}]
             return httpx.Response(200, json={"id": fqn, "fullyQualifiedName": fqn})
@@ -211,7 +214,11 @@ def test_mnemosine_auditoria_real_e_sincronizar_tudo(monkeypatch):
     cl = _client(monkeypatch, om_handler)
     monkeypatch.setattr(catalog.db, "usando_postgres", lambda: True)
     monkeypatch.setattr(catalog, "bancos_ecossistema", lambda: [{"db": "gateway_db", "service": "gateway_postgres", "description": "Hub"}])
-    monkeypatch.setattr(catalog, "_tabelas_pg_com_colunas", lambda banco: {"audit_events": [{"name": "id", "dataType": "BIGINT"}], "apps": [{"name": "name", "dataType": "TEXT"}]})
+    monkeypatch.setattr(catalog, "_tabelas_pg_com_colunas", lambda banco: {
+        "audit_events": [{"name": "id", "dataType": "BIGINT"}],
+        "apps": [{"name": "name", "dataType": "TEXT"}],
+        "source_pdfs": [{"name": "pdf_bytes", "dataType": "BINARY", "dataLength": 1024}],
+    })
 
     registry.register(manifest("falador", catalog={"om_prefixes": ["falador"], "pipelines": [{"name": "fluxo", "description": "vid"}]}))
 
@@ -221,7 +228,7 @@ def test_mnemosine_auditoria_real_e_sincronizar_tudo(monkeypatch):
     d1 = r_aud1.json()
     assert d1["om_online"] is True
     assert d1["tudo_no_catalogo"] is False
-    assert d1["tabelas_pg_total"] == 2 and d1["tabelas_no_om"] == 0
+    assert d1["tabelas_pg_total"] == 3 and d1["tabelas_no_om"] == 0
     assert "gateway" in d1["auditoria_real"]["apps_faltantes"]
     slos1 = {s["id"]: s for s in mnemosine.slos_agente(d1)["slos"]}
     assert slos1["cobertura_catalogo"]["ok"] is False
@@ -235,7 +242,7 @@ def test_mnemosine_auditoria_real_e_sincronizar_tudo(monkeypatch):
     assert ds["ok"] is True
     assert ds["tudo_no_catalogo"] is True
     assert ds["cobertura_total_pct"] == 100.0
-    assert ds["tabelas_no_om"] == 2 and ds["tabelas_pg_total"] == 2
+    assert ds["tabelas_no_om"] == 3 and ds["tabelas_pg_total"] == 3
 
     # Após sincronizar: Mnemosine, SLOs e Sócrates confirmam 100%
     r_aud2 = cl.get("/v1/mnemosine/auditoria-catalogo?forcar=1")

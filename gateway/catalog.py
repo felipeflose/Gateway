@@ -446,7 +446,10 @@ def _tabelas_pg_com_colunas(db_nome: str) -> dict[str, list[dict[str, str]]]:
             for tab, col, dtype in cur.fetchall():
                 if str(tab) in out:
                     om_t = _PG_TO_OM_TYPE.get(str(dtype).lower(), "TEXT")
-                    out[str(tab)].append({"name": str(col), "dataType": om_t})
+                    col_def: dict[str, Any] = {"name": str(col), "dataType": om_t}
+                    if om_t in ("CHAR", "VARCHAR", "BINARY", "VARBINARY"):
+                        col_def["dataLength"] = 1024
+                    out[str(tab)].append(col_def)
     finally:
         conn.close()
     for tab, cols in list(out.items()):

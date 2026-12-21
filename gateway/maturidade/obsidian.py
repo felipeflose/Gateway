@@ -222,7 +222,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Garante que as demandas do app passaram pelo portão SDD.", "Evita retrabalho na execução por LLM local.", "Auditar cards de `KAN-108` no Odisseu.", 3)
     c.add("O07", "obs_o07_odisseu_nota", "Nota média SDD no Odisseu (`>= 85`)", f"{ctx['od_nota_med']}/100 ({ctx['od_pct']}% ok)", ">= 85", ctx["od_nota_med"] >= 85.0 and ctx["od_del"] == 0,
           "Qualidade média dos cards de `obsidian-graph`.", "Assegura alta taxa de aprovação de primeira na Esteira.", "Corrigir cards delegados ou abaixo de 85.", 4, warn=(ctx["od_nota_med"] >= 70.0))
-    c.add("O07", "obs_o07_milagres", "Milagres de Dédalo bem especificados", f"{ctx['mil_od_pct']}% ({ctx['mil_od_ok']}/{ctx['mil_tot']})", ">= 80%", ctx["mil_od_pct"] >= 80.0,
+    c.add("O07", "obs_o07_milagres", "Milagres de Dédalo bem especificados", f"{ctx['mil_od_pct']}% ({ctx['mil_od_ok']}/{ctx['mil_tot']})" if ctx["mil_tot"] else "sem milagres", ">= 80%", ctx["mil_od_pct"] >= 80.0,
           "Qualidade SDD dos cards criados pelo chat de Dédalo.", "Prova autonomia de especificação do Semideus.", "Refinar exemplos de prece de Dédalo se cair.", 3)
     c.add("O07", "obs_o07_atlas_limpo", "Zero ocorrências abertas no Atlas + entrega OK", f"{ctx['atlas_ab']} abertas · {ctx['esteira_ok_pct']}%", "0 abertas", ctx["atlas_ab"] == 0 and ctx["esteira_ok_pct"] >= 60.0,
           "Ausência de travamentos recorrentes na Esteira SDLC.", "Indica saúde plena da esteira para o repositório.", "Resolver qualquer erro reportado na aba 🏛️ Atlas.", 4)

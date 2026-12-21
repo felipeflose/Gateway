@@ -125,7 +125,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     quar_n = int((db.one("SELECT COUNT(*) AS n FROM model_cards WHERE COALESCE(aptidao,'')='barrado'") or {}).get("n") or 0)
     n_mcards = int((db.one("SELECT COUNT(*) AS n FROM model_cards") or {}).get("n") or 0)
     n_garimpo = int((db.one("SELECT COUNT(*) AS n FROM garimpo") or {}).get("n") or 0)
-    nomes_armas = [m.get("nome_arma") for m in mod_inst if m.get("nome_arma")]
+    from .. import arsenal as _ars_m
+    nomes_armas = [m.get("nome_arma") or m.get("nome") for m in mod_inst if (m.get("nome_arma") or m.get("nome"))] or [v.get("nome") for v in _ars_m.ARMAS_UNICAS.values() if v.get("nome")]
     pb_dir = pasta / "docs" / "playbooks" if pasta else None
     n_pbs = len(list(pb_dir.glob("*.md"))) if (pb_dir and pb_dir.is_dir()) else 0
 

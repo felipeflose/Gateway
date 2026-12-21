@@ -362,7 +362,7 @@ def auditar_metricas(
             # 3. Contradições cruzadas ao vivo
             # 3A. Catálogo OpenMetadata (Mnemosine)
             if ok and aud_om.get("om_online") and not aud_om.get("tudo_no_catalogo"):
-                if eid == "mnemosine" and ("5 bancos" in meta.lower() or "multi-banco" in low_n or "tabelas" in low_n) and (bancos_om_falt or tabs_om_falt):
+                if eid == "mnemosine" and ("5 bancos" in meta.lower() or "multi-banco" in low_n or "tabelas no openmetadata" in low_n or "suas tabelas reais" in low_n) and (bancos_om_falt or tabs_om_falt):
                     achados_m.append((
                         "falso_verde",
                         "contradicao_catalogo",
