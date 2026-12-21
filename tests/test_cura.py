@@ -149,3 +149,59 @@ def test_painel_mostra_etapa_proximo_paciente_e_historico(tmp_path, monkeypatch)
     m = cl.get(f"/v1/admin/cura/{c['cura_id']}", headers=hdr).json()
     assert m["manual_antes"] == MANUAL and "feche o JSON" in m["manual_depois"]
     assert cl.get("/v1/admin/cura").status_code == 401
+
+
+def test_mentor_enxuga_manual_que_passa_do_limite_por_licoes_ou_condensacao(tmp_path, monkeypatch):
+    _preparar(tmp_path, monkeypatch)
+    # 1. Manual devolvido com 2403 caracteres por excesso de [anti_n2_*] antigos é enxugado sem precisar de nova chamada
+    base_manual = MANUAL + "\n## Lições Aprendidas (Calibração do Prometeu)\n"
+    anti1 = "- Delegação N2 atingiu 88.0% com arma estável (qwen2.5-coder:14b): esgote autocura N1. [anti_n2_20806]\n"
+    anti2 = "- Delegação N2 atingiu 74.1% com arma estável (phi4:14b): esgote autocura N1. [anti_n2_20808]"
+    pad = cura.MAX_MANUAL + 3 - len(base_manual + anti1 + anti2) - 1
+    corpo = base_manual.replace("Refinar cards.", "Refinar cards. " + "x" * pad)
+    estourado = corpo + anti1 + anti2
+    assert len(estourado) == cura.MAX_MANUAL + 3
+
+    chamadas = []
+    respostas = [
+        {"diagnostico": "d", "causas": [], "mudar_no_manual": ["r1"], "fora_do_manual": []},
+        {"confirma": True, "motivo": "ok", "regras_aprovadas": ["r1"]},
+        {"manual": estourado, "resumo": "enxuto"},
+    ]
+    c1 = cura.tratar("odisseu", placar={}, agy=_agy(respostas, chamadas))
+    assert c1["status"] == "aplicada", c1.get("erro")
+    salvo = playbooks.ler_playbook("odisseu")["conteudo"]
+    assert len(salvo) <= cura.MAX_MANUAL
+    assert "[anti_n2_20806]" not in salvo and "[anti_n2_20808]" in salvo
+    assert len(chamadas) == 3
+
+    # 2. Se estourar sem seção de lições, pede uma única condensação ao Mentor e salva se couber
+    sem_licoes = MANUAL.replace("Refinar cards.", "Refinar cards. " + "y" * (cura.MAX_MANUAL + 20 - len(MANUAL)))
+    assert len(sem_licoes) > cura.MAX_MANUAL
+    chamadas2 = []
+    respostas2 = [
+        {"diagnostico": "d", "causas": [], "mudar_no_manual": ["r2"], "fora_do_manual": []},
+        {"confirma": True, "motivo": "ok", "regras_aprovadas": ["r2"]},
+        {"manual": sem_licoes, "resumo": "longo"},
+        {"manual": NOVO, "resumo": "condensado"},
+    ]
+    c2 = cura.tratar("odisseu", placar={}, agy=_agy(respostas2, chamadas2))
+    assert c2["status"] == "aplicada", c2.get("erro")
+    assert len(chamadas2) == 4 and str(cura.MAX_MANUAL) in chamadas2[3]
+    assert len(playbooks.ler_playbook("odisseu")["conteudo"]) <= cura.MAX_MANUAL
+
+
+def test_anexar_licao_substitui_anti_n2_antigas_sem_estourar_teto(tmp_path, monkeypatch):
+    _preparar(tmp_path, monkeypatch)
+    for dia in range(20801, 20810):
+        playbooks.anexar_licao(
+            "odisseu",
+            f"Delegação N2 atingiu 80.{dia % 10}% com arma estável (qwen2.5-coder:7b): esgote TODAS as ações de autocura N1.",
+            chave=f"anti_n2_{dia}",
+        )
+    pb = playbooks.ler_playbook("odisseu")
+    assert pb["licoes_count"] == 1
+    assert "[anti_n2_20809]" in pb["conteudo"]
+    assert "[anti_n2_20801]" not in pb["conteudo"]
+    assert pb["tamanho_chars"] <= playbooks.MAX_CHARS_INJECAO
+

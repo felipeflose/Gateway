@@ -344,6 +344,8 @@ def anexar_licao(agente: str, licao: str, *, chave: str = "") -> dict[str, Any]:
         linhas_dep = depois.splitlines()
         cab = linhas_dep[0] if linhas_dep else ""
         bullets = [ln for ln in linhas_dep[1:] if ln.strip().startswith("- ") and "Nenhuma lição extra" not in ln]
+        if chave.startswith("anti_n2_"):
+            bullets = [ln for ln in bullets if "[anti_n2_" not in ln]
         bullets.append(f"- {lic}{tag}")
         bullets = bullets[-MAX_LICOES:]
         while len(bullets) > 1 and len(antes + marcador + cab + "\n" + "\n".join(bullets) + "\n") > MAX_CHARS_INJECAO:

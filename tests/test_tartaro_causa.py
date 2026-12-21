@@ -22,3 +22,16 @@ def test_erro_resolvido_que_volta_reabre():
                            capturar_infra=False)
     linha = db.one("SELECT status, resolvido_em, ocorrencias FROM tartaro_erros WHERE erro_id=?", (r["erro_id"],))
     assert linha["status"] == "aberto" and linha["resolvido_em"] is None and linha["ocorrencias"] == 2
+
+
+def test_numeros_como_2403_ou_2500_nao_viram_erro_http_ou_auth():
+    assert tartaro.classificar_erro(
+        "Mentor tratando hestia.md: manual novo com 2403 caracteres passa do limite de 2400",
+        "cura",
+    )[0] != "auth_permissao"
+    assert tartaro.classificar_erro("manual com 2500 caracteres", "cura")[0] != "rede_http"
+    assert tartaro.classificar_erro("HTTP 403 Forbidden ao chamar API", "http")[0] == "auth_permissao"
+    assert tartaro.classificar_erro("status 401 unauthorized", "http")[0] == "auth_permissao"
+    assert tartaro.classificar_erro("NVIDIA HTTP 502 Bad Gateway", "nvidia")[0] == "rede_http"
+    assert tartaro.classificar_erro("Ollama 500 internal error", "ai_queue")[0] == "rede_http"
+

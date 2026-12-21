@@ -223,10 +223,50 @@ def mentor(agente: str, manual: str, regras: list[str], agy: Callable = chamar_m
     return agy(
         "Você é Mentor, a quem Odisseu deixou a casa: você executa com cuidado. Reescreva o manual (Markdown) do agente "
         f"`{agente}` aplicando SÓ as regras aprovadas abaixo. Mantenha as seções que já existem (inclusive "
-        "'## Enxoval' e '## Contrato de Saída' do jeito que estão), corte o que é repetido, e escreva para um modelo de "
-        f"7B entender: frases curtas, um exemplo de saída quando ajudar. Limite rígido: {MAX_MANUAL - 200} caracteres.\n\n"
+        "'## Enxoval' e '## Contrato de Saída' do jeito que estão), corte o que é repetido (pode resumir ou remover "
+        "itens antigos de '## Lições Aprendidas' se faltar espaço), e escreva para um modelo de "
+        f"7B entender: frases curtas, um exemplo de saída quando ajudar. O manual atual tem {len(manual)} caracteres; "
+        f"limite rígido do novo: {MAX_MANUAL - 200} caracteres.\n\n"
         + _AVISO + f"MANUAL ATUAL:\n{manual}\n\nREGRAS APROVADAS:\n" + "\n".join(f"- {r}" for r in regras),
         SCHEMA_MENTOR)
+
+
+_LICOES_RE = re.compile(r"(?:^|\n)(## Lições Aprendidas[^\n]*\n)(.*?)(?=\n## |\Z)", flags=re.S)
+
+
+def _enxugar_manual(texto: str, limite: int = MAX_MANUAL) -> str:
+    """Se o manual passar do limite, normaliza espaços e remove bullets antigos de Lições Aprendidas."""
+    txt = texto.strip()
+    if len(txt) <= limite:
+        return txt
+    txt = re.sub(r"\n{3,}", "\n\n", "\n".join(ln.rstrip() for ln in txt.splitlines())).strip()
+    while len(txt) > limite:
+        m = _LICOES_RE.search(txt)
+        if not m:
+            break
+        cab, corpo = m.group(1), m.group(2)
+        linhas = corpo.splitlines()
+        idx = next((i for i, ln in enumerate(linhas) if ln.strip().startswith("- ") and "[anti_n2_" in ln), None)
+        if idx is None:
+            idx = next((i for i, ln in enumerate(linhas) if ln.strip().startswith("- ")), None)
+        if idx is None:
+            break
+        linhas.pop(idx)
+        bloco = (cab + "\n".join(linhas)).rstrip() if any(ln.strip() for ln in linhas) else ""
+        txt = re.sub(r"\n{3,}", "\n\n", txt[:m.start(1)] + bloco + txt[m.end(2):]).strip()
+    return txt
+
+
+def _compactar_com_mentor(agente: str, manual: str, limite: int, agy: Callable) -> str:
+    """Pede ao Mentor uma única vez para condensar o rascunho que ainda passou do limite."""
+    exe = agy(
+        f"Você é Mentor. O rascunho do manual de `{agente}` ficou com {len(manual)} caracteres (limite: {limite}). "
+        f"Encurte para no máximo {limite - 200} caracteres com frases mais curtas, mantendo o título '#', "
+        "as regras aprovadas e as seções '## Enxoval' e '## Contrato de Saída' intactas.\n\n"
+        + _AVISO + f"RASCUNHO:\n{manual}",
+        SCHEMA_MENTOR,
+    )
+    return _enxugar_manual(str(exe.get("manual") or "").strip(), limite)
 
 
 # ---------- rodada ----------
@@ -270,7 +310,14 @@ def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_mo
         quem = "mentor"
         _etapa(agente, quem, c["cura_id"])
         exe = mentor(agente, pb["conteudo"], regras, agy)
-        novo = str(exe.get("manual") or "").strip()
+        novo = _enxugar_manual(str(exe.get("manual") or "").strip(), MAX_MANUAL)
+        if len(novo) > MAX_MANUAL:
+            try:
+                cand = _compactar_com_mentor(agente, novo, MAX_MANUAL, agy)
+                if cand.startswith("#") and len(cand) >= 200 and ("## Enxoval" not in pb["conteudo"] or "## Enxoval" in cand):
+                    novo = cand
+            except Exception:
+                pass
         if len(novo) > MAX_MANUAL:
             raise AgyErro(f"manual novo com {len(novo)} caracteres passa do limite de {MAX_MANUAL}")
         if not novo.startswith("#") or len(novo) < 200:

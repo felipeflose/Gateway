@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -138,7 +139,7 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "json" in low or "resposta vazia" in low or "formato inválido" in low:
         return "json_invalido", "media", f"Modelo retornou JSON inválido ou resposta vazia: {txt[:180]}"
 
-    if "401" in low or "403" in low or "unauthorized" in low or "denied" in low or "permiss" in low:
+    if re.search(r"(?<!\d)(?:401|403)(?!\d)", low) or "unauthorized" in low or "denied" in low or "permiss" in low:
         return "auth_permissao", "alta", f"Erro de autenticação ou permissão: {txt[:180]}"
 
     if "worktree" in low or "merge" in low or "rebase" in low or "git " in low or "'git'" in low:
@@ -147,7 +148,7 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "pytest" in low or "traceback" in low or "assertionerror" in low or "syntaxerror" in low or "importerror" in low or "bandit" in low or org in ("sdlc", "atlas"):
         return "codigo_teste", "media", f"Falha de código, teste ou gate na esteira: {txt[:180]}"
 
-    if "connection" in low or "http " in low or "eof" in low or "broken pipe" in low or "502" in low or "503" in low or "500" in low:
+    if "connection" in low or "http " in low or "eof" in low or "broken pipe" in low or re.search(r"(?<!\d)(?:500|502|503)(?!\d)", low):
         return "rede_http", "media", f"Falha de comunicação HTTP/rede: {txt[:180]}"
 
     return "desconhecido", "media", txt[:200]
