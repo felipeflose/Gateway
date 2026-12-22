@@ -1224,12 +1224,12 @@ def processar_card(
     prio_llm = PRIORIDADE_IRIS if eh_iris else None
     desc_original = aud["descricao"] or ""
     entregas: list[dict] = []
-    if odisseu_fatias.pode_fatiar(aud["labels"]):
+    if falha and odisseu_fatias.pode_fatiar(aud["labels"]):      # só o reprovado: a pergunta custa uma vez na fila
         _marcar_passo("fila_ia", key, "Perguntando quantas entregas testáveis há no pedido", modelo=m_pref)
         plano = _chamar_pedir(
             pedir,
             odisseu_fatias.prompt_plano(aud["titulo"], desc_original, lista_arquivos,
-                                        odisseu_fatias.motivo_da_falha(falha) if falha else ""),
+                                        odisseu_fatias.motivo_da_falha(falha)),
             f"planejar {key}",
             prioridade=prio_llm,
         )

@@ -438,8 +438,6 @@ def test_odisseu_preserva_links_instagram_sem_esquema(tmp_path):
     }
 
     def pedir_drop(prompt, titulo, modelo=None):
-        if titulo.startswith("planejar"):
-            return {"ok": True, "response": '{"entregas": []}'}
         assert f"https://{bare_1}" in prompt
         assert f"https://{bare_2}" in prompt
         return {
@@ -572,8 +570,6 @@ def test_odisseu_retry_imediato_corrige_sem_delegar(tmp_path):
     chamadas = []
 
     def pedir_retry(prompt, titulo, modelo=None):
-        if titulo.startswith("planejar"):
-            return {"ok": True, "response": '{"entregas": []}'}
         chamadas.append(prompt)
         if len(chamadas) == 1:
             return {

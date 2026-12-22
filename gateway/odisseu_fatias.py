@@ -72,7 +72,9 @@ def prompt_plano(titulo: str, descricao: str, arquivos: str, falha: str = "") ->
         'Responda SOMENTE JSON: {"entregas": [{"titulo": "até 10 palavras", "pedido": "o que entra, o que sai e a regra", '
         '"arquivo": "caminho/do/arquivo.py"}]}\n\n'
         f"PEDIDO: {titulo}\n{_sem_passos(descricao)[:3500]}\n\n"
-        + (f"A TENTATIVA ANTERIOR FALHOU: {falha}\n\n" if falha else "")
+        + (f"A TENTATIVA ANTERIOR FALHOU com o pedido inteiro num card só: {falha}\n"
+           "Confira de novo: se o pedido trata casos diferentes com regras diferentes, faça uma entrega por regra, "
+           "cada uma num arquivo novo só dela. Se é uma regra só, continua 1.\n\n" if falha else "")
         + f"ARQUIVOS DO PROJETO:\n{arquivos[:1500]}\n"
     )
 

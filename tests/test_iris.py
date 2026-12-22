@@ -298,7 +298,7 @@ def test_odisseu_comenta_rebaixamento_zeus_e_usa_p1_na_llm(tmp_path, monkeypatch
     })
     card_vago["fields"]["comment"]["comments"].append({"body": "⚡ [Zeus] Rebaixada"})
     odisseu.rodar_ciclo(jira=jira, pedir=lambda p, t, prioridade=None: chamou_llm.append(prioridade) or {"ok": False, "error": "teste"})
-    assert chamou_llm == [1, 1]  # planejar e refinar
+    assert chamou_llm == [1]
 
 
 def test_cem_metricas_exclusivas_iris_sem_colisao(tmp_path):

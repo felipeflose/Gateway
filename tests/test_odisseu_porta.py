@@ -80,7 +80,7 @@ def test_pedido_grande_vira_varios_cards_em_ordem(app):
     entregas = [{"titulo": "Soma", "pedido": "somar dois números", "arquivo": "a.py"},
                 {"titulo": "Rota da soma", "pedido": "expor a soma na rota", "arquivo": "b.py"}]
     r = odisseu.processar_card(_issue("KAN-10", _desc("a.py, b.py, c.py"), ["demo"]), jira=j,
-                               pedir=_pedir(vistos, entregas))
+                               pedir=_pedir(vistos, entregas), falha={"motivo": "reprovado"})
     assert r["status"] == "ajustado" and "fatiado" in j.labels
     assert "ESTE CARD ENTREGA SÓ ISTO: Soma. somar dois números" in vistos[0]
     # b.py veio do modelo; c.py o modelo esqueceu e o código recuperou
@@ -185,3 +185,12 @@ def test_etapas_no_mesmo_arquivo_ficam_num_card_so():
 def test_pergunta_nao_mostra_os_passos_ao_modelo():
     p = odisseu_fatias.prompt_plano("T", "O QUE: juros\n\nPASSOS: 1) mapear\n2) definir\n\nNÃO FAÇA: apagar", "a.py")
     assert "O QUE: juros" in p and "NÃO FAÇA: apagar" in p and "1) mapear" not in p and "2) definir" not in p
+
+
+def test_so_o_card_reprovado_paga_a_pergunta_do_plano(app):
+    planos = []
+    card = _issue("KAN-10", _desc("a.py, b.py"), ["demo"])
+    odisseu.processar_card(card, jira=Jira(), pedir=_pedir([], planos=planos))
+    assert planos == []
+    odisseu.processar_card(card, jira=Jira(), pedir=_pedir([], planos=planos), falha={"motivo": "reprovado"})
+    assert len(planos) == 1
