@@ -419,6 +419,9 @@ def auditar_card(issue: dict) -> dict:
                 problemas.extend(ruins[:4])
             else:
                 nota += 25
+                sem_trecho = odisseu_fatias.falta_trecho(pasta, arquivos_lista, desc) if (spec or "").strip().lower() == "card" else ""
+                if sem_trecho:
+                    problemas.append(sem_trecho)
         else:
             arquivos_lista = brutos
             nota += 10
@@ -764,6 +767,14 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         if grandes
         else ""
     )
+    txt_trechos = odisseu_fatias.trechos(pasta, aud["campos"]["arquivos"], f"{aud['titulo']} {aud['descricao']}") if pasta else ""
+    bloco_trechos = (
+        "\nTRECHOS REAIS DO ARQUIVO GRANDE (o coder NÃO vê o arquivo; para mudá-lo, copie um destes trechos letra por letra em PASSOS "
+        "no formato <<<< trecho atual ==== trecho novo >>>>. Se não der, ponha a lógica num arquivo ` (novo)` pequeno):\n"
+        + txt_trechos + "\n"
+        if txt_trechos
+        else ""
+    )
     linha_tartaro = (
         f"- PROIBIDOS (no Tártaro): {', '.join(tartaro_ban)} — NUNCA escolha.\n"
         if tartaro_ban
@@ -793,7 +804,7 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         "\nRegras decisivas:\n"
         "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 1 arquivo principal + o teste dele). Para arquivo novo (ex.: teste sugerido), marque ` (novo)` ao lado.\n"
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
-        "3. Se o escopo for maior que isso, recorte na 1ª fatia executável (1 arquivo principal + o teste dele) e ponha cada fatia que sobrou em `outras_fatias` (máx. 4). Cada fatia é um comportamento que dá para testar sozinho; não crie fatia só para uma função ou uma rota. Se o pedido cabe num card, `outras_fatias` é [].\n"
+        "3. Se o escopo for maior que isso, recorte na 1ª fatia executável (1 arquivo principal + o teste dele).\n"
         "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
         "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n\n"
         "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
@@ -806,7 +817,6 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         f'Arquivos: {arquivos_ex}\\n'
         f'Aceite: {cmd_teste} {teste_caminho}\\n\\n'
         'O QUE: ...\\nASSINATURA: ...\\nEXEMPLOS: ...\\nCASOS-LIMITE: ...\\nPASSOS: ...\\nNÃO FAÇA: ...",\n'
-        '  "outras_fatias": [{"titulo": "...", "pedido": "o que esta fatia entrega", "arquivo": "caminho principal"}],\n'
         '  "motivo_delegacao": ""\n'
         "}\n\n"
         f"CARD: {aud['key']} — {aud['titulo']}\n"
@@ -816,6 +826,7 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         f"PROBLEMAS ENCONTRADOS:\n- " + "\n- ".join(aud["problemas"]) + "\n"
         f"{bloco_links}"
         f"{bloco_grandes}"
+        f"{bloco_trechos}"
         f"{bloco_feedback}\n"
         f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:1800]}\n\n"
         f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou marque ' (novo)'):\n{lista_arquivos}\n"
@@ -1211,6 +1222,20 @@ def processar_card(
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
     m_pref, _ = _arma_odisseu()
     prio_llm = PRIORIDADE_IRIS if eh_iris else None
+    desc_original = aud["descricao"] or ""
+    entregas: list[dict] = []
+    if odisseu_fatias.pode_fatiar(aud["labels"]):
+        _marcar_passo("fila_ia", key, "Perguntando quantas entregas testáveis há no pedido", modelo=m_pref)
+        plano = _chamar_pedir(
+            pedir,
+            odisseu_fatias.prompt_plano(aud["titulo"], desc_original, lista_arquivos,
+                                        odisseu_fatias.motivo_da_falha(falha) if falha else ""),
+            f"planejar {key}",
+            prioridade=prio_llm,
+        )
+        entregas = odisseu_fatias.ler_plano(atlas._extrair_json(plano.get("response", ""))) if plano.get("ok") else []
+    if len(entregas) > 1:
+        aud["descricao"] = odisseu_fatias.escopo(entregas[0], desc_original)
     feedback_anterior = ""
     resp: dict = {}
     dados: dict = {}
@@ -1331,14 +1356,14 @@ def processar_card(
             add_labels = [lb for lb in alvo_labels if lb not in [str(x).lower() for x in aud["labels"]]]
             fatias = []
             if odisseu_fatias.pode_fatiar(aud["labels"]):
-                fatias = odisseu_fatias.restantes(aud["descricao"] or "", desc_nova, dados.get("outras_fatias"))
+                fatias = odisseu_fatias.restantes(desc_original, desc_nova, entregas[1:])
             epico = str((f_issue.get("parent") or {}).get("key") or aud["manifest"].get("jira_epic") or "")
             if fatias and epico:
                 add_labels.append(odisseu_fatias.LABEL_FATIADO)   # antes de criar: refazer o card não duplica fatia
             jira.atualizar_card(key, desc_nova, add_labels=add_labels)
             if fatias and epico:
                 odisseu_fatias.criar(jira, key=key, app=app, epico=epico, titulo=aud["titulo"],
-                                     desc_original=aud["descricao"] or "", fatias=fatias)
+                                     desc_original=desc_original, fatias=fatias)
             jira.comentar(
                 key,
                 f"🧭 [Odisseu] {'Resultado (🌈 Íris): c' if eh_iris else 'C'}ard ajustado para o padrão da esteira "
@@ -1501,6 +1526,7 @@ def rodar_ciclo(
         pendentes_iris = [
             it for it in iris_issues
             if _iris_precisa_processar(it, ja_processados=ja_processados, iris_mapa=iris_mapa, forcar=forcar)
+            or _devolvido_pela_esteira(it, odisseu_mapa.get(it.get("key")) or {}, falhas.get(it.get("key")))
         ]
         pendentes_normais = [
             it for it in issues
@@ -1543,11 +1569,11 @@ def rodar_ciclo(
             key = issue.get("key", "?")
             prefixo = "🌈 Íris P1" if key in iris_keys else "Auditando"
             _marcar_passo("auditando", key, f"{prefixo} {idx}/{len(lote)}: {key}", progresso=f"{idx}/{len(lote)}")
+            row = odisseu_mapa.get(key) or {}
+            falha = falhas.get(key) if _devolvido_pela_esteira(issue, row, falhas.get(key)) else None
             if key in iris_keys:
-                resultados.append(processar_card(issue, jira=jira, pedir=pedir, ordem_fila=ordem_iris_map.get(key, 1)))
+                resultados.append(processar_card(issue, jira=jira, pedir=pedir, ordem_fila=ordem_iris_map.get(key, 1), falha=falha))
             else:
-                row = odisseu_mapa.get(key) or {}
-                falha = falhas.get(key) if _devolvido_pela_esteira(issue, row, falhas.get(key)) else None
                 resultados.append(processar_card(issue, jira=jira, pedir=pedir, falha=falha))
 
         fim = time.time()

@@ -46,7 +46,9 @@ def test_ciclo_reprocessa_o_devolvido(tmp_path):
 
     prompts = []
 
-    def pedir(prompt, *a, **k):
+    def pedir(prompt, titulo, **k):
+        if titulo.startswith("planejar"):
+            return {"ok": True, "response": "{}"}
         prompts.append(prompt)
         return {"ok": True, "model": "m", "response": json.dumps(
             {"conseguiu": True, "resumo": "fatiado", "descricao_nova": _issue(tmp_path, "a.py")["fields"]["description"]})}

@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
-from sdlc import sdlc_teto
+from sdlc import sdlc_teto, sdlc_trecho
 
 from . import db, sdlc
 
 log = logging.getLogger("gateway.odisseu")
 
 MAX_FATIAS = 5                 # contando a primeira, que fica no card original
+LINHAS_GRANDE = 300            # acima disso a esteira não mostra o arquivo ao coder (sdlc_laco._prompt_coder)
 LABEL_FATIA = "fatia"          # card nascido de um fatiamento: não é fatiado de novo
 LABEL_FATIADO = "fatiado"      # card original: as fatias já foram criadas
 _DEPENDE_RE = re.compile(r"Depende de:\s*([A-Z]+-\d+)")
@@ -45,15 +47,98 @@ def _principais(descricao: str) -> list[str]:
     return [a for a in sdlc.dividir_arquivos(sdlc._campo(descricao, "Arquivos")) if not sdlc_teto.eh_teste(a)]
 
 
-def restantes(desc_original: str, desc_nova: str, do_modelo) -> list[dict]:
-    """Fatias que faltam: as que o modelo listou mais os arquivos do pedido que ele esqueceu."""
-    fatias = []
-    for f in do_modelo if isinstance(do_modelo, list) else []:
+def _sem_passos(descricao: str) -> str:
+    """Tira a seção PASSOS: o modelo copiava cada passo como se fosse um card (KAN-3072)."""
+    return re.sub(r"^[ \t]*PASSOS:.*?(?=^[ \t]*(?:NÃO FAÇA|O QUE|ASSINATURA|EXEMPLOS|CASOS-LIMITE|Aceite|Arquivos)\b|\Z)",
+                  "", descricao or "", flags=re.S | re.M)
+
+
+def prompt_plano(titulo: str, descricao: str, arquivos: str, falha: str = "") -> str:
+    """Uma pergunta só: quantas entregas testáveis há no pedido. Reescrever o card é outra chamada."""
+    return (
+        "Você decide se um pedido de software cabe em 1 card ou precisa de mais. O normal é 1.\n"
+        "Cada card é uma ENTREGA: algo que alguém usa sozinho, mesmo que os outros cards nunca sejam feitos.\n\n"
+        "SÓ separe quando o pedido junta coisas que alguém usaria em separado (regras diferentes para casos "
+        "diferentes, ou telas/comandos diferentes).\n"
+        "NÃO separe etapas da mesma coisa: validar a entrada, tratar erro, chamar uma ferramenta, salvar o resultado, "
+        "registrar log, mapear, definir, escrever teste, documentar. Também não separe a mesma operação repetida em "
+        "tabelas ou itens diferentes: é um laço só.\n"
+        "Máximo de 5, em ordem: a entrega de que as outras precisam vem primeiro.\n"
+        "Lógica nova vai em arquivo novo e pequeno, não em arquivo grande que já existe.\n\n"
+        "EXEMPLO A: 'Importar CSV de clientes: ler o arquivo, validar o CPF, gravar no banco, avisar se falhar, com testes'\n"
+        "-> 1 entrega (importar clientes). Ler, validar, gravar e avisar são etapas dela.\n"
+        "EXEMPLO B: 'Cobrança: fatura no prazo manda lembrete; vencida cobra multa; vencida há 90 dias vai para o jurídico'\n"
+        "-> 3 entregas (lembrete, multa, envio ao jurídico). São regras diferentes, e cada uma serve sozinha.\n\n"
+        'Responda SOMENTE JSON: {"entregas": [{"titulo": "até 10 palavras", "pedido": "o que entra, o que sai e a regra", '
+        '"arquivo": "caminho/do/arquivo.py"}]}\n\n'
+        f"PEDIDO: {titulo}\n{_sem_passos(descricao)[:3500]}\n\n"
+        + (f"A TENTATIVA ANTERIOR FALHOU: {falha}\n\n" if falha else "")
+        + f"ARQUIVOS DO PROJETO:\n{arquivos[:1500]}\n"
+    )
+
+
+def ler_plano(dados) -> list[dict]:
+    """Entregas do plano, limpas. Resposta fora do formato vira lista vazia: o card segue sem fatiar."""
+    entregas, vistos = [], set()
+    for f in (dados.get("entregas") if isinstance(dados, dict) else None) or []:
         if not isinstance(f, dict):
             continue
         titulo, pedido = str(f.get("titulo") or "").strip(), str(f.get("pedido") or "").strip()
-        if titulo and pedido and titulo not in [x["titulo"] for x in fatias]:
-            fatias.append({"titulo": titulo[:200], "pedido": pedido[:1500], "arquivo": str(f.get("arquivo") or "").strip()})
+        arquivo = str(f.get("arquivo") or "").replace("(novo)", "").strip(" `")
+        if sdlc_teto.eh_teste(arquivo):
+            continue          # teste vai junto da entrega que ele prova
+        if titulo and pedido and titulo not in [x["titulo"] for x in entregas]:
+            if arquivo and arquivo in vistos:
+                return []     # duas entregas no mesmo arquivo são etapas da mesma coisa: fica um card só
+            vistos.add(arquivo)
+            entregas.append({"titulo": titulo[:200], "pedido": pedido[:1500], "arquivo": arquivo})
+    return entregas
+
+
+def escopo(entrega: dict, descricao: str) -> str:
+    """Descrição que o Odisseu reescreve quando o card original vira só a 1ª entrega."""
+    return (f"ESTE CARD ENTREGA SÓ ISTO: {entrega['titulo']}. {entrega['pedido']}\n"
+            f"Arquivo principal sugerido: {entrega['arquivo'] or '(escolha)'}\n"
+            "O resto do pedido já está em outros cards: não descreva aqui.\n\n"
+            f"CONTEXTO (pedido original):\n{descricao}")
+
+
+def _grande(pasta: Path, arquivo: str) -> str:
+    """Texto do arquivo, se ele existe e é grande demais para a esteira mostrar ao coder."""
+    alvo = pasta / arquivo
+    if not alvo.is_file():
+        return ""
+    txt = alvo.read_text(encoding="utf-8", errors="ignore")
+    return txt if txt.count("\n") > LINHAS_GRANDE else ""
+
+
+def falta_trecho(pasta: Path, arquivos: list[str], descricao: str) -> str:
+    """Card que muda arquivo grande precisa trazer o trecho atual exato: o coder não vê o arquivo."""
+    antigos = re.findall(r"<<<<[^\n]*\n(.*?)\n\s*====", descricao or "", flags=re.S)
+    for a in arquivos:
+        txt = "" if sdlc_teto.eh_teste(a) else _grande(pasta, a)
+        if txt and not any(sdlc_trecho.achar(txt, t) for t in antigos):
+            return (f"`{a}` tem mais de {LINHAS_GRANDE} linhas e o card não traz o trecho atual exato "
+                    "(<<<< trecho atual ==== trecho novo >>>>): ponha a lógica num arquivo novo e pequeno ou copie o trecho")
+    return ""
+
+
+def trechos(pasta: Path, arquivos: list[str], texto: str, linhas: int = 12, maximo: int = 3) -> str:
+    """Pedaços reais dos arquivos grandes do card, perto do que o pedido cita, para o Odisseu copiar exato."""
+    palavras = {w.lower() for w in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{4,}", texto)}
+    saida = []
+    for a in arquivos:
+        ls = [] if sdlc_teto.eh_teste(a) else _grande(pasta, a).splitlines()
+        notas = [(sum(w in " ".join(ls[i:i + linhas]).lower() for w in palavras), i) for i in range(0, len(ls), linhas)]
+        for nota, i in sorted(notas, key=lambda n: (-n[0], n[1]))[:maximo]:
+            if nota:
+                saida.append(f"--- {a}, linhas {i + 1}-{i + linhas} ---\n" + "\n".join(x[:160] for x in ls[i:i + linhas]))
+    return "\n".join(saida)[:3000]
+
+
+def restantes(desc_original: str, desc_nova: str, do_modelo: list[dict]) -> list[dict]:
+    """Fatias que faltam: as do plano mais os arquivos do pedido que ele esqueceu."""
+    fatias = list(do_modelo)
     cobertos = {*_principais(desc_nova), *(f["arquivo"] for f in fatias)}
     for a in _principais(desc_original):
         if a not in cobertos:
@@ -105,6 +190,8 @@ def motivo_da_falha(ex: dict) -> str:
     dica = ""
     if "diff vazio" in motivo:
         dica = " O Aceite já passava sem mudança: use um teste que falhe antes e passe depois."
+    elif "trecho não encontrado" in motivo or "arquivo grande" in motivo:
+        dica = " O arquivo é grande e o coder não o vê: ponha a lógica num arquivo novo e pequeno."
     elif "skipped" in motivo or "no tests ran" in motivo:
         dica = " Nenhum teste rodou: aponte um teste que existe ou liste o arquivo de teste novo em `Arquivos:`."
     return f"a esteira tentou e reprovou: {motivo}.{dica}"
