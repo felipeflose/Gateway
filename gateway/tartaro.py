@@ -55,7 +55,7 @@ _RECOMENDACOES_CAT: dict[str, str] = {
     "rede_http": "Falha transitória de rede/HTTP; tente em N1 antes de delegar.",
     "auth_permissao": "Erro de autenticação/permissão (401/403); verifique token ou regra de acesso.",
     "git_worktree": "Conflito/worktree sujo no git; respeite trabalho de outras sessões antes de editar.",
-    "codigo_teste": "Falha de código/teste (pytest/lint); gere card cirúrgico de 1–3 arquivos.",
+    "codigo_teste": "Falha de código/teste (pytest/lint); gere card cirúrgico: 1 arquivo principal + o teste dele.",
     "escalonamento_bloqueado": "N1 não pode chamar N3 (claude-code); delegue primeiro para o N2 (agy).",
     "desconhecido": "Inspecione erro_bruto completo no Tártaro antes de repetir a chamada.",
 }

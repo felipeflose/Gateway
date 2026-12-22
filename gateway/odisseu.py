@@ -24,6 +24,8 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from sdlc import sdlc_teto
+
 from . import ai_queue, atlas, audit, config, db, iris, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
@@ -399,8 +401,8 @@ def auditar_card(issue: dict) -> dict:
         brutos = sdlc.dividir_arquivos(arquivos_raw, manter_anotacao=True)
         if not brutos:
             problemas.append("campo 'Arquivos:' está vazio")
-        elif len(brutos) > 5:
-            problemas.append(f"card grande demais ({len(brutos)} arquivos; ideal <= 3)")
+        elif grande := sdlc_teto.excesso(sdlc.dividir_arquivos(arquivos_raw), sdlc._campo(desc, "Aceite")):
+            problemas.append(grande)
             arquivos_lista = brutos
             nota += 10
         elif pasta:
@@ -767,20 +769,20 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         "Você é o Odisseu, refinador de cards do Jira para a esteira SDLC com modelos locais.\n"
         "Reescreva o card abaixo no formato SDD exato para atingir nota 100/100 de primeira.\n\n"
         "PROCESSO DA ESTEIRA SDLC & ARSENAL DO PROMETEU:\n"
-        "- O coder da esteira edita APENAS os arquivos listados em `Arquivos:` (máx. 3) e depois roda o comando de `Aceite:` em worktree isolada.\n"
+        "- O coder da esteira edita APENAS os arquivos listados em `Arquivos:` (máx. 2: 1 arquivo principal + o teste dele) e depois roda o comando de `Aceite:` em worktree isolada.\n"
         "- NUNCA marque com ` (novo)` um arquivo que já existe na lista de arquivos reais do repositório.\n"
         "- Marque com ` (novo)` APENAS arquivos que ainda não existem no repositório.\n"
         "- Todo arquivo de teste citado em `Aceite:` DEVE já existir no repositório OU estar listado em `Arquivos:` com ` (novo)`.\n"
         "- O comando de `Aceite:` deve validar o comportamento NOVO (evita diff vazio). Nunca use placeholders como `tests/test_x.py`, `test_x.py` ou `arquivo.py`.\n"
         "- Escolha `Nível:` e `Modelo:` com base nas armas aprovadas pelo Prometeu agora:\n"
         f"  * Nível: 1 (junior — ajuste pontual em 1 arquivo pequeno): {', '.join(niveis_p.get('junior') or []) or 'sem arma ativa'}\n"
-        f"  * Nível: 2 (pleno — função/rota/ajuste com teste em 1–2 arquivos pequenos): {', '.join(niveis_p.get('pleno') or []) or 'sem arma ativa'}\n"
-        f"  * Nível: 3 (senior — integração, lógica complexa, 3 arquivos ou arquivo >300 linhas): {', '.join(niveis_p.get('senior') or []) or 'sem arma ativa'}\n"
+        f"  * Nível: 2 (pleno — função/rota/ajuste com teste em 1 arquivo pequeno): {', '.join(niveis_p.get('pleno') or []) or 'sem arma ativa'}\n"
+        f"  * Nível: 3 (senior — integração, lógica complexa ou arquivo >300 linhas): {', '.join(niveis_p.get('senior') or []) or 'sem arma ativa'}\n"
         f"{linha_tartaro}"
         "\nRegras decisivas:\n"
-        "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 3 arquivos). Para arquivo novo (ex.: teste sugerido), marque ` (novo)` ao lado.\n"
+        "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 1 arquivo principal + o teste dele). Para arquivo novo (ex.: teste sugerido), marque ` (novo)` ao lado.\n"
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
-        "3. Se o escopo for grande (>3 arquivos), recorte na 1ª fatia executável de 1–3 arquivos.\n"
+        "3. Se o escopo for maior que isso, recorte na 1ª fatia executável (1 arquivo principal + o teste dele) e liste as outras fatias em `NÃO FAÇA:`.\n"
         "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
         "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n\n"
         "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
@@ -867,6 +869,19 @@ def _elegivel_reprocessar_delegado(row: dict, modelo_atual: str) -> bool:
     if (row.get("modelo") or "") in _MODELOS_FRACOS_LEGADO and (modelo_atual or "") not in _MODELOS_FRACOS_LEGADO:
         return True
     return False
+
+
+def _devolvido_pelo_teto(issue: dict, row: dict) -> bool:
+    """Card que a esteira devolveu para fatiar: já foi refinado, perdeu a label de execução e passa do teto."""
+    if (row.get("status") or "") not in ("aprovado", "ajustado"):
+        return False
+    if int(row.get("tentativas") or 1) >= MAX_TENTATIVAS_REPROCESSAR:
+        return False
+    fields = issue.get("fields") or {}
+    if sdlc.tem_label_execucao(fields.get("labels") or []):
+        return False
+    desc = sdlc.adf_to_text(fields.get("description"))
+    return bool(sdlc_teto.excesso(sdlc.dividir_arquivos(sdlc._campo(desc, "Arquivos")), sdlc._campo(desc, "Aceite")))
 
 
 def _salvar_card(
@@ -1459,7 +1474,8 @@ def rodar_ciclo(
             if it.get("key") not in iris_keys
             and not iris.eh_epico_iris(it)
             and it.get("key") in odisseu_mapa
-            and _elegivel_reprocessar_delegado(odisseu_mapa[it["key"]], modelo_atual)
+            and (_elegivel_reprocessar_delegado(odisseu_mapa[it["key"]], modelo_atual)
+                 or _devolvido_pelo_teto(it, odisseu_mapa[it["key"]]))
         ]
         n_normais = max(0, max_cards - len(pendentes_iris))
         candidatos_normais = pendentes_normais + reprocessaveis

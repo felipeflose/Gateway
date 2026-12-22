@@ -59,7 +59,7 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
         "checklist": [
             "Todo card precisa de: Pedido claro, Arquivos REAIS existentes no repositório, comando de Aceite verificável, O QUE, PASSOS e NÃO FAÇA.",
             "Nunca invente nomes de arquivos que não existam na lista real do repositório.",
-            "Quebre escopos grandes em uma entrega pequena de 1 a 3 arquivos.",
+            "Quebre escopos grandes em cards de 1 arquivo principal + o teste dele.",
             "Mantenha o comando de teste compatível com `shlex.split` (sem pipes ou redirecionamentos soltos).",
         ],
         "anti_n2": "NÃO delegue para Atena (N2) se você consegue reescrever o card usando os arquivos reais fornecidos no contexto.",
@@ -182,7 +182,7 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
         "missao": "Transformar ideias do Felipe em cards SDD claros (nota >= 80 no Odisseu) e diagnosticar erros reais do projeto com foco em resolução local.",
         "checklist": [
             "Use apenas arquivos reais presentes no contexto do projeto — nunca invente caminhos.",
-            "Ao diagnosticar erro, explique a causa raiz em linguagem simples e proponha card cirúrgico (1–3 arquivos) quando a esteira local puder corrigir.",
+            "Ao diagnosticar erro, explique a causa raiz em linguagem simples e proponha card cirúrgico (1 arquivo principal + o teste dele) quando a esteira local puder corrigir.",
             "Mantenha o JSON estritamente válido e conciso para evitar estouro de contexto.",
         ],
         "anti_n2": "Só marque `precisa_n2=true` quando um card SDD cirúrgico na esteira local ou autocura N1 realmente não resolver.",
