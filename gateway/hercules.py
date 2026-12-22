@@ -251,7 +251,7 @@ def chamar_nvidia(cwd: Path, prompt: str) -> dict:
     """O Prometeu dá a lista de modelos da NVIDIA (forja_nvidia, necessidade "codigo"); o Hércules tenta na ordem.
     Modelo que não responde é relatado ao Prometeu, a cópia volta limpa e vai o próximo. Tudo dentro de TEMPO_CLAUDE_S."""
     of = nvidia.Oficina(cwd, permitidos=PERMITIDO, proibidos=PROIBIDO, python=PY)
-    fim, erros = time.time() + TEMPO_CLAUDE_S, []
+    fim, erros, rodadas = time.time() + TEMPO_CLAUDE_S, [], []
     for m in forja_nvidia.armas("codigo", "hercules"):
         if time.time() > fim - 120:
             break
@@ -259,16 +259,23 @@ def chamar_nvidia(cwd: Path, prompt: str) -> dict:
         try:
             res = nvidia.trabalhar(of, prompt + NOTA_N1, timeout_s=int(fim - time.time()), modelo=m)
         except nvidia.NvidiaErro as e:
+            dur = round(time.time() - t0, 1)
             _git("reset", "-q", "--hard", "HEAD", cwd=cwd)          # o próximo começa da cópia limpa
             _git("clean", "-q", "-fd", cwd=cwd)
+            rodadas.append({"motor": m, "status": "erro", "duracao_s": dur, "erro": str(e)[:400]})
             if isinstance(e, nvidia.GatewayForaErro):
+                e.tentativas = rodadas  # type: ignore[attr-defined]
                 raise
-            forja_nvidia.relatar(m, "codigo", "hercules", False, time.time() - t0, str(e))
+            forja_nvidia.relatar(m, "codigo", "hercules", False, dur, str(e))
             erros.append(f"{m}: {e}")
             continue
-        forja_nvidia.relatar(m, "codigo", "hercules", True, time.time() - t0)
-        return {"result": res, "total_cost_usd": None, "modelo": m}
-    raise nvidia.NvidiaErro(" | ".join(erros) or "sem tempo para tentar os modelos da NVIDIA")
+        dur = round(time.time() - t0, 1)
+        forja_nvidia.relatar(m, "codigo", "hercules", True, dur)
+        rodadas.append({"motor": m, "status": "ok", "duracao_s": dur, "erro": None})
+        return {"result": res, "total_cost_usd": None, "modelo": m, "tentativas": rodadas}
+    err = nvidia.NvidiaErro(" | ".join(erros) or "sem tempo para tentar os modelos da NVIDIA")
+    err.tentativas = rodadas  # type: ignore[attr-defined]
+    raise err
 
 
 # Só pela assinatura do Felipe (login do claude.ai), NUNCA pela API paga (Felipe, 18/12/2026: "não pode usar o
@@ -395,12 +402,20 @@ def _reverter_commit(sha: str, arquivos: list[str]) -> bool:
                 "commit", "--only", "-m", f"Revert {sha[:8]}", "--", *arquivos).returncode == 0
 
 
+def _fam_trabalho(t: dict) -> dict | None:
+    if t.get("categoria"):
+        return {"categoria": t["categoria"], "origem": t.get("origem") or "", "agente": t.get("agente") or ""}
+    return None
+
+
 def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
     """Leva o commit do ramo para o Gateway real. Devolve os campos que mudam no trabalho."""
     arquivos = json.loads(t["arquivos"] or "[]")
     if sujos(arquivos):
         return {"status": "esperando", "erro": "arquivo com mudança de outra sessão: " + ", ".join(sujos(arquivos)[:4])}
-    _etapa("aplicando", trabalho_id=t["trabalho_id"])
+    fam = _fam_trabalho(t)
+    extra_etapa: dict[str, Any] = {**({"familia": fam} if fam else {}), **({"motor": t["motor"]} if t.get("motor") else {})}
+    _etapa("aplicando", trabalho_id=t["trabalho_id"], **extra_etapa)
     p = _git("cherry-pick", t["commit_sha"])
     if p.returncode != 0:
         _git("cherry-pick", "--abort")
@@ -411,7 +426,7 @@ def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
     glob, taxa_g = _soma_global()
     campos = {"commit_sha": sha, "aplicado_em": time.time(), "ocorr_antes": ocorr, "taxa_antes": taxa,
               "global_antes": glob, "taxa_global": taxa_g}
-    _etapa("reiniciando", trabalho_id=t["trabalho_id"])
+    _etapa("reiniciando", trabalho_id=t["trabalho_id"], **extra_etapa)
     rc = reinicia()
     if rc == 2:
         _reverter_commit(sha, arquivos)
@@ -477,19 +492,27 @@ def _tentativa(motor: str, chamar: Callable[[Path, str], dict], pasta: Path, pro
     _git("reset", "-q", "--hard", "HEAD", cwd=pasta)               # a cópia volta limpa (é só a cópia, nunca o Gateway)
     _git("clean", "-q", "-fd", cwd=pasta)
     _etapa("trabalhando", trabalho_id=tid, familia=f, motor=motor)
+    t0 = time.time()
     r: dict[str, Any] = {"motor": motor}
     try:
         out = chamar(pasta, prompt)
     except Exception as e:
+        r["duracao_s"] = round(time.time() - t0, 1)
+        rodadas = getattr(e, "tentativas", None)
+        if isinstance(rodadas, list) and rodadas:
+            r["rodadas"] = rodadas
         return {**r, "status": "erro", "erro": str(e)[:600]}
+    r["duracao_s"] = round(time.time() - t0, 1)
     r["custo_usd"] = out.get("total_cost_usd")
     if out.get("modelo"):
         r["motor"] = out["modelo"]                                   # qual arma do Prometeu fez o trabalho
+    if isinstance(out.get("tentativas"), list) and out["tentativas"]:
+        r["rodadas"] = out["tentativas"]
     r["res"] = _resumo(str(out.get("result") or ""))
     r["arquivos"], r["linhas"] = mudancas(pasta)
     if not r["arquivos"]:
         return {**r, "status": "sem_mudanca"}
-    _etapa("testando", trabalho_id=tid, familia=f, motor=motor)
+    _etapa("testando", trabalho_id=tid, familia=f, motor=r["motor"])
     depois, _ = rodar_testes(pasta)
     r["testes_depois"] = sorted(depois)
     motivos = travas(r["arquivos"], r["linhas"], antes, depois)
@@ -497,6 +520,30 @@ def _tentativa(motor: str, chamar: Callable[[Path, str], dict], pasta: Path, pro
         r["diff"] = _git("diff", cwd=pasta).stdout[:6000]
         return {**r, "status": "reprovado", "erro": "; ".join(motivos)}
     return {**r, "status": "pronto"}
+
+
+def _achatar_tentativas(tent: list[dict]) -> list[dict]:
+    """Expande rodadas internas de um motor (ex.: vários modelos da Forja NVIDIA) em entradas ordenadas."""
+    out: list[dict] = []
+    for x in tent:
+        rodadas = x.get("rodadas")
+        if isinstance(rodadas, list) and rodadas:
+            for j, rd in enumerate(rodadas):
+                eh_ult = j == len(rodadas) - 1
+                item: dict[str, Any] = {
+                    "motor": rd.get("motor") or x.get("motor"),
+                    "status": x.get("status") if (eh_ult and rd.get("status") == "ok") else (rd.get("status") or x.get("status")),
+                    "erro": x.get("erro") if (eh_ult and rd.get("status") == "ok") else rd.get("erro"),
+                }
+                if rd.get("duracao_s") is not None:
+                    item["duracao_s"] = rd["duracao_s"]
+                out.append(item)
+        else:
+            item = {"motor": x.get("motor"), "status": x.get("status"), "erro": x.get("erro")}
+            if x.get("duracao_s") is not None:
+                item["duracao_s"] = x["duracao_s"]
+            out.append(item)
+    return out
 
 
 def claude_hoje(agora: float | None = None) -> int:
@@ -538,6 +585,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
         _etapa("testando_antes", trabalho_id=tid, familia=f)
         antes, _ = rodar_testes(pasta)
         campos["testes_antes"] = json.dumps(sorted(antes), ensure_ascii=False)
+        _atualizar(tid, {"testes_antes": campos["testes_antes"]})
         prompt = PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str))
         # N1: o modelo da NVIDIA (direto pela API). N2: o Claude da assinatura, só quando o N1 pede ajuda.
         tent = [_tentativa(MOTOR_N1, n1, pasta, prompt, antes, rodar_testes, tid, f)]
@@ -547,8 +595,9 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
                                  diff=a.get("diff") or "(nenhum)")
             tent.append(_tentativa("claude", claude, pasta, prompt + ajuda, antes, rodar_testes, tid, f))
         ult = tent[-1]
-        campos["tentativas"] = json.dumps([{k: x.get(k) for k in ("motor", "status", "erro")} for x in tent], ensure_ascii=False)
-        campos["motor"] = ult["motor"]
+        tent_log = _achatar_tentativas(tent)
+        campos["tentativas"] = json.dumps(tent_log, ensure_ascii=False)
+        campos["motor"] = (tent_log[-1]["motor"] if ult["status"] == "erro" and tent_log else ult["motor"])
         campos["custo_usd"] = sum(float(x.get("custo_usd") or 0) for x in tent) or None
         res = ult.get("res") or {}
         campos["resumo"] = json.dumps(res, ensure_ascii=False)
@@ -570,6 +619,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
         if c.returncode != 0:
             raise RuntimeError(f"commit no ramo falhou: {c.stderr[-300:]}")
         campos["commit_sha"] = _git("rev-parse", "HEAD", cwd=pasta).stdout.strip()
+        _atualizar(tid, campos)
         campos.update(aplicar({**t, **campos}, reinicia=reinicia))
         return {**t, **campos}
     except Exception as e:
@@ -656,8 +706,25 @@ def estado() -> dict:
     if and_ and time.time() - float(and_.get("desde") or 0) > 4 * 3600:
         and_ = None
     trabs = db.query("SELECT trabalho_id, categoria, origem, agente, status, pontos, ocorr_antes, ocorr_depois, resumo, motor, tentativas, "
-                     "arquivos, linhas, commit_sha, erro, custo_usd, criado_em, aplicado_em, avaliado_em "
+                     "arquivos, linhas, commit_sha, testes_antes, testes_depois, ramo, erro, custo_usd, criado_em, aplicado_em, avaliado_em "
                      "FROM hercules_trabalhos ORDER BY criado_em DESC LIMIT 40")
+    if and_ and and_.get("trabalho_id") and (not and_.get("familia") or not and_.get("motor")):
+        ref = next((t for t in trabs if t["trabalho_id"] == and_["trabalho_id"]), None)
+        if ref:
+            and_ = {**and_, "familia": and_.get("familia") or _fam_trabalho(ref), "motor": and_.get("motor") or ref.get("motor")}
+    acoes_por_t: dict[str, list[dict]] = {}
+    tids = [t["trabalho_id"] for t in trabs if t.get("trabalho_id")]
+    if tids:
+        try:
+            ph = ",".join("?" * len(tids))
+            for a in db.query(
+                f"SELECT iolau_id, trabalho_id, tipo, motor, modelo, status, resumo, erro, criado_em, terminado_em "
+                f"FROM iolau_acoes WHERE trabalho_id IN ({ph}) ORDER BY criado_em ASC",
+                tuple(tids),
+            ):
+                acoes_por_t.setdefault(a["trabalho_id"], []).append({**a, "resumo": _j(a["resumo"])})
+        except Exception:
+            pass
     abertos = db.one("SELECT COUNT(*) n, COALESCE(SUM(ocorrencias),0) o FROM tartaro_erros WHERE status='aberto'") or {}
     nota = db.kv_get("socrates_nota", None) or {}          # último ciclo do Sócrates: quantos indicadores ele elogia (BOM)
     fams = familias()
@@ -667,7 +734,18 @@ def estado() -> dict:
         "socrates": {"perguntas": int(nota.get("total") or 0), "elogios": int(nota.get("bons") or 0)},
         "familias": fams[:12],
         "proximo": escolher(fams),
-        "trabalhos": [{**t, "resumo": _j(t["resumo"]), "arquivos": _j(t["arquivos"]), "tentativas": _j(t["tentativas"])} for t in trabs],
+        "trabalhos": [
+            {
+                **t,
+                "resumo": _j(t["resumo"]),
+                "arquivos": _j(t["arquivos"]),
+                "tentativas": _j(t["tentativas"]),
+                "testes_antes": _j(t["testes_antes"]),
+                "testes_depois": _j(t["testes_depois"]),
+                "acoes_iolau": acoes_por_t.get(t["trabalho_id"], []),
+            }
+            for t in trabs
+        ],
         "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)", "armas": _armas_seguras()},
         "agenda": AGENDA,
         "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},

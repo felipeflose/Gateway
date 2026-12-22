@@ -322,3 +322,75 @@ def test_limpar_orfaos_respeita_worktree_do_iolau(repo):
     assert hercules._limpar_orfaos() == 1
     assert not orfao.exists() and iolau_dir.exists()
 
+
+def test_batalha_registra_rodadas_etapa_com_familia_e_estado_completo(repo, monkeypatch):
+    from gateway import forja_nvidia, iolau
+    iolau._tabela()
+
+    # 1. chamar_nvidia registra cada arma tentada quando a primeira falha e a segunda resolve
+    monkeypatch.setattr(forja_nvidia, "armas", lambda nec, quem: ["nvidia/a/modelo1", "nvidia/b/modelo2"])
+    monkeypatch.setattr(forja_nvidia, "relatar", lambda *a, **k: None)
+
+    def falso_nv(oficina, prompt, *, modelo="", **kw):
+        if modelo == "nvidia/a/modelo1":
+            raise hercules.nvidia.NvidiaErro("HTTP 429: rate limit")
+        (oficina.raiz / "gateway" / "fila.py").write_text("def limite():\n    return 10\n")
+        (oficina.raiz / "tests" / "test_fila.py").write_text("def test_x():\n    assert 10 == 10\n")
+        return '{"causa": "timeout curto", "o_que_mudei": "aumentou limite", "arquivos": ["gateway/fila.py"], "teste": "tests/test_fila.py::test_x"}'
+
+    monkeypatch.setattr(hercules.nvidia, "trabalhar", falso_nv)
+
+    etapas_vistas = []
+    orig_etapa = hercules._etapa
+    def espia_etapa(et, **mais):
+        if et:
+            etapas_vistas.append((et, mais))
+        return orig_etapa(et, **mais)
+    monkeypatch.setattr(hercules, "_etapa", espia_etapa)
+
+    t = hercules.trabalhar(hercules.escolher(), n1=lambda cwd, p: CHAMAR_NVIDIA(cwd, p), reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "aplicado" and t["motor"] == "nvidia/b/modelo2"
+    tent = json.loads(db.one("SELECT tentativas FROM hercules_trabalhos WHERE trabalho_id=?", (t["trabalho_id"],))["tentativas"])
+    assert [(x["motor"], x["status"]) for x in tent] == [("nvidia/a/modelo1", "erro"), ("nvidia/b/modelo2", "pronto")]
+    assert "HTTP 429" in tent[0]["erro"] and tent[0]["duracao_s"] >= 0
+    for et_nome in ("aplicando", "reiniciando"):
+        matches = [m for e, m in etapas_vistas if e == et_nome]
+        assert matches and matches[0]["familia"]["categoria"] == "rede_http" and matches[0]["motor"] == "nvidia/b/modelo2"
+
+    # 2. estado() expõe testes_antes, testes_depois, acoes_iolau e recupera familia faltando no andamento
+    db.execute(
+        "INSERT INTO iolau_acoes(iolau_id, tipo, trabalho_id, motor, status, criado_em, terminado_em) "
+        "VALUES('ia_h1', 'destravar_esperando', ?, 'agy', 'aplicado', ?, ?)",
+        (t["trabalho_id"], time.time() - 5, time.time()),
+    )
+    orig_etapa("reiniciando", trabalho_id=t["trabalho_id"])
+    st = hercules.estado()
+    assert st["andamento"]["familia"]["categoria"] == "rede_http"
+    assert st["andamento"]["motor"] == "nvidia/b/modelo2"
+    t0 = st["trabalhos"][0]
+    assert t0["testes_antes"] == [] and t0["testes_depois"] == []
+    assert t0["acoes_iolau"] and t0["acoes_iolau"][0]["iolau_id"] == "ia_h1"
+    orig_etapa(None)
+
+    # 3. Se todos os modelos da NVIDIA falham, cada tentativa vai separada para `tentativas`
+    monkeypatch.setattr(hercules.nvidia, "trabalhar", lambda *a, **kw: (_ for _ in ()).throw(hercules.nvidia.NvidiaErro("timeout 300s")))
+    t_err = hercules.trabalhar(
+        {"categoria": "ssd_disco", "origem": "core", "agente": "hestia", "pontos": 10},
+        n1=lambda cwd, p: CHAMAR_NVIDIA(cwd, p),
+        claude=lambda cwd, p: (_ for _ in ()).throw(RuntimeError("sem cota")),
+        reinicia=lambda: 0,
+        rodar_testes=ok_testes,
+    )
+    assert t_err["status"] == "erro"
+    tent_err = json.loads(db.one("SELECT tentativas FROM hercules_trabalhos WHERE trabalho_id=?", (t_err["trabalho_id"],))["tentativas"])
+    assert [(x["motor"], x["status"]) for x in tent_err] == [
+        ("nvidia/a/modelo1", "erro"),
+        ("nvidia/b/modelo2", "erro"),
+        ("claude", "erro"),
+    ]
+
+
+def test_painel_js_mostra_rodadas_da_batalha():
+    js = (hercules.ROOT / "gateway" / "static" / "hercules_painel.js").read_text()
+    assert "rodadasDe" in js and "batalhaHtml" in js and "Como foi a batalha" in js
+

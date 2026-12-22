@@ -153,19 +153,56 @@ def _limpar_iolau_orfaos() -> int:
     return removidos
 
 
+def _reconciliar_trabalhando(agora: float | None = None) -> int:
+    """Se um trabalho ficou preso em `trabalhando` há >4 h sem lock ativo, reconcilia pelo commit no HEAD."""
+    agora = agora or time.time()
+    reconciliados = 0
+    for t in db.query("SELECT * FROM hercules_trabalhos WHERE status='trabalhando' AND criado_em<?", (agora - 4 * 3600,)):
+        tid = t["trabalho_id"]
+        lg = _git("log", "-n", "1", "--fixed-strings", f"--grep=({tid})", "--format=%H%n%ct%n%B")
+        if lg.returncode == 0 and lg.stdout.strip():
+            linhas = lg.stdout.splitlines()
+            sha = linhas[0].strip()
+            ts_commit = float(linhas[1].strip()) if len(linhas) > 1 and linhas[1].strip().isdigit() else float(t["criado_em"])
+            corpo = "\n".join(linhas[2:])
+            causa = (re.search(r"^Causa:\s*(.+)$", corpo, re.M) or [None, ""])[1].strip()
+            mud = (re.search(r"^Mudança:\s*(.+)$", corpo, re.M) or [None, ""])[1].strip()
+            teste = (re.search(r"^Teste:\s*(.+)$", corpo, re.M) or [None, ""])[1].strip()
+            mot_m = re.search(r"^Motor:\s*([^\s(]+)", corpo, re.M)
+            mot = t.get("motor") or (mot_m.group(1) if mot_m else ("claude" if "Co-Authored-By: Claude" in corpo else None))
+            arqs = _arquivos_do_commit(sha)
+            campos: dict[str, Any] = {"status": "aplicado", "commit_sha": sha, "aplicado_em": float(t.get("aplicado_em") or ts_commit)}
+            if mot and not t.get("motor"):
+                campos["motor"] = mot
+            if mot and not t.get("tentativas"):
+                campos["tentativas"] = json.dumps([{"motor": mot, "status": "pronto", "erro": None}], ensure_ascii=False)
+            if arqs and not t.get("arquivos"):
+                campos["arquivos"] = json.dumps(arqs, ensure_ascii=False)
+            if (causa or mud or teste) and not t.get("resumo"):
+                campos["resumo"] = json.dumps({"causa": causa, "o_que_mudei": mud, "teste": teste, "arquivos": arqs}, ensure_ascii=False)
+            hercules._atualizar(tid, campos)
+        else:
+            hercules._atualizar(tid, {"status": "erro", "erro": t.get("erro") or "trabalho interrompido sem conclusão (>4h)"})
+        reconciliados += 1
+    return reconciliados
+
+
 def higiene() -> dict:
     """Remove cópias órfãs de ~/.hercules e limpa andamento expirado quando o Hércules está livre."""
     removidos = _limpar_iolau_orfaos()
     and_limpo = False
+    reconciliados = 0
     if _hercules_livre():
         removidos += hercules._limpar_orfaos()
         and_ = db.kv_get(hercules.ANDAMENTO, None)
         if and_ and time.time() - float(and_.get("desde") or 0) > 4 * 3600:
             hercules._etapa(None)
             and_limpo = True
-    if removidos or and_limpo:
-        _registrar_acao("higiene", "limpo", resumo={"worktrees_removidos": removidos, "andamento_limpo": and_limpo})
-    return {"worktrees_removidos": removidos, "andamento_limpo": and_limpo}
+        reconciliados = _reconciliar_trabalhando()
+    if removidos or and_limpo or reconciliados:
+        _registrar_acao("higiene", "limpo", resumo={"worktrees_removidos": removidos, "andamento_limpo": and_limpo,
+                                                     "reconciliados": reconciliados})
+    return {"worktrees_removidos": removidos, "andamento_limpo": and_limpo, "reconciliados": reconciliados}
 
 
 # ---------------------------------------------------------------- 2. destravar esperando
@@ -456,15 +493,23 @@ def _chamar_cadeia(cwd: Path, prompt: str, *, motores: list[tuple[str, Callable[
         ("claude", hercules.chamar_claude),
         ("local", chamar_local),
     ]
-    erros = []
+    erros, rodadas = [], []
     for nome, fn in cadeia:
         _git("reset", "-q", "--hard", "HEAD", cwd=cwd)
         _git("clean", "-q", "-fd", cwd=cwd)
+        t0 = time.time()
         try:
             out = fn(cwd, prompt)
-            return nome, out
+            dur = round(time.time() - t0, 1)
+            rodadas.append({"motor": f"iolau:{nome}" if nome != "claude" else "claude", "modelo": out.get("modelo"),
+                            "status": "ok", "duracao_s": dur, "erro": None})
+            return nome, {**out, "_rodadas": rodadas}
         except Exception as e:
-            erros.append(f"{nome}: {str(e)[:220]}")
+            dur = round(time.time() - t0, 1)
+            err_s = str(e)[:220]
+            rodadas.append({"motor": f"iolau:{nome}" if nome != "claude" else "claude",
+                            "status": "erro", "duracao_s": dur, "erro": err_s})
+            erros.append(f"{nome}: {err_s}")
     raise RuntimeError(" | ".join(erros) or "nenhum motor disponível")
 
 
@@ -671,15 +716,22 @@ def _executar_em_copia(tipo: str, prompt_fn: Callable[[str], str], *, trabalho_i
             tid_h = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]
             dos = meta_trabalho["dossie"]
             f = meta_trabalho["familia"]
+            rodadas = out.get("_rodadas") or [{"motor": f"iolau:{motor}", "status": "pronto", "erro": None}]
+            tent_h = [{
+                "motor": rd.get("motor"),
+                "status": "pronto" if rd.get("status") == "ok" else rd.get("status"),
+                "erro": rd.get("erro"),
+                **({"duracao_s": rd["duracao_s"]} if rd.get("duracao_s") is not None else {}),
+            } for rd in rodadas]
             db.execute(
                 "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, pontos, dossie, resumo, "
-                "arquivos, linhas, ramo, commit_sha, testes_antes, testes_depois, criado_em, motor) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "arquivos, linhas, ramo, commit_sha, testes_antes, testes_depois, criado_em, motor, tentativas) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (tid_h, f["categoria"], f["origem"], f["agente"], "trabalhando", f["pontos"],
                  json.dumps(dos, ensure_ascii=False, default=str), json.dumps(res, ensure_ascii=False),
                  json.dumps(arqs, ensure_ascii=False), linhas, ramo, sha,
                  json.dumps(sorted(antes), ensure_ascii=False), json.dumps(sorted(depois), ensure_ascii=False),
-                 time.time(), f"iolau:{motor}"),
+                 time.time(), f"iolau:{motor}", json.dumps(tent_h, ensure_ascii=False)),
             )
             campos = _aplicar_com_trava({"trabalho_id": tid_h, "categoria": f["categoria"], "origem": f["origem"],
                                        "agente": f["agente"], "commit_sha": sha,

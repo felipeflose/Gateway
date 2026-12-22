@@ -346,3 +346,25 @@ def test_destrava_esperando_fecha_conflito_permanente_e_retenta_iolau_acoes(repo
     out3 = iolau.destravar_esperando(reinicia=lambda: 0, rodar_testes=_ok_testes)
     assert any(x.get("iolau_id") == "ia_sync" and x["status"] == "superado" for x in out3)
     assert db.one("SELECT status FROM iolau_acoes WHERE iolau_id='ia_sync'")["status"] == "superado"
+
+
+def test_higiene_reconcilia_trabalho_preso_com_commit_no_head(repo):
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 42\n")
+    _git(repo, "add", "gateway/fila.py")
+    _git(
+        repo, "-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local",
+        "commit", "-q", "-m",
+        "hercules: rede_http de odisseu (t_preso)\n\nCausa: socket caiu\nMudança: retry curto\nTeste: tests/test_fila.py::test_x\n\nMotor: nvidia/qwen/qwen4-35b-a3b (NVIDIA, direto pela API)",
+    )
+    sha = _git(repo, "rev-parse", "HEAD").strip()
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) "
+        "VALUES('t_preso', 'rede_http', 'odisseu', 'odisseu', 'trabalhando', ?)",
+        (time.time() - 5 * 3600,),
+    )
+    r = iolau.higiene()
+    assert r["reconciliados"] == 1
+    row = db.one("SELECT status, motor, commit_sha, resumo, tentativas FROM hercules_trabalhos WHERE trabalho_id='t_preso'")
+    assert row["status"] == "aplicado" and row["commit_sha"] == sha and row["motor"] == "nvidia/qwen/qwen4-35b-a3b"
+    assert json.loads(row["resumo"])["causa"] == "socket caiu"
+    assert json.loads(row["tentativas"])[0]["status"] == "pronto"
