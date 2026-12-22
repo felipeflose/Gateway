@@ -28,7 +28,7 @@
 
   /** Rosto do agente num anel da cor dele. Sem retrato, mostra o ícone que o sistema já usa. */
   window.medalhao = function (id, { nome = "", cor = "", icone = "", tam = 72 } = {}) {
-    const anel = /^#[0-9a-f]{3,8}$/i.test(cor) ? cor : "var(--ouro)";
+    const anel = /^(#[0-9a-f]{3,8}|var\(--[\w-]+,var\(--ouro\)\))$/i.test(cor) ? cor : "var(--ouro)";
     return `<span class="medalhao" style="--cor:${anel};--tam:${tam}px">` +
       (ROSTOS.has(id) ? `<img src="/static/olimpo/rosto/${id}.jpg" alt="${esc(nome)}" loading="lazy">` : `<span aria-hidden="true">${esc(icone)}</span>`) + `</span>`;
   };

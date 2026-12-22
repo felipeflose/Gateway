@@ -54,3 +54,26 @@ def test_aba_lenta_nao_escreve_por_cima_da_aba_aberta():
 def test_iris_define_o_link_do_card_que_ela_usa():
     # linkKey morava só dentro da aba Odisseu: a aba Íris quebrava com "linkKey is not defined"
     assert "const linkKey" in (RAIZ / "gateway/static/iris_painel.js").read_text(encoding="utf-8")
+
+
+CENA = (D / "omega_cena.js").read_text(encoding="utf-8")
+OMEGA = (RAIZ / "gateway/static/omega_painel.js").read_text(encoding="utf-8")
+
+
+def test_omega_usa_a_cena_nova_e_continua_com_o_grafo_de_metricas():
+    assert "/static/olimpo/omega_cena.js" in P
+    assert "renderCenaOmega(data, st" in OMEGA and "${renderFaixaOmega()}" in OMEGA and "renderSvgGrafoMetricas(gm" in OMEGA
+    assert "#090d16" not in OMEGA.split("function renderSvgGrafoMetricas", 1)[1].split("window.omSetModoGrafo", 1)[0]
+    assert "conselho/felipe-original.jpg" in CENA and (D / "conselho/felipe-original.jpg").is_file()
+
+
+def test_ordem_dos_guardioes_na_cena_e_o_roster():
+    ordem = re.findall(r'"([\w-]+)"', CENA.split("const ORDEM = [", 1)[1].split("];", 1)[0])
+    assert sorted(ordem) == sorted(panteao.PANTEAO)
+
+
+def test_omega_nao_martela_o_panteao_pesado():
+    # /v1/admin/panteao leva de 5 a 60 s: só em segundo plano, a cada 2 min, e nunca com a aba escondida
+    assert "PESADO_MS = 120000" in CENA and "buscar(PANTEAO, PESADO_MS)" in CENA
+    assert "if (document.hidden) return;" in CENA and "clearInterval(relogio)" in CENA
+    assert "prefers-reduced-motion" in CSS

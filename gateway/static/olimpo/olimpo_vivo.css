@@ -43,3 +43,57 @@ header{background:rgba(255,253,248,.96);border-bottom:1px solid var(--line);box-
 .canal{display:flex;gap:12px;align-items:center;text-align:left;padding:10px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--fg)}
 button.canal:hover{border-color:var(--ouro)}
 .canal b{font-family:var(--lapide);font-size:15px;display:block}
+
+/* Ômega: cabeçalho compacto, faixa Íris/Gateway e a cena */
+.om-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px}
+.om-topo .om-nota{font-size:40px;line-height:1}
+.om-topo dl{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;flex:1 1 300px}
+.om-topo dt{font-size:12px;color:var(--muted)}.om-topo dd{margin:0;font-size:18px}
+.om-faixa{display:flex;align-items:center;gap:14px;margin:12px 0}
+.om-faixa button{display:flex;gap:10px;align-items:center;text-align:left;background:none;border-color:transparent;padding:4px 8px}
+.om-faixa button>span:last-child{display:grid}.om-faixa b{font-family:var(--lapide)}
+.om-fio{flex:1;height:2px;background:linear-gradient(90deg,var(--line),var(--ouro),var(--line))}
+.om-faixa.ativa .om-fio{background:repeating-linear-gradient(90deg,var(--ouro) 0 14px,transparent 14px 24px);animation:om-corre 1s linear infinite}
+@keyframes om-corre{to{background-position:24px 0}}
+.om-rolo{overflow-x:auto;container-type:inline-size}
+.om-cena{--u:max(.78px,calc(100cqw/1200));position:relative;width:calc(1200*var(--u));color:var(--fg)}
+.om-cena>svg{position:absolute;inset:0;width:100%;height:100%}
+.om-cena .lig{fill:none;stroke-opacity:.3;transition:stroke-opacity .15s}
+.om-cena .lig.foco{stroke-opacity:.95}
+.om-cena.com-foco .lig{stroke-opacity:.1}.om-cena.com-foco .lig.perto{stroke-opacity:1}
+.om-deleg{fill:none;stroke:#7C3AED;stroke-width:2;stroke-dasharray:5 5;stroke-opacity:.55}
+.om-deleg.anda{stroke-opacity:1;animation:om-traco 1s linear infinite}
+@keyframes om-traco{to{stroke-dashoffset:-20}}
+.om-felipe{position:absolute;transform:translate(-50%,-50%);width:calc(184*var(--u));display:grid;justify-items:center}
+/* a foto é a original inteira; o círculo só enquadra */
+.om-foto img{position:absolute;width:120%;left:-10%;bottom:0}
+.om-foto{position:relative;overflow:hidden;width:100%;aspect-ratio:1;border-radius:50%;border:4px solid var(--ouro);box-shadow:0 4px 18px rgba(74,58,34,.35)}
+.om-felipe .lapidado{position:absolute;bottom:-12px;padding:2px 14px;border-radius:4px;background:var(--card);border:1px solid var(--ouro);font-size:max(16px,calc(22*var(--u)));white-space:nowrap}
+button.om-ag{position:absolute;transform:translateX(-50%);display:grid;justify-items:center;width:max-content;max-width:calc(172*var(--u));padding:0;border:0;background:none;line-height:1.2;text-align:center}
+.om-ag.semideus{max-width:calc(140*var(--u))}
+.om-ag:not(.guardiao):not(.semideus){max-width:calc(104*var(--u))}
+.om-anel{position:relative;border-radius:50%;width:calc(var(--r)*2*var(--u));height:calc(var(--r)*2*var(--u))}
+.om-anel .medalhao{--tam:calc(var(--r)*2*var(--u))!important;border-color:var(--cor)}
+.om-ag b,.om-ag i,.om-estado{background:rgba(255,253,248,.88);padding:0 4px;border-radius:3px}
+.om-ag b{font-family:var(--lapide);font-size:max(12px,calc(15*var(--u)));margin-top:3px}
+.om-ag i{font-style:normal;font-size:max(10.5px,calc(11*var(--u)));color:var(--muted)}
+.om-estado{font-size:max(10.5px,calc(11.5*var(--u)));font-weight:600}
+.om-ag i:empty,.om-estado:empty{display:none}
+.om-ag:not(.guardiao):not(.semideus) b{font-size:max(11px,calc(12.5*var(--u)))}
+.om-ag.sel .medalhao{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--bronze)}
+.om-ag.apagado{opacity:.25}
+.om-estado[data-estado=vigiando]{color:var(--ok)}.om-estado[data-estado=fila],.om-estado[data-estado=alerta]{color:var(--warn)}
+.om-estado[data-estado=trabalhando],.om-estado[data-estado=questionando]{color:var(--accent)}.om-estado[data-estado=pausado],.om-estado[data-estado=vazio]{color:var(--muted)}
+/* o anel conta o estado: respira ao vigiar, gira ao trabalhar, pulsa na fila, irradia ao questionar */
+.om-anel::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid transparent;pointer-events:none}
+.om-ag[data-estado=vigiando] .om-anel::after{border-color:var(--cor);animation:om-respira 4s ease-in-out infinite}
+.om-ag[data-estado=trabalhando] .om-anel::after{border:3px solid var(--cor);border-right-color:transparent;border-bottom-color:transparent;animation:om-gira 1.1s linear infinite}
+.om-ag[data-estado=fila] .om-anel::after{border:3px dotted var(--cor);animation:om-gira 9s linear infinite}
+.om-ag[data-estado=questionando] .om-anel::after{border-color:var(--cor);animation:om-irradia 1.8s ease-out infinite}
+.om-ag[data-estado=alerta] .om-anel::after{border:3px solid var(--bad);animation:om-respira 1.2s ease-in-out infinite}
+.om-ag[data-estado=pausado] .medalhao{filter:grayscale(1)}
+@keyframes om-respira{50%{opacity:.15;transform:scale(1.04)}}
+@keyframes om-gira{to{transform:rotate(360deg)}}
+@keyframes om-irradia{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.28)}}
+@media (max-width:640px){.om-faixa{flex-wrap:wrap}.om-fio{flex-basis:100%;order:3}}
+@media (prefers-reduced-motion:reduce){.om-anel::after,.om-deleg.anda,.om-faixa.ativa .om-fio{animation:none!important}}
