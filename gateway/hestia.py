@@ -110,32 +110,24 @@ def coletar_saude() -> dict:
     }
 
 
-PRAZO_PROVA_S = 24 * 3600
-
-
 def tirar_sem_provas(q) -> list[dict]:
     """Felipe, 22/12/2026: "não pode manter uma IA que não está 100% testada; se o Prometeu pedir uma LLM nova, deixa ele
-    testar e só". Sai do SSD, mesmo base ou com pin, o modelo sem nota válida nas 6 funções. Fica enquanto testa: em
-    prova agora, ou baixado (ou com prova nova) há menos de 24 h. A fila ainda recusa o que tem tarefa."""
+    testar e só". Sai do SSD, mesmo base ou com pin, o modelo sem nota válida nas 6 funções. "Enquanto estiver com o
+    status de fazendo prova, não deleta": em prova agora, com a bateria começada e não terminada (isto sobrevive ao
+    reinício do Gateway) ou baixado pelo garimpo para a prova. A fila ainda recusa o que tem tarefa."""
     from . import arena_prometeu
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []
-    agora = time.time()
-    provas: dict[str, float] = {}
-    for r in arena_prometeu.provas_validas():
-        provas[r["model"]] = max(provas.get(r["model"], 0.0), float(r["medido_em"] or 0))
-    testando, reservados = arena_prometeu.em_prova(), disco.reservados()
+    fazendo_prova = (arena_prometeu.em_prova() | {r["model"] for r in arena_prometeu.provas_validas()}
+                     | {r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('baixando','baixado')")})
+    reservados = disco.reservados()
     carregados = {m.get("name") for m in q.loaded_models()}
     acoes = []
     for m in q.installed_models():
         nome = m.get("name") or ""
         if any(k in nome.lower() for k in ("embed", "whisper")):
             continue       # não faz as provas de texto: outra régua
-        if nome in testando or nome in carregados or nome.split(":latest")[0] in reservados:
-            continue
-        if agora - max(disco._baixado_em(m), provas.get(nome, 0.0)) < PRAZO_PROVA_S:
-            continue
-        if arena_prometeu.tem_todas_as_provas(nome):
+        if nome in fazendo_prova or nome in carregados or nome.split(":latest")[0] in reservados:
             continue
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:

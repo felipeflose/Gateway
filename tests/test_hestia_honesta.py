@@ -109,15 +109,16 @@ def _prova(model, funcoes, horas=48, detalhes=None):
 def test_modelo_sem_as_seis_provas_sai_do_ssd(monkeypatch):
     todas = list(arena_prometeu.FUNCOES)
     _prova("completo:7b", todas)
-    _prova("parcial:7b", todas[:3])
-    _prova("testando:7b", todas[:3], horas=1)                      # prova andando: deixa terminar
+    _prova("parcial:7b", todas[:3])                                # começou e não terminou: fazendo prova
+    db.garantir_modelo("garimpo:3b")
+    db.execute("INSERT INTO garimpo(model, status) VALUES('garimpo:3b', 'baixado')")
     _prova("velha:7b", todas, detalhes='[{"id": "bateria-antiga"}]')   # nota de bateria antiga não vale
     monkeypatch.setattr(arena_prometeu, "em_prova", lambda: {"agora:7b"})
-    q = _Fila([(n, 72) for n in ("completo:7b", "parcial:7b", "testando:7b", "velha:7b", "phi4:14b", "agora:7b",
+    q = _Fila([(n, 72) for n in ("completo:7b", "parcial:7b", "garimpo:3b", "velha:7b", "phi4:14b", "agora:7b",
                                 "ocupado:7b", "carregado:7b", "nomic-embed-text:latest")] + [("novo:3b", 2)],
               carregados=["carregado:7b"], na_fila=["ocupado:7b"])
     acoes = hestia.tirar_sem_provas(q)
-    assert q.apagados == ["parcial:7b", "velha:7b", "phi4:14b"]
+    assert q.apagados == ["velha:7b", "phi4:14b", "novo:3b"]          # recém-baixado sem estar em prova também sai
     assert {a["tipo"] for a in acoes} == {"modelo_sem_provas"} and len(acoes) == 3
     q._baixando = {"model": "x"}
     assert hestia.tirar_sem_provas(q) == []                        # apagar durante download cancela o download
