@@ -29,7 +29,7 @@ import httpx
 
 from . import audit, config, db, registry
 from . import macmem
-from . import nvidia_api
+from . import claude_fila, nvidia_api
 from . import zeus
 
 log = logging.getLogger("gateway.ai")
@@ -550,7 +550,11 @@ class AIQueue:
         from . import forja_nvidia
         if kind not in ("generate", "chat"):
             raise QueueDenied(f"modelo '{model}' é da NVIDIA: só texto (generate/chat)")
-        if caller not in forja_nvidia.PELA_FILA:
+        if claude_fila.eh_claude(model):
+            if caller not in claude_fila.QUEM:
+                audit.record("ai", "denied_claude", app=app["name"], target=model, status="denied", error=f"caller={caller}")
+                raise QueueDenied(f"modelo '{model}' é da assinatura do Claude: na fila, só {', '.join(claude_fila.QUEM)} usa")
+        elif caller not in forja_nvidia.PELA_FILA:
             audit.record("ai", "denied_nvidia", app=app["name"], target=model, status="denied", error=f"caller={caller}")
             raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam "
                               f"(e o Prometeu, para provar); quem pediu: {caller or 'ninguém'}")
@@ -581,7 +585,7 @@ class AIQueue:
             t.status = "completed"
         except Exception as e:  # noqa: BLE001
             t.status, t.error, exc = "failed", str(e)[:500], e
-        t.meta["lifecycle_action"] = "nuvem (NVIDIA): pista expressa, nada a ejetar"
+        t.meta["lifecycle_action"] = "nuvem: pista expressa, nada a ejetar"
         self._registrar_fim(t, t.model, exc)
         self._gc()
 
@@ -592,7 +596,7 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
-        if nvidia_api.eh_remoto(model):
+        if nvidia_api.eh_remoto(model) or claude_fila.eh_claude(model):
             return self._submit_expresso(app, kind=kind, model=model, payload=payload, title=title, caller=caller)
         self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
         if kind != "transcribe" and is_heavy(model):
@@ -1019,9 +1023,10 @@ class AIQueue:
 
     # ---------- execução ----------
     def _execute(self, t: Task, model: str) -> Any:
-        if nvidia_api.eh_remoto(model):
+        if nvidia_api.eh_remoto(model) or claude_fila.eh_claude(model):
             # roda em paralelo à fila local (pista expressa): não ocupa o "ao vivo" de quem está no Mac
-            data = nvidia_api.executar(t.kind, model, t.payload, http=self._http)
+            data = (claude_fila.executar(t.kind, model, t.payload) if claude_fila.eh_claude(model)
+                    else nvidia_api.executar(t.kind, model, t.payload, http=self._http))
             t.meta["eval_count"] = data.get("eval_count")
             t.meta["prompt_eval_count"] = data.get("prompt_eval_count")
             return data

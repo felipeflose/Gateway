@@ -162,7 +162,7 @@ def medir(agora: float, pasta: Path) -> list[tuple]:
         ("M06", "ia_critico1", "Memória crítica sem alívio na última hora", aud("memory_critical", H), "<=", 0, "Faltou memória e nada foi solto."),
         ("M06", "ia_critico24", "Memória crítica sem alívio em 24 h", vivo["critico_sem_alivio_24h"], "<=", 0, "O mesmo, no dia."),
         ("M06", "ia_negadas", "Pedidos de IA recusados por falta de memória em 24 h", aud("denied_memory", D) + aud("denied_memory_total", D), "<=", 5, "O freio não pode parar a fila."),
-        ("M06", "ia_modelos", "Modelos diferentes usados na última hora", _conta("FROM (SELECT DISTINCT model FROM ai_tasks WHERE started_at>? AND model NOT LIKE ?) x", agora - H, "nvidia/%"), "<=", 5, "Menos variedade, menos troca."),
+        ("M06", "ia_modelos", "Modelos diferentes usados na última hora", _conta("FROM (SELECT DISTINCT model FROM ai_tasks WHERE started_at>? AND model NOT LIKE ? AND model NOT LIKE ?) x", agora - H, "nvidia/%", "claude/%"), "<=", 5, "Menos variedade, menos troca."),
         ("M06", "ia_espera", "Tarefas esperando há mais de 30 min", _conta("FROM ai_tasks WHERE status='queued' AND created_at<? AND created_at>?", agora - 1800, agora - D), "<=", 3, "Proteger a memória não pode travar a fila."),
         ("M06", "ia_andou", "Tarefas concluídas na última hora", fila("status='completed'", H), ">=", 1, "A fila está viva."),
         # M07

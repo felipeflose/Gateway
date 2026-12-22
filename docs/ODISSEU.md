@@ -11,6 +11,11 @@
 - **🏛️ Atlas** → Execução (Esteira SDLC): trata erros pós-execução, perfis de modelos e DORA.
 - **Agente N2 (rotina diária 08:00)** → Resolve as delegações dos 3 agentes na fila compartilhada `atlas_delegacoes`.
 
+## Modelo (22/12/2026)
+O Odisseu usa o Claude Haiku (`claude/haiku`, `gateway/claude_fila.py`), pela pista expressa da fila e só pela
+assinatura. O modelo local do Prometeu assume se o Haiku falhar (10 min de descanso), passar de 600 chamadas em 24 h
+(`CLAUDE_FILA_MAX_DIA`) ou a memória estiver crítica. Para desligar: `ODISSEU_MODELO=` (vazio).
+
 ## Como o Odisseu trabalha
 1. **Auditoria determinística (0–100 pts):** verifica `app` (label ou épico pai `jira_epic`), `Spec`, `Arquivos` reais no repositório (ou `(novo)` em pasta válida), `Aceite` verificável e seguro (bloqueia comandos perigosos) e seções do molde SDD (`O QUE`, `ASSINATURA`, `EXEMPLOS`, `CASOS-LIMITE`, `PASSOS`, `NÃO FAÇA`).
 2. **Card já pronto (nota ≥ 80, 0 problemas):** marca `aprovado` sem gastar GPU.

@@ -3,6 +3,7 @@ os.environ["GATEWAY_SDLC"] = "0"
 os.environ["GATEWAY_ATLAS"] = "0"
 os.environ["GATEWAY_CERBERO"] = "0"
 os.environ["GATEWAY_ODISSEU"] = "0"
+os.environ["ODISSEU_MODELO"] = ""      # teste nunca chama o Claude da assinatura
 os.environ["GATEWAY_PANTEAO"] = "0"
 import sys
 from pathlib import Path

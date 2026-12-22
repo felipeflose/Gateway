@@ -120,7 +120,7 @@ def gpu_min(t: float, jan: float, *, app: str | None = None, categoria: str | No
     """Minutos de modelo local. A NVIDIA roda fora do Mac e não ocupa a GPU daqui."""
     campo, alvo = ("category", categoria) if categoria else ("app", app)
     r = db.one(f"SELECT COALESCE(SUM(duration_s),0) AS s FROM ai_tasks WHERE {campo}=? AND finished_at>? AND finished_at<=? "
-               "AND COALESCE(model,'') NOT LIKE 'nvidia/%'", (alvo, t - jan, t))
+               "AND COALESCE(model,'') NOT LIKE 'nvidia/%' AND COALESCE(model,'') NOT LIKE 'claude/%'", (alvo, t - jan, t))
     return float(r["s"]) / 60
 
 

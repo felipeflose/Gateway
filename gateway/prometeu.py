@@ -226,7 +226,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
             "no_tartaro": no_tartaro,
             "em_quarentena": no_tartaro,
         }
-        eh_remoto = modelo.startswith("nvidia/")
+        eh_remoto = modelo.startswith(("nvidia/", "claude/"))
         ranking.append(item)
         por_modelo[modelo] = item
         if not eh_remoto and denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0:

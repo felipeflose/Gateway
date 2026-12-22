@@ -30,8 +30,8 @@ def _eventos_24h(acao, agora):
 
 
 def _trocas_1h(agora):
-    linhas = db.query("SELECT model FROM ai_tasks WHERE started_at>? AND model NOT LIKE ? ORDER BY started_at",
-                      (agora - 3600, "nvidia/%"))
+    linhas = db.query("SELECT model FROM ai_tasks WHERE started_at>? AND model NOT LIKE ? AND model NOT LIKE ? ORDER BY started_at",
+                      (agora - 3600, "nvidia/%", "claude/%"))
     modelos = [x["model"] for x in linhas]
     return sum(1 for a, b in zip(modelos, modelos[1:]) if a != b)
 

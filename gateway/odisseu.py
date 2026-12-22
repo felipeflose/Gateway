@@ -26,13 +26,14 @@ from pathlib import Path
 
 from sdlc import sdlc_teto
 
-from . import ai_queue, atlas, audit, config, db, iris, odisseu_busca, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
+from . import ai_queue, atlas, audit, claude_fila, config, db, iris, odisseu_busca, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
 CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
 PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
+MODELO_CLAUDE = os.environ.get("ODISSEU_MODELO", "claude/haiku")   # Felipe, 22/12/2026; vazio = só o modelo local
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 ESPERA_FILA_S = int(os.environ.get("ODISSEU_ESPERA_FILA_S", "5400"))   # espera a vez na fila antes de adiar o card
 MAX_RODADA_S = int(os.environ.get("ODISSEU_MAX_RODADA_S", "1800"))     # passou disso, a rodada fecha e relê o Jira
@@ -541,6 +542,23 @@ def _arma_odisseu(modelo: str | None = None) -> tuple[str, dict]:
     return m, {"temperature": temperature, "num_ctx": num_ctx, "num_predict": 1600}
 
 
+def _claude_agora() -> str:
+    """`claude/haiku` se dá para usar agora; vazio = o modelo local faz."""
+    return MODELO_CLAUDE if MODELO_CLAUDE and claude_fila.pode_usar()[0] else ""
+
+
+def _pedir_claude(prompt: str, titulo: str, modelo: str) -> dict | None:
+    """Pela pista expressa da fila. None se falhou: o modelo local assume o mesmo card."""
+    try:
+        t = ai_queue.get_queue().submit({"name": "admin", "admin": True, "manifest": {}}, kind="generate", model=modelo,
+                                        payload={"prompt": prompt}, title=titulo, caller="odisseu")
+        texto = str((t.future.result(timeout=claude_fila.TEMPO_S + 90) or {}).get("response") or "")
+    except Exception as e:
+        log.warning("Odisseu: %s falhou, o modelo local assume: %s", modelo, e)
+        return None
+    return {"ok": True, "response": texto, "model": modelo, "task_id": t.task_id, "priority": t.priority}
+
+
 def pedir_llm(
     prompt: str,
     titulo: str,
@@ -550,12 +568,17 @@ def pedir_llm(
 ) -> dict:
     """Chama LLM local pela fila oficial de IA (P2 ou P1 para cards da Íris) usando a arma do Prometeu."""
     prio = PRIORIDADE if prioridade is None else int(prioridade)
-    m, options = _arma_odisseu(modelo)
+    claude = "" if modelo else _claude_agora()
     try:
         from . import playbooks
         prompt_final, _ = playbooks.aplicar_playbook("odisseu", prompt)
     except Exception:
         prompt_final = prompt
+    if claude:
+        r = _pedir_claude(prompt_final, f"Odisseu: {titulo[:80]}", claude)
+        if r:
+            return r
+    m, options = _arma_odisseu(modelo)
     payload = {
         "prompt": prompt_final,
         "options": options,
@@ -1228,7 +1251,7 @@ def processar_card(
     # Caso 4: Pede à LLM local (pela fila de IA) para reescrever o card com contexto real do repositório (1 retry se falhar no portão)
     pasta = Path(aud["pasta"])
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
-    m_pref, _ = _arma_odisseu()
+    m_pref = _claude_agora() or _arma_odisseu()[0]
     prio_llm = PRIORIDADE_IRIS if eh_iris else None
     feedback_anterior = ""
     resp: dict = {}
