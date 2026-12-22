@@ -214,6 +214,24 @@ def rodar_ciclo(
                     log.warning("Mnemosine erro na sincronização integral: %s", e)
 
         saude_pos = coletar_saude(om_override=om_override)
+        if saude_pos["om_online"]:
+            for r_del in db.query(
+                "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo='mnemosine:openmetadata' AND status IN ('pendente','em_andamento')"
+            ):
+                atlas.atualizar_delegacao(
+                    r_del["delegacao_id"],
+                    status="concluida",
+                    resolucao=f"Autocura Mnemosine: OpenMetadata voltou online ({saude_pos.get('om_version') or 'ok'})",
+                )
+            if saude_pos.get("tudo_no_catalogo"):
+                for r_del in db.query(
+                    "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo='mnemosine:cobertura_incompleta' AND status IN ('pendente','em_andamento')"
+                ):
+                    atlas.atualizar_delegacao(
+                        r_del["delegacao_id"],
+                        status="concluida",
+                        resolucao=f"Autocura Mnemosine: cobertura 100% ({saude_pos.get('tabelas_no_om')}/{saude_pos.get('tabelas_pg_total')} tabelas)",
+                    )
         av = slos_agente(saude_pos)
         fim = time.time()
         resumo = (

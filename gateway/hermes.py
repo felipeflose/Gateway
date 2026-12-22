@@ -106,7 +106,34 @@ def rodar_ciclo(*, agora: float | None = None) -> dict:
                 delegacao_id=d["delegacao_id"], status="delegado",
             ))
 
-        # 3. Webhooks falhos -> delega para ☀️ Apolo (N2)
+        # 3. Webhooks falhos: se a app destino voltou online e o erro era transitório de conexão/5xx, reenfileira uma vez
+        if saude["wh_falhos"] > 0:
+            from . import whatsapp
+            paradas_set = set(saude.get("apps_paradas") or [])
+            mortos_wh = db.query(
+                "SELECT DISTINCT app, last_error FROM webhook_queue WHERE status='dead' AND body IS NOT NULL"
+            )
+            reenviou = 0
+            for w_row in mortos_wh:
+                app_w = w_row.get("app")
+                err_w = str(w_row.get("last_error") or "").lower()
+                transitorio = any(tok in err_w for tok in ("connection refused", "timed out", "timeout", "http 5"))
+                if app_w and app_w not in paradas_set and transitorio and not db.kv_get(f"intent_stop:{app_w}"):
+                    ult_r = float(db.kv_get(f"hermes_wh_retry:{app_w}") or 0.0)
+                    if (now - ult_r) >= 900.0:
+                        db.kv_set(f"hermes_wh_retry:{app_w}", now)
+                        n_r = whatsapp.retry_dead(app=app_w)
+                        if n_r:
+                            reenviou += n_r
+                            acoes.append(panteao.registrar_acao(
+                                agente=AGENTE, tipo="webhook_reenfileirado", alvo=app_w, severidade="media",
+                                detalhe=f"{n_r} webhook(s) dead para '{app_w}' online novamente",
+                                acao_tomada=f"Autocura Hermes: reenfileirou {n_r} webhook(s) de '{app_w}'",
+                                app=app_w, status="autocura",
+                            ))
+            if reenviou:
+                saude = coletar_saude(agora=now)
+
         if saude["wh_falhos"] > 0:
             d = atlas.criar_delegacao(
                 alvo="hermes:webhooks",
@@ -123,6 +150,15 @@ def rodar_ciclo(*, agora: float | None = None) -> dict:
                 acao_tomada=f"Delegado para ☀️ Apolo ({d['delegacao_id']})",
                 delegacao_id=d["delegacao_id"], status="delegado",
             ))
+        else:
+            for r_del in db.query(
+                "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo='hermes:webhooks' AND status IN ('pendente','em_andamento')"
+            ):
+                atlas.atualizar_delegacao(
+                    r_del["delegacao_id"],
+                    status="concluida",
+                    resolucao="Autocura Hermes: todos os webhooks falhos/dead foram entregues ou limpos",
+                )
 
         fim = time.time()
         resumo = f"Outbox: {saude['wa_pendentes']} pend · {saude['wa_mortos']} mortos · {len(acoes)} ação(ões)"

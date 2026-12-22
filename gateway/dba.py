@@ -37,15 +37,36 @@ KV = "dba_auditoria"
 CONCEITOS = {"model": ("modelos", "nome"), "model_tag": ("modelos", "nome"), "app": ("apps", "name")}
 # sem ligação DE PROPÓSITO (decidido e documentado no dono do banco); a auditoria não acusa estes
 IGNORAR = {
-    "gateway_db": {"ai_usage.model"},                     # modelo de provedor externo (gemini...), não do Mac
-    "falador_db": {"source_pdfs.doc_sha",                 # hash do ARQUIVO; o de source_documents é do TEXTO
-                   "script_attempt_texts.doc_sha"},       # roteiro gravado antes do documento (core/ligacoes.py)
+    "gateway_db": {
+        "ai_usage.model",                     # modelo de provedor externo (gemini...), não do Mac
+        "atlas_ocorrencias.erro_id",          # PK própria de atlas_ocorrencias (hash independente de tartaro_erros)
+        "curas_manuais.agente",               # aceita chamadores/agentes livres fora de agente_maturidade
+        "hercules_trabalhos.agente",          # aceita chamadores/agentes livres (sdlc, perseu, roteirista...)
+        "panteao_acoes.agente",               # inclui 'semideus' e executores fora de agente_maturidade
+        "tartaro_erros.agente",               # inclui apps e chamadores arbitrários (investigador, sdlc...)
+        "semideuses_milagres.card_key",       # chave Jira polimórfica (iris_cards, odisseu_cards ou Jira direto)
+    },
+    "falador_db": {
+        "source_pdfs.doc_sha",                # hash do ARQUIVO; o de source_documents é do TEXTO
+        "script_attempt_texts.doc_sha",       # roteiro gravado antes do documento (core/ligacoes.py)
+        "llm_requests.task_id",               # aponta para fila antiga ou ai_tasks do gateway_db (core/ligacoes.py)
+        "governance_lineage_registry.edge_id",  # PK própria de linhagem OM (openmetadata_governance.py)
+        "pipeline_runs.filename",             # filename: o ledger não tem todos os arquivos (core/ligacoes.py)
+        "processed_news_ledger_copia_20261202.filename",
+        "produced_videos_catalog.filename",
+        "script_attempt_texts.filename",
+        "script_attempts.filename",
+        "source_documents.filename",
+        "source_pdfs.filename",
+        "video_production_runs.filename",
+        "video_refinement_queue.filename",
+    },
     "investigador_db": {"jobs.message_id"},               # mensagem que PEDIU o job; respostas guarda as respostas
 }
 # banco de produto de terceiro (o esquema é do OpenMetadata, não nosso): não se audita ligação
 EXTERNOS = {"openmetadata_db"}
-# nome genérico demais para dizer que aponta para outra tabela (id, key, name...)
-GENERICOS = {"id", "id_", "key", "name", "name_", "nome", "version", "checksum", "entitytype", "created_at"}
+# nome genérico demais para dizer que aponta para outra tabela (id, key, name, ts...)
+GENERICOS = {"id", "id_", "key", "name", "name_", "nome", "version", "checksum", "entitytype", "created_at", "updated_at", "ts"}
 _lock = threading.Lock()
 
 

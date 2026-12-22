@@ -991,3 +991,21 @@ def test_guardiao_nao_burla_trava_swap_para_modelo_grande(monkeypatch):
                       payload={"prompt": "oi", "options": {"num_ctx": 4096}})
     with pytest.raises(RuntimeError, match="memória do Mac insuficiente"):
         q._guardar_memoria(t, "qwen2.5-coder:14b")
+
+
+def test_is_protected_distingue_tags_e_auto_lifecycle_nao_gera_denied(monkeypatch):
+    """Tags distintas (0.5b vs 14b) não colidem na fila e auto_lifecycle respeita modelo core sem denied."""
+    from gateway import audit
+    q = make_queue(FakeOllama(), start=False)
+    pais(apps=["falador"], modelos=["qwen2.5-coder:14b", "qwen2.5-coder:0.5b", "phi4:14b"])
+    q._heap.append(ai_queue.Task(priority=4, seq=1, task_id="t14", app="falador", category="sdlc",
+                                 title="", model="qwen2.5-coder:14b", kind="generate", status="queued"))
+    assert q.is_protected("qwen2.5-coder:0.5b")[0] is False
+    assert q.is_protected("qwen2.5-coder:14b")[0] is True
+
+    t_auto = ai_queue.Task(priority=1, seq=2, task_id="t_auto_phi", app="falador", category="videos",
+                           title="", model="phi4:14b", kind="generate", auto_lifecycle=True, status="completed")
+    q._after(t_auto, "phi4:14b")
+    assert "protegido" in (t_auto.meta.get("lifecycle_action") or "")
+    neg = [e for e in audit.list_events(module="ai", status="denied") if e["action"] == "model_delete_denied"]
+    assert neg == []

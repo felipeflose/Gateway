@@ -153,6 +153,18 @@ def rodar_ciclo(
                     app=app_nome, delegacao_id=d["delegacao_id"], status="delegado",
                 ))
 
+        paradas_set = set(saude["apps_paradas"])
+        for r_del in db.query(
+            "SELECT delegacao_id, alvo FROM atlas_delegacoes WHERE origem='argos' AND alvo LIKE 'argos:%' AND status IN ('pendente','em_andamento')"
+        ):
+            app_del = str(r_del["alvo"])[6:]
+            if app_del and app_del != "apps" and app_del not in paradas_set:
+                atlas.atualizar_delegacao(
+                    r_del["delegacao_id"],
+                    status="concluida",
+                    resolucao=f"Autocura Argos: app '{app_del}' voltou online ou em parada intencional",
+                )
+
         av = slos_agente(saude)
         fim = time.time()
         resumo = f"{saude['apps_online']}/{saude['apps_monitoradas']} apps online · {len(saude['apps_paradas'])} paradas · metas {av['nota_slos_pct']}%"

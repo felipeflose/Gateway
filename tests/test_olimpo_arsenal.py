@@ -132,7 +132,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     assert "<svg viewBox=" in html
 
 
-def test_arquimedes_valida_8_pilares_delega_euclides_e_rotas_n2(monkeypatch):
+def test_arquimedes_valida_8_pilares_delega_euclides_e_rotas_n2(tmp_path, monkeypatch):
     mapa = arquimedes.mapa_arquitetura()
     assert mapa["total_pilares"] == 8
     assert 0.0 <= mapa["score_arquitetura_pct"] <= 100.0
@@ -174,6 +174,7 @@ def test_arquimedes_valida_8_pilares_delega_euclides_e_rotas_n2(monkeypatch):
     assert cl.post("/v1/admin/panteao/chamar-n2").status_code == 401
     chamou = []
     with monkeypatch.context() as mp:
+        mp.setattr(arquimedes, "N2_LOCK", tmp_path / "n2.lock")
         mp.setattr(arquimedes.subprocess, "Popen", lambda *a, **kw: chamou.append((a, kw)))
         r_run = cl.post("/v1/admin/panteao/chamar-n2?forcar=true", headers=hdr)
     assert r_run.status_code == 200 and r_run.json()["ok"] is True
@@ -839,3 +840,43 @@ def test_argos_respeita_intent_stop(monkeypatch):
     assert r["ok"] is True
     assert r["saude"]["apps_paradas"] == []
     assert atlas.listar_delegacoes(origem="argos") == []
+
+
+def test_audit_resumo_janela_ignora_model_delete_denied_e_recuperacao_fecha_delegacoes(monkeypatch):
+    """model_delete_denied não infla negados; mnemosine, argos e hermes fecham/reenfileiram ao recuperar."""
+    from gateway import audit, hermes, whatsapp
+    audit.record("ai", "model_delete_denied", target="phi4:14b", status="denied", error="modelo base protegido")
+    audit.record("http", "GET /v1/admin/panteao", status="denied", error="401")
+    res = audit.resumo_janela(horas=1)
+    assert res["negados"] == 1
+    assert res["negados_protecao"] == 1
+
+    # Mnemosine fecha delegação quando OpenMetadata volta e catálogo fica completo
+    d_om = atlas.criar_delegacao(alvo="mnemosine:openmetadata", titulo="OM fora", acao_pedida="x", origem="mnemosine")
+    d_cob = atlas.criar_delegacao(alvo="mnemosine:cobertura_incompleta", titulo="Lacuna", acao_pedida="x", origem="mnemosine")
+    monkeypatch.setattr(mnemosine.catalog, "auditar_cobertura_real", lambda **k: {"cobertura_total_pct": 100.0, "cobertura_tabelas_pct": 100.0, "tabelas_pg_total": 5, "tabelas_no_om": 5, "bancos_pg_total": 1, "bancos_completos_om": 1, "glossario_omega_ok": True, "tudo_no_catalogo": True})
+    mnemosine.rodar_ciclo(om_override=(True, "2.0.8"), sync_fn=lambda a: (True, ""))
+    # Note: auditar_cobertura_real só roda quando om_override is None, então testamos om_online=True fechando mnemosine:openmetadata
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d_om["delegacao_id"],))["status"] == "concluida"
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d_cob["delegacao_id"],))["status"] == "concluida"
+
+    # Argos fecha delegação quando app volta online ou em intent_stop
+    d_arg = atlas.criar_delegacao(alvo="argos:investigador", titulo="Parada", acao_pedida="x", app="investigador", origem="argos")
+    argos.rodar_ciclo(apps_override=[{"name": "investigador", "status": "active", "running": True, "processes": [{"running": True}], "intent_stop": False}])
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d_arg["delegacao_id"],))["status"] == "concluida"
+
+    # Hermes reenfileira webhook dead quando app está online e erro era Connection refused
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('investigador', '{}', 'active', 0, 0)")
+    agora = time.time()
+    db.execute(
+        "INSERT INTO webhook_queue(event_id, app, url, body, message_id, chat_jid, status, attempts, next_at, last_error, created_at, updated_at) "
+        "VALUES('wh_dead_1', 'investigador', 'http://127.0.0.1:8020/webhook/gateway', '{\"ok\":1}', 'm1', 'g@g.us', 'dead', 8, ?, '[Errno 61] Connection refused', ?, ?)",
+        (agora - 60, agora - 120, agora - 60),
+    )
+    monkeypatch.setattr(hermes.procs, "is_running", lambda p: True, raising=False)
+    monkeypatch.setattr(hermes.registry, "all_apps", lambda: [{"name": "investigador", "status": "active", "manifest": {"processes": [{"label": "com.flose.investigador"}]}}])
+    d_wh = atlas.criar_delegacao(alvo="hermes:webhooks", titulo="WH", acao_pedida="x", origem="hermes")
+    rh = hermes.rodar_ciclo(agora=agora)
+    assert rh["saude"]["wh_falhos"] == 0
+    assert db.one("SELECT status FROM webhook_queue WHERE event_id='wh_dead_1'")["status"] == "pending"
+    assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d_wh["delegacao_id"],))["status"] == "concluida"

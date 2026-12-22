@@ -198,3 +198,38 @@ def test_timeout_nvidia_sem_palavra_timeout_classifica_como_timeout():
     )
     e = db.one("SELECT categoria_erro FROM tartaro_erros WHERE origem='nvidia' AND modelo=?", (KIMI,))
     assert e and e["categoria_erro"] == "timeout"
+
+
+def test_provar_todos_respeita_cooldown_para_modelo_banido(monkeypatch):
+    """No laço periódico, modelo NVIDIA banido no Tártaro entra em cooldown e faz só 1 sonda json ao reabrir."""
+    from gateway import tartaro
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-teste")
+    monkeypatch.setattr(forja_nvidia.time, "sleep", lambda _s: None)
+    chamadas = []
+
+    def conversar(msgs, ferramentas=None, modelo=None, **k):
+        chamadas.append((modelo, "codigo"))
+        return {"tool_calls": [{"function": {"name": "ler", "arguments": "{}"}}]}
+
+    def pedir_json(p, schema, modelo=None, **k):
+        chamadas.append((modelo, "json"))
+        if modelo == KIMI:
+            raise nvidia.NvidiaErro("NVIDIA não respondeu em 90 s")
+        return {"capital": "Brasília"}
+
+    monkeypatch.setattr(forja_nvidia.nvidia, "conversar", conversar)
+    monkeypatch.setattr(forja_nvidia.nvidia, "pedir_json", pedir_json)
+
+    agora = time.time()
+    forja_nvidia.relatar(KIMI, "codigo", "prometeu", False, 90.0, "NVIDIA não respondeu em 90 s")
+    forja_nvidia.relatar(KIMI, "json", "prometeu", False, 90.0, "NVIDIA não respondeu em 90 s")
+    assert db.one("SELECT status FROM tartaro_modelos WHERE model=?", (KIMI,))["status"] == "banido"
+
+    chamadas.clear()
+    forja_nvidia.provar_todos(respeitar_cooldown=True, agora=agora + 600)
+    assert all(m != KIMI for m, _ in chamadas)
+    assert (QWEN, "codigo") in chamadas and (QWEN, "json") in chamadas
+
+    chamadas.clear()
+    forja_nvidia.provar_todos(respeitar_cooldown=True, agora=agora + forja_nvidia.COOLDOWN_BANIDO_S + 10)
+    assert [nec for m, nec in chamadas if m == KIMI] == ["json"]

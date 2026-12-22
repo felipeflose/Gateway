@@ -823,17 +823,26 @@ class AIQueue:
         db.execute("DELETE FROM ai_pins WHERE app=? AND model=?", (app, model))
         audit.record("ai", "model_unpinned", app=app, target=model)
 
+    @staticmethod
+    def _mesmo_modelo(a: str, b: str) -> bool:
+        an = a[:-7] if a.endswith(":latest") else a
+        bn = b[:-7] if b.endswith(":latest") else b
+        if an == bn:
+            return True
+        if ":" not in an or ":" not in bn:
+            return an.split(":")[0] == bn.split(":")[0]
+        return False
+
     def is_protected(self, model: str, exclude_task: Optional[str] = None) -> tuple[bool, str]:
-        base = model.split(":")[0]
-        if model in PROTECTED_CORE_MODELS:
+        if model in PROTECTED_CORE_MODELS or model.split(":latest")[0] in PROTECTED_CORE_MODELS:
             return True, "modelo base protegido"
         for p in self.pins():
-            if p["model"] in (model, base):
+            if self._mesmo_modelo(p["model"], model):
                 return True, f"pin de '{p['app']}' ({p['reason'] or 'sem motivo'})"
         with self._lock:
             for t in [self._active, *self._heap]:
                 if t and t.task_id != exclude_task and t.status in ("queued", "running") and \
-                        t.model.split(":")[0] == base:
+                        self._mesmo_modelo(t.model, model):
                     return True, f"em uso na fila ({t.task_id})"
         return False, ""
 
@@ -1679,8 +1688,15 @@ class AIQueue:
             elif proximo_igual:
                 action = "mantido (a próxima tarefa usa o mesmo modelo)"
             if t.auto_lifecycle:
-                ok, why = self.delete_model(model, exclude_task=t.task_id)
-                action = "baixado, usado e apagado" if ok else f"protegido ({why})"
+                prot_a, why_a = self.is_protected(model, exclude_task=t.task_id)
+                if not prot_a and t.app:
+                    outra_a = self.usado_por_outra_app(model, t.app)
+                    prot_a, why_a = bool(outra_a), outra_a or ""
+                if prot_a:
+                    action = f"protegido ({why_a})"
+                else:
+                    ok, why = self.delete_model(model, exclude_task=t.task_id, app=t.app)
+                    action = "baixado, usado e apagado" if ok else f"protegido ({why})"
             elif not proximo_igual and t.kind != "transcribe":
                 from . import disco
                 # menos de 150 GB livres: o de garimpo/teste usou, sai do disco; produção e reservado ficam (03/12/2026)

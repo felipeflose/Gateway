@@ -243,16 +243,48 @@ def _provar(modelo: str, necessidade: str) -> tuple[bool, float, str | None]:
         return False, time.time() - t0, str(e)[:300]
 
 
-def provar_todos() -> list[dict]:
-    """Uma rodada de provas: cada candidato em cada necessidade."""
+COOLDOWN_BANIDO_S = 6 * 3600
+COOLDOWN_MORTO_S = 12 * 3600
+
+
+def _cooldown_banido_ativo(modelo: str, agora: float) -> bool:
+    """True se o modelo está banido no Tártaro e foi provado há menos tempo que o cooldown."""
+    _tabela()
+    res = _resumo_falhas(modelo, agora)
+    cd = COOLDOWN_MORTO_S if (res["ok_24"] == 0 and res["falhas_24"] >= 4) else COOLDOWN_BANIDO_S
+    ult = db.one("SELECT MAX(criado_em) AS ts FROM prometeu_nvidia_provas WHERE modelo=?", (modelo,))
+    ult_ts = float((ult or {}).get("ts") or 0.0)
+    return bool(ult_ts and (agora - ult_ts) < cd)
+
+
+def provar_todos(*, respeitar_cooldown: bool = False, agora: float | None = None) -> list[dict]:
+    """Uma rodada de provas: cada candidato em cada necessidade (respeita cooldown de modelos banidos quando pedido)."""
     if not nvidia.disponivel():
         return []
+    ts = agora or time.time()
+    banidos = _banidos_tartaro() if respeitar_cooldown else set()
     out = []
     for m in CANDIDATOS:
+        if respeitar_cooldown and m in banidos:
+            if _cooldown_banido_ativo(m, ts):
+                continue
+            # Modelo banido em janela de reteste: prova primeiro 'json' (1 chamada leve) antes de arriscar 'codigo'
+            ok_j, seg_j, erro_j = _provar(m, "json")
+            relatar(m, "json", "prometeu", ok_j, seg_j, erro_j)
+            out.append({"modelo": m, "necessidade": "json", "ok": ok_j, "segundos": round(seg_j, 1), "erro": erro_j})
+            if not ok_j:
+                continue
+            time.sleep(1.0)
+            ok_c, seg_c, erro_c = _provar(m, "codigo")
+            relatar(m, "codigo", "prometeu", ok_c, seg_c, erro_c)
+            out.append({"modelo": m, "necessidade": "codigo", "ok": ok_c, "segundos": round(seg_c, 1), "erro": erro_c})
+            continue
         for nec in NECESSIDADES:
             ok, seg, erro = _provar(m, nec)
             relatar(m, nec, "prometeu", ok, seg, erro)
             out.append({"modelo": m, "necessidade": nec, "ok": ok, "segundos": round(seg, 1), "erro": erro})
+            if respeitar_cooldown:
+                time.sleep(1.0)
     return out
 
 
@@ -281,7 +313,7 @@ def start() -> threading.Thread | None:
         time.sleep(90)
         while True:
             try:
-                provar_todos()
+                provar_todos(respeitar_cooldown=True)
             except Exception as e:
                 log.warning("forja NVIDIA: erro na rodada de provas: %s", e, exc_info=True)
             time.sleep(INTERVALO_S)
