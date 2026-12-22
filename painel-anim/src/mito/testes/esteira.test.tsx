@@ -49,6 +49,12 @@ assert.equal(cenaEsteiraDe(estado({ etapa: "tech_lead" }), AGORA).card.estacao, 
 assert.equal(cenaEsteiraDe(estado({ etapa: "pronto" }), AGORA).card.estacao, 4);
 assert.equal(cenaEsteiraDe(estado({ etapa: "falhou" }), AGORA).card.estacao, 2);
 assert.equal(cenaEsteiraDe(estado({}, null, { status: "running", started_at: AGORA - 300 }), AGORA).fila.haMin, 5);
+// a ampulheta fica na estação que pediu à fila: código ou revisão
+assert.equal(d.fila.estacao, 1);
+const rev = cenaEsteiraDe(estado({ etapa: "tech_lead", modelo: "phi4:14b" }), AGORA);
+assert.equal(rev.fila.estacao, 3);
+assert.match(rev.episodios[1].texto, /O pedido da revisão espera a vez há 3 min/);
+assert.equal(cenaEsteiraDe(estado({ etapa: "testes" }), AGORA).fila.estacao, 1);
 // o tempo de espera que cresce não recomeça a cena; etapa nova recomeça
 assert.equal(cenaEsteiraDe(estado(), AGORA + 60).chave, d.chave);
 assert.notEqual(cenaEsteiraDe(estado({ etapa: "testes" }), AGORA).chave, d.chave);

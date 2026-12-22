@@ -176,7 +176,7 @@ export const CenaEsteira: React.FC<PropsEsteira> = ({ d, inicio }) => {
       <path d={`M0,${CHAO} H1280`} stroke={LINHA} strokeWidth={4} />
       <path d={`M40,${CHAO + 14} H1240`} stroke="#c9a878" strokeWidth={3} strokeDasharray="22 16" strokeDashoffset={m.andar ? -f * 2 : 0} />
       {XS.map((_, i) => <Estacao key={i} i={i} ativa={i === ativa} f={f} />)}
-      <Ampulheta x={XS[1] + 50 + zoomFila * 40} y={CHAO - 6 - zoomFila * 60} f={f} correndo={esperando} esc={0.8 + zoomFila * 0.9} />
+      <Ampulheta x={XS[d.fila.estacao] + 50 + zoomFila * 40} y={CHAO - 6 - zoomFila * 60} f={f} correndo={esperando} esc={0.8 + zoomFila * 0.9} />
 
       {/* o titã e o globo */}
       <g transform={`translate(${m.x} ${CHAO}) scale(${ESC})`}><Tita f={f} andar={m.andar} carrega={m.carrega && !(acabou && q > chegada)} curva={m.carrega ? 8 : 0} /></g>

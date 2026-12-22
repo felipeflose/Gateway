@@ -10,7 +10,7 @@ export type CenaEsteiraDados = {
   /** card em cena agora; estacao: 0 card, 1 código, 2 testes, 3 revisão, 4 aplicado */
   card: { alvo: string; app: string; estacao: number; fim: "" | "pronto" | "falhou"; modelo: string; volta: number; parado: boolean };
   /** o pedido de código na fila de IA */
-  fila: { naFila: number; rodando: number; esperaMin: number; falhasPct: number; pedido: "" | "esperando" | "escrevendo"; haMin: number };
+  fila: { naFila: number; rodando: number; esperaMin: number; falhasPct: number; pedido: "" | "esperando" | "escrevendo"; haMin: number; estacao: number };
   ultima: Ultima | null;
   aplicados: number; cards: number;
   episodios: Episodio[];
@@ -24,6 +24,7 @@ const s = (v: unknown) => String(v ?? "").trim();
 const min = (seg: number) => Math.max(0, Math.round(seg / 60));
 const hora = (ts: number) => new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 export const ESTACAO: Record<string, number> = { card: 0, coder: 1, testes: 2, tech_lead: 3, pronto: 4 };
+const QUEM: Record<number, string> = { 1: "de código", 3: "da revisão" };
 /** Card sem passo novo há mais que isso: o Atlas descansa (a esteira está entre rodadas). */
 export const PARADO_S = 45 * 60;
 
@@ -39,7 +40,9 @@ export function cenaEsteiraDe(estado: unknown, agoraS: number): CenaEsteiraDados
   const t0 = arr(e.tarefas)[0], st = s(t0?.status);
   const pedido = st === "queued" ? "esperando" : st === "running" ? "escrevendo" : "";
   const haMin = pedido === "esperando" ? min(agoraS - num(t0?.created_at, agoraS)) : pedido === "escrevendo" ? min(agoraS - num(t0?.started_at, agoraS)) : 0;
-  const fila = { naFila: num(fq.na_fila), rodando: num(fq.rodando), esperaMin: min(num(fq.espera_media_s)), falhasPct: num(fq.falhas_7d_pct), pedido: pedido as CenaEsteiraDados["fila"]["pedido"], haMin };
+  const fila = { naFila: num(fq.na_fila), rodando: num(fq.rodando), esperaMin: min(num(fq.espera_media_s)), falhasPct: num(fq.falhas_7d_pct), pedido: pedido as CenaEsteiraDados["fila"]["pedido"], haMin,
+    // quem pede à fila é o código (estação 1) ou o tech lead (estação 3): a ampulheta fica na estação que espera a vez
+    estacao: !parado && estacao === 3 ? 3 : 1 };
 
   const execs = arr(e.execucoes), aplicados = execs.filter((x) => /^(aplicado|aprovado)$/.test(s(x.status))).length;
   const ev = eventosDaEsteira(e, 1)[0];
@@ -56,7 +59,7 @@ export function cenaEsteiraDe(estado: unknown, agoraS: number): CenaEsteiraDados
       : `não passou${s(ag.nota) ? `: ${s(ag.nota)}` : ""}`;
     episodios.push({ tipo: "agora", quem: `ATLAS · ${hora(quando)}`, texto: fala(`Carrego o ${alvo}${card.app ? `, do ${card.app}` : ""}. ${etapa === "falhou" ? "Ele" : "Agora"} ${oQue}.${s(ag.porque) && etapa === "coder" ? ` Por quê: ${s(ag.porque)}.` : ""}`, 165) });
   }
-  episodios.push({ tipo: "fila", quem: "FILA DE IA", texto: (pedido === "esperando" ? (haMin < 1 ? "O pedido de código acabou de entrar na fila." : `O pedido de código espera a vez há ${haMin} min.`) : pedido === "escrevendo" ? `O modelo está escrevendo há ${haMin} min.` : "Nenhum pedido da esteira na fila agora.") + ` Em 7 dias, a espera média foi de ${fila.esperaMin} min e ${fila.falhasPct}% das chamadas falharam.` });
+  episodios.push({ tipo: "fila", quem: "FILA DE IA", texto: (pedido === "esperando" ? (haMin < 1 ? `O pedido ${QUEM[fila.estacao]} acabou de entrar na fila.` : `O pedido ${QUEM[fila.estacao]} espera a vez há ${haMin} min.`) : pedido === "escrevendo" ? `O modelo está escrevendo há ${haMin} min.` : "Nenhum pedido da esteira na fila agora.") + ` Em 7 dias, a espera média foi de ${fila.esperaMin} min e ${fila.falhasPct}% das chamadas falharam.` });
   if (ev) episodios.push({ tipo: "resultado", quem: `ÚLTIMA ENTREGA · ${hora(ev.quando)}`, texto: fala(`${ev.fato.replace(/\.$/, "")}. ${ev.acao}`.replace(/(\+\+|\^)\s*/g, ""), 175) });
   const dora = ob(e.dora), lead = num(dora.change_lead_time_s, -1);
   episodios.push({ tipo: "metricas", quem: "O PLACAR", texto: `${aplicados} de ${execs.length} cards aplicados nas últimas execuções. ${num(dora.deployment_frequency)} entregas em 7 dias${lead >= 0 ? `, ${min(lead)} min do card ao main` : ""}.` });
