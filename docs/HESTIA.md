@@ -8,6 +8,7 @@ Na mitologia grega, **Héstia** é a deusa do lar, da lareira sagrada e da estab
 - **Cena sugerida (animação):** pira de bronze com chama âmbar (`#f59e0b`) cercada por ânforas do SSD e do PostgreSQL; faíscas da bigorna de Hefesto acendem quando há delegação estrutural.
 
 ## Autonomia & Delegação
+- **Modelo sem provas (Felipe, 22/12/2026):** LLM sem nota válida nas 6 funções sai do SSD, mesmo base ou com pin. Fica só enquanto testa (em prova, ou baixada/com prova nova há menos de 24 h). Nunca sai com tarefa na fila, carregada ou reservada.
 - **Restos temporários (22/12/2026):** a faxina também tira do temporário o que o `pip` e o atualizador do Ollama largaram há mais de 24 h (lista fechada em `disco.RESTOS_TEMP`).
 - **Limpeza `sem_efeito`:** liberou menos de `0,3 GB` e não voltou à meta: não conta como autocura.
 - **Delegação aberta:** a mesma vira um registro por dia, não um a cada ronda.

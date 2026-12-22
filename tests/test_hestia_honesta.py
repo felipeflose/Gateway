@@ -1,9 +1,10 @@
 """22/12/2026: a Héstia dizia "autocura" em 165 de 185 limpezas que liberaram quase nada, nunca enxergou um backup
 (procurava module='backup', que ninguém grava) e registrou 387 vezes a mesma delegação do PostgreSQL."""
 import os
+import threading
 import time
 
-from gateway import audit, db, disco, hestia
+from gateway import ai_queue, arena_prometeu, audit, db, disco, hestia
 
 
 def _saude(**k):
@@ -78,3 +79,56 @@ def test_garantir_usa_os_restos_temporarios(monkeypatch):
     monkeypatch.setattr(disco, "_restos_temporarios", restos)
     r = disco.garantir(25.0, None, pode_apagar_modelo=False)
     assert r["ok"] and r["feito"] == ["restos temporários: 16.0 GB"]
+
+
+class _Fila:
+    def __init__(self, modelos, carregados=(), na_fila=()):
+        self.modelos, self.carregados, self.na_fila, self.apagados = modelos, carregados, na_fila, []
+
+    def installed_models(self):
+        return [{"name": n, "size_gb": 9.0, "modified_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - h * 3600))}
+                for n, h in self.modelos]
+
+    def loaded_models(self):
+        return [{"name": n} for n in self.carregados]
+
+    def delete_model(self, nome, forcar=False):
+        if nome in self.na_fila:
+            return False, "em uso na fila"
+        self.apagados.append(nome)
+        return True, ""
+
+
+def _prova(model, funcoes, horas=48, detalhes=None):
+    db.garantir_modelo(model)
+    for f in funcoes:
+        db.execute("INSERT INTO prometeu_provas(model, funcao, nota_pct, detalhes, medido_em) VALUES(?,?,?,?,?)",
+                   (model, f, 50.0, detalhes, time.time() - horas * 3600))
+
+
+def test_modelo_sem_as_seis_provas_sai_do_ssd(monkeypatch):
+    todas = list(arena_prometeu.FUNCOES)
+    _prova("completo:7b", todas)
+    _prova("parcial:7b", todas[:3])
+    _prova("testando:7b", todas[:3], horas=1)                      # prova andando: deixa terminar
+    _prova("velha:7b", todas, detalhes='[{"id": "bateria-antiga"}]')   # nota de bateria antiga não vale
+    monkeypatch.setattr(arena_prometeu, "em_prova", lambda: {"agora:7b"})
+    q = _Fila([(n, 72) for n in ("completo:7b", "parcial:7b", "testando:7b", "velha:7b", "phi4:14b", "agora:7b",
+                                "ocupado:7b", "carregado:7b", "nomic-embed-text:latest")] + [("novo:3b", 2)],
+              carregados=["carregado:7b"], na_fila=["ocupado:7b"])
+    acoes = hestia.tirar_sem_provas(q)
+    assert q.apagados == ["parcial:7b", "velha:7b", "phi4:14b"]
+    assert {a["tipo"] for a in acoes} == {"modelo_sem_provas"} and len(acoes) == 3
+    q._baixando = {"model": "x"}
+    assert hestia.tirar_sem_provas(q) == []                        # apagar durante download cancela o download
+
+
+def test_modelo_base_so_e_protegido_com_as_seis_provas():
+    q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
+    q._lock, q._active, q._heap = threading.RLock(), None, []
+    q.pins = lambda: []
+    assert q.is_protected("phi4:14b")[0] is False
+    _prova("phi4:14b", list(arena_prometeu.FUNCOES))
+    assert q.is_protected("phi4:14b") == (True, "modelo base protegido")
+    q._active = type("T", (), {"task_id": "t", "status": "running", "model": "qwen2.5-coder:14b"})()
+    assert q.is_protected("qwen2.5-coder:14b")[0] is True          # sem provas, mas rodando: a fila protege

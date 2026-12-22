@@ -839,7 +839,9 @@ class AIQueue:
 
     def is_protected(self, model: str, exclude_task: Optional[str] = None) -> tuple[bool, str]:
         if model in PROTECTED_CORE_MODELS or model.split(":latest")[0] in PROTECTED_CORE_MODELS:
-            return True, "modelo base protegido"
+            from . import arena_prometeu
+            if arena_prometeu.tem_todas_as_provas(model):   # 22/12/2026 (Felipe): sem as 6 provas, nem o base fica
+                return True, "modelo base protegido"
         for p in self.pins():
             if self._mesmo_modelo(p["model"], model):
                 return True, f"pin de '{p['app']}' ({p['reason'] or 'sem motivo'})"

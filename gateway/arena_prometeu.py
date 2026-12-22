@@ -125,6 +125,12 @@ def provas_validas() -> list[dict[str, Any]]:
                                 "detalhes, medido_em FROM prometeu_provas") if prova_atual(r["funcao"], r.get("detalhes"))]
 
 
+def tem_todas_as_provas(model: str) -> bool:
+    """Felipe, 22/12/2026: "não pode manter uma IA que não está 100% testada". 100% = nota válida nas 6 funções."""
+    base = model.split(":latest")[0]
+    return {r["funcao"] for r in provas_validas() if r["model"].split(":latest")[0] == base} >= set(FUNCOES)
+
+
 def _chamar_fila(model: str, prompt: str, funcao: str) -> tuple[str, float, str | None]:
     q = ai_queue.get_queue()
     pb_ag = FUNCOES[funcao]["playbook"]

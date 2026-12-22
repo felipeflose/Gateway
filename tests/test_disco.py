@@ -126,8 +126,9 @@ def test_ultimo_recurso_apaga_qualquer_modelo_do_menos_usado_para_o_mais_usado()
     assert "qwen2.5vl:7b" not in nomes and "carregado:7b" not in nomes   # usado há 10 min / carregado: nunca
 
 
-def test_delete_forcado_ignora_pin_mas_nao_o_que_esta_na_fila():
-    from gateway import ai_queue
+def test_delete_forcado_ignora_pin_mas_nao_o_que_esta_na_fila(monkeypatch):
+    from gateway import ai_queue, arena_prometeu
+    monkeypatch.setattr(arena_prometeu, "tem_todas_as_provas", lambda m: True)   # base testado
     q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
     import threading
     q._lock, q._active, q._heap = threading.RLock(), None, []

@@ -878,8 +878,10 @@ def test_download_que_cai_por_rede_tenta_de_novo(monkeypatch):
     assert len(chamadas) == 1                                       # erro de verdade não insiste
 
 
-def test_qwen_coder_fica_no_ssd():
+def test_qwen_coder_fica_no_ssd(monkeypatch):
     """09/12/2026 (Felipe): o qwen2.5-coder:7b fica sempre no SSD para a esteira de código não esperar download."""
+    from gateway import arena_prometeu
+    monkeypatch.setattr(arena_prometeu, "tem_todas_as_provas", lambda m: True)   # base testado
     q = make_queue(FakeOllama())
     assert q.is_protected("qwen2.5-coder:7b")[0] is False        # 13/12: só phi4 e coder 14b ficam fixos
     assert q.is_protected("qwen2.5-coder:14b") == (True, "modelo base protegido")   # 10/12 (Felipe): "Fixa só o coder 14b"
@@ -995,7 +997,8 @@ def test_guardiao_nao_burla_trava_swap_para_modelo_grande(monkeypatch):
 
 def test_is_protected_distingue_tags_e_auto_lifecycle_nao_gera_denied(monkeypatch):
     """Tags distintas (0.5b vs 14b) não colidem na fila e auto_lifecycle respeita modelo core sem denied."""
-    from gateway import audit
+    from gateway import arena_prometeu, audit
+    monkeypatch.setattr(arena_prometeu, "tem_todas_as_provas", lambda m: True)   # base testado
     q = make_queue(FakeOllama(), start=False)
     pais(apps=["falador"], modelos=["qwen2.5-coder:14b", "qwen2.5-coder:0.5b", "phi4:14b"])
     q._heap.append(ai_queue.Task(priority=4, seq=1, task_id="t14", app="falador", category="sdlc",

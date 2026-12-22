@@ -110,6 +110,43 @@ def coletar_saude() -> dict:
     }
 
 
+PRAZO_PROVA_S = 24 * 3600
+
+
+def tirar_sem_provas(q) -> list[dict]:
+    """Felipe, 22/12/2026: "não pode manter uma IA que não está 100% testada; se o Prometeu pedir uma LLM nova, deixa ele
+    testar e só". Sai do SSD, mesmo base ou com pin, o modelo sem nota válida nas 6 funções. Fica enquanto testa: em
+    prova agora, ou baixado (ou com prova nova) há menos de 24 h. A fila ainda recusa o que tem tarefa."""
+    from . import arena_prometeu
+    if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
+        return []
+    agora = time.time()
+    provas: dict[str, float] = {}
+    for r in arena_prometeu.provas_validas():
+        provas[r["model"]] = max(provas.get(r["model"], 0.0), float(r["medido_em"] or 0))
+    testando, reservados = arena_prometeu.em_prova(), disco.reservados()
+    carregados = {m.get("name") for m in q.loaded_models()}
+    acoes = []
+    for m in q.installed_models():
+        nome = m.get("name") or ""
+        if any(k in nome.lower() for k in ("embed", "whisper")):
+            continue       # não faz as provas de texto: outra régua
+        if nome in testando or nome in carregados or nome.split(":latest")[0] in reservados:
+            continue
+        if agora - max(disco._baixado_em(m), provas.get(nome, 0.0)) < PRAZO_PROVA_S:
+            continue
+        if arena_prometeu.tem_todas_as_provas(nome):
+            continue
+        ok, _why = q.delete_model(nome, forcar=True)
+        if ok:
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="modelo_sem_provas", alvo=nome, severidade="media",
+                detalhe=f"{nome} sem as {len(arena_prometeu.FUNCOES)} provas válidas ({m.get('size_gb')} GB)",
+                acao_tomada="Apagado do SSD; volta só para ser testado ou se uma app pedir",
+                modelo=nome, status="autocura"))
+    return acoes
+
+
 def _ja_registrada(tipo: str, delegacao: dict) -> bool:
     """A mesma delegação ainda aberta vira um registro por dia, não um a cada ronda."""
     return bool(delegacao.get("duplicada") and db.one(
@@ -127,6 +164,14 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
         panteao.marcar_passo(AGENTE, "varrendo", "ssd/postgres", "Verificando SSD, bancos PostgreSQL e backups...")
         saude = saude_override or coletar_saude()
         acoes: list[dict] = []
+
+        # 0. Modelo sem todas as provas não fica no SSD
+        if saude_override is None and limpar_fn is None:
+            try:
+                from . import ai_queue
+                acoes += tirar_sem_provas(ai_queue.get_queue())
+            except Exception as e:
+                log.warning("Héstia erro ao tirar modelo sem provas: %s", e)
 
         # 1. Proteção preventiva do SSD (evita travar downloads de modelos como ocorreu ontem!)
         livre = float(saude.get("ssd_livre_gb") or 0)
