@@ -1228,6 +1228,14 @@ def preparar_e_instalar_arma(
         cadeia.append(f"🐺 Cérbero confirmou `{mod}` já instalada — pronta na Fila de IA")
         return {"ok": True, "status": "ja_instalada", "model": mod, "arma": arma, "cadeia": cadeia}
 
+    # Arma nova é opcional. Se o SSD lota em poucos dias, não se baixa (métrica de resultado do Talos). O download que
+    # uma tarefa da fila precisa para rodar não passa por aqui e continua livre.
+    from . import resultado
+    bloqueio = resultado.bloqueado("baixar_arma_nova")
+    if bloqueio:
+        cadeia.append(f"🗿 Talos segurou o download de `{mod}`: {bloqueio}")
+        return {"ok": False, "status": "bloqueado_resultado", "model": mod, "arma": arma, "cadeia": cadeia, "error": bloqueio}
+
     em_bg = not sincrono and hestia_fn is None and pull_fn is None
 
     if hestia_fn is None and pull_fn is None:

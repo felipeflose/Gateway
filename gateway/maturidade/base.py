@@ -218,6 +218,13 @@ class PgAppReader:
         except Exception:
             return {}
 
+    def rows(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
+        """Todas as linhas. Ao contrário de `one`/`scalar`, a falha aparece: quem lê precisa saber que não leu."""
+        with self._conn.cursor() as cur:
+            cur.execute(sql, params)
+            cols = [d[0] for d in cur.description]
+            return [dict(zip(cols, r)) for r in cur.fetchall()]
+
     def count(self, tab: str, where: str = "", params: tuple = ()) -> int:
         if not self.table_exists(tab):
             return 0

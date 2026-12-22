@@ -455,6 +455,33 @@ CREATE TABLE IF NOT EXISTS tartaro_maturidade_hist (
 );
 CREATE INDEX IF NOT EXISTS idx_tartaro_mat_hist ON tartaro_maturidade_hist(escopo, calculado_em DESC);
 
+-- Métricas de resultado (22/12/2026): o que o sistema entrega, quanto custa e o que acontece quando estoura
+CREATE TABLE IF NOT EXISTS resultado_coletas (
+    chave TEXT NOT NULL,                        -- o que foi medido, ex.: tokens_pagos:falador
+    ts REAL NOT NULL,
+    valor REAL NOT NULL,
+    detalhe TEXT,
+    PRIMARY KEY (chave, ts)
+);
+
+CREATE TABLE IF NOT EXISTS resultado_episodios (
+    episodio_id TEXT PRIMARY KEY,
+    metrica TEXT NOT NULL,
+    app TEXT,
+    guardiao TEXT NOT NULL,
+    consequencia TEXT NOT NULL,                 -- tartaro | delegacao | bloqueio
+    acao TEXT,                                  -- ação bloqueada, quando a consequência é bloqueio
+    semaforo TEXT NOT NULL,                     -- amarelo | vermelho
+    valor REAL,
+    texto TEXT NOT NULL,
+    erro_id TEXT,
+    delegacao_id TEXT,
+    aberto_em REAL NOT NULL,
+    visto_em REAL NOT NULL,
+    fechado_em REAL
+);
+CREATE INDEX IF NOT EXISTS idx_resultado_ep_aberto ON resultado_episodios(metrica, fechado_em);
+
 CREATE TABLE IF NOT EXISTS memoria_leituras (
     ts REAL PRIMARY KEY,
     nivel INTEGER NOT NULL,
@@ -671,6 +698,7 @@ PKS = {"apps": ["name"], "kv": ["k"], "idempotency": ["app", "client_ref"], "wa_
        "curas_manuais": ["cura_id"],
        "omega_maturidade": ["escopo"], "omega_maturidade_hist": ["id"],
        "omega_agentes_registro": ["entidade_id"],
+       "resultado_coletas": ["chave", "ts"], "resultado_episodios": ["episodio_id"],
        "nemesis_auditoria_metricas": ["auditoria_id"], "nemesis_auditoria_itens": ["item_id"]}
 
 # Ligações entre as tabelas (Felipe, 02/12/2026: "todas as tabelas têm que se ligar"). Fonte única:
@@ -727,6 +755,9 @@ FKS = [
     ("iolau_acoes", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
     ("iolau_acoes", "modelo", "modelos", "nome", None),
     ("omega_maturidade_hist", "escopo", "omega_maturidade", "escopo", "CASCADE"),
+    ("resultado_episodios", "app", "apps", "name", None),
+    ("resultado_episodios", "erro_id", "tartaro_erros", "erro_id", "SET NULL"),
+    ("resultado_episodios", "delegacao_id", "atlas_delegacoes", "delegacao_id", "SET NULL"),
     ("nemesis_auditoria_metricas", "omega_escopo", "omega_maturidade", "escopo", None),
     ("nemesis_auditoria_itens", "auditoria_id", "nemesis_auditoria_metricas", "auditoria_id", "CASCADE"),
     ("nemesis_auditoria_itens", "entidade_id", "omega_agentes_registro", "entidade_id", "SET NULL"),

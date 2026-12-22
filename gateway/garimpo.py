@@ -163,6 +163,9 @@ def _proximo(q: Optional[ai_queue.AIQueue] = None) -> Optional[str]:
     fila = db.query("SELECT model, tamanho_gb FROM garimpo WHERE status='novo' ORDER BY prioridade, model")
     if not fila:
         return None
+    from . import resultado
+    if resultado.bloqueado("baixar_arma_nova"):   # o SSD lota em poucos dias: espera, como quando não há espaço
+        return ""
     livre = disco.livre_gb()
     for r in fila:
         if livre >= precisa_gb(r["tamanho_gb"]):

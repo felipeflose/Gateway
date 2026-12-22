@@ -467,11 +467,46 @@
     }
   };
 
+  // ---------------------------------------------------------------- Métricas de resultado
+  const RES_COR = { verde: "var(--ok)", amarelo: "var(--warn)", vermelho: "var(--bad)" };
+  const RES_ACAO = { tartaro: "🌋 alerta no Tártaro", delegacao: "📨 delega para", bloqueio: "⛔ bloqueia downloads opcionais" };
+
+  function resLinha(m) {
+    const cor = RES_COR[m.semaforo] || "var(--muted)";
+    const t = m.tendencia || {};
+    const seta = { subindo: "↑ subindo", descendo: "↓ descendo", estavel: "→ estável" }[t.direcao] || "—";
+    const corT = t.melhorou === true ? "var(--ok)" : t.melhorou === false ? "var(--bad)" : "var(--muted)";
+    const acao = (RES_ACAO[m.consequencia] || esc(m.consequencia)) + (m.consequencia === "delegacao" ? " " + esc(m.guardiao) : "");
+    const ep = m.episodio;
+    return `<tr>
+      <td><b>${esc(m.nome)}</b><div class="muted" style="font-size:11px">${esc(m.motivo || m.detalhe || m.porque)}</div></td>
+      <td style="white-space:nowrap"><span style="color:${cor}">●</span> ${esc(m.semaforo || "sem dados")}</td>
+      <td>${esc(m.texto)}</td>
+      <td class="muted">${esc(m.meta_texto)}</td>
+      <td class="muted">${esc(m.janela)}</td>
+      <td style="color:${corT};white-space:nowrap" title="${esc(t.texto || "")}">${seta}</td>
+      <td>${acao}${ep ? `<div class="muted" style="font-size:11px">aplicada ${ago(ep.aberto_em)}</div>` : ""}</td>
+    </tr>`;
+  }
+
+  function resSecao(r) {
+    if (!r) return `<div class="card"><h3>🎯 Métricas de resultado</h3><div class="muted">Não consegui ler as métricas agora.</div></div>`;
+    return `<div class="card" id="omResultados" style="margin-top:12px">
+      <h3>🎯 Métricas de resultado</h3>
+      <div class="muted" style="margin-bottom:8px">O que cada semideus entrega, quanto custa e o que acontece quando sai da meta.
+        <b>${r.verde}</b> verdes · <b>${r.amarelo}</b> amarelas · <b>${r.vermelho}</b> vermelhas · <b>${r.sem_dados}</b> sem dados ainda · medido ${ago(r.calculado_em)}</div>
+      ${r.semideuses.map((g) => `<h4 style="margin:14px 0 4px">${esc(g.icone)} ${esc(g.nome)} <span class="muted">${esc(g.app)}</span></h4>
+        <div class="tbl"><table><thead><tr><th>Métrica</th><th>Semáforo</th><th>Valor</th><th>Meta</th><th>Janela</th><th>Tendência</th><th>Fora da meta</th></tr></thead>
+        <tbody>${g.metricas.map(resLinha).join("")}</tbody></table></div>`).join("")}
+    </div>`;
+  }
+
   window.VIEW_OMEGA = async function (v) {
     const st = window._om;
-    const [data, audNem] = await Promise.all([
+    const [data, audNem, resultados] = await Promise.all([
       api("/v1/admin/omega"),
       api("/v1/admin/nemesis/auditoria-metricas").catch(() => null),
+      api("/v1/admin/resultados").catch(() => null),
     ]);
     if (st.sel && !st.detalhes[st.sel] && (data.ranking || []).some((r) => r.id === st.sel)) {
       try {
@@ -679,6 +714,8 @@
           </tr>`).join("") || '<tr><td colspan="8" class="muted">Nenhuma métrica neste filtro.</td></tr>'}
         </table></div>
       </div>` : ""}
+
+      ${resSecao(resultados)}
 
       <div class="grid">
         <div class="card">

@@ -35,6 +35,8 @@ A **🌈 Íris** representa a mensageira externa do ecossistema (Muse, no WhatsA
 - `GET /v1/iris` / `GET /v1/admin/iris` -> Estado completo, cards ordenados, SLOs, diagnóstico e 100 métricas
 - `GET /v1/iris/maturidade` / `GET /v1/admin/iris/maturidade` -> 100 métricas + histórico
 - `POST /v1/admin/iris/maturidade/recalcular` -> Força recálculo imediato das 100 métricas
+- `GET /v1/resultados` / `GET /v1/admin/resultados` -> Métricas de resultado de todos os semideuses (ver `METRICAS_RESULTADO.md`)
+- `GET /v1/resultados/{app}` -> Só as de um semideus (ex.: `falador`)
 - `POST /v1/admin/iris/rodar` -> Sincroniza Jira e dispara despacho no topo do Odisseu
 - `POST /v1/admin/iris/diagnosticar` -> Gera diagnóstico via Fila de IA + playbook
 - `POST /v1/admin/iris/pausar` / `POST /v1/admin/iris/retomar` -> Controle do worker

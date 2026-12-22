@@ -33,6 +33,7 @@ from .cerbero_painel import router as _cerbero_router; app.include_router(_cerbe
 from .odisseu_painel import router as _odisseu_router; app.include_router(_odisseu_router)
 from .panteao_painel import router as _panteao_router; app.include_router(_panteao_router)
 from .semideuses_painel import router as _semideuses_router; app.include_router(_semideuses_router)
+from .resultado_painel import router as _resultado_router; app.include_router(_resultado_router)
 from .olimpo_painel import router as _olimpo_router; app.include_router(_olimpo_router)
 from .cura_painel import router as _cura_router; app.include_router(_cura_router)   # ⚕️ Templo de Asclépio
 from .hercules_painel import router as _hercules_router; app.include_router(_hercules_router)   # 💪 Hércules
@@ -1231,7 +1232,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, semideuses, socrates
+    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
     try:
         playbooks.sincronizar_enxoval_playbooks()
@@ -1252,6 +1253,7 @@ def _startup():
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
+    resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
     threading.Thread(target=_disk_loop, daemon=True, name="gateway-disk").start()
