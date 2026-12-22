@@ -17,6 +17,7 @@ Transformar cards incompletos do Jira em especificações SDD cirúrgicas (100/1
 - Nunca marque arquivo existente como `(novo)`.
 - Arquivo >300 linhas exige `Nível: 3` e `EDITAR` com trecho exato em `PASSOS:`.
 - `Aceite:` deve validar o comportamento novo (evita diff vazio).
+- Estado fica no PostgreSQL, nunca em arquivo JSON.
 - Mais de 1 arquivo principal: recorte a 1ª fatia; o Gateway cria os outros cards.
 
 ## Regra Anti-Delegação Prematura

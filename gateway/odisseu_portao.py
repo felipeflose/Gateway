@@ -1,6 +1,7 @@
 """Portão da reescrita: o Odisseu não pode trocar o arquivo principal do pedido por outro qualquer (KAN-3071)."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from sdlc import sdlc_teto
@@ -27,6 +28,23 @@ def troca_indevida(pasta: Path, desc_original: str, desc_nova: str) -> str:
         if a not in pedidos and (pasta / a).is_file():
             return (f"a reescrita trocou o arquivo do pedido ({', '.join(validos)}) por `{a}`: "
                     "mantenha o arquivo do pedido ou crie um arquivo novo e pequeno")
+    return ""
+
+
+_ESTADO = r"(?:persist\w+|estado|contador\w*|hist[óo]rico)"
+_JSON = r"(?:arquivos? json|json por \w+|[\w/<>{}-]+\.json\b)"
+_ESTADO_JSON_RE = re.compile(rf"{_ESTADO}[^.;\n]{{0,80}}{_JSON}|{_JSON}[^.;\n]{{0,40}}{_ESTADO}", re.I)
+_NEGADO_RE = re.compile(r"\b(?:não|nunca|sem|nada de|em vez de)\b", re.I)
+
+
+def estado_em_json(descricao: str) -> str:
+    """Vazio se o card não guarda estado em arquivo JSON; senão, o motivo (KAN-3069). O NÃO FAÇA fica de fora."""
+    texto = re.split(r"\n\W*NÃO FAÇA\b", descricao or "", maxsplit=1)[0]
+    for frase in re.split(r"[;\n]|\.\s", texto):
+        if _ESTADO_JSON_RE.search(frase) and not _NEGADO_RE.search(frase):
+            return ("o card guarda estado em arquivo JSON: estado fica no PostgreSQL, pelo módulo de banco da app "
+                    "(Gateway: `from gateway import db`, com `db.kv_get(chave, padrao)` e `db.kv_set(chave, valor)`). "
+                    "Tire o arquivo JSON e o caminho dele da ASSINATURA, dos CASOS-LIMITE e dos PASSOS")
     return ""
 
 

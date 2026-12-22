@@ -468,6 +468,8 @@ def auditar_card(issue: dict) -> dict:
     # 5. Especificação clara (20 pts)
     if _TEXTO_VAZADO_PROMPT in desc.lower():
         problemas.append("descrição contém texto vazado do prompt do Odisseu")
+    if em_json := odisseu_portao.estado_em_json(desc):
+        problemas.append(em_json)
 
     nivel_raw = sdlc._campo(desc, "Nível")
     modelo_card = sdlc._campo(desc, "Modelo")
@@ -813,7 +815,8 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
         "3. Se o escopo for maior que isso, recorte SÓ por arquivo: fique com 1 arquivo principal + o teste dele. O código cria sozinho um card para cada outro arquivo do pedido. Não deixe de fora nada que caiba no arquivo principal.\n"
         "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
-        "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n\n"
+        "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n"
+        "6. Estado (contador, histórico, fila) fica no PostgreSQL, pelo módulo de banco da app. NUNCA em arquivo JSON.\n\n"
         "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
         "{\n"
         '  "conseguiu": true,\n'
