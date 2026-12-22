@@ -14,7 +14,7 @@ import time
 from . import db, hercules, macmem
 
 PREFIXO = "claude/"
-QUEM = ("odisseu",)                # quem a fila deixa pedir
+QUEM = ("odisseu", "zeus")         # quem a fila deixa pedir
 MAX_DIA = int(os.environ.get("CLAUDE_FILA_MAX_DIA", "600"))   # a assinatura é a mesma que o Felipe usa
 DESCANSO_S = 600                   # falhou (limite da assinatura, rede): o modelo local assume por 10 min
 TEMPO_S = 240
