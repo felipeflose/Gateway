@@ -20,7 +20,7 @@ log = logging.getLogger("gateway")
 SWAP_PADRAO_GB, SWAP_MIN_GB, SWAP_MAX_GB = 6.0, 5.0, 6.5   # a análise do Claude só mexe dentro desta faixa
 SUBIDA_GB, SUBIDA_JANELA_S = 2.0, 300
 LIVRE_FOLGADO_GB = 3.0      # com isto livre, swap alto é sobra antiga, não perigo
-LIVRE_MINIMO_GB = 1.0
+LIVRE_MINIMO_GB = 0.5       # o modelo de 14b trabalha normalmente com ~0,9 GB livres: com 1,0 o freio cortava a esteira (22/12/2026)
 LEITURA_S, EFEITO_S = 60, 90
 PAUSA_AGIU_S, PAUSA_SEM_ACAO_S = 60, 600
 GUARDA_DIAS = 30
@@ -194,7 +194,7 @@ def metricas(agora: float) -> list[dict]:
         ("fora_da_ia_gb", "Memória dos programas fora da IA (GB)", fora, "<=", 5.0, "O que sobra para a IA depende disto."),
         ("disco_livre_gb", "Disco livre (GB)", round((ult or {}).get("disco_gb") or 0, 1), ">=", 15, "O swap mora no disco: sem espaço, o Mac trava."),
         ("acoes_que_ajudaram_pct", "Ações que aliviaram a memória em 7 dias (%)", round(100 * ef["s"] / ef["n"]) if ef["n"] else 100, ">=", 70, "Se cair, a regra está errada. Sem ação no período, conta 100."),
-        ("alertas_sem_acao_24h", "Alertas sem nada a soltar em 24 h", sem["n"], "<=", 2, "A memória está com algo que o Quíron não pode fechar."),
+        ("alertas_sem_acao_24h", "Alertas sem nada a soltar em 24 h", sem["n"], "<=", 2, "A memória está com algo que o Talos não pode fechar."),
         ("horas_sem_analise", "Horas desde a última análise do Claude", round((agora - an["quando"]) / 3600, 1) if an else 999, "<=", 8, "O segundo par de olhos está vivo?"),
     ]
     return [{"id": i, "nome": n, "valor": v, "meta": f"{s} {m}", "ok": v <= m if s == "<=" else v >= m, "porque": p}

@@ -58,8 +58,8 @@ def test_21_12_freia_sem_esperar_o_nivel_critico():
     (mem(livre=2.0, swap=5.9), 1.9, None),
     (mem(livre=2.0, swap=6.0), 0.0, "swap_alto"),               # exatamente no limite age
     (mem(livre=2.0, swap=4.5), 2.0, "swap_subindo"),
-    (mem(livre=0.9, swap=1.0, nivel=2), 0.0, "livre_no_fim"),
-    (mem(livre=0.9, swap=1.0, nivel=1), 0.0, None),
+    (mem(livre=0.4, swap=1.0, nivel=2), 0.0, "livre_no_fim"),
+    (mem(livre=0.4, swap=1.0, nivel=1), 0.0, None),
 ])
 def test_regras(m, subida, regra):
     r = qv.avaliar(m, subida, 6.0)
@@ -279,3 +279,17 @@ def test_painel_tem_a_aba_do_talos():
     c = TestClient(main.app)
     assert '["talos","🗿 Talos (Mac)"]' in c.get("/").text
     assert "VIEW_TALOS" in c.get("/static/talos_painel.js").text
+
+
+@pytest.mark.parametrize("livre,swap,wired", [(0.91, 3.55, 11.1), (0.98, 3.68, 11.05), (0.95, 3.88, 11.02), (0.83, 5.15, 11.46)])
+def test_modelo_grande_trabalhando_normalmente_nao_e_cortado(livre, swap, wired):
+    """Leituras reais de 22/12, 08:09 a 08:29: o 14b da esteira foi cortado 5 vezes sem o Mac estar em perigo."""
+    q = Fila()
+    assert qv.olhar(q, AGORA, mem(livre=livre, swap=swap, nivel=macmem.AVISO, wired=wired)) is False
+    assert q.freadas == 0
+
+
+def test_memoria_no_fim_de_verdade_ainda_freia():
+    q = Fila()
+    assert qv.olhar(q, AGORA, mem(livre=0.4, swap=3.0, nivel=macmem.AVISO, wired=11.5)) is True
+    assert decisoes()[0]["regra"] == "livre_no_fim"
