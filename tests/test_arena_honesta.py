@@ -204,3 +204,13 @@ def test_delegacao_fecha_so_quando_o_problema_passou():
     fechadas = prometeu.fechar_delegacoes_resolvidas(saude)
     assert {"voltou:7b", "socrates:prometeu:timeouts_titular"} <= set(fechadas)
     assert not {"ainda-fraco:7b", "nvidia/x/y", "socrates:prometeu:modelos_fracos"} & set(fechadas)
+
+
+def test_download_barrado_nao_impede_a_arena(monkeypatch):
+    from gateway import prometeu
+    provados = []
+    args = dict(instalados_override=["phi4:14b"], baixando_override=[], avaliar_fn=provados.append,
+                instalar_fn=lambda mod, **k: {"ok": False, "status": "bloqueado_resultado"})
+    assert prometeu.garantir_arsenal_autonomo(**args)["status"] == "avaliando_arena" and provados == ["phi4:14b"]
+    monkeypatch.setattr(arena, "_em_prova", {"phi4:14b"})
+    assert prometeu.garantir_arsenal_autonomo(**args)["status"] == "arena_em_andamento" and len(provados) == 1

@@ -174,6 +174,11 @@ def _chamar_fila(model: str, prompt: str, funcao: str) -> tuple[str, float, str 
     return res.get("response", ""), seg, None
 
 
+def em_prova() -> set[str]:
+    with _lock:
+        return set(_em_prova)
+
+
 def avaliar_modelo(
     model: str,
     *,

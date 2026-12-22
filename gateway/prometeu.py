@@ -1117,6 +1117,8 @@ def garantir_arsenal_autonomo(
         st = str(r_inst.get("status") or "")
         if st == "cooldown_ssd":
             continue
+        if st == "bloqueado_resultado":
+            break       # o Talos segurou todo download: segue para a Arena, que só usa o que já está instalado
         ac = panteao.registrar_acao(
             agente=AGENTE,
             tipo="auto_equipar_arma",
@@ -1129,16 +1131,10 @@ def garantir_arsenal_autonomo(
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
     # 3. Antes de baixar extras: mede na Arena (P5) qualquer arma JÁ instalada que ainda não tem todas as 6 provas!
-    fila_livre = fila_livre_override
-    if fila_livre is None:
-        try:
-            q = ai_queue.get_queue()
-            with q._lock:
-                fila_livre = (q._active is None and len(q._heap) == 0)
-        except Exception:
-            fila_livre = False
-
-    if fila_livre and instalados:
+    #    A prova é P5 e espera a vez na fila (fundo roda nas brechas), então não precisa de fila vazia para começar.
+    if arena_prometeu.em_prova():
+        return {"ok": True, "status": "arena_em_andamento", "acao": None}
+    if fila_livre_override is not False and instalados:
         try:
             provas_cnt: dict[str, int] = {}
             for r in arena_prometeu.provas_validas():
