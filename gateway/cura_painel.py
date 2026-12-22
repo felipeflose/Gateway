@@ -6,7 +6,7 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from . import auth, cura
+from . import auth, cura, procs
 
 router = APIRouter()
 _rodando = threading.Lock()
@@ -19,7 +19,7 @@ def cura_estado(_: str = Depends(auth.require_admin)):
 
 @router.post("/v1/admin/cura/rodar")
 def cura_rodar(_: str = Depends(auth.require_admin)):
-    """Chama os três agora (o launchd chama todo dia às 14:30). Leva minutos: roda em segundo plano."""
+    """Chama os três agora (o launchd chama todo dia às 14:30). Leva minutos: roda em outro processo."""
     ate = cura.sem_cota_ate()
     if ate and not cura.nvidia.disponivel():                 # a NVIDIA é o motor principal; o agy, a reserva
         return {"ok": False, "error": f"o agy está sem cota até {time.strftime('%d/%m %H:%M', time.localtime(ate))}"}
@@ -29,10 +29,11 @@ def cura_rodar(_: str = Depends(auth.require_admin)):
     if not st["proximo"]:
         return {"ok": False, "error": "nenhum paciente: ninguém com problema ou todos já tratados hoje"}
 
-    def _vai():
-        with _rodando:
-            cura.rodada()
-    threading.Thread(target=_vai, daemon=True, name="cura-agora").start()
+    # pelo launchd, em processo próprio: reiniciar o Gateway não mata a consulta no meio (22/12/2026)
+    with _rodando:
+        code, out = procs._run(["launchctl", "kickstart", f"gui/{procs.UID}/com.flose.gateway-cura"])
+    if code != 0:
+        return {"ok": False, "error": f"o launchd não iniciou a consulta: {out.strip()[:200]}"}
     return {"ok": True, "paciente": st["proximo"]["agente"]}
 
 

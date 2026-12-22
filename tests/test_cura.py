@@ -271,3 +271,21 @@ def test_iolau_nao_repete_consulta_que_esta_em_andamento(tmp_path, monkeypatch):
     monkeypatch.setattr(cura, "tratar", lambda *a, **k: pytest.fail("repetiu a consulta"))
     cura._etapa("odisseu", "mentor", "x")
     assert "em andamento" in iolau.socorrer_asclepio()["pulou"]
+
+
+def test_botao_do_painel_roda_a_consulta_fora_do_gateway(tmp_path, monkeypatch):
+    """22/12/2026: um reinício do Gateway matou a consulta do botão, sem erro nem registro."""
+    from fastapi.testclient import TestClient
+    from gateway import cura_painel, main
+    _preparar(tmp_path, monkeypatch)
+    monkeypatch.setattr(cura.nvidia, "disponivel", lambda: True)
+    monkeypatch.setattr(cura.zeus, "placar", lambda: {"odisseu": {"pontos": 80}})
+    monkeypatch.setattr(cura, "rodada", lambda **k: pytest.fail("rodou dentro do Gateway"))
+    chamados, resposta = [], [(0, "")]
+    monkeypatch.setattr(cura_painel.procs, "_run", lambda cmd, **k: chamados.append(cmd) or resposta[0])
+    cl, hdr = TestClient(main.app), {"Authorization": "Bearer admin-test"}
+    assert cl.post("/v1/admin/cura/rodar", headers=hdr).json() == {"ok": True, "paciente": "odisseu"}
+    assert chamados == [["launchctl", "kickstart", f"gui/{cura_painel.procs.UID}/com.flose.gateway-cura"]]
+    resposta[0] = (113, "Could not find service")
+    r = cl.post("/v1/admin/cura/rodar", headers=hdr).json()
+    assert r["ok"] is False and "Could not find service" in r["error"]
