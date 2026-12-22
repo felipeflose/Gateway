@@ -63,3 +63,13 @@ def test_so_o_odisseu_usa_o_claude_na_fila(claude, fila):
         fila.submit({"name": "admin", "admin": True, "manifest": {}}, kind="generate", model="claude/haiku",
                     payload={"prompt": "x"}, caller="atlas")
     assert claude.cmds == []
+
+
+def test_rotulo_sdlc_nao_esconde_a_app_em_nenhuma_ordem():
+    """22/12: `sdlc` virou app; o card do Gateway era conferido na pasta errada conforme a ordem dos rótulos."""
+    for nome in ("sdlc", "gateway"):
+        db.execute("INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, ?, 'active', 0, 0)",
+                   (nome, json.dumps({"sdlc": {"pasta": "/x"}})))
+    for labels in (["sdlc", "gateway"], ["gateway", "sdlc"], ["sdlc", "sdlc/gateway/pronto-para-ia"]):
+        assert odisseu.descobrir_app(labels)[0] == "gateway"
+    assert odisseu.descobrir_app(["sdlc", "pronto-para-ia"])[0] == "sdlc"

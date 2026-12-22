@@ -139,14 +139,16 @@ def _apps_com_sdlc() -> dict[str, dict]:
 def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str | None, dict]:
     """Identifica a app pela label simples, por `sdlc/<app>/pronto-para-ia` ou pelo épico pai (`jira_epic`)."""
     apps = _apps_com_sdlc()
-    for lb in labels or []:
-        lb_low = str(lb).strip().lower()
-        if lb_low in apps:
+    simples = [str(lb).strip().lower() for lb in labels or []]
+    for lb_low in simples:
+        if lb_low in apps and lb_low != "sdlc":      # `sdlc` também é o rótulo de todo card: só vale se for o único
             return lb_low, apps[lb_low]
     for lb in labels or []:
         app_lbl = sdlc.extrair_app_label(str(lb))
         if app_lbl and app_lbl in apps:
             return app_lbl, apps[app_lbl]
+    if "sdlc" in simples and "sdlc" in apps:
+        return "sdlc", apps["sdlc"]
     if parent_key:
         for nome, m in apps.items():
             if m.get("epico_emprestado"):      # o Mac usa o épico do Gateway: o épico sozinho quer dizer Gateway
