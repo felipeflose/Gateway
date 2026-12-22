@@ -1,10 +1,6 @@
-import re
+"""A esteira mora no repo sdlc (github.com/felipeflose/sdlc). Este nome fica para quem já usa o daqui."""
+import sys
 
-def copiado(texto):
-    if not texto:
-        return False
-    pattern = re.compile(r'^=== (?!fim ===).*? ===$', re.MULTILINE)
-    return bool(pattern.search(texto))
+from sdlc import sdlc_selo as _m
 
-def porque_fim(ok):
-    return "passou nos testes da spec" if ok else "falhou em todas as voltas; o log está no resultado"
+sys.modules[__name__] = _m

@@ -1,16 +1,6 @@
-def limpar(resposta):
-    linhas = resposta.split("\n")
-    nova_resposta = []
-    for linha in linhas:
-        s = linha.strip()
-        if s == "<<<" or s == "<<<<":
-            nova_resposta.append("<<<<")
-        elif s == "====":
-            nova_resposta.append("====")
-        elif s == ">>>" or s == ">>>>":
-            nova_resposta.append(">>>>")
-        elif s.startswith("=== ") and s.endswith(" ==="):
-            nova_resposta.append(s)
-        else:
-            nova_resposta.append(linha)
-    return "\n".join(nova_resposta)
+"""A esteira mora no repo sdlc (github.com/felipeflose/sdlc). Este nome fica para quem já usa o daqui."""
+import sys
+
+from sdlc import sdlc_marcas as _m
+
+sys.modules[__name__] = _m

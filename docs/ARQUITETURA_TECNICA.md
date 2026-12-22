@@ -13,7 +13,7 @@ Cada tela operacional do Gateway possui seu Guardião autônomo posicionado imed
 | `Apps` | `gateway/registry.py` | `👁️ Argos` | `gateway/argos.py` | Ártemis |
 | `Processos` | `gateway/procs.py` | `🛡️ Égide` | `gateway/egide.py` | Zeus |
 | `Fila de IA` | `gateway/ai_queue.py` | `🐺 Cérbero` | `gateway/cerbero.py` | Hades |
-| `Esteira SDLC` | `gateway/sdlc_agente.py` | `🏛️ Atlas` | `gateway/atlas.py` | Têmis |
+| `Esteira SDLC` | repo `sdlc` (`~/sdlc/sdlc/sdlc_agente.py`) | `🏛️ Atlas` | `gateway/atlas.py` | Têmis |
 | `Modelos` | `gateway/model_cards.py` | `🔥 Prometeu` | `gateway/prometeu.py` | Métis |
 | `Disco` | `gateway/disco.py` | `🏺 Héstia` | `gateway/hestia.py` | Hefesto |
 | `🗄️ Bancos` | `gateway/dba.py` + `backup.py` | `🌿 Deméter` | `gateway/demeter.py` | Perséfone |

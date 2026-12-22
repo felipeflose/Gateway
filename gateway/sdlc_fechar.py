@@ -1,23 +1,6 @@
-def fechar(resposta):
-    ls = resposta.split("\n")
-    saida = []
-    dentro = False
-    viu_igual = False
-    viu_setas = False
+"""A esteira mora no repo sdlc (github.com/felipeflose/sdlc). Este nome fica para quem já usa o daqui."""
+import sys
 
-    for l in ls:
-        if l.startswith("=== EDITAR "):
-            dentro = True
-            viu_igual = False
-            viu_setas = False
-        elif dentro and l == "====":
-            viu_igual = True
-        elif dentro and l == ">>>>":
-            viu_setas = True
-        elif l == "=== fim ===":
-            if dentro and viu_igual and not viu_setas:
-                saida.append(">>>>")
-            dentro = False
-        saida.append(l)
+from sdlc import sdlc_fechar as _m
 
-    return "\n".join(saida)
+sys.modules[__name__] = _m

@@ -1,8 +1,6 @@
-from .sdlc import SdlcErro
+"""A esteira mora no repo sdlc (github.com/felipeflose/sdlc). Este nome fica para quem já usa o daqui."""
+import sys
 
-def conferir(achados, atuais):
-    for caminho, novo in achados.items():
-        antes = (atuais.get(caminho) or "").count("\n")
-        if antes > 300 and novo.count("\n") < antes // 2:
-            raise SdlcErro(f"arquivo grande {caminho}: responda com EDITAR (o trecho antigo exato), não reescreva o arquivo inteiro")
-    return achados
+from sdlc import sdlc_grande as _m
+
+sys.modules[__name__] = _m

@@ -1,9 +1,6 @@
-from pathlib import Path
+"""A esteira mora no repo sdlc (github.com/felipeflose/sdlc). Este nome fica para quem já usa o daqui."""
+import sys
 
-ARQUIVO = Path(__file__).resolve().parent.parent / "docs" / "sdlc" / "SKILL_CODER.md"
+from sdlc import sdlc_skill as _m
 
-def texto(caminho=None):
-    caminho = caminho or ARQUIVO
-    if not caminho.exists():
-        return ""
-    return caminho.read_text()
+sys.modules[__name__] = _m
