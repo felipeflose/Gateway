@@ -119,7 +119,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     # ---------------- G02: Arsenal de Armas & Arena do Prometeu (10) ----------------
     mod_inst = list(ars.get("armas_instaladas") or [])
     tit = ars.get("titular") or {}
-    pr_rows = db.query("SELECT model, funcao, nota_pct FROM prometeu_provas")
+    from .. import arena_prometeu
+    pr_rows = arena_prometeu.provas_validas()
     funcoes_arena = {r["funcao"] for r in pr_rows}
     aprov_arena = sum(1 for r in pr_rows if float(r.get("nota_pct") or 0) >= 75.0)
     quar_n = int((db.one("SELECT COUNT(*) AS n FROM model_cards WHERE COALESCE(aptidao,'')='barrado'") or {}).get("n") or 0)

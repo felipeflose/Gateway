@@ -54,7 +54,7 @@ def coletar_kpis_modelos_arsenal(
     total_fns = len(arena_prometeu.FUNCOES)
 
     # Mapa de provas na Arena por modelo
-    provas_rows = db.query("SELECT model, funcao, nota_pct, latencia_s, medido_em FROM prometeu_provas")
+    provas_rows = arena_prometeu.provas_validas()   # nunca cobra por nota de bateria antiga
     provas_por_mod: dict[str, dict[str, dict]] = {}
     for r in provas_rows:
         provas_por_mod.setdefault(str(r["model"]), {})[str(r["funcao"])] = dict(r)

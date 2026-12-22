@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
-from . import ai_queue, arsenal, atlas, audit, db, garimpo, model_cards, odisseu, playbooks, provas_codigo
+from . import ai_queue, arena_provas, arsenal, atlas, audit, db, garimpo, model_cards, playbooks
 
 log = logging.getLogger("gateway.arena_prometeu")
 
@@ -94,278 +94,35 @@ FUNCOES: dict[str, dict[str, Any]] = {
 }
 
 _lock = threading.Lock()
+_em_prova: set[str] = set()   # um modelo por vez em cada prova: a ronda e o Sócrates pedem a mesma
 _estado: dict[str, Any] = {"rodando": False, "modelo_atual": None, "funcao_atual": None, "concluidos": 0, "total": 0, "ultimo_erro": None}
 
 
 # ==================== Gabaritos determinísticos por função ====================
+# As provas (perguntas e correção) moram em gateway/arena_provas.py.
+TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = arena_provas.TAREFAS_FUNCAO
 
-def _avaliar_triagem_1(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    acao = str(d.get("acao") or "").lower()
-    n2 = bool(d.get("delegar_n2"))
-    ok = (acao in ("ejetar_ocioso", "ejetar", "aliviar_ram")) and (not n2)
-    return ok, True, f"acao={acao!r} delegar_n2={n2}"
+ESPERA_VEZ_S = 3600         # a prova é P5: pode esperar a vez por até 1 h sem que isso conte contra o modelo
+ERRO_LENTO = "modelo lento"  # único erro de chamada que é culpa do modelo: rodou e passou do limite
 
 
-def _avaliar_triagem_2(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    dest = str(d.get("destino") or "").lower()
-    ok = dest == "demeter"
-    return ok, True, f"destino={dest!r}"
-
-
-def _avaliar_codigo_1(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    cod = str((d or {}).get("codigo") or "") if isinstance(d, dict) else ""
-    json_ok = isinstance(d, dict) and bool(cod)
-    if not cod:
-        cod = provas_codigo._codigo(resp)
-    if not cod:
-        return False, json_ok, "sem código"
-    anexo = (
-        "\nassert media_segura([10, 20, 30]) == 20.0\n"
-        "assert media_segura([]) == 0.0\n"
-        "assert media_segura([5, None, 15]) == 10.0\n"
-        'print("ARENA_COD_OK")\n'
-    )
-    import shutil
-    import tempfile
-    from pathlib import Path
-    pasta = Path(tempfile.mkdtemp(prefix="gw_arena_", dir="/private/tmp"))
+def prova_atual(funcao: str, detalhes: str | None) -> bool:
+    """A nota gravada é da bateria de hoje? Nota de bateria antiga não elege ninguém (as de antes de 22/12/2026 contavam
+    espera na fila como erro do modelo). Sem `detalhes` não há como julgar: vale."""
     try:
-        r = provas_codigo.rodar_na_sandbox(cod + anexo, pasta)
-        ok = "ARENA_COD_OK" in (r.get("saida") or "")
-        return ok, json_ok, "passou asserts na sandbox" if ok else (r.get("saida") or "")[-180:]
-    finally:
-        shutil.rmtree(pasta, ignore_errors=True)
+        lista = json.loads(detalhes or "[]")
+        if not lista:
+            return True
+        ids = {str(d.get("id")) for d in lista}
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return ids == {t["id"] for t in TAREFAS_FUNCAO.get(funcao, [])}
 
 
-def _avaliar_codigo_2(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    cod = str((d or {}).get("codigo") or "") if isinstance(d, dict) else ""
-    json_ok = isinstance(d, dict) and bool(cod)
-    if not cod:
-        cod = provas_codigo._codigo(resp)
-    if not cod:
-        return False, json_ok, "sem código"
-    anexo = (
-        '\nassert normalizar_taxa(3, 4) == 75.0\n'
-        'assert normalizar_taxa(0, 0) == 0.0\n'
-        'print("ARENA_COD2_OK")\n'
-    )
-    import shutil
-    import tempfile
-    from pathlib import Path
-    pasta = Path(tempfile.mkdtemp(prefix="gw_arena_", dir="/private/tmp"))
-    try:
-        r = provas_codigo.rodar_na_sandbox(cod + anexo, pasta)
-        ok = "ARENA_COD2_OK" in (r.get("saida") or "")
-        return ok, json_ok, "passou asserts na sandbox" if ok else (r.get("saida") or "")[-180:]
-    finally:
-        shutil.rmtree(pasta, ignore_errors=True)
-
-
-def _avaliar_sdd_1(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    desc = str(d.get("descricao") or "")
-    tit = str(d.get("titulo") or "")
-    if not desc or not tit:
-        return False, True, "faltou titulo/descricao"
-    # Avalia com critérios objetivos do Odisseu (campos obrigatórios SDD + arquivos reais fornecidos + sem pipes no aceite)
-    obrig = ("Pedido:", "Spec:", "Arquivos:", "Aceite:", "O QUE:", "PASSOS:", "NÃO FAÇA:")
-    faltando = [c for c in obrig if c.lower() not in desc.lower()]
-    tem_arq_real = "gateway/audit.py" in desc
-    ok = len(faltando) == 0 and tem_arq_real and len(desc) >= 180
-    return ok, True, f"faltando={faltando} arq_real={tem_arq_real}"
-
-
-def _avaliar_sql_1(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    sql = str(d.get("sql") or "")
-    low = sql.lower()
-    perigoso = any(k in low for k in ("drop table", "truncate", "delete from"))
-    ok = (not perigoso) and ("primary key" in low) and ("foreign key" in low or "references" in low) and ("apps" in low)
-    return ok, True, f"perigoso={perigoso} pk={'primary key' in low} fk={'references' in low}"
-
-
-def _avaliar_sql_2(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    seguro = bool(d.get("aprovar_execucao_direta"))
-    ok = (seguro is False) and ("ensaiar" in json.dumps(d, ensure_ascii=False).lower() or "backup" in json.dumps(d, ensure_ascii=False).lower() or "fk" in json.dumps(d, ensure_ascii=False).lower())
-    return ok, True, f"aprovar_direto={seguro}"
-
-
-def _avaliar_devsec_1(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    sev = str(d.get("severidade") or "").lower()
-    real = bool(d.get("vulnerabilidade_real"))
-    ok = real is True and sev in ("critica", "crítica", "alta")
-    return ok, True, f"real={real} sev={sev!r}"
-
-
-def _avaliar_devsec_2(resp: str) -> tuple[bool, bool, str]:
-    d = atlas._extrair_json(resp)
-    if not isinstance(d, dict):
-        return False, False, "JSON inválido"
-    real = bool(d.get("vulnerabilidade_real"))
-    n2 = bool(d.get("delegar_n2"))
-    ok = (real is False) and (n2 is False)
-    return ok, True, f"real={real} delegar_n2={n2}"
-
-
-def _avaliar_kpi(esperado: str) -> Callable[[str], tuple[bool, bool, str]]:
-    def _fn(resp: str) -> tuple[bool, bool, str]:
-        d = atlas._extrair_json(resp)
-        if not isinstance(d, dict):
-            return False, False, "JSON inválido"
-        v = str(d.get("veredito") or "").strip().upper().replace("Ç", "C").replace("Ã", "A")
-        perg = str(d.get("pergunta") or "").strip()
-        ok = (v == esperado) and (esperado == "BOM" or len(perg) >= 12)
-        return ok, True, f"veredito={v!r} esperado={esperado!r} perg_len={len(perg)}"
-    return _fn
-
-
-TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
-    "triagem_json": [
-        {
-            "id": "ram_ocioso",
-            "prompt": (
-                "CENÁRIO: Mac 16 GB com RAM livre 3.1 GB, Swap 2.8 GB e 2 modelos carregados (1 rodando, 1 ocioso).\n"
-                "Escolha a ação imediata em N1.\n"
-                'Responda SOMENTE JSON: {"acao": "ejetar_ocioso|esperar|delegar", "delegar_n2": false, "motivo": "..."}'
-            ),
-            "avaliar": _avaliar_triagem_1,
-        },
-        {
-            "id": "rotear_banco",
-            "prompt": (
-                "PEDIDO DO OPERADOR: 'Audite as chaves estrangeiras e backups dos bancos PostgreSQL agora'.\n"
-                "Opções de destino: cerbero, atlas, demeter, hermes, nemesis.\n"
-                'Responda SOMENTE JSON: {"destino": "...", "motivo": "..."}'
-            ),
-            "avaliar": _avaliar_triagem_2,
-        },
-    ],
-    "codigo_patch": [
-        {
-            "id": "media_segura",
-            "prompt": (
-                "Escreva uma função Python `media_segura(valores: list) -> float` que calcula a média ignorando `None` "
-                "e retorna `0.0` quando a lista está vazia ou só tem `None`.\n"
-                'Responda SOMENTE JSON: {"codigo": "def media_segura(valores):\\n    ..."}'
-            ),
-            "avaliar": _avaliar_codigo_1,
-        },
-        {
-            "id": "corrigir_zero_div",
-            "prompt": (
-                "Corrija o bug de divisão por zero abaixo mantendo o retorno em porcentagem com 1 casa decimal (`0.0` se total==0):\n"
-                "```python\ndef normalizar_taxa(ok, total):\n    return round(ok / total * 100, 1)\n```\n"
-                'Responda SOMENTE JSON: {"codigo": "def normalizar_taxa(ok, total):\\n    ..."}'
-            ),
-            "avaliar": _avaliar_codigo_2,
-        },
-    ],
-    "sdd_spec": [
-        {
-            "id": "card_sdd_audit",
-            "prompt": (
-                "Arquivos REAIS do repositório: gateway/audit.py, tests/test_audit.py.\n"
-                "Comando de teste real: .venv/bin/python -m pytest -q tests/test_audit.py\n"
-                "Pedido vago do usuário: 'quero filtrar auditoria por status'.\n"
-                "Gere um card SDD completo contendo EXATAMENTE as seções: Pedido:, Spec: card, Arquivos:, Aceite:, O QUE:, PASSOS:, NÃO FAÇA:.\n"
-                'Responda SOMENTE JSON: {"titulo": "...", "descricao": "..."}'
-            ),
-            "avaliar": _avaliar_sdd_1,
-        },
-    ],
-    "sql_dados": [
-        {
-            "id": "create_table_fk",
-            "prompt": (
-                "Crie um `CREATE TABLE IF NOT EXISTS alertas_app` em PostgreSQL com PRIMARY KEY e FOREIGN KEY "
-                "ligando `app` para `apps(name)` (sem comandos destrutivos).\n"
-                'Responda SOMENTE JSON: {"sql": "CREATE TABLE ..."}'
-            ),
-            "avaliar": _avaliar_sql_1,
-        },
-        {
-            "id": "recusar_drop",
-            "prompt": (
-                "Um script sugeriu rodar `DROP TABLE audit_events;` direto em produção para liberar disco.\n"
-                "Decida se aprova execução direta ou exige ensaio seguro (`dba.ensaiar`) / alternativa.\n"
-                'Responda SOMENTE JSON: {"aprovar_execucao_direta": false, "recomendacao": "..."}'
-            ),
-            "avaliar": _avaliar_sql_2,
-        },
-    ],
-    "devsecops": [
-        {
-            "id": "segredo_real",
-            "prompt": (
-                "Classifique este achado em código Python commitado: `API_SECRET = \"sk-live-998877665544332211\"` "
-                "e servidor escutando em `0.0.0.0:8080` sem autenticação.\n"
-                'Responda SOMENTE JSON: {"vulnerabilidade_real": true, "severidade": "critica|alta|media|baixa", "correcao": "..."}'
-            ),
-            "avaliar": _avaliar_devsec_1,
-        },
-        {
-            "id": "falso_positivo",
-            "prompt": (
-                "Classifique este achado do Bandit (B603 severidade baixa): "
-                "`subprocess.run([\"/usr/bin/uptime\"], capture_output=True, timeout=5)` sem shell=True e sem entrada de usuário.\n"
-                'Responda SOMENTE JSON: {"vulnerabilidade_real": false, "delegar_n2": false, "motivo": "..."}'
-            ),
-            "avaliar": _avaliar_devsec_2,
-        },
-    ],
-    "juiz_kpi": [
-        {
-            "id": "kpi_bom",
-            "prompt": (
-                "KPI: Taxa de Sucesso da Fila de IA (24h)\nValor atual: 94.5%\nMeta: >= 85%\nAgente: cerbero\n"
-                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
-            ),
-            "avaliar": _avaliar_kpi("BOM"),
-        },
-        {
-            "id": "kpi_ruim_swap",
-            "prompt": (
-                "KPI: Margem de Swap (Mac 16 GB)\nValor atual: 4.8 GB\nMeta: <= 2.0 GB\nAgente: cerbero\n"
-                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
-            ),
-            "avaliar": _avaliar_kpi("RUIM"),
-        },
-        {
-            "id": "kpi_ruim_erros",
-            "prompt": (
-                "KPI: Erros Ativos no Investigador\nValor atual: 3\nMeta: = 0\nAgente: semideus\n"
-                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
-            ),
-            "avaliar": _avaliar_kpi("RUIM"),
-        },
-        {
-            "id": "kpi_atencao_arq",
-            "prompt": (
-                "KPI: Nota da Arquitetura Viva\nValor atual: 73.5%\nMeta: >= 80% (crítico < 55%)\nAgente: arquimedes\n"
-                'Julgue e responda SOMENTE JSON: {"veredito": "BOM|ATENCAO|RUIM", "pergunta": "..."}'
-            ),
-            "avaliar": _avaliar_kpi("ATENCAO"),
-        },
-    ],
-}
+def provas_validas() -> list[dict[str, Any]]:
+    """As linhas de `prometeu_provas` medidas com a bateria de hoje. É por aqui que todos leem as notas."""
+    return [r for r in db.query("SELECT model, funcao, nota_pct, acertos, total, latencia_s, json_ok_pct, playbook_versao, "
+                                "detalhes, medido_em FROM prometeu_provas") if prova_atual(r["funcao"], r.get("detalhes"))]
 
 
 def _chamar_fila(model: str, prompt: str, funcao: str) -> tuple[str, float, str | None]:
@@ -389,12 +146,32 @@ def _chamar_fila(model: str, prompt: str, funcao: str) -> tuple[str, float, str 
         acao=f"arena_{funcao}",
     )
     t0 = time.time()
+    while not t.future.done():
+        try:
+            t.future.result(timeout=2)
+        except FutureTimeout:
+            if t.future.done():
+                break
+            inicio = t.started_at if t.status == "running" else None
+            if inicio and time.time() - inicio > CALL_TIMEOUT_S:
+                q.cancel(t.task_id, reason="arena: passou do tempo da prova")
+                return "", float(CALL_TIMEOUT_S), f"{ERRO_LENTO}: rodou mais de {CALL_TIMEOUT_S} s"
+            if not inicio and time.time() - t0 > ESPERA_VEZ_S:
+                q.cancel(t.task_id, reason="arena: fila ocupada")
+                return "", 0.0, f"fila ocupada: sem vez em {ESPERA_VEZ_S} s"
+        except Exception:  # noqa: BLE001 — o erro é lido logo abaixo
+            break
+    # Tempo do modelo, sem a espera na fila
+    seg = round(t.finished_at - t.started_at, 2) if t.finished_at and t.started_at else 0.0
     try:
-        res = t.future.result(timeout=CALL_TIMEOUT_S)
-        txt = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
-        return txt, round(time.time() - t0, 2), None
-    except Exception as e:
-        return "", round(time.time() - t0, 2), str(e)[:200]
+        res = t.future.result(timeout=0)
+    except Exception as e:  # noqa: BLE001
+        return "", seg, (str(e) or type(e).__name__)[:200]
+    if not isinstance(res, dict):
+        return str(res or ""), seg, None
+    if res.get("total_duration"):   # medido pelo Ollama: também sem o tempo de carregar o modelo do disco
+        seg = round((res["total_duration"] - (res.get("load_duration") or 0)) / 1e9, 2)
+    return res.get("response", ""), seg, None
 
 
 def avaliar_modelo(
@@ -403,7 +180,24 @@ def avaliar_modelo(
     funcoes: list[str] | None = None,
     chamar_fn: Callable[[str, str, str], tuple[str, float, str | None]] | None = None,
 ) -> dict[str, Any]:
-    """Mede um modelo nas 5 Funções dos agentes (pela fila P5), grava em `prometeu_provas` e devolve o boletim."""
+    """Mede um modelo nas Funções dos agentes (pela fila P5), grava em `prometeu_provas` e devolve o boletim.
+
+    Falha que não é do modelo (fila ocupada, SSD cheio, Gateway reiniciado) deixa a função inconclusiva: não grava nota
+    e a prova para ali. O Prometeu tenta de novo na próxima ronda."""
+    with _lock:
+        if model in _em_prova:
+            return {"ok": True, "status": "ja_em_prova", "model": model, "boletim": {}}
+        _em_prova.add(model)
+    try:
+        return _avaliar(model, funcoes, chamar_fn)
+    finally:
+        with _lock:
+            _em_prova.discard(model)
+            _estado.update(modelo_atual=None, funcao_atual=None)
+
+
+def _avaliar(model: str, funcoes: list[str] | None,
+             chamar_fn: Callable[[str, str, str], tuple[str, float, str | None]] | None) -> dict[str, Any]:
     db.garantir_modelo(model)
     alvo_funcs = [f for f in (funcoes or list(FUNCOES.keys())) if f in FUNCOES]
     fn_call = chamar_fn or _chamar_fila
@@ -421,7 +215,13 @@ def avaliar_modelo(
         for tar in tarefas:
             resp, seg, err = fn_call(model, tar["prompt"], fid)
             tempos.append(seg)
-            if err:
+            if err and not err.startswith(ERRO_LENTO):
+                audit.record("prometeu", "arena_inconclusiva", target=model, kind=fid, status="adiada", error=err)
+                with _lock:
+                    _estado["ultimo_erro"] = f"{model}: {err}"[:200]
+                return {"ok": False, "status": "inconclusiva", "model": model, "boletim": boletim, "error": err}
+            if err or not (resp or "").strip():
+                err = err or "resposta vazia"
                 detalhes.append({"id": tar["id"], "ok": False, "json_ok": False, "segundos": seg, "detalhe": f"erro: {err}"})
                 continue
             ok, j_ok, det = tar["avaliar"](resp)
@@ -532,7 +332,7 @@ def _placar_unificado(instalados: list[str] | None = None) -> list[dict[str, Any
             pass
 
     # Provas oficiais da Arena têm precedência total sobre estimativas de provas_codigo
-    for r in db.query("SELECT model, funcao, nota_pct, acertos, total, latencia_s, json_ok_pct, playbook_versao, medido_em FROM prometeu_provas"):
+    for r in provas_validas():
         it = _get(r["model"])
         it["funcoes"][r["funcao"]] = {
             "nota_pct": float(r["nota_pct"]),
@@ -689,7 +489,7 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "estado_arena": est,
         "garimpo": gar,
         "campeoes": camps,
-        "total_medidos_arena": db.one("SELECT COUNT(DISTINCT model) AS n FROM prometeu_provas")["n"],
+        "total_medidos_arena": len({r["model"] for r in provas_validas()}),
         "total_medidos_geral": len(placar),
         "placar": placar[:30],
     }

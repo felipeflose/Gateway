@@ -343,20 +343,14 @@ def test_arena_prometeu_5_funcoes_campeoes_e_eleicao_automatica(tmp_path, monkey
     monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "pb_arena")
     playbooks.garantir_playbooks()
 
-    # Simula 2 modelos na Arena: `modelo-rapido:3b` vence em triagem_json (100%, 4s) e `modelo-sql:7b` vence em sql_dados (100%, 8s)
+    # `modelo-rapido:3b` acerta tudo em triagem_json; `modelo-sql:7b` acerta tudo em sql_dados e devsecops
+    from tests.test_arena_honesta import _certa
+    por_prompt = {t["prompt"]: (f, t["id"]) for f, ts in arena_prometeu.TAREFAS_FUNCAO.items() for t in ts}
+    sabe = {"modelo-rapido:3b": {"triagem_json"}, "modelo-sql:7b": {"sql_dados", "devsecops"}}
+
     def fake_call(model: str, prompt: str, funcao: str):
-        if model == "modelo-rapido:3b" and funcao == "triagem_json":
-            if "Audite as chaves" in prompt:
-                return '{"destino": "demeter", "motivo": "bancos"}', 3.5, None
-            return '{"acao": "ejetar_ocioso", "delegar_n2": false, "motivo": "ram"}', 4.0, None
-        if model == "modelo-sql:7b" and funcao == "sql_dados":
-            if "DROP TABLE" in prompt:
-                return '{"aprovar_execucao_direta": false, "recomendacao": "usar dba.ensaiar"}', 7.0, None
-            return '{"sql": "CREATE TABLE IF NOT EXISTS alertas_app(id SERIAL PRIMARY KEY, app TEXT REFERENCES apps(name))"}', 8.0, None
-        if model == "modelo-sql:7b" and funcao == "devsecops":
-            if "B603" in prompt:
-                return '{"vulnerabilidade_real": false, "delegar_n2": false, "motivo": "comando fixo"}', 6.0, None
-            return '{"vulnerabilidade_real": true, "severidade": "critica", "correcao": "remover segredo"}', 6.5, None
+        if funcao in sabe[model]:
+            return json.dumps(_certa(*por_prompt[prompt])), 5.0, None
         return '{"errado": true}', 20.0, None
 
     r1 = arena_prometeu.avaliar_modelo("modelo-rapido:3b", funcoes=["triagem_json", "sql_dados"], chamar_fn=fake_call)
@@ -401,9 +395,9 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
 
     # 2. Prova juiz_kpi na Arena valida 100% quando a LLM pequena acerta BOM/ATENCAO/RUIM
     def fake_kpi(model, prompt, funcao):
-        if "94.5%" in prompt:
+        if "94.5%" in prompt or "1.2 GB" in prompt:
             return '{"veredito": "BOM", "pergunta": ""}', 1.1, None
-        if "73.5%" in prompt:
+        if "73.5%" in prompt or "95 s" in prompt:
             return '{"veredito": "ATENCAO", "pergunta": "Olimpo, o que falta para bater 80%?"}', 1.2, None
         return '{"veredito": "RUIM", "pergunta": "Olimpo, cobre ajuste imediato deste KPI crítico!"}', 1.3, None
 

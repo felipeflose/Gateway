@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from .. import argos, arquimedes, arsenal, cerbero, db, nemesis, panteao, prometeu, socrates
+from .. import arena_prometeu, argos, arquimedes, arsenal, cerbero, db, nemesis, panteao, prometeu, socrates
 from ..maturidade.base import porta_aberta
 from .base import META_AGENTES, AgenteColetor, comum_agente, fechar_resultado_agente
 from .nucleo import _add_padrao_agente, _dim, _src_gw
@@ -66,7 +66,7 @@ def avaliar_prometeu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
     armas_ag = ctx["armas_kv"] or {}
     ag_com_arma = sum(1 for v in armas_ag.values() if isinstance(v, dict) and v.get("modelo"))
     ag_arma_ok = sum(1 for v in armas_ag.values() if isinstance(v, dict) and v.get("modelo") and not v.get("em_quarentena"))
-    pr_rows = db.query("SELECT model, funcao, nota_pct, latencia_s, json_ok_pct, playbook_versao, detalhes FROM prometeu_provas")
+    pr_rows = arena_prometeu.provas_validas()
     pr_tot = len(pr_rows)
     pr_med = round(sum(float(r.get("nota_pct") or 0) for r in pr_rows) / pr_tot, 1) if pr_tot else None
     pr_json = round(sum(float(r.get("json_ok_pct") or 0) for r in pr_rows) / pr_tot, 1) if pr_tot else None
@@ -74,7 +74,7 @@ def avaliar_prometeu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
     pr_funcs = len({r.get("funcao") for r in pr_rows if r.get("funcao")})
     pr_mods = len({r.get("model") for r in pr_rows if r.get("model")})
     mc_tot = int((db.one("SELECT COUNT(*) AS n FROM model_cards") or {}).get("n") or 0)
-    mc_aptos = int((db.one("SELECT COUNT(*) AS n FROM model_cards WHERE aptidao IN ('apto','titular','bom')") or {}).get("n") or 0)
+    mc_aptos = int((db.one("SELECT COUNT(*) AS n FROM model_cards WHERE aptidao IN ('liberado','apto','titular','bom')") or {}).get("n") or 0)
     gar_tot = int((db.one("SELECT COUNT(*) AS n FROM garimpo") or {}).get("n") or 0)
     gar_ok = int((db.one("SELECT COUNT(*) AS n FROM garimpo WHERE status IN ('aprovado','promovido','bom')") or {}).get("n") or 0)
     pg_mods_tot = int((db.one("SELECT COUNT(*) AS n FROM modelos") or {}).get("n") or 0)
@@ -138,7 +138,7 @@ def avaliar_prometeu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
         # PR04 (10)
         _r("PR04", "pro_model_cards_mod", "Módulo `gateway/model_cards.py` operacional", "sim" if bool(mc_src) else "não", "sim", bool(mc_src), "Emite boletins formais de aptidão por modelo.", "Documenta pontos fortes e fracos de cada arma.", "Preservar geração automática pós-prova.", 2),
         _r("PR04", "pro_model_cards_n", "Quantidade de `model_cards` registrados em PG", mc_tot, ">= 2", mc_tot >= 2, "Boletins salvos com versão da bateria e digest.", "Evita retestar modelos idênticos à toa.", "Gerar card para todo modelo avaliado.", 3, warn=(mc_tot >= 1)),
-        _r("PR04", "pro_aptos_pct", "Taxa de model cards com veredito `apto`/`titular`/`bom`", mc_ok_txt, ">= 50%", mc_tot == 0 or (mc_aptos / mc_tot) >= 0.5, "Modelos aprovados para serviço em produção.", "Mantém o Arsenal enxuto e eficiente.", "Descartar armas consistentemente inaptas.", 3),
+        _r("PR04", "pro_aptos_pct", "Taxa de model cards com veredito `liberado`", mc_ok_txt, ">= 50%", mc_tot == 0 or (mc_aptos / mc_tot) >= 0.5, "Modelos aprovados para serviço em produção.", "Mantém o Arsenal enxuto e eficiente.", "Descartar armas consistentemente inaptas.", 3),
         _r("PR04", "pro_digest_modelo", "Rastreio de `digest` SHA evitando confusão de quantização", "sim" if ("digest" in mc_src and "digest" in db.SCHEMA) else "não", "ativo", "digest" in mc_src and "digest" in db.SCHEMA, "Se um pull atualizar os pesos, digest muda e dispara reavaliação.", "Controle científico de versão de pesos.", "Salvar `digest` ao emitir `model_cards`.", 3),
         _r("PR04", "pro_bateria_versionada", "Campo `versao_bateria` compara provas da mesma safra", "sim" if ("versao_bateria" in mc_src and "versao_bateria" in db.SCHEMA) else "não", "versionada", "versao_bateria" in mc_src and "versao_bateria" in db.SCHEMA, "Impede comparar notas antigas com régua nova.", "Comparação justa entre armas.", "Incrementar `versao_bateria` ao mudar provas.", 3),
         _r("PR04", "pro_diag_ia_prom", "Função `prometeu.diagnosticar_com_ia()` operacional", "sim" if hasattr(prometeu, "diagnosticar_com_ia") else "não", "sim", hasattr(prometeu, "diagnosticar_com_ia"), "Analisa tendências de degradação de modelos via Fila IA.", "Recomenda troca de arma ou ajuste de playbook.", "Preservar função diagnóstica em `prometeu.py`.", 3),
@@ -196,7 +196,7 @@ def avaliar_prometeu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
         _r("PR09", "pro_n2_hefesto_crit", f"Zero críticos pendentes para {_n2_label('prometeu')}", ca["dl"]["crit_pend"], "= 0", ca["dl"]["crit_pend"] == 0, "Falta grave de arma operacional precisa de ação imediata.", "Garante armas vivas para todo o Panteão.", "Atacar críticos imediatamente.", 2),
         _r("PR09", "pro_zero_erro_loop_pro", "Zero erros internos de loop do Prometeu (24h)", ca["pa"]["erro"], "= 0", ca["pa"]["erro"] == 0, "Curadoria e cálculo de matriz rodando sem exceções.", "Monitoramento confiável de modelos.", "Corrigir exceção se `panteao_acoes` apontar erro.", 2),
         _r("PR09", "pro_acoes_hist_pro", "Histórico de atuações do Prometeu em `panteao_acoes`", ca["pa"]["total"], "ativo no PG", "panteao_acoes" in db.PKS and "panteao.registrar_acao" in src, "Registra quarentenas, escolhas e promoções.", "Auditoria histórica clara.", "Preservar registro no ciclo.", 3),
-        _r("PR09", "pro_mitologia_hefesto", "Narrativa 🔥 Prometeu ↔ ⚒️ Hefesto na forja de armas", "sim" if ("prometeu" in panteao.PANTEAO and "Hefesto" in str(panteao.PANTEAO["prometeu"])) else "não", "sim", "prometeu" in panteao.PANTEAO and "Hefesto" in str(panteao.PANTEAO["prometeu"]), "Prometeu traz o fogo/inteligência; Hefesto N2 forja as armas na bigorna.", "Alinha animação futura e painel.", "Preservar metadados em `panteao.PANTEAO['prometeu']`.", 1),
+        _r("PR09", "pro_mitologia_hefesto", "Narrativa 🔥 Prometeu ↔ 🧠 Métis na calibração das armas", "sim" if "Métis" in str(panteao.PANTEAO.get("prometeu")) else "não", "sim", "Métis" in str(panteao.PANTEAO.get("prometeu")), "Prometeu traz o fogo/inteligência; Métis N2 calibra as armas.", "Alinha animação futura e painel.", "Preservar metadados em `panteao.PANTEAO['prometeu']`.", 1),
         _r("PR09", "pro_menu_pareado_prom", "Aba pareada `🤖 Modelos` ↔ `🔥 Prometeu` no Painel", "sim" if ('"modelos"' in panel_html and '"prometeu"' in panel_html) else "não", "pareada", '"modelos"' in panel_html and '"prometeu"' in panel_html, "Fluxo direto de modelos para seu guardião.", "Navegação clara 1-para-1.", "Preservar paridade no `TABS`.", 1),
         _r("PR09", "pro_rotas_prometeu_api", "Endpoints `/v1/prometeu/arena` e `/v1/arsenal` íntegros", "sim" if ("/v1/prometeu/arena" in painel_src and "/v1/arsenal" in olimpo_src) else "não", "ativos", "/v1/prometeu/arena" in painel_src and "/v1/arsenal" in olimpo_src, "Alimentam cards do painel e CLI.", "Base das telas de armas.", "Preservar rotas em `panteao_painel.py` e `olimpo_painel.py`.", 2),
         _r("PR09", "pro_doc_armas_tech", "Documentação técnica + mitológica de todas as armas", "sim" if (ca["doc_ok"] and (pasta / "docs" / "ARSENAL.md").is_file()) else "não", "documentada", bool(ca["doc_ok"]) and (pasta / "docs" / "ARSENAL.md").is_file(), "Registra parâmetros, papel e custo em RAM.", "Alinha sessões e operadores.", "Atualizar `docs/PROMETEU.md` ao adicionar nova família LLM.", 2),

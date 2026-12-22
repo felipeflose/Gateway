@@ -972,6 +972,15 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                     resolucao=f"Autocura Prometeu: titular estável ativo ({cal['novo']})",
                 )
 
+        # 4B. Cobrança que já não é verdade sai da mesa da Métis
+        fechadas = fechar_delegacoes_resolvidas(saude)
+        if fechadas:
+            acoes.append(panteao.registrar_acao(
+                agente=AGENTE, tipo="delegacao_resolvida", alvo="metis", severidade="baixa",
+                detalhe=", ".join(fechadas)[:450], acao_tomada=f"{len(fechadas)} delegação(ões) fechada(s): o problema passou",
+                status="autocura",
+            ))
+
         # 5. Calibração por agente: atribui Arma específica a cada um dos 14 agentes e reforça `.md` se delegar demais!
         mat = matriz_armas_agentes(instalados_override=instalados_override, saude=saude)
         db.kv_set(KV_ARMAS_AGENTES, {
@@ -1016,6 +1025,27 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
         return {"ok": True, "saude": saude, "calibracao": cal, "matriz_agentes": mat, "acoes": acoes, "duracao_s": round(fim - inicio, 1)}
     finally:
         _lock.release()
+
+
+def fechar_delegacoes_resolvidas(saude: dict) -> list[str]:
+    """Fecha as delegações do Prometeu cujo motivo passou: modelo local que saiu dos fracos ou SLO de volta à meta.
+    Modelo da NVIDIA fica de fora: quem mede é a Forja, e ele não entra na lista de fracos."""
+    fracos = {m["model"] for m in (saude.get("fracos") or [])}
+    slos_ok = {s["id"] for s in slos_agente(saude)["slos"] if s.get("ok")}
+    fechadas = []
+    for d in db.query("SELECT delegacao_id, alvo, titulo FROM atlas_delegacoes WHERE origem=? "
+                      "AND status IN ('pendente','em_andamento')", (AGENTE,)):
+        alvo = str(d["alvo"] or "").removeprefix("prometeu:")
+        if alvo.startswith("socrates:prometeu:"):
+            passou, motivo = alvo.split(":", 2)[2] in slos_ok, "a meta voltou ao verde"
+        elif "abaixo de 50%" in str(d["titulo"] or "") and not alvo.startswith("nvidia/"):
+            passou, motivo = alvo not in fracos, "o modelo não está mais abaixo de 50% nos últimos 7 dias"
+        else:
+            continue
+        if passou:
+            atlas.atualizar_delegacao(d["delegacao_id"], status="concluida", resolucao=f"Prometeu conferiu: {motivo}.")
+            fechadas.append(alvo)
+    return fechadas
 
 
 def garantir_arsenal_autonomo(
@@ -1094,7 +1124,7 @@ def garantir_arsenal_autonomo(
             severidade="baixa",
             detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
             acao_tomada=f"🔥 Prometeu requisitou sozinho `{mod}` ({fid}) via Cérbero→Héstia→Fila ({st})",
-            status="autocura" if r_inst.get("ok") else ("tratado" if st == "sem_espaco_ssd" else "erro"),
+            status="autocura" if r_inst.get("ok") else ("tratado" if st in ("sem_espaco_ssd", "bloqueado_resultado") else "erro"),
         )
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
@@ -1110,10 +1140,9 @@ def garantir_arsenal_autonomo(
 
     if fila_livre and instalados:
         try:
-            provas_cnt = {
-                r["model"]: int(r["n"])
-                for r in db.query("SELECT model, COUNT(DISTINCT funcao) AS n FROM prometeu_provas GROUP BY model")
-            }
+            provas_cnt: dict[str, int] = {}
+            for r in arena_prometeu.provas_validas():
+                provas_cnt[r["model"]] = provas_cnt.get(r["model"], 0) + 1
             for mod in instalados:
                 if "embed" in mod.lower():
                     continue
@@ -1154,7 +1183,7 @@ def garantir_arsenal_autonomo(
             severidade="baixa",
             detalhe=" → ".join(r_inst.get("cadeia") or [])[:450],
             acao_tomada=f"🔥 Prometeu buscou substituta `{mod}` para `{fid}` (ainda sem arma >= 75%) via Cérbero→Héstia→Fila ({st})",
-            status="autocura" if r_inst.get("ok") else ("tratado" if st == "sem_espaco_ssd" else "erro"),
+            status="autocura" if r_inst.get("ok") else ("tratado" if st in ("sem_espaco_ssd", "bloqueado_resultado") else "erro"),
         )
         return {"ok": bool(r_inst.get("ok")), "status": st or "requisitada", "model": mod, "funcao": fid, "resultado": r_inst, "acao": ac}
 
