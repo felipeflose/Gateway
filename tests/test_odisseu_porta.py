@@ -157,3 +157,8 @@ def test_arquivo_grande_sem_trecho_real_nao_passa(app, tmp_path):
     assert real["pronto"] is True
     assert "def reenfileirar(): pass" in odisseu_fatias.trechos(tmp_path, ["a.py"], "reenfileirar delegação")
     assert odisseu_fatias.trechos(tmp_path, ["b.py"], "reenfileirar") == ""
+
+
+def test_aceite_que_ja_passa_volta_com_a_dica_do_teste_que_falha_antes():
+    for motivo in ("Nenhuma alteração para commitar (diff vazio)", "Aceite já passa antes do código: ele não prova nada."):
+        assert "falhe antes e passe depois" in odisseu_fatias.motivo_da_falha({"motivo": motivo})

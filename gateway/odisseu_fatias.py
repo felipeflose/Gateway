@@ -132,7 +132,7 @@ def falhas_da_esteira() -> dict[str, dict]:
 def motivo_da_falha(ex: dict) -> str:
     motivo = " ".join(str(ex.get("motivo") or "sem motivo gravado").split())[-500:]
     dica = ""
-    if "diff vazio" in motivo:
+    if "diff vazio" in motivo or "já passa antes do código" in motivo:
         dica = " O Aceite já passava sem mudança: use um teste que falhe antes e passe depois."
     elif "trecho não encontrado" in motivo or "arquivo grande" in motivo:
         dica = " O arquivo é grande e o coder não o vê: ponha a lógica num arquivo novo e pequeno."
