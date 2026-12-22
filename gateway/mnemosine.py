@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -25,6 +26,15 @@ INTERVALO_PADRAO = int(os.environ.get("MNEMOSINE_INTERVALO", "900"))  # 15 min
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
 _om_cache: dict = {"ts": 0.0, "val": None}
+
+
+def desligado_de_proposito() -> bool:
+    """O Felipe desligou o OpenMetadata para poupar memória (22/12/2026)? Quem diz é o launchd."""
+    try:
+        r = subprocess.run(["launchctl", "print-disabled", f"gui/{os.getuid()}"], capture_output=True, text=True, timeout=5)
+        return '"com.flose.openmetadata" => disabled' in r.stdout
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: float = 60.0) -> dict:
@@ -64,6 +74,7 @@ def coletar_saude(*, om_override: tuple[bool, str] | None = None, max_age_s: flo
     return {
         "om_online": bool(om_ok),
         "om_version": str(om_ver or ""),
+        "om_desligado": not om_ok and desligado_de_proposito(),
         "apps_total": len(ativas),
         "apps_sincronizadas": len(sincronizadas),
         "apps_pendentes": pendentes,
@@ -99,7 +110,7 @@ def slos_agente(saude: dict | None = None) -> dict:
     cob_tabs = float(s.get("cobertura_tabelas_pct") or 0.0) if om_ok else 0.0
     slos = [
         panteao.slo("om_online", "OpenMetadata Online", 100 if om_ok else 0, "%", "= 100%",
-                    om_ok, critica=(not om_ok), detalhe=f"versão={s.get('om_version') or '-'}"),
+                    om_ok, critica=(not om_ok and not s.get("om_desligado")), detalhe=f"versão={s.get('om_version') or '-'}"),
         panteao.slo("cobertura_catalogo", "Cobertura Integral Catálogo", cob, "%", "= 100%",
                     om_ok and cob >= 100.0 and bool(s.get("tudo_no_catalogo")), critica=(om_ok and cob < 70.0),
                     detalhe=f"apps {sinc}/{tot} · real {cob}%"),
@@ -130,7 +141,9 @@ def rodar_ciclo(
         saude = coletar_saude(om_override=om_override)
         acoes: list[dict] = []
 
-        if not saude["om_online"]:
+        if saude["om_desligado"]:
+            pass                 # desligado de propósito: não é falha, não abre delegação
+        elif not saude["om_online"]:
             d = atlas.criar_delegacao(
                 alvo="mnemosine:openmetadata",
                 titulo="OpenMetadata fora do ar (catálogo inacessível)",

@@ -34,7 +34,7 @@ config.LEGACY_CLIENT = ""
 @pytest.fixture(autouse=True)
 def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
     """Nenhum teste fala com a NVIDIA, o Ollama real (:11434), OpenMetadata (:8585) nem o Gateway que está rodando (porta 3050)."""
-    from gateway import ai_queue, catalog, nvidia_api
+    from gateway import ai_queue, catalog, mnemosine, nvidia_api
     monkeypatch.setattr(nvidia_api, "URL", "http://nvidia.bloqueada.test/v1/chat/completions")
     monkeypatch.setattr(config, "PORT", 9)
     monkeypatch.setattr(config, "OLLAMA_URL", "http://ollama.bloqueado.test:11434")
@@ -42,6 +42,7 @@ def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
     monkeypatch.setattr(config, "OPENMETADATA_URL", "http://openmetadata.bloqueado.test/api/v1")
     monkeypatch.setattr(catalog, "_om", None)
     monkeypatch.setattr(ai_queue, "_queue", None)
+    monkeypatch.setattr(mnemosine, "desligado_de_proposito", lambda: False)   # não depende do launchd deste Mac
 
 
 @pytest.fixture(autouse=True)
