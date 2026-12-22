@@ -357,3 +357,26 @@ def test_garimpo_nao_guarda_para_sempre_o_que_ele_mesmo_baixou(monkeypatch):
     q = Fila()
     assert garimpo._baixar_adiantado(q) == "adiantada:1b"
     assert garimpo.avaliar("adiantada:1b", q)["status"] == "apagado" and apagados == ["adiantada:1b"]
+
+
+def test_garimpo_sem_disco_devolve_o_modelo_para_a_fila():
+    from gateway import disco, garimpo, model_cards
+
+    class Fila:
+        def __init__(self, why):
+            self.why = why
+
+        def installed_models(self):
+            return []
+
+        def pull(self, m):
+            return False, self.why
+    db.garantir_modelo("espera:1b")
+    db.execute("INSERT INTO garimpo(model, status) VALUES('espera:1b', 'novo')")
+    with pytest.raises(model_cards.BatteryInterrupted):
+        garimpo.avaliar("espera:1b", Fila("faxina do SSD não conseguiu liberar espaço suficiente: caches"))
+    assert db.one("SELECT status FROM garimpo WHERE model='espera:1b'")["status"] != "erro"
+    assert garimpo.avaliar("espera:1b", Fila("excede o teto de 12.0 GB"))["status"] == "erro"
+    # a régua do garimpo nunca é mais frouxa que a do pull
+    assert garimpo.precisa_gb(4.7) >= disco.estimar_gb("x:7b") + disco.RESERVA_GB + 0.5
+    assert disco.estimar_gb("smollm:135m") < 1

@@ -48,10 +48,10 @@ def ativo() -> bool:
 
 
 def estimar_gb(model: str) -> float:
-    """Tamanho do download pela etiqueta (~4 bits): 7b ≈ 4.8 GB, 14b ≈ 9.2 GB. Sem etiqueta: 6 GB."""
+    """Tamanho do download pela etiqueta (~4 bits): 7b ≈ 4.8 GB, 14b ≈ 9.2 GB, 135m ≈ 0.6 GB. Sem etiqueta: 6 GB."""
     import re
-    m = re.search(r"(\d+(?:\.\d+)?)\s*b\b", (model or "").lower())
-    return round(float(m.group(1)) * 0.62 + 0.5, 1) if m else 6.0
+    m = re.search(r"(\d+(?:\.\d+)?)\s*([bm])\b", (model or "").lower())
+    return round(float(m.group(1)) / (1000 if m.group(2) == "m" else 1) * 0.62 + 0.5, 1) if m else 6.0
 
 
 def livre_gb() -> float:

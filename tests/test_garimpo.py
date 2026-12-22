@@ -73,11 +73,11 @@ def test_proximo_pega_o_que_cabe_e_pede_faxina(monkeypatch):
         pais(modelos=[m])
         db.execute("INSERT INTO garimpo(model, nome, tamanho_gb, prioridade, status) VALUES(?,?,?,?,'novo')",
                    (m, m.split(':')[0], gb, pr))
-    livre = {"gb": 21.0}
+    livre = {"gb": 26.5}
     monkeypatch.setattr(g.disco, "livre_gb", lambda: livre["gb"])
     pedidos = []
     monkeypatch.setattr(g.disco, "garantir", lambda alvo, q=None, **k: pedidos.append((alvo, k)) or {"ok": False})
-    assert g._proximo() == "medio:7b"            # o grande (9 GB) não cabe em 21 GB; o médio cabe e passa na frente
+    assert g._proximo() == "medio:7b"            # o grande (9 GB) não cabe em 26,5 GB; o médio cabe e passa na frente
     livre["gb"] = 15.0
     g._ultima_faxina = 0
     assert g._proximo() == ""                    # nada cabe: pede a faxina (pode apagar modelo parado sem pin) e espera

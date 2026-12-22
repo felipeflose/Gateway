@@ -145,8 +145,13 @@ def _livre(q: ai_queue.AIQueue) -> bool:
 
 
 def precisa_gb(tamanho_gb: float) -> float:
-    """Livre antes do pull: o modelo + a reserva que o pull do Gateway exige depois de baixar + folga."""
-    return float(tamanho_gb or 6) + ai_queue.MIN_FREE_DISK_GB + 1.0
+    """Livre antes do pull: o modelo + a reserva que o pull do Gateway exige (`disco.garantir_download`) + folga.
+    Régua menor que a do pull faz o garimpo tentar, falhar e marcar 'erro' em modelo que nunca foi testado."""
+    return float(tamanho_gb or 6) + disco.RESERVA_GB + 1.5
+
+
+def _faltou_o_mac(why: str) -> bool:
+    return any(p.strip("%").lower() in str(why).lower() for p in _FALTA_DO_MAC)
 
 
 _ultima_faxina = 0.0
@@ -233,6 +238,8 @@ def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
         _estado.update(atual=model, fase="baixando")
     _marca(model, status="baixando")
     ok, why = q.pull(model)
+    if not ok and _faltou_o_mac(why):      # sem disco ou sem rede não é defeito do modelo: ele volta para a fila
+        raise model_cards.BatteryInterrupted(f"download esperando: {why}"[:300])
     if not ok:
         _marca(model, status="erro", motivo=f"pull: {why}"[:300])
         return {"model": model, "status": "erro", "motivo": why}
@@ -278,7 +285,7 @@ def _baixar_adiantado(q: ai_queue.AIQueue) -> Optional[str]:
     if not _instalado(model, q):
         _anota_baixado(model)
     ok, why = q.pull(model)
-    _marca(model, status="baixado" if ok else "erro", motivo=None if ok else f"pull: {why}"[:300])
+    _marca(model, status="baixado" if ok else "novo" if _faltou_o_mac(why) else "erro", motivo=None if ok else f"pull: {why}"[:300])
     return model if ok else None
 
 
