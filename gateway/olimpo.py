@@ -384,9 +384,9 @@ def executar_pedido(
 _ARQUIVO_GUARDIAO = {
     "cerbero": "gateway/cerbero.py, gateway/ai_queue.py",
     "odisseu": "gateway/odisseu.py",
-    "atlas": "gateway/atlas.py, gateway/sdlc_agente.py",
+    "atlas": "gateway/atlas.py",                 # o motor da esteira mora no repo sdlc
     "hestia": "gateway/hestia.py, gateway/disco.py",
-    "egide": "gateway/egide.py, gateway/sdlc_seguranca.py",
+    "egide": "gateway/egide.py",
     "hermes": "gateway/hermes.py, gateway/whatsapp.py",
     "prometeu": "gateway/prometeu.py, gateway/arena_prometeu.py",
     "argos": "gateway/argos.py, gateway/procs.py",

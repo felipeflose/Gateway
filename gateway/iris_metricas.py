@@ -510,7 +510,8 @@ def calcular_maturidade_iris(
           all((x.get("card_key") in ctx["od_cards"] or x.get("zeus_decisao") == "pendente") for x in ativos) or not ativos,
           "Verifica consistência entre `iris_cards` e `odisseu_cards`.",
           "Evita estados divergentes entre os dois painéis.", "Rodar Odisseu para sincronizar tabelas.", nv=2)
-    _sa_txt = (ctx["raiz"] / "gateway" / "sdlc_agente.py").read_text(encoding="utf-8", errors="ignore") if (ctx["raiz"] / "gateway" / "sdlc_agente.py").is_file() else ""
+    from sdlc import sdlc_agente as _sa   # o código da esteira mora no repo sdlc; gateway/sdlc_agente.py é só apelido
+    _sa_txt = Path(_sa.__file__).read_text(encoding="utf-8", errors="ignore")
     _sdlc_flag_ok = "iris_prioridade" in _sa_txt or "eh_label_iris" in _sa_txt
     c.add("IR06", "ir06_sdlc_flag", "Esteira SDLC registra flag `iris_prioridade` em execuções",
           "ativo" if _sdlc_flag_ok else "ausente", "ativo", _sdlc_flag_ok,

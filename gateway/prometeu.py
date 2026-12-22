@@ -899,7 +899,7 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 acao_pedida=f"Avaliar substituição/rebaixamento de {modelo} na escada (sdlc_laco.NIVEIS) ou causa das {m['falhas']} falhas.",
                 contexto=json.dumps(m, ensure_ascii=False),
                 prioridade="alta" if taxa < 30 else "media",
-                arquivos_sugeridos="gateway/sdlc_laco.py, gateway/ai_queue.py",
+                arquivos_sugeridos="gateway/ai_queue.py",   # sdlc_laco mora no repo sdlc
                 origem=AGENTE,
             )
             if not d.get("duplicada"):
@@ -952,7 +952,7 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
                 acao_pedida=f"Nenhum modelo de código estável disponível nos 16 GB ({cal['motivo']}). Avaliar troca/instalação de modelo leve.",
                 contexto=json.dumps(saude.get("candidatos_guardiao") or [], ensure_ascii=False)[:1400],
                 prioridade="critica",
-                arquivos_sugeridos="gateway/prometeu.py, gateway/sdlc_laco.py",
+                arquivos_sugeridos="gateway/prometeu.py",
                 origem=AGENTE,
             )
             if not d.get("duplicada"):

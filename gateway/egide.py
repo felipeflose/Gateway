@@ -103,7 +103,7 @@ def rodar_ciclo(*, escanear_repos: bool = True, portas_override: list[dict] | No
                 ]
                 # Checa arquivos principais de configuração/entry points (rápido, sem travar)
                 candidatos = list(reqs)
-                for arq in ("gateway/atlas.py", "gateway/cerbero.py", "gateway/odisseu.py", "gateway/sdlc_agente.py", "sdlc/gw.py"):
+                for arq in ("gateway/atlas.py", "gateway/cerbero.py", "gateway/odisseu.py", "sdlc/sdlc_agente.py", "sdlc/gw.py"):
                     if (pasta / arq).is_file():
                         candidatos.append(arq)
                 if not candidatos:
