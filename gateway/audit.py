@@ -54,7 +54,8 @@ def ficha_do_tartaro(row: dict) -> Optional[dict]:
     modulo, acao = row.get("module") or "", row.get("action") or ""
     status, kind, erro = row.get("status"), str(row.get("kind") or ""), row.get("error") or ""
     if modulo == "ai":
-        recusado = status == "denied" and acao.startswith("denied_") and acao != "denied_memory"   # só espera a RAM
+        recusado = (status == "denied" and acao.startswith("denied_") and acao != "denied_memory"   # só espera a RAM
+                    and acao != "model_delete_denied")   # recusa de apagar é proteção funcionando, não erro (17/12: já era ignorada)
         travada = acao == "cancelled" and erro.startswith("Cérbero: tarefa travada")
         falhou = status in ("error", "erro", "failed") and acao not in ("failed", "timeout_memoria")   # a fila registra
         if not (recusado or travada or falhou):

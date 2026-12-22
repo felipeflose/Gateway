@@ -111,6 +111,11 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "não instalado e o download falhou" in low or "pull model manifest" in low or "download falhou" in low:
         return "download_modelo", "alta", f"Falha ao baixar modelo no Ollama: {txt[:180]}"
 
+    if "model_deleted" in low or "ollama recusou" in low:
+        # apagar modelo é rotina do Gateway (faxina do SSD, ciclo de vida da fila); o Ollama que recusa é falha pontual
+        # de gestão de modelos, não erro desconhecido (família que mais pesava no Tártaro: cerbero/ai)
+        return "download_modelo", "baixa", f"Gestão de modelos no Ollama falhou (delete/recusa): {txt[:180]}"
+
     if "waiting_memory" in low or "memória" in low or "out of memory" in low or "oom" in low:
         return "ram_oom", "critica", f"Pressão de memória RAM nos 16 GB impediu execução: {txt[:180]}"
 
