@@ -1,0 +1,210 @@
+"""Vigia do Mac: age antes do travamento, explica cada decisão e só aceita do Claude o que está na lista."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gateway import ai_queue, audit, db, macmem, main, quiron_claude as qc, quiron_memoria as qm, quiron_vigia as qv
+
+AGORA = 1_800_000_000.0
+ADM = {"Authorization": "Bearer admin-test"}
+
+
+def mem(livre=5.0, swap=1.0, nivel=1, wired=3.0):
+    return {"nivel": nivel, "nome": "x", "total_gb": 16.0, "livre_gb": livre, "swap_gb": swap, "wired_gb": wired}
+
+
+class Fila:
+    _active = None
+
+    def __init__(self, tarefa="t1", modelos=0):
+        self.tarefa, self.modelos, self.freadas = tarefa, modelos, 0
+
+    def frear(self):
+        self.freadas += 1
+        return self.tarefa
+
+    def aliviar_memoria(self):
+        return self.modelos
+
+
+@pytest.fixture(autouse=True)
+def limpo(monkeypatch):
+    qv.zerar()
+    qm.AVISOS.clear()
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: mem())
+    monkeypatch.setattr(qv, "_sh", lambda *c: {
+        "ps": "1048576 /Applications/Ollama.app/llama-server\n524288 /Applications/Google Chrome.app/x\n524288 /usr/bin/coisa\n",
+        "pmset": "   PreventUserIdleSystemSleep     1\n autorestart          0\n"}[c[0]])
+
+
+def decisoes():
+    return db.query("SELECT * FROM memoria_decisoes ORDER BY id")
+
+
+def test_21_12_freia_sem_esperar_o_nivel_critico():
+    q = Fila()
+    assert qv.olhar(q, AGORA, mem(livre=1.8, swap=8.38, nivel=macmem.NORMAL)) is True
+    d = decisoes()[0]
+    assert q.freadas == 1 and d["regra"] == "swap_alto" and d["acao"] == "frear" and d["ref"] == "t1"
+    assert "8.38" in d["porque"] and json.loads(d["antes"])["swap_gb"] == 8.38
+    assert audit.list_events(module="quiron")[0]["action"] == "freio_memoria"
+
+
+@pytest.mark.parametrize("m,subida,regra", [
+    (mem(livre=5.0, swap=8.0), 3.0, None),                      # swap velho com memória livre não é perigo
+    (mem(livre=2.0, swap=5.9), 1.9, None),
+    (mem(livre=2.0, swap=6.0), 0.0, "swap_alto"),               # exatamente no limite age
+    (mem(livre=2.0, swap=4.5), 2.0, "swap_subindo"),
+    (mem(livre=0.9, swap=1.0, nivel=2), 0.0, "livre_no_fim"),
+    (mem(livre=0.9, swap=1.0, nivel=1), 0.0, None),
+])
+def test_regras(m, subida, regra):
+    r = qv.avaliar(m, subida, 6.0)
+    assert (r and r[0]) == regra
+
+
+def test_subida_do_swap_so_olha_os_ultimos_5_minutos():
+    q = Fila()
+    for s, sw in ((0, 0.5), (400, 3.0), (500, 4.0), (600, 5.2)):
+        agiu = qv.olhar(q, AGORA + s, mem(livre=2.0, swap=sw))
+    assert qv.subida_swap(AGORA + 600) == 2.2
+    assert agiu is True and decisoes()[0]["regra"] == "swap_subindo"
+
+
+def test_nao_repete_o_freio_antes_da_pausa_e_sem_acao_espera_mais():
+    q = Fila()
+    ruim = mem(livre=1.0, swap=7.0)
+    qv.olhar(q, AGORA, ruim)
+    assert qv.olhar(q, AGORA + 50, ruim) is False
+    assert qv.olhar(q, AGORA + 60, ruim) is True
+    qv.zerar()
+    q = Fila(tarefa=None)
+    assert qv.olhar(q, AGORA + 1000, ruim) is False
+    assert decisoes()[-1]["acao"] == "nada"
+    qv.olhar(q, AGORA + 1500, ruim)
+    assert q.freadas == 1
+
+
+def test_fila_ociosa_solta_modelos():
+    assert qv.olhar(Fila(tarefa=None, modelos=2), AGORA, mem(livre=1.0, swap=7.0)) is True
+    assert decisoes()[0]["acao"] == "soltar_modelos"
+
+
+def test_erro_ao_medir_nao_impede_o_freio(monkeypatch):
+    monkeypatch.setattr(qv, "gravar_leitura", lambda *a: 1 / 0)
+    assert qv.olhar(Fila(), AGORA, mem(livre=1.0, swap=7.0)) is True
+
+
+def test_mede_se_a_acao_ajudou():
+    q = Fila()
+    qv.olhar(q, AGORA, mem(livre=1.0, swap=7.0))
+    assert decisoes()[0]["ajudou"] is None
+    qv.olhar(q, AGORA + 120, mem(livre=9.0, swap=6.9))
+    d = decisoes()[0]
+    assert d["ajudou"] == 1 and json.loads(d["depois"])["livre_gb"] == 9.0
+
+
+def test_leitura_uma_por_minuto_com_programas_e_sem_as_velhas():
+    q = Fila()
+    qv.gravar_leitura(q, AGORA - 31 * 86400, mem())
+    for s in (0, 10, 50, 60):
+        qv.olhar(q, AGORA + s, mem())
+    ls = db.query("SELECT * FROM memoria_leituras ORDER BY ts")
+    assert [x["ts"] for x in ls] == [AGORA, AGORA + 60]
+    assert json.loads(ls[0]["programas"]) == {"Ollama (IA)": 1.0, "Chrome": 0.5, "Sistema e outros": 0.5}
+
+
+def test_metricas_explicam_e_contam_a_parada():
+    q = Fila()
+    qv.gravar_leitura(q, AGORA - 7200, mem())
+    qv.gravar_leitura(q, AGORA - 180, mem())          # 117 min sem leitura, como em 21/12
+    m = {x["id"]: x for x in qv.metricas(AGORA)}
+    assert m["maior_parada_7d_min"]["valor"] == 117.0 and m["maior_parada_7d_min"]["ok"] is False
+    assert m["mac_acordado"]["ok"] is True and m["religa_apos_luz"]["ok"] is False
+    assert m["fora_da_ia_gb"]["valor"] == 1.0
+    assert all(x["porque"] and x["meta"] for x in m.values())
+
+
+def test_claude_so_faz_o_que_esta_na_lista_e_dentro_da_faixa():
+    r = qv.aplicar_analise(Fila(modelos=1), {"risco": "medio", "diagnostico": "d", "causa": "c", "acoes": [
+        {"acao": "ajustar_limite_swap", "valor": 99, "porque": "p"}, {"acao": "rm -rf", "porque": "p"},
+        {"acao": "ajustar_limite_swap", "valor": "abc", "porque": "p"}, {"acao": "soltar_modelos", "porque": "quarta"}]}, AGORA)
+    assert qv.limite_swap() == 6.5
+    assert [a["resultado"].split(":")[0] for a in r["acoes"]] == ["limite de swap", "recusada", "recusada"]
+    assert all(d["quem"] == "claude" and d["porque"] for d in decisoes()) and len(decisoes()) == 3
+
+
+def test_limite_guardado_fora_da_faixa_e_contido():
+    db.kv_set(qv.CHAVE_LIMITE, 1.0)
+    assert qv.limite_swap() == 5.0
+
+
+# ---------------------------------------------------------------- quando acordar o Claude
+def _d(nivel=1, fora=(), decisoes=()):
+    return {"memoria": {"nivel": nivel}, "decisoes": list(decisoes), "metricas": [{"id": i, "ok": False} for i in fora]}
+
+
+def _h(idade, fora=()):
+    return {"quando": AGORA - idade, "fora": list(fora)}
+
+
+@pytest.mark.parametrize("d,hist,motivo", [
+    (_d(nivel=4), [], None),
+    (_d(), [], "primeira análise"),
+    (_d(), [_h(600)], None),
+    (_d(), [_h(6 * 3600)], "ronda de 6 h"),
+    (_d(fora=["swap_gb"]), [_h(600, ["swap_gb"])], None),
+    (_d(fora=["swap_gb"]), [_h(600)], "saiu da meta: swap_gb"),
+    (_d(decisoes=[{"quem": "regra", "ts": AGORA - 60}]), [_h(600)], "o vigia precisou agir"),
+    (_d(decisoes=[{"quem": "claude", "ts": AGORA - 60}]), [_h(600)], None),
+    (_d(fora=["x"]), [_h(600)] * 8, None),
+])
+def test_quando_chamar(d, hist, motivo):
+    assert qc.precisa_chamar(d, hist, AGORA) == motivo
+
+
+def test_resposta_que_nao_e_analise_da_erro():
+    assert qc.ler_json('```json\n{"diagnostico":"ok"}\n```')["diagnostico"] == "ok"
+    for ruim in ("oi", '{"x":1}', ""):
+        with pytest.raises(ValueError):
+            qc.ler_json(ruim)
+
+
+def test_claude_roda_sem_ferramentas_e_so_pela_assinatura(monkeypatch):
+    visto = {}
+    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: visto.update(conferiu=True))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "nao-pode")
+
+    def sh(cmd, cwd=None, timeout=0, env=None):
+        visto.update(cmd=cmd, env=env)
+        return type("P", (), {"stdout": json.dumps({"result": '{"diagnostico":"ok"}'})})()
+    monkeypatch.setattr(qc.hercules, "_sh", sh)
+    assert qc.perguntar(_d())["diagnostico"] == "ok"
+    assert visto["conferiu"] and visto["cmd"][visto["cmd"].index("--tools") + 1] == "" and "ANTHROPIC_API_KEY" not in visto["env"]
+
+
+# ---------------------------------------------------------------- ligado no Gateway
+def test_rotas_pedem_token_e_a_analise_fica_guardada(monkeypatch):
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: Fila())
+    avisos = []
+    monkeypatch.setattr(main.whatsapp, "notify_admin", lambda *a, **k: avisos.append(a))
+    c = TestClient(main.app)
+    assert c.get("/v1/quiron/vigia").status_code == 401
+    assert c.post("/v1/quiron/vigia/analise", json={}).status_code == 401
+    assert c.get("/memoria").status_code == 200
+    r = c.post("/v1/quiron/vigia/analise", json={"risco": "alto", "diagnostico": "d", "acoes": []}, headers=ADM)
+    assert r.status_code == 200 and len(avisos) == 1
+    d = c.get("/v1/quiron/vigia", headers=ADM).json()
+    assert d["analise"]["risco"] == "alto" and len(d["historico"]) == 1 and len(d["metricas"]) == 18
+
+
+@pytest.mark.parametrize("livre,swap,precisa,cabe", [
+    (6.0, 4.3, 11.4, True),        # como hoje
+    (6.0, 6.0, 11.4, False),       # phi4 com swap pesado: não entra pela metade
+    (10.4, 8.0, 11.4, True),       # cabe de verdade: a fila não fica parada
+    (3.0, 8.0, 4.9, True),         # modelo pequeno segue andando
+])
+def test_modelo_grande_nao_fura_a_trava_com_swap_pesado(livre, swap, precisa, cabe):
+    q = ai_queue.AIQueue(ollama_url="http://ollama.test:11434", start_worker=False)
+    assert q._cabe_apertado(mem(livre=livre, swap=swap), precisa) is cabe

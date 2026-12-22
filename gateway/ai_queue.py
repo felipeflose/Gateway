@@ -1383,6 +1383,13 @@ class AIQueue:
             return 8192
         return None
 
+    SWAP_PERIGO_GB = 6.0
+
+    def _cabe_apertado(self, e: dict, precisa: float) -> bool:
+        """Carregar sem a folga toda: metade basta, menos modelo grande com swap pesado (foi assim em 21/12/2026)."""
+        perigo = precisa > 5.0 and float(e.get("swap_gb") or 0.0) >= self.SWAP_PERIGO_GB
+        return e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * (0.9 if perigo else 0.5)
+
     def _guardar_memoria(self, t: Task, model: str) -> None:
         """Antes de carregar um modelo: se não cabe na RAM, ejeta LRU (sem reserva, >5 min ocioso),
         bloqueia a tarefa na fila (status=queued, blocked_reason=waiting_memory) se houver reservas ativas,
@@ -1428,7 +1435,7 @@ class AIQueue:
             t.meta["memoria"] = "num_ctx reduzido (pressão de memória)"
         ok, e = macmem.cabe(precisa, sum(m["size_vram_gb"] for m in carregados))
         # Usa mesma lógica do wait loop: ok OU (pressão < AVISO e espaço suficiente)
-        if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+        if ok or self._cabe_apertado(e, precisa):
             return
         # 1) Tenta ejetar modelos ociosos (LRU, sem reserva, >5 min)
         if carregados:
@@ -1437,14 +1444,14 @@ class AIQueue:
         ejetaveis = self.modelos_ejetaveis()
         for m in ejetaveis:
             ok, e = macmem.cabe(precisa)
-            if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+            if ok or self._cabe_apertado(e, precisa):
                 return
             self.evict(m["modelo"])
             t.meta["memoria"] = f"ejetado LRU {m['modelo']} ({m['gb']:.1f} GB)"
             time.sleep(1)
         # 3) Verifica se cabe após ejeções
         ok, e = macmem.cabe(precisa)
-        if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+        if ok or self._cabe_apertado(e, precisa):
             return
         # 4) Se há reservas ativas (mem_lease), bloqueia a tarefa na fila em vez de falhar
         reservas_gb = sum(r["gb"] for r in self._reservas_ativas())
@@ -1468,7 +1475,7 @@ class AIQueue:
         fim = time.time() + self.GUARDA_ESPERA_S
         while True:
             ok, e = macmem.cabe(precisa)
-            if ok or (e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * 0.5):
+            if ok or self._cabe_apertado(e, precisa):
                 return
             if time.time() > fim:
                 break

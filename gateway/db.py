@@ -455,6 +455,32 @@ CREATE TABLE IF NOT EXISTS tartaro_maturidade_hist (
 );
 CREATE INDEX IF NOT EXISTS idx_tartaro_mat_hist ON tartaro_maturidade_hist(escopo, calculado_em DESC);
 
+CREATE TABLE IF NOT EXISTS memoria_leituras (
+    ts REAL PRIMARY KEY,
+    nivel INTEGER NOT NULL,
+    livre_gb REAL NOT NULL,
+    swap_gb REAL NOT NULL,
+    wired_gb REAL NOT NULL,
+    disco_gb REAL,
+    modelo TEXT,
+    programas TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memoria_decisoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    quem TEXT NOT NULL,                         -- regra | claude
+    regra TEXT NOT NULL,
+    acao TEXT NOT NULL,
+    porque TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    antes TEXT NOT NULL,
+    depois TEXT,
+    ajudou INTEGER,
+    ref TEXT                                    -- task_id freada (só referência: a tarefa pode sair do banco)
+);
+CREATE INDEX IF NOT EXISTS idx_memoria_decisoes_ts ON memoria_decisoes(ts);
+
 CREATE TABLE IF NOT EXISTS n3_escalonamentos (
     escalonamento_id TEXT PRIMARY KEY,
     delegacao_id TEXT NOT NULL,
@@ -673,6 +699,7 @@ FKS = [
     ("atlas_delegacoes", "app", "apps", "name", None),
     ("atlas_delegacoes", "erro_id", "atlas_ocorrencias", "erro_id", "SET NULL"),
     ("cerbero_acoes", "app", "apps", "name", None),
+    ("memoria_leituras", "modelo", "modelos", "nome", None),
     ("odisseu_cards", "app", "apps", "name", None),
     ("odisseu_cards", "modelo", "modelos", "nome", None),
     ("panteao_acoes", "app", "apps", "name", None),

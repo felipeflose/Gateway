@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Memória do Mac</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--muted:#667085;--line:#e4e7ec;--ok:#12805c;--bad:#c01048;--a:#2563eb;--b:#b54708}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--fg:#e8eaee;--muted:#98a2b3;--line:#2a2f3a;--ok:#34d399;--bad:#fb7185;--a:#60a5fa;--b:#fbbf24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 8px}
+.m{color:var(--muted)}.caixa{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.tab{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}.ok{color:var(--ok)}.bad{color:var(--bad);font-weight:600}
+svg{width:100%;height:180px;display:block}a{color:var(--a)}
+</style></head><body><main>
+<h1>Memória do Mac</h1><p class="m" id="topo">Carregando…</p>
+<h2>Última análise do Claude</h2><div class="caixa" id="analise"></div>
+<h2>Últimas 24 horas</h2><div class="caixa"><div class="m"><span style="color:var(--b)">■</span> Swap em uso &nbsp; <span style="color:var(--a)">■</span> Memória livre &nbsp; (GB) &nbsp; tracejado = limite do freio</div><svg id="graf" viewBox="0 0 1000 180" preserveAspectRatio="none" role="img" aria-label="Swap e memória livre nas últimas 24 horas"></svg><div class="m" id="eixo"></div></div>
+<h2>Medidas e metas</h2><div class="tab"><table id="met"></table></div>
+<h2>O que o vigia decidiu, e por quê</h2><div class="tab"><table id="dec"></table></div>
+<h2>Quem ocupa a memória agora</h2><div class="tab"><table id="prog"></table></div>
+<h2>Paradas em 7 dias</h2><div class="tab"><table id="par"></table></div>
+</main><script>
+const $=i=>document.getElementById(i),dt=t=>new Date(t*1000).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+function tabela(id,cab,linhas,vazio){const t=$(id);t.replaceChildren();const add=(cels,tag)=>{const tr=t.insertRow();for(const c of cels){const e=document.createElement(tag);const o=c&&typeof c==="object"?c:{v:c};e.textContent=o.v??"";if(o.c)e.className=o.c;tr.append(e)}};add(cab,"th");linhas.length?linhas.forEach(l=>add(l,"td")):add([vazio],"td")}
+function grafico(d){const L=d.leituras,s=$("graf");s.replaceChildren();if(L.length<2){$("eixo").textContent="Ainda sem leituras suficientes.";return}
+ const t0=L[0].ts,t1=L.at(-1).ts,mx=Math.max(8,...L.map(x=>Math.max(x.swap_gb,x.livre_gb))),x=t=>(t-t0)/(t1-t0)*1000,y=v=>176-v/mx*170;
+ const linha=(pts,cor,tr)=>{const p=document.createElementNS("http://www.w3.org/2000/svg","polyline");p.setAttribute("points",pts);p.setAttribute("fill","none");p.setAttribute("stroke",cor);p.setAttribute("stroke-width","2");p.setAttribute("vector-effect","non-scaling-stroke");if(tr)p.setAttribute("stroke-dasharray","6 5");s.append(p)};
+ linha(L.map(l=>x(l.ts)+","+y(l.swap_gb)).join(" "),"var(--b)");linha(L.map(l=>x(l.ts)+","+y(l.livre_gb)).join(" "),"var(--a)");linha(`0,${y(d.limite_swap_gb)} 1000,${y(d.limite_swap_gb)}`,"var(--bad)",1);
+ $("eixo").textContent=`${dt(t0)} até ${dt(t1)} · escala de 0 a ${mx.toFixed(1)} GB`}
+const est=e=>e?`livre ${e.livre_gb} · swap ${e.swap_gb}`:"medindo…",ACAO={frear:"Freou a fila",soltar_modelos:"Soltou modelos",nada:"Nada a soltar",ajustar_limite_swap:"Mudou o limite"};
+async function ver(){let tok="";try{tok=localStorage.getItem("gw_admin")||""}catch(e){}
+ const r=await fetch("/v1/quiron/vigia",{headers:{Authorization:"Bearer "+tok}});if(!r.ok){$("topo").textContent=r.status===401?"Entre primeiro no painel do Gateway e volte aqui.":"O Gateway respondeu com erro "+r.status+".";return}
+ const d=await r.json(),fora=d.metricas.filter(m=>!m.ok).length,a=d.analise;
+ $("topo").textContent=`Pressão ${d.memoria.nome} · ${d.memoria.livre_gb} GB livres de ${d.memoria.total_gb} · swap ${d.memoria.swap_gb} GB · ${fora?fora+" medida(s) fora da meta":"tudo na meta"}`;
+ const c=$("analise");c.replaceChildren();const p=(t,k)=>{if(!t)return;const e=document.createElement("p");e.style.margin="0 0 6px";if(k)e.className=k;e.textContent=t;c.append(e)};
+ if(a){p(`${dt(a.quando)} · risco ${a.risco} · chamado porque: ${a.motivo}`,"m");p(a.diagnostico);p("Causa: "+a.causa);for(const x of a.acoes)p(`Ação: ${ACAO[x.acao]||x.acao}. ${x.resultado}`);p(a.recomendacao&&"Para você: "+a.recomendacao)}else p("Ainda não houve análise.");
+ grafico(d);
+ tabela("met",["Medida","Agora","Meta","Situação","Por que importa"],[...d.metricas].sort((x,y)=>x.ok-y.ok).map(m=>[m.nome,{v:m.valor,c:"n"},{v:m.meta,c:"n"},{v:m.ok?"Na meta":"Fora",c:m.ok?"ok":"bad"},m.porque||""]));
+ tabela("dec",["Quando","Quem","Ação","Por quê","Resultado","Antes (GB)","Depois (GB)","Ajudou?"],d.decisoes.map(x=>[{v:dt(x.ts),c:"n"},x.quem==="claude"?"Claude":"Regra",ACAO[x.acao]||x.acao,x.porque,x.resultado,{v:est(x.antes),c:"n"},{v:est(x.depois),c:"n"},x.ajudou==null?"":x.ajudou?"Sim":"Não"]),"O vigia ainda não precisou agir.");
+ tabela("prog",["Programa","GB"],Object.entries(d.programas_gb).map(([k,v])=>[k,{v,c:"n"}]),"Sem leitura.");
+ tabela("par",["De","Até","Minutos"],d.paradas.map(x=>[dt(x.de),dt(x.ate),x.min]),"Nenhuma parada registrada.")}
+ver();setInterval(ver,30000);
+</script></body></html>
