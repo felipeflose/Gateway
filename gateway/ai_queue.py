@@ -1151,6 +1151,8 @@ class AIQueue:
             t.meta["freio_pedido"] = True
             return t.task_id
 
+    RECARGA_ESPERA_S = 2.0
+
     def _stream(self, t: Task, endpoint: str, body: dict, model: str) -> dict:
         """Chama o Ollama em streaming e monta a MESMA resposta do modo sem streaming. Enquanto gera, guarda só em
         memória o fim do texto (para o painel admin mostrar o que o modelo está fazendo). Nada disso é persistido."""
@@ -1176,6 +1178,7 @@ class AIQueue:
                     tools: list = []
                     final: dict = {}
                     n = 0
+                    recarregar = False
                     for linha in r.iter_lines():
                         if t.status == "cancelled":
                             raise RuntimeError(t.error or "cancelada")
@@ -1185,6 +1188,9 @@ class AIQueue:
                             continue
                         ch = json.loads(linha)
                         if ch.get("error"):
+                            if tentativa == 1 and "server is shutting down" in str(ch["error"]).lower():
+                                recarregar = True
+                                break
                             raise RuntimeError(f"Ollama [{model}]: {str(ch['error'])[:300]}")
                         if t.kind == "chat":
                             msg = ch.get("message") or {}
@@ -1207,6 +1213,12 @@ class AIQueue:
                                             "inicio": t.started_at, "ts": time.time()}
                             self._aovivo_wall = time.time()
                             self._aovivo_mono = time.monotonic()
+                    if recarregar:
+                        # o modelo foi descarregado com o pedido em andamento (evict_all solta a trava antes do POST):
+                        # não é falha do pedido; o Ollama carrega de novo (Tártaro, 22/12/2026)
+                        log.warning("fila: %s saiu da memória durante %s; pedindo de novo", model, t.task_id)
+                        time.sleep(self.RECARGA_ESPERA_S)
+                        continue
                     texto = "".join(partes)
                     out = {k: v for k, v in final.items() if k not in ("response", "message", "thinking")}
                     if t.kind == "chat":
