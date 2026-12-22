@@ -25,7 +25,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import ai_queue, atlas, audit, cerbero, db, odisseu, panteao, sdlc_agente
+from . import ai_queue, atlas, audit, cerbero, db, odisseu, odisseu_fatias, panteao, sdlc_agente
 
 log = logging.getLogger("gateway.semideuses")
 
@@ -581,7 +581,7 @@ def pedir_milagre(app: str, titulo: str, descricao: str, *, jira=None) -> dict[s
     aud = _auditar_rascunho(app, manifest, tit, desc)
 
     j = jira or sdlc_agente._jira()
-    labels = [app, "sdlc", "pronto-para-ia"]
+    labels = odisseu_fatias.labels_na_porta(app, tit, desc, [app, "sdlc", "pronto-para-ia"])
     card_key = j.criar(epico, tit, desc, labels)
 
     agora = time.time()

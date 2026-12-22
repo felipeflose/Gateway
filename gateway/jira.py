@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import audit
+from . import audit, odisseu_fatias
 
 TIPOS = {"Epic", "Tarefa", "Bug"}
 STATUS = {"Tarefas pendentes", "Em andamento", "Concluído"}
@@ -200,6 +200,8 @@ def criar(app: dict, cards: list) -> dict:
     projeto = cfg.get("project") or "KAN"
     for c in cards:  # todo card leva o nome da app como label (rastreio)
         c["labels"] = sorted(set((c.get("labels") or []) + [app["name"]]))
+        if c["tipo"] != "Epic":
+            c["labels"] = odisseu_fatias.labels_na_porta(app["name"], c["summary"], c.get("description") or "", c["labels"])
     t0 = time.time()
     with _lock:
         try:

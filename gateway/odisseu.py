@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sdlc import sdlc_teto
 
-from . import ai_queue, atlas, audit, config, db, iris, registry, sdlc, sdlc_agente, zeus
+from . import ai_queue, atlas, audit, config, db, iris, odisseu_fatias, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
@@ -782,7 +782,7 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         "\nRegras decisivas:\n"
         "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 1 arquivo principal + o teste dele). Para arquivo novo (ex.: teste sugerido), marque ` (novo)` ao lado.\n"
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
-        "3. Se o escopo for maior que isso, recorte na 1ª fatia executável (1 arquivo principal + o teste dele) e liste as outras fatias em `NÃO FAÇA:`.\n"
+        "3. Se o escopo for maior que isso, recorte na 1ª fatia executável (1 arquivo principal + o teste dele) e ponha cada fatia que sobrou em `outras_fatias` (máx. 4). Cada fatia é um comportamento que dá para testar sozinho; não crie fatia só para uma função ou uma rota. Se o pedido cabe num card, `outras_fatias` é [].\n"
         "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
         "5. NUNCA apague URLs/links originais do card (Instagram, YouTube, GitHub, Drive, docs). Copie cada link original na íntegra na `descricao_nova` (ex.: `Origem: https://...`).\n\n"
         "Responda SOMENTE com um objeto JSON válido (sem ```json):\n"
@@ -795,6 +795,7 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         f'Arquivos: {arquivos_ex}\\n'
         f'Aceite: {cmd_teste} {teste_caminho}\\n\\n'
         'O QUE: ...\\nASSINATURA: ...\\nEXEMPLOS: ...\\nCASOS-LIMITE: ...\\nPASSOS: ...\\nNÃO FAÇA: ...",\n'
+        '  "outras_fatias": [{"titulo": "...", "pedido": "o que esta fatia entrega", "arquivo": "caminho principal"}],\n'
         '  "motivo_delegacao": ""\n'
         "}\n\n"
         f"CARD: {aud['key']} — {aud['titulo']}\n"
@@ -871,8 +872,8 @@ def _elegivel_reprocessar_delegado(row: dict, modelo_atual: str) -> bool:
     return False
 
 
-def _devolvido_pelo_teto(issue: dict, row: dict) -> bool:
-    """Card que a esteira devolveu para fatiar: já foi refinado, perdeu a label de execução e passa do teto."""
+def _devolvido_pela_esteira(issue: dict, row: dict, falha: dict | None = None) -> bool:
+    """Card já refinado que a esteira devolveu (perdeu a label de execução): passou do teto ou foi reprovado."""
     if (row.get("status") or "") not in ("aprovado", "ajustado"):
         return False
     if int(row.get("tentativas") or 1) >= MAX_TENTATIVAS_REPROCESSAR:
@@ -880,6 +881,8 @@ def _devolvido_pelo_teto(issue: dict, row: dict) -> bool:
     fields = issue.get("fields") or {}
     if sdlc.tem_label_execucao(fields.get("labels") or []):
         return False
+    if falha and float(falha.get("fim") or 0) > float(row.get("atualizado_em") or 0):
+        return True
     desc = sdlc.adf_to_text(fields.get("description"))
     return bool(sdlc_teto.excesso(sdlc.dividir_arquivos(sdlc._campo(desc, "Arquivos")), sdlc._campo(desc, "Aceite")))
 
@@ -1019,6 +1022,7 @@ def processar_card(
     jira=None,
     pedir: Callable[..., dict] = pedir_llm,
     ordem_fila: int = 1,
+    falha: dict | None = None,
 ) -> dict:
     """Audita um card; prioriza `iris/prioridade-total` com confirmação do Zeus e ajusta/delega."""
     aud = auditar_card(issue)
@@ -1101,6 +1105,11 @@ def processar_card(
             odisseu_status="assumido",
             criado_jira_em=criado_jira,
         )
+
+    # Reprovado pela esteira: o texto pode estar no molde, mas não funcionou. Reescreve com o motivo da falha.
+    if falha:
+        aud["pronto"] = False
+        aud["problemas"].append(odisseu_fatias.motivo_da_falha(falha))
 
     # Caso 1: Já está pronto para a esteira!
     if aud["pronto"]:
@@ -1301,7 +1310,16 @@ def processar_card(
                 jira = sdlc_agente._jira()
             alvo_labels = (f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE) if eh_iris else (app, "sdlc", "pronto-para-ia")
             add_labels = [lb for lb in alvo_labels if lb not in [str(x).lower() for x in aud["labels"]]]
+            fatias = []
+            if odisseu_fatias.pode_fatiar(aud["labels"]):
+                fatias = odisseu_fatias.restantes(aud["descricao"] or "", desc_nova, dados.get("outras_fatias"))
+            epico = str((f_issue.get("parent") or {}).get("key") or aud["manifest"].get("jira_epic") or "")
+            if fatias and epico:
+                add_labels.append(odisseu_fatias.LABEL_FATIADO)   # antes de criar: refazer o card não duplica fatia
             jira.atualizar_card(key, desc_nova, add_labels=add_labels)
+            if fatias and epico:
+                odisseu_fatias.criar(jira, key=key, app=app, epico=epico, titulo=aud["titulo"],
+                                     desc_original=aud["descricao"] or "", fatias=fatias)
             jira.comentar(
                 key,
                 f"🧭 [Odisseu] {'Resultado (🌈 Íris): c' if eh_iris else 'C'}ard ajustado para o padrão da esteira "
@@ -1459,6 +1477,8 @@ def rodar_ciclo(
         except Exception:
             iris_mapa = {}
 
+        falhas = odisseu_fatias.falhas_da_esteira()
+        abertos = {it.get("key") for it in issues}
         pendentes_iris = [
             it for it in iris_issues
             if _iris_precisa_processar(it, ja_processados=ja_processados, iris_mapa=iris_mapa, forcar=forcar)
@@ -1475,8 +1495,12 @@ def rodar_ciclo(
             and not iris.eh_epico_iris(it)
             and it.get("key") in odisseu_mapa
             and (_elegivel_reprocessar_delegado(odisseu_mapa[it["key"]], modelo_atual)
-                 or _devolvido_pelo_teto(it, odisseu_mapa[it["key"]]))
+                 or _devolvido_pela_esteira(it, odisseu_mapa[it["key"]], falhas.get(it["key"])))
         ]
+        pendentes_iris, pendentes_normais, reprocessaveis = (
+            [it for it in grupo if not odisseu_fatias.espera_outra(it, abertos)]
+            for grupo in (pendentes_iris, pendentes_normais, reprocessaveis)
+        )
         n_normais = max(0, max_cards - len(pendentes_iris))
         candidatos_normais = pendentes_normais + reprocessaveis
         lote = pendentes_iris + candidatos_normais[:n_normais]
@@ -1501,7 +1525,9 @@ def rodar_ciclo(
             if key in iris_keys:
                 resultados.append(processar_card(issue, jira=jira, pedir=pedir, ordem_fila=ordem_iris_map.get(key, 1)))
             else:
-                resultados.append(processar_card(issue, jira=jira, pedir=pedir))
+                row = odisseu_mapa.get(key) or {}
+                falha = falhas.get(key) if _devolvido_pela_esteira(issue, row, falhas.get(key)) else None
+                resultados.append(processar_card(issue, jira=jira, pedir=pedir, falha=falha))
 
         fim = time.time()
         resumo_fim = (
