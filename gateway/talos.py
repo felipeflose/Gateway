@@ -23,6 +23,8 @@ LIVRE_FOLGADO_GB = 3.0      # com isto livre, swap alto é sobra antiga, não pe
 LIVRE_MINIMO_GB = 0.5       # o modelo de 14b trabalha normalmente com ~0,9 GB livres: com 1,0 o freio cortava a esteira (22/12/2026)
 LEITURA_S, EFEITO_S = 60, 90
 PAUSA_AGIU_S, PAUSA_SEM_ACAO_S = 60, 600
+PIOROU_GB = 0.5             # swap subiu isto desde a última ação: a pausa acaba
+TETO_SWAP_GB, TETO_LIVRE_GB = 7.5, 1.5   # perto da queda de 21/12 (8,4 GB): freia mesmo quem já foi freado 2 vezes
 GUARDA_DIAS = 30
 PARADA_S = 180              # sem leitura por mais que isto = Mac (ou Gateway) parado
 CHAVE_LIMITE = "talos_swap_gb"
@@ -44,12 +46,12 @@ MANIFESTO = {"description": "O próprio Mac mini: memória, swap, disco, energia
 
 _serie: deque = deque(maxlen=60)
 _cache: dict = {"t": 0.0, "v": None}
-_estado = {"leitura": 0.0, "acao": 0.0, "pausa": 0.0}
+_estado = {"leitura": 0.0, "acao": 0.0, "pausa": 0.0, "tarefa": None, "swap": 0.0}
 
 
 def zerar() -> None:
     _serie.clear()
-    _estado.update(leitura=0.0, acao=0.0, pausa=0.0)
+    _estado.update(leitura=0.0, acao=0.0, pausa=0.0, tarefa=None, swap=0.0)
     _cache.update(t=0.0, v=None)
 
 
@@ -104,9 +106,15 @@ def subida_swap(agora: float) -> float:
     return round(recentes[-1] - min(recentes), 2) if recentes else 0.0
 
 
+def no_teto(mem: dict) -> bool:
+    return mem["swap_gb"] >= TETO_SWAP_GB and mem["livre_gb"] < TETO_LIVRE_GB
+
+
 def avaliar(mem: dict, subida: float, limite: float) -> tuple[str, str] | None:
     """(regra, porquê em português) ou None. Só conta, sem efeito."""
     livre, swap = mem["livre_gb"], mem["swap_gb"]
+    if no_teto(mem):
+        return "teto_swap", f"swap em {swap} GB, perto da queda de 21/12 (8,4 GB), com só {livre} GB livres"
     if livre < LIVRE_MINIMO_GB and mem["nivel"] >= macmem.AVISO:
         return "livre_no_fim", f"só {livre} GB livres (mínimo {LIVRE_MINIMO_GB}) e o macOS já avisa pressão"
     if swap >= limite and livre < LIVRE_FOLGADO_GB:
@@ -122,16 +130,27 @@ def registrar(quem: str, regra: str, acao: str, porque: str, resultado: str, mem
                 json.dumps({k: mem[k] for k in ("nivel", "livre_gb", "swap_gb", "wired_gb")}), ref))
 
 
-def _aliviar(q) -> tuple[str, str, str | None]:
-    ref = q.frear()
+def _aliviar(q, teto: bool = False) -> tuple[str, str, str | None]:
+    ref = q.frear(teto=True) if teto else q.frear()
     if ref:
         quiron_memoria.AVISOS.clear()          # a regra antiga não puxa outro freio em cima deste
         audit.record("talos", "freio_memoria", ref=ref)
-        return "frear", "tarefa devolvida para a fila e modelo solto", ref
+        return "frear", "tarefa devolvida para a fila e modelo solto" + ("; modelo grande espera o swap baixar, até 10 min" if teto else ""), ref
     n = q.aliviar_memoria()
     if n:
         return "soltar_modelos", f"{n} modelo(s) saíram da memória", None
     return "nada", "a fila não tinha o que soltar: a memória está com outros programas ou a tarefa já foi freada 2 vezes", None
+
+
+def _em_pausa(agora: float, ativa: str | None, mem: dict) -> bool:
+    """Depois de agir, espera um pouco. Se não tinha o que soltar, a espera é longa, mas acaba se entrou outra tarefa ou se
+    piorou: em 22/12, 08:54, o phi4 entrou nessa pausa e o swap foi a 7,8 GB sem ninguém agir."""
+    passou = agora - _estado["acao"]
+    if passou >= _estado["pausa"]:
+        return False
+    if _estado["pausa"] <= PAUSA_AGIU_S or passou < PAUSA_AGIU_S:
+        return True
+    return ativa == _estado["tarefa"] and mem["swap_gb"] < _estado["swap"] + PIOROU_GB
 
 
 def olhar(q, agora: float, mem: dict) -> bool:
@@ -144,13 +163,14 @@ def olhar(q, agora: float, mem: dict) -> bool:
             medir_efeito(agora, mem)
         except Exception:  # noqa: BLE001 — medir nunca pode impedir o freio
             log.exception("leitura de memória do Talos falhou")
-    if agora - _estado["acao"] < _estado["pausa"]:
+    ativa = getattr(getattr(q, "_active", None), "task_id", None)
+    if _em_pausa(agora, ativa, mem):
         return False
     motivo = avaliar(mem, subida_swap(agora), limite_swap())
     if not motivo:
         return False
-    acao, resultado, ref = _aliviar(q)
-    _estado.update(acao=agora, pausa=PAUSA_SEM_ACAO_S if acao == "nada" else PAUSA_AGIU_S)
+    acao, resultado, ref = _aliviar(q, no_teto(mem))
+    _estado.update(tarefa=ativa, swap=mem["swap_gb"], acao=agora, pausa=PAUSA_SEM_ACAO_S if acao == "nada" else PAUSA_AGIU_S)
     registrar("regra", motivo[0], acao, motivo[1], resultado, mem, agora, ref)
     return acao != "nada"
 

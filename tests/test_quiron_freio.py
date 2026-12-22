@@ -85,3 +85,25 @@ def test_freio_corta_solta_o_modelo_e_a_tarefa_termina_depois(monkeypatch):
     assert t.status == "completed" and t.meta["freios"] == 1 and "freio_pedido" not in t.meta
     assert ordem[:3] == ["gerou", "ejetou", "gerou"]
     assert q._respiro_ate >= antes + 5.0            # a memória tem tempo de voltar antes da próxima carga
+
+
+def test_freio_de_teto_corta_mesmo_quem_ja_foi_freado_2_vezes_e_segura_so_os_grandes(monkeypatch):
+    q, t = _fila_parada(model="phi4:14b")
+    swap = {"v": 7.6}
+    monkeypatch.setattr(ai_queue.macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "x", "livre_gb": 9.0, "swap_gb": swap["v"], "wired_gb": 2.0, "total_gb": 16.0})
+    monkeypatch.setattr(q, "installed_models", lambda: [{"name": "phi4:14b", "size_gb": 8.4}, {"name": "coder:14b", "size_gb": 8.4}, {"name": "qwen2.5:7b", "size_gb": 4.4}])
+    monkeypatch.setattr(q, "_after", lambda *a: None)
+    q._active, t.meta["freios"] = t, q.FREIO_MAX
+    assert q.frear() is None and q.frear(teto=True) == t.task_id
+    q._devolver(t, "phi4:14b")
+    pequena = q.submit(registry.get("inv"), kind="generate", model="qwen2.5:7b", payload={"prompt": "p"})
+    outro_grande = q.submit(registry.get("inv"), kind="generate", model="coder:14b", payload={"prompt": "g"})
+    with q._cond:
+        assert q._escolher_proxima_no_lock() is pequena      # os pequenos seguem trabalhando
+        assert q._escolher_proxima_no_lock() is None         # nenhum grande entra com o swap alto
+        swap["v"] = 5.0
+        assert q._escolher_proxima_no_lock() is t            # baixou: volta na ordem de antes
+        swap["v"] = 7.6
+        assert q._escolher_proxima_no_lock() is None
+        q._grandes_esperam_ate = time.time() - 1             # 10 min: não fica parado para sempre
+        assert q._escolher_proxima_no_lock() is outro_grande

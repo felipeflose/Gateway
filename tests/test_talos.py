@@ -20,8 +20,9 @@ class Fila:
     def __init__(self, tarefa="t1", modelos=0):
         self.tarefa, self.modelos, self.freadas = tarefa, modelos, 0
 
-    def frear(self):
+    def frear(self, teto=False):
         self.freadas += 1
+        self.teto = teto
         return self.tarefa
 
     def aliviar_memoria(self):
@@ -304,3 +305,36 @@ def test_o_conselheiro_usa_o_haiku(monkeypatch):
         stdout=json.dumps({"result": '{"risco":"baixo","diagnostico":"ok"}'})))
     assert qc.perguntar({"memoria": {}})["risco"] == "baixo"
     assert visto[0][visto[0].index("--model") + 1] == "haiku"
+
+
+def _ativa(q, nome):
+    import types
+    q._active = types.SimpleNamespace(task_id=nome, model="phi4:14b", kind="generate")
+
+
+def test_outra_tarefa_acaba_com_a_pausa():
+    """22/12, 08:50: nada a soltar; 08:54: entrou o phi4 e o swap foi a 7,8 GB dentro da pausa de 10 min."""
+    q = Fila(tarefa=None)
+    _ativa(q, "t1")
+    assert qv.olhar(q, AGORA, mem(livre=0.8, swap=6.14)) is False
+    assert qv.olhar(q, AGORA + 120, mem(livre=0.8, swap=6.2)) is False and q.freadas == 1      # mesma tarefa: espera
+    _ativa(q, "t2")
+    q.tarefa = "t2"
+    assert qv.olhar(q, AGORA + 200, mem(livre=0.8, swap=6.2)) is True
+
+
+def test_swap_piorando_acaba_com_a_pausa():
+    q = Fila(tarefa=None)
+    _ativa(q, "t1")
+    qv.olhar(q, AGORA, mem(livre=0.8, swap=6.14))
+    qv.olhar(q, AGORA + 120, mem(livre=0.8, swap=6.7))
+    assert q.freadas == 2
+
+
+def test_no_teto_o_freio_e_forcado_e_explicado():
+    q = Fila()
+    assert qv.olhar(q, AGORA, mem(livre=0.9, swap=7.8)) is True and q.teto is True
+    d = decisoes()[0]
+    assert d["regra"] == "teto_swap" and "10 min" in d["resultado"]
+    qv.zerar()
+    assert qv.olhar(q, AGORA + 500, mem(livre=0.9, swap=6.5)) is True and q.teto is False

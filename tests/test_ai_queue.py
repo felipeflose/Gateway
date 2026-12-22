@@ -172,21 +172,73 @@ def test_single_worker_no_parallel_calls():
         q.wait(t, 20)
 
 
-def test_switch_only_evicts_own_models_when_not_exclusive():
-    class F(FakeOllama):
-        def __call__(self, req):
-            if req.url.path == "/api/ps":
-                return httpx.Response(200, json={"models": [{"name": "phi4:14b"}, {"name": "qwen2.5:7b"}]})
-            return super().__call__(req)
-    fake = F()
+class OllamaDeVerdade(FakeOllama):
+    """Modelo entra na memória ao gerar e sai com keep_alive 0; guarda o máximo que ficou junto."""
+    def __init__(self, dentro=(), teimosos=()):
+        super().__init__()
+        self.dentro, self.teimosos, self.juntos = list(dentro), set(teimosos), 0
+
+    def __call__(self, req):
+        body = json.loads(req.content or b"{}")
+        if req.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [{"name": n} for n in self.dentro]})
+        if req.url.path == "/api/generate" and body.get("keep_alive") == 0:
+            if body["model"] in self.dentro and body["model"] not in self.teimosos:
+                self.dentro.remove(body["model"])
+        elif req.url.path in ("/api/generate", "/api/chat", "/api/embed"):
+            if body["model"] not in self.dentro:
+                self.dentro.append(body["model"])
+            self.juntos = max(self.juntos, len(self.dentro))
+        return super().__call__(req)
+
+
+def test_um_modelo_por_vez_ate_o_que_a_fila_nao_carregou():
+    from gateway import db
+    fake = OllamaDeVerdade(dentro=["phi4:14b"])            # alguém de fora deixou o phi4 na memória
     q = make_queue(fake)
     q.evict_after_task = False
     registry.register(manifest(ai={"providers": ["ollama"], "models": ["*"]}))
     a = registry.get("demo")
     q.wait(q.submit(a, kind="generate", model="qwen2.5:7b", payload={"prompt": "1"}), 10)
     q.wait(q.submit(a, kind="embed", model="nomic-embed-text", payload={"input": ["x"]}), 10)
-    evicted = [b["model"] for p, b in fake.calls if p == "/api/generate" and b.get("keep_alive") == 0]
-    assert "qwen2.5:7b" in evicted and "phi4:14b" not in evicted      # phi4 é de outra fila
+    assert fake.juntos == 1
+    r = db.one("SELECT error FROM audit_events WHERE action='um_modelo_por_vez' ORDER BY id LIMIT 1")
+    assert "phi4:14b" in r["error"]
+
+
+def test_se_o_outro_modelo_nao_sai_a_tarefa_espera_e_nao_passa(monkeypatch):
+    from gateway import db
+    monkeypatch.setattr(ai_queue.AIQueue, "SOZINHO_ESPERA_S", 0.1)
+    fake = OllamaDeVerdade(dentro=["phi4:14b"], teimosos=["phi4:14b"])
+    q = make_queue(fake)
+    registry.register(manifest(ai={"providers": ["ollama"], "models": ["*"]}))
+    t = q.submit(registry.get("demo"), kind="generate", model="qwen2.5:7b", payload={"prompt": "1"})
+    for _ in range(60):
+        if t.blocked_reason:
+            break
+        time.sleep(0.05)
+    assert t.status == "queued" and t.blocked_reason == "waiting_memory" and fake.juntos == 0
+    assert db.one("SELECT 1 AS x FROM audit_events WHERE action='segundo_modelo_barrado'")
+    fake.teimosos.clear()                                  # saiu: a tarefa anda sozinha
+    t.meta["mem_retry_at"] = 0
+    monkeypatch.setattr(ai_queue.macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "x", "livre_gb": 9.0, "swap_gb": 1.0, "wired_gb": 2.0, "total_gb": 16.0})
+    q.wait(t, 15)
+    assert fake.juntos == 1
+
+
+def test_ollama_mudo_nao_conta_como_memoria_vazia(monkeypatch):
+    monkeypatch.setattr(ai_queue.AIQueue, "SOZINHO_ESPERA_S", 0.0)
+    q = make_queue(FakeOllama(), start=False)
+    t = ai_queue.Task(priority=4, seq=1, task_id="t_mudo", app="admin", category="sdlc", title="", model="a:7b", kind="generate")
+
+    def falha(erro):
+        def f(req):
+            raise erro
+        return httpx.Client(transport=httpx.MockTransport(f))
+    q._http = falha(httpx.ReadTimeout("x"))
+    assert q._deixar_sozinho(t, "a:7b") is False
+    q._http = falha(httpx.ConnectError("x"))               # Ollama desligado: não há modelo; o erro de sempre aparece depois
+    assert q._deixar_sozinho(t, "a:7b") is True
 
 
 def test_inferir_acao_titulos_reais_e_overrides():

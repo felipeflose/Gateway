@@ -33,6 +33,7 @@ def _certa(prompt: str) -> str:
 class FakeOllama:
     def __init__(self):
         self.chats = []
+        self.carregado = []             # como no Ollama: entra ao usar, sai com keep_alive 0
 
     def __call__(self, req: httpx.Request):
         path = req.url.path
@@ -40,13 +41,17 @@ class FakeOllama:
         if path == "/api/tags":
             return httpx.Response(200, json={"models": MODELS})
         if path == "/api/ps":
-            return httpx.Response(200, json={"models": [{"name": "bom:3b", "size_vram": int(2.5 * 1024 ** 3)}]})
+            return httpx.Response(200, json={"models": [{"name": n, "size_vram": int(2.5 * 1024 ** 3)} for n in self.carregado]})
         if path == "/api/show":
             return httpx.Response(200, json={"model_info": {"llama.context_length": 8192}})
         if path == "/api/generate":
+            if body.get("keep_alive") == 0 and body["model"] in self.carregado:
+                self.carregado.remove(body["model"])
             return httpx.Response(200, json={})
         if path == "/api/chat":
             self.chats.append(body)
+            if body["model"] not in self.carregado:
+                self.carregado.append(body["model"])
             prompt = body["messages"][-1]["content"]
             if body["model"] == "ruim:1b":
                 content = "claro! eu pularia"

@@ -318,6 +318,8 @@ class AIQueue:
         self._frozen = False
         self._reservas: dict[str, dict] = {}   # trabalho pesado fora da fila (render, lip-sync): id -> {app, gb, label, ate}
         self._reservas_pendentes = 0
+        self._grandes_esperam_ate = 0.0     # depois do freio de teto (swap >= 7,5 GB): modelo grande espera o swap baixar
+        self._grandes: set[str] = set()
         self._respiro_ate = 0.0   # depois de uma reserva acabar, a memória do trabalho pesado ainda está voltando
         self._ollama_closed = False
         self._last_model: Optional[str] = None
@@ -1076,15 +1078,66 @@ class AIQueue:
     NAO_TOMA_A_VEZ = ("odisseu", "atlas")   # agente interno espera a tarefa acabar; o corte é para o vídeo
     FREIO_MAX = 2
     FREIO_RESPIRO_S = 60.0
+    GRANDE_GB, GRANDE_ESPERA_S = 5.0, 600.0
 
-    def frear(self) -> Optional[str]:
-        """Pede para cortar a tarefa local que está rodando, soltar o modelo e devolver a tarefa para a fila."""
+    def _segurado(self, t: Task) -> bool:
+        """Não pode começar agora: falta memória, ou é modelo grande esperando o swap baixar depois do freio de teto."""
+        if getattr(t, "blocked_reason", None) == "waiting_memory":
+            return True
+        if time.time() >= self._grandes_esperam_ate or t.kind == "transcribe":
+            return False
+        if t.model not in self._grandes and f"{t.model}:latest" not in self._grandes:
+            return False
+        return float(macmem.estado().get("swap_gb") or 0.0) >= self.SWAP_PERIGO_GB
+
+    SOZINHO_ESPERA_S = 30.0
+
+    def _deixar_sozinho(self, t: Task, model: str) -> bool:
+        """Cérbero (Felipe, 22/12/2026): um modelo por vez. Só passa depois de CONFERIR no Ollama que os outros saíram,
+        inclusive os que não foram carregados pela fila. False = outro não saiu; a tarefa volta e tenta de novo."""
+        fim, vistos = time.monotonic() + self.SOZINHO_ESPERA_S, set()
+        while True:
+            try:
+                r = self._http.get(f"{self.ollama_url}/api/ps", timeout=3)
+                outros = [m["name"] for m in r.json().get("models", []) if m.get("name") and m["name"] not in (model, f"{model}:latest")]
+            except (httpx.TimeoutException, ValueError):
+                outros = None                 # não respondeu: não dá para afirmar que está vazio
+            except httpx.HTTPError:
+                return True                   # Ollama fora do ar: não há modelo carregado
+            if outros == []:
+                if vistos:
+                    audit.record("ai", "um_modelo_por_vez", app=t.app, target=model, ref=t.task_id,
+                                 error="saiu antes: " + ", ".join(sorted(vistos)))
+                return True
+            for nome in outros or []:
+                vistos.add(nome)
+                self.evict(nome)
+                self._mine.discard(nome)
+            if t.status == "cancelled":
+                raise RuntimeError("cancelada")
+            if time.monotonic() >= fim:
+                audit.record("ai", "segundo_modelo_barrado", app=t.app, target=model, ref=t.task_id, status="denied",
+                             error="ainda na memória: " + (", ".join(outros) if outros else "o Ollama não respondeu"))
+                return False
+            time.sleep(0.5)
+
+    def _voltar_a_esperar(self, t: Task, porque: str) -> None:
+        t.status, t.blocked_reason = "queued", "waiting_memory"
+        t.mem_wait_start = t.mem_wait_start or time.time()
+        t.meta["mem_retry_at"] = time.time() + 8.0
+        t.meta["memoria"] = porque
+
+    def frear(self, teto: bool = False) -> Optional[str]:
+        """Pede para cortar a tarefa local que está rodando, soltar o modelo e devolver a tarefa para a fila.
+        `teto`: swap no limite do travamento; corta mesmo quem já foi freado FREIO_MAX vezes e segura os modelos grandes."""
         with self._lock:
             t = self._active
             if t is None or t.kind == "transcribe" or nvidia_api.eh_remoto(t.model):
                 return None
-            if int(t.meta.get("freios", 0)) >= self.FREIO_MAX:
+            if int(t.meta.get("freios", 0)) >= self.FREIO_MAX and not teto:
                 return None
+            if teto:
+                t.meta["freio_teto"] = True
             t.meta["freios"] = int(t.meta.get("freios", 0)) + 1
             t.meta["freio_pedido"] = True
             return t.task_id
@@ -1227,11 +1280,11 @@ class AIQueue:
                     t.future.set_exception(RuntimeError(t.error))
         if not self._heap:
             return None
-        if getattr(self._heap[0], "blocked_reason", None) != "waiting_memory":
+        if not self._segurado(self._heap[0]):
             return heapq.heappop(self._heap)
         # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
         ordenadas = sorted(self._heap)
-        escolhida = next((t for t in ordenadas if getattr(t, "blocked_reason", None) != "waiting_memory"), None)
+        escolhida = next((t for t in ordenadas if not self._segurado(t)), None)
         if escolhida is None:
             return None
         self._heap.remove(escolhida)
@@ -1269,7 +1322,9 @@ class AIQueue:
                         self.evict_all(only_mine=not self.exclusive_ollama)
                     # transcrição roda no Whisper (MLX), não no Ollama: não há modelo do Ollama para garantir
                     model = t.model if (t.kind == "transcribe" or remoto) else self._ensure_model(t)
-                    if not remoto and macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
+                    if not remoto and not self._deixar_sozinho(t, model):
+                        self._voltar_a_esperar(t, "esperando o outro modelo sair da memória")
+                    elif not remoto and macmem.ativo() and (t.kind != "transcribe" or self._reservas_ativas()):
                         self._guardar_memoria(t, model)
                     # Se a tarefa foi bloqueada esperando memória, não executa: devolve para a fila sem resolver o future
                     if t.status == "queued" and t.blocked_reason == "waiting_memory":
@@ -1353,6 +1408,11 @@ class AIQueue:
         if t.meta.pop("freio_pedido", None):
             self.evict(model)
             self._respiro_ate = agora_d + self.FREIO_RESPIRO_S
+            if t.meta.pop("freio_teto", None):
+                grandes = {m["name"] for m in self.installed_models() if m["size_gb"] > self.GRANDE_GB} | {model}
+                with self._lock:
+                    self._grandes, self._grandes_esperam_ate = grandes, agora_d + self.GRANDE_ESPERA_S
+                t.meta["memoria"] = "freada no teto de swap: espera baixar"
         t.meta["cedeu"] = int(t.meta.get("cedeu", 0)) + 1
         rodou = int(agora_d - (t.started_at or agora_d))
         t.status, t.started_at = "queued", None
