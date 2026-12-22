@@ -10,14 +10,16 @@ export type Cena =
   | { tipo: "cura" }
   | { tipo: "hercules" }
   | { tipo: "iris" }
-  | { tipo: "talos" };
+  | { tipo: "talos" }
+  | { tipo: "esteira" };
 
 // Cada aba operacional mostra o guardião que cuida dela (a mesma dupla da barra do painel).
-// "ai" e "esteira" já têm animação própria (fila.js e esteira_anim.js): ficam sem palco.
+// "ai" já tem animação própria (fila.js): fica sem palco. A esteira ganhou o Atlas carregando o card (22/12).
 const ABAS: Record<string, Cena> = {
   aovivo: { tipo: "olimpo" }, overview: { tipo: "olimpo" }, olimpo: { tipo: "olimpo" },
   iris: { tipo: "iris" },
   talos: { tipo: "talos" },
+  esteira: { tipo: "esteira" },
   tartaro: { tipo: "tartaro" },
   cura: { tipo: "cura" },
   hercules: { tipo: "hercules" },
@@ -70,6 +72,7 @@ export function rotasDaCena(c: Cena | null): string[] {
   if (c.tipo === "hercules") return [HERCULES];
   if (c.tipo === "iris") return [IRIS];
   if (c.tipo === "talos") return [TALOS];
+  if (c.tipo === "esteira") return [SDLC];
   if (c.tipo === "guardiao" && c.id === "arquimedes") return [PANTEAO, ARQUITETURA];
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
   if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA, logDe("prometeu")];
