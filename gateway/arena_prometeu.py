@@ -184,11 +184,18 @@ def avaliar_modelo(
     *,
     funcoes: list[str] | None = None,
     chamar_fn: Callable[[str, str, str], tuple[str, float, str | None]] | None = None,
+    so_faltam: bool = False,
 ) -> dict[str, Any]:
     """Mede um modelo nas Funções dos agentes (pela fila P5), grava em `prometeu_provas` e devolve o boletim.
 
     Falha que não é do modelo (fila ocupada, SSD cheio, Gateway reiniciado) deixa a função inconclusiva: não grava nota
-    e a prova para ali. O Prometeu tenta de novo na próxima ronda."""
+    e a prova para ali. O Prometeu tenta de novo na próxima ronda. `so_faltam` pula a função que já tem nota de hoje:
+    o Gateway reinicia muito, e recomeçar do zero faria a prova nunca acabar."""
+    if so_faltam:
+        feitas = {r["funcao"] for r in provas_validas() if r["model"] == model}
+        funcoes = [f for f in (funcoes or FUNCOES) if f not in feitas]
+        if not funcoes:
+            return {"ok": True, "status": "ja_medido", "model": model, "boletim": {}}
     with _lock:
         if model in _em_prova:
             return {"ok": True, "status": "ja_em_prova", "model": model, "boletim": {}}
@@ -482,6 +489,41 @@ def melhor_modelo_para_funcao(
     return None
 
 
+def _com_situacao(placar: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cada LLM com a situação do teste dela, para a tela dizer por que uma nota falta."""
+    rodando = em_prova()
+    fila = {r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('novo','baixando','baixado')")}
+    for p in placar:
+        n = sum(1 for f in p["funcoes"].values() if f.get("fonte") == "arena")
+        p["provas_feitas"] = n
+        p["situacao"] = ("testando" if p["model"] in rodando else "testada" if n >= len(FUNCOES)
+                         else "reprovada" if p.get("aptidao") == "barrado"
+                         else "espera" if p.get("instalado") or p["model"] in fila else "sem_teste")
+    return placar
+
+
+def _andamento() -> dict[str, Any]:
+    """Quantas LLMs que cabem no Mac já têm as provas de hoje, qual está em prova e o que segura as outras."""
+    por: dict[str, int] = {}
+    for r in provas_validas():
+        por[r["model"]] = por.get(r["model"], 0) + 1
+    nunca = [r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('novo','baixando','baixado','erro') "
+                                          "ORDER BY prioridade, model")]
+    cabem = db.one("SELECT COUNT(*) AS n FROM garimpo WHERE status != 'grande_demais'")["n"]
+    segura = None
+    try:
+        from . import disco, resultado
+        segura = resultado.bloqueado("baixar_arma_nova")
+        menor = db.one("SELECT MIN(tamanho_gb) AS gb FROM garimpo WHERE status IN ('novo','erro')")["gb"]
+        livre = disco.livre_gb()
+        if not segura and menor and livre < garimpo.precisa_gb(menor):
+            segura = f"SSD com {livre:.0f} GB livres; a menor LLM que falta pede {garimpo.precisa_gb(menor):.0f} GB"
+    except Exception as e:  # noqa: BLE001 — a tela não cai por causa do motivo
+        log.warning("arena: sem o motivo da espera: %s", e)
+    return {"cabem": int(cabem or 0), "completas": sum(1 for n in por.values() if n >= len(FUNCOES)),
+            "em_prova": sorted(em_prova()), "nunca_testadas": nunca, "segura_download": segura}
+
+
 def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
     """Snapshot completo da Arena de Provas + Garimpo do Ollama para a aba 🔥 Prometeu."""
     placar = _placar_unificado(instalados=instalados)
@@ -496,7 +538,8 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "campeoes": camps,
         "total_medidos_arena": len({r["model"] for r in provas_validas()}),
         "total_medidos_geral": len(placar),
-        "placar": placar[:30],
+        "placar": _com_situacao(placar),
+        "testes": _andamento(),
     }
 
 

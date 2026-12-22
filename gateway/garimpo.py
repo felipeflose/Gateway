@@ -188,8 +188,47 @@ def _marca(model: str, **campos) -> None:
     db.execute(f"UPDATE garimpo SET {sets} WHERE model=?", (*campos.values(), time.time(), model))
 
 
+KV_BAIXADOS = "garimpo_baixados"
+
+
+def _anota_baixado(model: str) -> None:
+    db.kv_set(KV_BAIXADOS, sorted({*(db.kv_get(KV_BAIXADOS) or []), model}))
+
+
+def _instalado(model: str, q: ai_queue.AIQueue) -> bool:
+    try:
+        return any(m.get("name") == model for m in q.installed_models())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# O download falhou por causa do Mac ou da rede: o modelo nunca foi testado
+_FALTA_DO_MAC = ("%volume externo%", "%faxina do SSD%", "%SSD com%", "%Connection refused%", "%NoneType%")
+
+
+def reabrir() -> int:
+    """Volta para a fila quem nunca foi testado por culpa do Mac e quem só tem nota de bateria antiga."""
+    from . import arena_prometeu
+    n = 0
+    for padrao in _FALTA_DO_MAC:
+        cur = db.execute("UPDATE garimpo SET status='novo', motivo=NULL WHERE status='erro' AND motivo LIKE ?", (padrao,))
+        n += max(0, getattr(cur, "rowcount", 0) or 0)
+    feitas: dict[str, int] = {}
+    for r in arena_prometeu.provas_validas():
+        feitas[r["model"]] = feitas.get(r["model"], 0) + 1
+    for r in db.query("SELECT model FROM garimpo WHERE status IN ('apagado','mantido') AND COALESCE(aptidao,'') != 'barrado'"):
+        if feitas.get(r["model"], 0) < len(arena_prometeu.FUNCOES):
+            _marca(r["model"], status="novo")
+            n += 1
+    return n
+
+
 def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
     """Baixa → ficha → prova de código → fica ou sai. Devolve o que aconteceu."""
+    # Baixado pelo próprio garimpo (adiantado ou antes de uma interrupção) não conta como "já estava aqui"
+    ja_tinha = _instalado(model, q) and model not in (db.kv_get(KV_BAIXADOS) or [])
+    if not ja_tinha:
+        _anota_baixado(model)
     with _lock:
         _estado.update(atual=model, fase="baixando")
     _marca(model, status="baixando")
@@ -209,10 +248,14 @@ def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
             from . import arena_prometeu
             with _lock:
                 _estado["fase"] = "arena 5 funções (Prometeu)"
-            arena_prometeu.avaliar_modelo(model)
+            r = arena_prometeu.avaliar_modelo(model, so_faltam=True)
+            if r.get("status") == "inconclusiva":
+                raise model_cards.BatteryInterrupted(f"arena: {r.get('error')}")
+        except model_cards.BatteryInterrupted:      # sem as provas não dá para decidir se fica: volta para a fila
+            raise
         except Exception as e:  # noqa: BLE001
             log.warning("garimpo: arena_prometeu falhou em %s: %s", model, e)
-    motivo = vale_manter(model) if notas else None
+    motivo = "já estava instalado antes do teste" if ja_tinha else vale_manter(model) if notas else None
     if motivo:
         status = "mantido"
     else:
@@ -232,6 +275,8 @@ def _baixar_adiantado(q: ai_queue.AIQueue) -> Optional[str]:
     if not model:
         return None
     _marca(model, status="baixando")
+    if not _instalado(model, q):
+        _anota_baixado(model)
     ok, why = q.pull(model)
     _marca(model, status="baixado" if ok else "erro", motivo=None if ok else f"pull: {why}"[:300])
     return model if ok else None
@@ -282,12 +327,14 @@ def _trabalhar() -> None:
             time.sleep(PAUSA_S)
 
 
-def ligar() -> bool:
+def ligar(*, reabrir_antigos: bool = True) -> bool:
     with _lock:
         if _estado["ligado"]:
             return False
         _estado["ligado"] = True
     db.kv_set("garimpo_ligado", True)
+    if reabrir_antigos:
+        reabrir()
     threading.Thread(target=_trabalhar, daemon=True, name="garimpo").start()
     return True
 
@@ -302,7 +349,7 @@ def retomar_se_ligado() -> None:
     """Ao subir o Gateway: o garimpo continua de onde parou (o que estava no meio volta para 'novo')."""
     db.execute("UPDATE garimpo SET status='novo' WHERE status='baixando'")   # 'baixado' continua: já está no disco
     if db.kv_get("garimpo_ligado"):
-        ligar()
+        ligar(reabrir_antigos=False)
 
 
 def resumo() -> dict:

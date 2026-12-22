@@ -137,21 +137,24 @@ def _eh_candidato_guardiao(nome: str) -> bool:
     return not any(tok in low for tok in _EXCLUIR_GUARDIAO)
 
 
+# Falha que não é do modelo: disco, memória, reinício ou pedido que quem chamou montou errado
+ERROS_SEM_CULPA_DO_MODELO = (
+    "faxina do ssd", "espaço suficiente", "não instalado e o download falhou", "memória do mac insuficiente",
+    "esperando memória", "gateway reiniciado", "server is shutting down", "does not support tools", "does not support chat",
+    "não cabe em", "exceeds the available context", "ssd com ",
+)
+
+
+def sql_culpa_do_modelo() -> str:
+    """Condição SQL sobre `ai_tasks.error`: verdadeira quando a falha conta contra o modelo."""
+    return " AND ".join(f"LOWER(COALESCE(error, '')) NOT LIKE '%{e}%'" for e in ERROS_SEM_CULPA_DO_MODELO)
+
+
 def coletar_saude(agora: float | None = None, instalados_override: list[str] | None = None) -> dict:
     now = time.time() if agora is None else float(agora)
     desde_7d = now - 7 * 86400
     desde_24h = now - 86400
-    _nao_infra = (
-        "LOWER(COALESCE(error, '')) NOT LIKE '%faxina do ssd%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%espaço suficiente%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%não instalado e o download falhou%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%memória do mac insuficiente%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%gateway reiniciado%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%server is shutting down%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%does not support tools%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%não cabe em%' "
-        "AND LOWER(COALESCE(error, '')) NOT LIKE '%ssd com %'"
-    )
+    _nao_infra = sql_culpa_do_modelo()
     rows = db.query(
         "SELECT model, count(*) total, "
         "sum(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) ok, "
@@ -1156,6 +1159,7 @@ def garantir_arsenal_autonomo(
                         threading.Thread(
                             target=arena_prometeu.avaliar_modelo,
                             args=(mod,),
+                            kwargs={"so_faltam": True},
                             name=f"arena-auto-{mod[:20]}",
                             daemon=True,
                         ).start()

@@ -113,13 +113,15 @@ def coletar_kpis_modelos_arsenal(
     # 3. Resultados antigos e regressões históricas em ai_tasks (7d vs 30d)
     desde_30d = now - 30 * 86400
     desde_7d = now - 7 * 86400
+    #    Só conta o que o modelo rodou: cancelada, SSD cheio e reinício não são erro dele (mesma régua do Prometeu)
     hist_rows = db.query(
         "SELECT model, "
         "COUNT(*) AS tot30, "
         "SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS ok30, "
         "SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS tot7, "
         "SUM(CASE WHEN created_at >= ? AND status='completed' THEN 1 ELSE 0 END) AS ok7 "
-        "FROM ai_tasks WHERE created_at >= ? AND COALESCE(model, '') != '' AND status IN ('completed', 'failed', 'error', 'cancelled') "
+        "FROM ai_tasks WHERE created_at >= ? AND COALESCE(model, '') != '' "
+        f"AND (status = 'completed' OR (status IN ('failed', 'error') AND {prometeu.sql_culpa_do_modelo()})) "
         "GROUP BY model HAVING COUNT(*) >= 5",
         (desde_7d, desde_7d, desde_30d),
     )
@@ -163,8 +165,10 @@ def coletar_kpis_modelos_arsenal(
                 vistos_d.add(m)
     except Exception:
         pass
+    # O garimpo já baixou, provou e dispensou: a pergunta "por que não virou arma?" está respondida
+    dispensados = {str(r["model"]) for r in db.query("SELECT model FROM garimpo WHERE status = 'apagado'")}
     for mod, fn in desejados:
-        if mod in inst_set:
+        if mod in inst_set or (fn == "catalogo" and mod in dispensados):
             continue
         pr_ant = provas_por_mod.get(mod) or {}
         if pr_ant and max(float(v.get("nota_pct") or 0) for v in pr_ant.values()) < 50.0:

@@ -1526,39 +1526,24 @@ async function renderGuardiao(v,id){
     <span class="chip">Apagados após prova: <b>${gc.apagado??0}</b></span>
     ${ge.ultimo_erro?`<span class="chip" style="color:var(--bad)" title="${esc(ge.ultimo_erro)}">⚠️ ${esc(ge.ultimo_erro.slice(0,55))}</span>`:""}
    </div>
-   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px">
-    ${camps.map(c=>{const cg=c.campeao_geral;const ci=c.campeao_instalado;return `<div class="card" style="background:var(--bg)">
-     <div class="row" style="justify-content:space-between;margin-top:0"><b>${c.icone} ${esc(c.nome)}</b><span class="chip">${c.candidatos_medidos} medidos</span></div>
-     <div class="small muted" style="margin:3px 0">${esc(c.descricao)}</div>
-     <div class="small" style="margin-top:6px">🏆 <b>Campeão Geral:</b> ${cg?`<code>${esc(cg.model)}</code> <b style="color:var(--ok)">${cg.nota_pct}%</b> (${cg.latencia_s}s)`:'<span class="muted">ainda sem prova</span>'}</div>
-     <div class="small">💻 <b>Instalado agora:</b> ${ci?`<code>${esc(ci.model)}</code> (${ci.nota_pct}%)`:'<span class="muted">nenhum medido</span>'}</div>
-     ${cg&&!cg.instalado?`<div class="row" style="margin-top:6px"><button class="small primary" onclick="act('Instalar via Cérbero→Héstia (${esc(cg.model)})',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(cg.model)}'}),'Acionar cadeia Prometeu → Cérbero → Héstia (SSD) → Fila de IA para instalar ${esc(cg.model)}?')">⬇ Instalar (Cérbero→Héstia)</button></div>`:""}
-    </div>`}).join("")}
-   </div>
-   <div style="margin-top:12px">
-    <h4 style="margin:0 0 8px">⚔️ Armas Instaladas Agora — No que cada uma é boa</h4>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px">
-     ${(ar.placar||[]).filter(p=>p.instalado).map(p=>{const w=p.arma||{};const corM=(p.nota_media_pct??0)>=80?"var(--ok)":(p.nota_media_pct??0)>=50?"var(--warn)":"var(--bad)";const fnCell=(k,ic,lb)=>{const x=(p.funcoes||{})[k];const v=x?x.nota_pct:null;const c=v==null?"var(--muted)":v>=80?"var(--ok)":v>=50?"var(--warn)":"var(--bad)";return `<span class="chip" style="color:${c}" title="${lb}">${ic} ${v==null?"-":v+"%"}</span>`};
-      return `<div class="card" style="background:var(--bg);border-left:4px solid ${corM}">
-       <div class="row" style="justify-content:space-between;margin-top:0">
-        <b>${w.icone||"⚔️"} ${esc(w.nome||p.model)}</b>
-        <span class="chip" style="color:${corM};font-weight:700">Média ${p.nota_media_pct==null?"-":p.nota_media_pct+"%"}</span>
-       </div>
-       <div class="small"><code>${esc(p.model)}</code> · ${p.size_gb??w.ram_tipica_gb??"-"} GB · ${esc(w.faixa||"")} · ${esc(w.velocidade||"")}</div>
-       <div class="small muted" style="margin-top:4px">${esc(w.papel_tatico||"")}</div>
-       <div style="margin-top:6px">${fnCell("triagem_json","⚡","Triagem")}${fnCell("codigo_patch","💻","Código")}${fnCell("sdd_spec","🧭","SDD")}${fnCell("sql_dados","🗄️","SQL")}${fnCell("devsecops","🛡️","DevSecOps")}${fnCell("juiz_kpi","🗣️","Juiz KPI")}</div>
-       ${(p.boa_em||[]).length?`<div class="small" style="margin-top:6px"><b style="color:var(--ok)">✅ Boa em:</b> ${p.boa_em.map(b=>`<span class="chip" style="color:var(--ok)">${esc(b)}</span>`).join("")}</div>`:""}
-       ${(p.fraca_em||[]).length?`<div class="small" style="margin-top:4px"><b style="color:var(--bad)">⚠️ Fraca em:</b> ${p.fraca_em.map(b=>`<span class="chip" style="color:var(--bad)">${esc(b)}</span>`).join("")}</div>`:""}
-       ${(p.recomendada_para||[]).length?`<div class="small muted" style="margin-top:4px"><b>🎯 Indicada para:</b> ${esc(p.recomendada_para.join(", "))}</div>`:""}
-      </div>`}).join("")||'<div class="muted small">Nenhuma arma instalada medida ainda — clique em “🧪 Testar instalados”.</div>'}
-    </div>
-   </div>
-   <div style="margin-top:12px">
-    <h4 style="margin:0 0 6px">📊 Catálogo de Armas Testadas (${(ar.placar||[]).length} melhores — do Ollama)</h4>
-    <div class="tbl" style="max-height:40vh"><table><tr><th>Arma &amp; Modelo</th><th>GB</th><th>Média</th><th>✅ Boa em</th><th>⚡</th><th>💻</th><th>🧭</th><th>🗄️</th><th>🛡️</th><th>🗣️</th><th>Ação</th></tr>
-     ${(ar.placar||[]).slice(0,25).map(p=>{const w=p.arma||{};const fn=k=>{const x=(p.funcoes||{})[k];return x?(x.nota_pct+"%"+(x.fonte==="arena"?"":"*")):"-"};return `<tr><td class="small">${w.icone||"⚔️"} <b>${esc(w.nome||"")}</b><div><code>${esc(p.model)}</code></div></td><td class="small">${p.size_gb??"-"}</td><td class="small"><b>${p.nota_media_pct??"-"}%</b></td><td class="small">${(p.boa_em||[]).map(b=>`<span class="chip" style="color:var(--ok)">${esc(b)}</span>`).join("")||'<span class="muted">-</span>'}</td><td class="small">${fn("triagem_json")}</td><td class="small">${fn("codigo_patch")}</td><td class="small">${fn("sdd_spec")}</td><td class="small">${fn("sql_dados")}</td><td class="small">${fn("devsecops")}</td><td class="small">${fn("juiz_kpi")}</td><td>${p.instalado?'<span class="chip" style="color:var(--ok)">instalada</span>':`<button class="small" onclick="act('Baixar ${esc(p.model)}',()=>post('/v1/admin/prometeu/arena/instalar-campeao',{model:'${esc(p.model)}'}))">⬇ instalar</button>`}</td></tr>`}).join("")}
-    </table><div class="muted small" style="margin-top:4px">* estimativa de <code>provas_codigo</code>; sem asterisco = prova oficial da Arena das 6 Funções com o Manual <code>.md</code>.</div></div>
-   </div>
+   ${(()=>{const te=ar.testes||{};const pl=ar.placar||[];const nunca=te.nunca_testadas||[];const pct=te.cabem?Math.round((te.completas||0)/te.cabem*100):0;
+    const FN=[["triagem_json","⚡ Triagem"],["codigo_patch","💻 Código"],["sdd_spec","🧭 Spec"],["sql_dados","🗄️ SQL"],["devsecops","🛡️ Segurança"],["juiz_kpi","🗣️ Juiz de KPI"]];
+    const cor=v=>v>=75?"var(--ok)":v>=50?"var(--warn)":"var(--bad)";
+    const cel=x=>x?`<td style="min-width:74px" title="${x.fonte==="arena"?`${x.acertos} de ${x.total} provas · ${x.latencia_s}s por resposta`:"estimativa antiga, ainda sem a prova da Arena"}"><b style="color:${cor(x.nota_pct)};${x.fonte==="arena"?"":"opacity:.5"}">${x.fonte==="arena"?"":"~"}${Math.round(x.nota_pct)}%</b><div style="height:4px;border-radius:2px;background:var(--line)"><div style="height:4px;border-radius:2px;width:${x.nota_pct}%;background:${cor(x.nota_pct)};${x.fonte==="arena"?"":"opacity:.35"}"></div></div></td>`:'<td class="muted small">sem prova</td>';
+    const sit={testando:["🧪 testando agora","var(--accent)"],testada:["✅ testada","var(--ok)"],espera:["⏳ na fila","var(--warn)"],reprovada:["⛔ reprovada na ficha","var(--bad)"],sem_teste:["sem teste novo","var(--muted)"]};
+    const linhas=[...pl].sort((a,b)=>(b.situacao==="testando")-(a.situacao==="testando")||(b.provas_feitas||0)-(a.provas_feitas||0)||(b.nota_media_pct??-1)-(a.nota_media_pct??-1));
+    const melhor=p=>FN.map(([k,n])=>[n,(p.funcoes||{})[k]]).filter(([,x])=>x&&x.fonte==="arena"&&x.nota_pct>=75).sort((a,b)=>b[1].nota_pct-a[1].nota_pct).map(([n])=>n);
+    return `<div style="margin-top:12px">
+    <h4 style="margin:0 0 6px">📊 No que cada LLM é boa</h4>
+    <div class="small"><b>${te.completas||0} de ${te.cabem||0}</b> LLMs que cabem neste Mac têm as 6 provas (${pct}%)${(te.em_prova||[]).length?` · 🧪 em prova agora: <code>${esc(te.em_prova.join(", "))}</code>${ea.funcao_atual?" ("+esc((FN.find(([k])=>k===ea.funcao_atual)||[,ea.funcao_atual])[1])+")":""}`:""}</div>
+    <div style="height:8px;border-radius:4px;background:var(--line);margin:6px 0"><div style="height:8px;border-radius:4px;width:${pct}%;background:var(--ok)"></div></div>
+    ${te.segura_download?`<div class="small" style="color:var(--warn);margin-bottom:6px">⏸ Só as instaladas estão em teste. O que segura as outras: ${esc(te.segura_download)}</div>`:!ge.ligado&&nunca.length?'<div class="small" style="color:var(--warn);margin-bottom:6px">⏸ Só as instaladas estão em teste: o garimpo está pausado.</div>':""}
+    <div class="tbl" style="max-height:60vh"><table><tr><th>LLM</th><th>Situação</th><th>Boa em (≥ 75%)</th>${FN.map(([,n])=>`<th>${n}</th>`).join("")}<th>GB</th></tr>
+     ${linhas.map(p=>{const [t,c]=sit[p.situacao]||sit.sem_teste;const b=melhor(p);return `<tr><td><code>${esc(p.model)}</code>${p.instalado?'<div class="small" style="color:var(--ok)">neste Mac</div>':""}</td><td class="small" style="color:${c}">${t}${p.situacao!=="testada"&&p.provas_feitas?` (${p.provas_feitas}/6)`:""}</td><td class="small">${b.length?b.join("<br>"):`<span class="muted">${p.provas_feitas?"nenhuma até aqui":"-"}</span>`}</td>${FN.map(([k])=>cel((p.funcoes||{})[k])).join("")}<td class="small">${p.size_gb??"-"}</td></tr>`}).join("")}
+    </table></div>
+    <div class="muted small" style="margin-top:4px">Nota com <b>~</b> é estimativa antiga e não conta em “Boa em”.</div>
+    ${nunca.length?`<details style="margin-top:6px"><summary class="small" style="cursor:pointer">${nunca.length} LLMs ainda sem nenhum teste</summary><div class="small muted">${nunca.map(esc).join(" · ")}</div></details>`:""}
+   </div>`})()}
   </div>`})():""}
  ${id==="prometeu"&&dt.forja_nvidia?(()=>{const fj=dt.forja_nvidia;const nomeNec={codigo:"código (Hércules)",json:"JSON (Asclépio)"};const quando=t=>t?new Date(t*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";return `<div class="card" style="margin-bottom:12px;border-top:4px solid #ea580c">
   <div class="row" style="justify-content:space-between;margin-top:0"><div><h3 style="margin:0">🔥 Forja da NVIDIA</h3>

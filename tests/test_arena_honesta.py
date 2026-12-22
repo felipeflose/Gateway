@@ -3,6 +3,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from concurrent.futures import Future
 
 import pytest
@@ -236,3 +237,123 @@ def test_metrica_de_erro_24h_esquece_erro_velho():
     antes = db.one("SELECT COUNT(*) AS n FROM panteao_acoes WHERE agente='prometeu' AND status='erro' AND criado_em>=?",
                    (time.time() - 86400,))["n"]
     assert base.coletar_contexto_global(snap_jobs=[], snap_demeter={})["pa_por_ag"]["prometeu"]["erro"] == antes
+
+
+def _tarefa(model, status, erro="", n=1):
+    db.garantir_modelo(model)
+    for _ in range(n):
+        db.execute("INSERT INTO ai_tasks(task_id, app, category, model, status, error, created_at) VALUES(?,?,?,?,?,?,?)",
+                   (uuid.uuid4().hex, None, "t", model, status, erro, time.time() - 60))
+
+
+def test_socrates_nao_cobra_do_modelo_o_que_nao_e_culpa_dele():
+    from gateway import socrates
+    _tarefa("inocente:7b", "completed", n=6)
+    _tarefa("inocente:7b", "cancelled", "cancelada", n=20)
+    _tarefa("inocente:7b", "failed", "modelo 'x' não instalado e o download falhou: SSD com 6 GB livres", n=20)
+    _tarefa("inocente:7b", "failed", "request (4509 tokens) exceeds the available context size", n=5)
+    _tarefa("culpado:7b", "completed", n=4)
+    _tarefa("culpado:7b", "failed", "timed out", n=6)
+    cobrados = {k["kpi_id"] for k in socrates.coletar_kpis_modelos_arsenal(instalados_override=["inocente:7b"])}
+    assert "prometeu:modelo_historico:inocente:7b" not in cobrados
+    assert "prometeu:modelo_historico:culpado:7b" in cobrados
+
+
+def test_socrates_nao_pergunta_de_modelo_que_o_garimpo_dispensou():
+    from gateway import socrates
+    for m, st in (("dispensado:1b", "apagado"), ("mantido:1b", "mantido")):
+        db.garantir_modelo(m)
+        db.execute("INSERT INTO garimpo(model, status) VALUES(?,?)", (m, st))
+        db.execute("INSERT INTO model_cards(model, card, aptidao, versao_bateria, medido_em) VALUES(?, '{}', 'liberado', 1, 1)", (m,))
+    cobrados = {k["kpi_id"] for k in socrates.coletar_kpis_modelos_arsenal(instalados_override=["phi4:14b"])}
+    assert "prometeu:modelo_nao_arma:mantido:1b" in cobrados
+    assert "prometeu:modelo_nao_arma:dispensado:1b" not in cobrados
+
+
+def test_reinicio_nao_faz_a_prova_recomecar_do_zero():
+    pedidas = []
+
+    def chamar(model, prompt, funcao):
+        pedidas.append(funcao)
+        return '{"x": 1}', 1.0, None
+    arena.avaliar_modelo("retoma:7b", funcoes=["triagem_json"], chamar_fn=chamar)
+    pedidas.clear()
+    arena.avaliar_modelo("retoma:7b", chamar_fn=chamar, so_faltam=True)
+    assert "triagem_json" not in pedidas and set(pedidas) == set(arena.FUNCOES) - {"triagem_json"}
+    assert arena.avaliar_modelo("retoma:7b", chamar_fn=chamar, so_faltam=True)["status"] == "ja_medido"
+
+
+def test_garimpo_reabre_quem_nunca_foi_testado_por_culpa_do_mac():
+    from gateway import garimpo
+    casos = {"semdisco:1b": ("erro", "pull: volume externo (/Volumes/x) com 1.0 GB livres", None, "novo"),
+             "teto:13b": ("erro", "pull: 'teto:13b' excede o teto de 12.0 GB", None, "erro"),
+             "notavelha:1b": ("apagado", "não foi o melhor", "liberado", "novo"),
+             "ruim:1b": ("apagado", "x", "barrado", "apagado")}
+    for m, (st, mot, apt, _) in casos.items():
+        db.garantir_modelo(m)
+        db.execute("INSERT INTO garimpo(model, status, motivo, aptidao, tamanho_gb, prioridade) VALUES(?,?,?,?,1,1)", (m, st, mot, apt))
+    garimpo.reabrir()
+    for m, (*_, quer) in casos.items():
+        assert db.one("SELECT status FROM garimpo WHERE model=?", (m,))["status"] == quer, m
+
+
+def test_garimpo_nao_apaga_o_que_ja_estava_instalado_nem_decide_sem_prova(monkeypatch):
+    from gateway import garimpo, model_cards, provas_codigo
+    apagados = []
+
+    class Fila:
+        def installed_models(self):
+            return [{"name": "minha:7b"}]
+
+        def pull(self, m):
+            return True, ""
+
+        def delete_model(self, m):
+            apagados.append(m)
+            return True, ""
+    monkeypatch.setattr(model_cards, "measure", lambda m, q: {"aptidao": "liberado", "tipo": "texto"})
+    monkeypatch.setattr(provas_codigo, "medir", lambda m, q: {"notas": {"funcao": 0}})
+    monkeypatch.setattr(arena, "avaliar_modelo", lambda m, **k: {"ok": True})
+    assert garimpo.avaliar("minha:7b", Fila())["status"] == "mantido" and apagados == []
+    monkeypatch.setattr(arena, "avaliar_modelo", lambda m, **k: {"ok": False, "status": "inconclusiva", "error": "fila ocupada"})
+    with pytest.raises(model_cards.BatteryInterrupted):
+        garimpo.avaliar("nova:7b", Fila())
+    assert apagados == []
+
+
+def test_resumo_da_arena_traz_toda_llm_com_situacao():
+    for i in range(40):
+        arena.avaliar_modelo(f"muitas-{i}:1b", funcoes=["triagem_json"], chamar_fn=lambda *a: ('{"x": 1}', 1.0, None))
+    r = arena.resumo_arena(instalados=["muitas-0:1b"])
+    por = {p["model"]: p for p in r["placar"]}
+    assert len([m for m in por if m.startswith("muitas-")]) == 40
+    assert por["muitas-0:1b"]["situacao"] == "espera" and por["muitas-0:1b"]["provas_feitas"] == 1
+    assert {"cabem", "completas", "em_prova", "nunca_testadas", "segura_download"} <= set(r["testes"])
+
+
+def test_garimpo_nao_guarda_para_sempre_o_que_ele_mesmo_baixou(monkeypatch):
+    from gateway import garimpo, model_cards, provas_codigo
+    discos, apagados = set(), []
+
+    class Fila:
+        def installed_models(self):
+            return [{"name": m} for m in discos]
+
+        def pull(self, m):
+            discos.add(m)
+            return True, ""
+
+        def delete_model(self, m):
+            apagados.append(m)
+            return True, ""
+    monkeypatch.setattr(garimpo, "_proximo", lambda q=None: "adiantada:1b")
+    monkeypatch.setattr(garimpo, "vale_manter", lambda m: None)
+    monkeypatch.setattr(model_cards, "measure", lambda m, q: {"aptidao": "liberado", "tipo": "texto"})
+    monkeypatch.setattr(provas_codigo, "medir", lambda m, q: {"notas": {"funcao": 0}})
+    monkeypatch.setattr(arena, "avaliar_modelo", lambda m, **k: {"ok": True})
+    db.garantir_modelo("adiantada:1b")
+    db.execute("DELETE FROM garimpo WHERE status IN ('baixado','baixando')")
+    db.execute("INSERT INTO garimpo(model, status) VALUES('adiantada:1b', 'novo')")
+    q = Fila()
+    assert garimpo._baixar_adiantado(q) == "adiantada:1b"
+    assert garimpo.avaliar("adiantada:1b", q)["status"] == "apagado" and apagados == ["adiantada:1b"]

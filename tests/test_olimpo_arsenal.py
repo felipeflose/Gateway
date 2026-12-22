@@ -479,7 +479,7 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     monkeypatch.setattr(socrates, "rodar_ciclo", lambda: {"ok": True, "acoes": []})
     r_ol = cl.post("/v1/admin/olimpo/comando", headers=hdr, json={"mensagem": "sócrates cobrar métricas agora", "canal": "openbot"})
     assert r_ol.status_code == 200 and r_ol.json()["acao"] == "rodar_guardiao" and r_ol.json()["destino"] == "socrates"
-    assert "Armas Instaladas Agora" in Path(main.PANEL).read_text(encoding="utf-8")
+    assert "No que cada LLM é boa" in Path(main.PANEL).read_text(encoding="utf-8")
 
 
 def test_arsenal_nomes_unicos_e_cadeia_prometeu_cerbero_hestia():

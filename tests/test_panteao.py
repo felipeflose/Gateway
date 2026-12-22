@@ -352,7 +352,7 @@ def test_prometeu_nao_tenta_instalar_modelo_no_tartaro_ou_nao_rodam_e_classifica
         db.execute(
             "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
             "VALUES(?, 'admin', 'investigador', 'frames', 'qwen2.5vl:7b', 'generate', 4, 'failed', ?, 1.0, "
-            "'Ollama 400 [qwen2.5vl:7b]: request (4509 tokens) exceeds the available context size (4096 tokens)')",
+            "'Ollama 400 [qwen2.5vl:7b]: timed out')",
             (f"tv_400_{i}", now - 60),
         )
     r = prometeu.rodar_ciclo(agora=now, instalados_override=["qwen2.5-coder:7b", "qwen2.5vl:7b"])
