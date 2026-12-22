@@ -33,6 +33,13 @@ scripts/virada.sh status|ia|whatsapp|voltar-ia|voltar-whatsapp   # migração do
 
 Logs: `logs/gateway.log`, `logs/whatsapp.log`. Banco: `data/gateway.db` (SQLite, WAL).
 
+## Esteira SDLC
+
+O motor da esteira mora no repo próprio **[sdlc](https://github.com/felipeflose/sdlc)** (`~/sdlc`), instalado no venv
+daqui pelo `requirements.txt`. O Gateway roda a esteira (fila, banco, Jira, aba Esteira SDLC); `gateway/sdlc*.py` são
+só apelidos para o pacote. Mudança no motor vai para o repo sdlc; depois, reinicie o Gateway. Detalhes:
+`docs/ESTEIRA_SDLC.md`.
+
 ## App nova
 
 Use a skill **gateway-app** (instalada em `~/.claude/skills/gateway-app`, fonte em `skill/`). Resumo:

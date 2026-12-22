@@ -1,6 +1,6 @@
 # Esteira SDLC
 
-A esteira saiu do Gateway em 22/12/2026 e mora no repo próprio **sdlc** (`~/sdlc`, github.com/felipeflose/sdlc).
+A esteira saiu do Gateway em 22/12/2026 e mora no repo próprio **[sdlc](https://github.com/felipeflose/sdlc)** (`~/sdlc`).
 
 - Como funciona: `~/sdlc/docs/ESTEIRA_SDLC.md`
 - Skill do coder: `~/sdlc/docs/sdlc/SKILL_CODER.md`
