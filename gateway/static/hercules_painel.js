@@ -169,7 +169,7 @@
     ]);
     const and = d.andamento, ts = d.trabalhos || [], prox = d.proximo, fams = d.familias || [];
     const conta = (...s) => ts.filter((t) => s.includes(t.status)).length;
-    const soc = d.socrates || {}, pct = soc.perguntas ? Math.round((100 * soc.elogios) / soc.perguntas) : 0;
+    const soc = d.socrates || {}, cobra = (soc.perguntas || 0) - (soc.elogios || 0);
     const maxPts = Math.max(1, ...fams.map((f) => f.ordem ?? f.pontos));
     const alvo = prox ? `${monstro(prox.categoria)} (${prox.categoria} de ${nome(prox.agente, prox.origem)})` : "";
     const trabAnd = and && and.trabalho_id ? ts.find((t) => t.trabalho_id === and.trabalho_id) : null;
@@ -216,7 +216,7 @@
       </div>
     </div>
     <div class="kpis">
-      ${[["🌋", "erros no Tártaro", mil((d.tartaro || {}).abertos), "var(--bad)"], ["🗣️", "elogios do Sócrates", pct + "%", pct >= 50 ? "var(--ok)" : "var(--warn)"],
+      ${[["🌋", "erros no Tártaro", mil((d.tartaro || {}).abertos), "var(--bad)"], ["🗣️", "indicadores que o Sócrates ainda cobra", `${cobra} de ${soc.perguntas || 0}`, cobra ? "var(--bad)" : "var(--ok)"],
          ["🏆", "vencidos", conta("vencido"), "#ca8a04"], ["🗡️", "golpes em observação", conta("aplicado", "parcial"), "var(--accent)"],
          ["🚧", "barrados ou desfeitos", conta("reprovado", "revertido"), "var(--warn)"], ["🎟️", "pela assinatura (sem API)", (d.trabalhos || []).filter((t) => Date.now() / 1000 - t.criado_em < 86400).length + " em 24 h", "var(--muted)"]]
         .map(([i, r, n, c]) => `<div class="card kpi"><div class="v" style="color:${c}">${i} ${n}</div><div class="muted small">${r}</div></div>`).join("")}
