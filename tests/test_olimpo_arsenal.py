@@ -880,3 +880,26 @@ def test_audit_resumo_janela_ignora_model_delete_denied_e_recuperacao_fecha_dele
     assert rh["saude"]["wh_falhos"] == 0
     assert db.one("SELECT status FROM webhook_queue WHERE event_id='wh_dead_1'")["status"] == "pending"
     assert db.one("SELECT status FROM atlas_delegacoes WHERE delegacao_id=?", (d_wh["delegacao_id"],))["status"] == "concluida"
+
+
+def test_card_de_kpi_de_app_usa_arquivo_real_da_pasta_dela(tmp_path):
+    """22/12/2026: chamava função que não existe e o ciclo inteiro do Sócrates morria no primeiro KPI de app."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "main.py").write_text("# app\n", encoding="utf-8")
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('demoapp', ?, 'active', 0, 0)",
+        (json.dumps({"jira_epic": "KAN-1", "sdlc": {"pasta": str(tmp_path), "testes": "pytest -q"}}),),
+    )
+    descs = []
+
+    class Jira:
+        def criar(self, epico, tit, desc, labels):
+            descs.append(desc)
+            return "KAN-950"
+
+    kpi = {"kpi_id": "semideus:demoapp:erros", "kpi_nome": "Erros da app", "valor": "9%", "meta": "<= 1%", "detalhe": "ver `app/main.py`"}
+    cod, ck, _ = olimpo._tentar_card_esteira(kpi, "semideus", "demoapp", "nada", jira=Jira())
+    assert (cod, ck) == ("criou_card", "KAN-950") and "Arquivos: app/main.py" in descs[0]
+    kpi_mac = {"kpi_id": "semideus:mac-mini:swap_gb", "kpi_nome": "Swap", "valor": "5.7", "meta": "<= 4.5"}
+    assert olimpo._tentar_card_esteira(kpi_mac, "semideus", "mac-mini", "nada", jira=Jira())[0] == "infra_direto_n2"
+    assert len(descs) == 1                                   # memória do Mac não vira card de código
