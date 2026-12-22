@@ -1,6 +1,6 @@
 import re, subprocess, json, urllib.error, urllib.request
 from pathlib import Path
-from . import config, sdlc, sdlc_selo, sdlc_perfil
+from . import config, sdlc, sdlc_selo, sdlc_perfil, db
 from .sdlc_laco import _blocos
 from .sdlc import escrever
 import sys
@@ -66,6 +66,45 @@ def _eh_erro_infra(msg: str, status_code: int | None = None) -> bool:
     return any(h in low for h in _INFRA_HINTS)
 
 
+PRAZO_FILA_S = 3 * 3600
+PRIORIDADE_PADRAO = 3
+
+
+def _prioridade() -> int:
+    try:
+        return int((db.kv_get("ai_category_priorities", {}) or {}).get("sdlc", PRIORIDADE_PADRAO))
+    except Exception:
+        return PRIORIDADE_PADRAO
+
+
+def _acompanhar(task_id, headers) -> str:
+    url = f"http://127.0.0.1:3050/v1/ai/tasks/{task_id}"
+    auth = {"Authorization": headers["Authorization"]}
+    for _ in range(int(PRAZO_FILA_S // 10) + 1):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=auth), timeout=30) as r:
+                t = json.load(r)
+        except (urllib.error.URLError, TimeoutError, OSError):
+            time.sleep(10)
+            continue
+        st = t.get("status")
+        if st == "completed":
+            return t.get("response", "")
+        if st == "cancelled":
+            raise InfraFilaErro(str(t.get("error") or "tarefa cancelada na fila")[:400])
+        if st == "failed":
+            msg = str(t.get("error") or "falhou")[:400]
+            if _eh_erro_infra(msg):
+                raise InfraFilaErro(msg)
+            return f"(a fila falhou: {msg})"
+        time.sleep(10)
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, headers=auth, method="DELETE"), timeout=5)
+    except Exception:
+        pass
+    raise InfraFilaErro(f"esperou {PRAZO_FILA_S} s na fila sem a vez (tarefa {task_id} cancelada)")
+
+
 def pedir(modelo, prompt, temperatura) -> str:
     url = "http://127.0.0.1:3050/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
@@ -80,8 +119,8 @@ def pedir(modelo, prompt, temperatura) -> str:
         "model": modelo,
         "prompt": prompt_final,
         "category": "sdlc",
-        "priority": 5,
-        "wait": True,
+        "priority": _prioridade(),
+        "wait": False,
         "timeout": 1800,
         "options": {
             "temperature": temperatura,
@@ -93,6 +132,8 @@ def pedir(modelo, prompt, temperatura) -> str:
         req = urllib.request.Request(url, headers=headers, data=json.dumps(data).encode())
         with urllib.request.urlopen(req, timeout=1860) as response:
             body_resp = json.load(response)
+            if "response" not in body_resp and body_resp.get("task_id"):
+                return _acompanhar(body_resp["task_id"], headers)
             if "response" not in body_resp:
                 err_msg = str(body_resp.get("error") or body_resp.get("detail") or body_resp)[:400]
                 if _eh_erro_infra(err_msg):
@@ -123,6 +164,8 @@ def pedir(modelo, prompt, temperatura) -> str:
         if _eh_erro_infra(msg, e.code):
             raise InfraFilaErro(msg) from e
         return f"(a fila falhou: {msg})"
+    except InfraFilaErro:
+        raise
     except (urllib.error.URLError, TimeoutError) as e:
         raise InfraFilaErro(str(e)[:400]) from e
     except Exception as e:
