@@ -157,7 +157,7 @@ export const CenaEsteira: React.FC<PropsEsteira> = ({ d, inicio }) => {
     else { const r = fase(q, chegada, chegada + 70); gx = ombro.x + 30 - r * 150; gy = r < 0.3 ? entre(ombro.y, CHAO - 44, r / 0.3) : CHAO - 44 - Math.abs(Math.sin(r * 9)) * 22 * (1 - r); giro = -r * 400; }
     selo = { texto: ok ? "NO MAIN" : `PAROU EM ${ROTULO[ep.tipo === "resultado" ? Math.min(3, Math.max(0, d.ultima?.parada ?? 2)) : d.card.estacao]}`, cor: ok ? "#15803d" : "#a3282b", t: q - chegada - 30 };
   } else if (!m.carrega) { gx = m.x + 70; gy = CHAO - 44; }
-  if (ep.tipo === "fila") selo = { texto: esperando ? (d.fila.haMin < 1 ? "ACABOU DE ENTRAR NA FILA" : `NA FILA HÁ ${d.fila.haMin} MIN`) : d.fila.pedido === "escrevendo" ? "O MODELO ESCREVE" : "FILA LIVRE", cor: esperando ? "#b45309" : "#15803d", t: q - 30 };
+  if (ep.tipo === "fila") selo = { texto: esperando ? (d.fila.haMin < 1 ? "ACABOU DE ENTRAR NA FILA" : `NA FILA HÁ ${d.fila.haMin} MIN`) : d.fila.pedido === "escrevendo" ? (d.fila.estacao === 3 ? "O TECH LEAD REVISA" : "O MODELO ESCREVE") : "FILA LIVRE", cor: esperando ? "#b45309" : "#15803d", t: q - 30 };
 
   return (
     <svg viewBox="0 0 1280 400" width="100%" height="100%" style={{ display: "block" }}>
@@ -195,7 +195,7 @@ export const CenaEsteira: React.FC<PropsEsteira> = ({ d, inicio }) => {
       <g transform="translate(990 14)">
         <rect width={270} height={84} rx={12} fill="#1b1022" fillOpacity={0.88} stroke="#c7b8ff" strokeWidth={2.5} />
         <text x={14} y={24} fontFamily={PX} fontSize={10} fill="#c7b8ff">FILA DE IA</text>
-        <text x={256} y={24} textAnchor="end" fontFamily={SANS} fontSize={13} fontWeight={800} fill={esperando ? "#fbbf24" : "#4ade80"}>{esperando ? (d.fila.haMin < 1 ? "entrou agora" : `esperando ${d.fila.haMin} min`) : d.fila.pedido === "escrevendo" ? `escrevendo ${d.fila.haMin} min` : "livre"}</text>
+        <text x={256} y={24} textAnchor="end" fontFamily={SANS} fontSize={13} fontWeight={800} fill={esperando ? "#fbbf24" : "#4ade80"}>{esperando ? (d.fila.haMin < 1 ? "entrou agora" : `esperando ${d.fila.haMin} min`) : d.fila.pedido === "escrevendo" ? `${d.fila.estacao === 3 ? "revisando" : "escrevendo"} ${d.fila.haMin} min` : "livre"}</text>
         <text x={14} y={50} fontFamily={SANS} fontSize={13} fill="#f8ead0">espera média (7 dias)</text>
         <text x={256} y={50} textAnchor="end" fontFamily={SANS} fontSize={14} fontWeight={800} fill="#fff">{d.fila.esperaMin} min</text>
         <text x={14} y={72} fontFamily={SANS} fontSize={13} fill="#f8ead0">chamadas que falharam</text>

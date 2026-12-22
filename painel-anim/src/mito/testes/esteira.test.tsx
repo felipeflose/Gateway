@@ -55,6 +55,9 @@ const rev = cenaEsteiraDe(estado({ etapa: "tech_lead", modelo: "phi4:14b" }), AG
 assert.equal(rev.fila.estacao, 3);
 assert.match(rev.episodios[1].texto, /O pedido da revisão espera a vez há 3 min/);
 assert.equal(cenaEsteiraDe(estado({ etapa: "testes" }), AGORA).fila.estacao, 1);
+const lendo = cenaEsteiraDe(estado({ etapa: "tech_lead" }, null, { status: "running", started_at: AGORA - 120 }), AGORA);
+assert.match(lendo.episodios[1].texto, /O tech lead está revisando há 2 min/);
+assert.match(quadro(CenaEsteira, { d: lendo, inicio: 0 }, EP + 150), /O TECH LEAD REVISA/);
 // o tempo de espera que cresce não recomeça a cena; etapa nova recomeça
 assert.equal(cenaEsteiraDe(estado(), AGORA + 60).chave, d.chave);
 assert.notEqual(cenaEsteiraDe(estado({ etapa: "testes" }), AGORA).chave, d.chave);
