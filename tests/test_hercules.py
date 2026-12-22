@@ -143,6 +143,19 @@ def test_nada_mudou_e_tudo_piorou_desfaz(repo, monkeypatch):
     assert (repo / "gateway" / "fila.py").read_text().endswith("return 1\n")
 
 
+def test_reversao_com_conflito_nao_deixa_o_arquivo_quebrado(repo):
+    t = hercules.trabalhar(hercules.escolher(), n1=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    db.execute("UPDATE hercules_trabalhos SET taxa_antes=1, taxa_global=1 WHERE trabalho_id=?", (t["trabalho_id"],))
+    (repo / "gateway" / "fila.py").write_text("def limite():\n    return 3\n")      # o trecho mudou depois do conserto
+    _git(repo, "commit", "-qam", "outra mudança")
+    for _ in range(40):
+        tartaro.registrar_erro(origem="panteao", agente="socrates", erro_bruto="HTTP Error 502: Bad Gateway", capturar_infra=False)
+    r = hercules.conferir(agora=time.time() + 86400 + 60, reinicia=lambda: 0)
+    assert r[0]["status"] == "sem_efeito"
+    assert (repo / "gateway" / "fila.py").read_text() == "def limite():\n    return 3\n"
+    assert not (repo / ".git" / "REVERT_HEAD").exists()
+
+
 def test_erro_do_claude_vai_pro_tartaro_e_ele_nao_persegue_o_proprio(repo):
     def quebra(cwd, prompt):
         raise RuntimeError("claude: limite de uso")

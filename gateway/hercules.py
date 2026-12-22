@@ -469,6 +469,8 @@ def conferir(agora: float | None = None, *, reinicia: Callable[[], int] = reinic
             status = "revertido" if r.returncode == 0 else "sem_efeito"
             if r.returncode == 0:
                 reinicia()
+            else:
+                _git("revert", "--abort")      # conflito largado deixa o main.py quebrado: o Gateway não sobe mais
         else:
             status = "sem_efeito"
         _atualizar(t["trabalho_id"], {"status": status, "ocorr_depois": ocorr, "global_depois": glob, "avaliado_em": agora})
