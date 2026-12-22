@@ -928,7 +928,10 @@ class AIQueue:
                     return False, mot_cd
                 resultado = disco.garantir_download(est_gb, self, motivo=f"baixar {model}")
                 free_gb = resultado.get("livre_gb", shutil.disk_usage("/").free / 1024 ** 3)
-                if not resultado.get("ok") or free_gb < MIN_FREE_DISK_GB:
+                # o piso de MIN_FREE_DISK_GB é o que sobra DEPOIS do download (garantir_download já mira
+                # modelo + RESERVA_GB + 0.5): com ok=True o espaço é suficiente, e exigir piso extra travava
+                # modelos pequenos (nomic-embed-text, 21/12: 14.6 GB livres viraram erro crítica no Tártaro)
+                if not resultado.get("ok"):
                     agora_cd = time.time()
                     ssd_fails[model] = (agora_cd, float(free_gb))
                     prev_ts, prev_gb, prev_alvo = self.__dict__.get("_ssd_pull_fail_alvo", (0.0, 0.0, 0.0))
