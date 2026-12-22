@@ -36,6 +36,8 @@ PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 ESPERA_FILA_S = int(os.environ.get("ODISSEU_ESPERA_FILA_S", "5400"))   # espera a vez na fila antes de adiar o card
 MAX_RODADA_S = int(os.environ.get("ODISSEU_MAX_RODADA_S", "1800"))     # passou disso, a rodada fecha e relê o Jira
+MAX_DESCRICAO = 3500     # letras do pedido que vão no prompt: em 1800 as regras do fim (NÃO FAÇA) sumiam do card
+LABEL_PARADO = "fora-da-fila"      # prefixo: card que o Felipe tirou da fila (docs/ESTEIRA_SDLC.md do repo sdlc)
 MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
 MAX_TENTATIVAS_REPROCESSAR = int(os.environ.get("ODISSEU_MAX_TENTATIVAS_REPROCESSAR", "3"))
 _MODELOS_FRACOS_LEGADO = {
@@ -828,7 +830,7 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
         f"{bloco_grandes}"
         f"{bloco_trechos}"
         f"{bloco_feedback}\n"
-        f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:1800]}\n\n"
+        f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:MAX_DESCRICAO]}\n\n"
         f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou marque ' (novo)'):\n{lista_arquivos}\n"
     )
 
@@ -1470,6 +1472,11 @@ def _iris_precisa_processar(issue: dict, *, ja_processados: dict[str, float], ir
     return False
 
 
+def _parado(issue: dict) -> bool:
+    """Card tirado da fila de propósito: refinar devolveria a label de execução."""
+    return any(str(lb).lower().startswith(LABEL_PARADO) for lb in (issue.get("fields") or {}).get("labels") or [])
+
+
 def rodar_ciclo(
     *,
     max_cards: int = MAX_POR_RODADA,
@@ -1529,7 +1536,7 @@ def rodar_ciclo(
                  or _devolvido_pela_esteira(it, odisseu_mapa[it["key"]], falhas.get(it["key"])))
         ]
         pendentes_iris, pendentes_normais, reprocessaveis = (
-            [it for it in grupo if not odisseu_fatias.espera_outra(it, abertos)]
+            [it for it in grupo if not _parado(it) and not odisseu_fatias.espera_outra(it, abertos)]
             for grupo in (pendentes_iris, pendentes_normais, reprocessaveis)
         )
         n_normais = max(0, max_cards - len(pendentes_iris))

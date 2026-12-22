@@ -141,3 +141,20 @@ def test_reescrita_que_troca_o_arquivo_volta_com_o_motivo(pasta):
     assert r["status"] == "ajustado" and len(vistos) == 2
     assert "trocou o arquivo do pedido" in vistos[1]
     assert "Arquivos: a.py" in j.descricoes[0]
+
+
+def test_card_tirado_da_fila_fica_quieto(pasta):
+    parado = _issue("KAN-1", "faz aí")
+    parado["fields"]["labels"] = ["demo", "sdlc", "fora-da-fila-20261222"]
+    r = odisseu.rodar_ciclo(jira=Jira([parado]), pedir=lambda *a, **k: pytest.fail("não era para refinar"))
+    assert r["resultados"] == [] and r["estado"]["pendentes_jira"] == 0
+
+
+def test_regras_do_fim_do_pedido_chegam_ao_modelo(pasta):
+    vistos = []
+
+    def pedir(prompt, *a, **k):
+        vistos.append(prompt)
+        return {"ok": False, "adiado": True, "model": "m"}
+    odisseu.processar_card(_issue("KAN-4", "Pedido: x\n" + "y" * 2500 + "\nNÃO FAÇA: mexer no KAN-2373"), jira=Jira(), pedir=pedir)
+    assert "mexer no KAN-2373" in vistos[0]

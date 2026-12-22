@@ -512,11 +512,14 @@ def _tentar_card_esteira(
     if _MAX_CARDS_DIA > 0 and hoje_cnt >= _MAX_CARDS_DIA and jira is None:
         return "limite_cards_dia", None, f"Limite diário de {_MAX_CARDS_DIA} cards automáticos SDD atingido hoje — escalando ao N2"
 
-    arquivos = _ARQUIVO_GUARDIAO.get(alvo) or "gateway/main.py"
+    arquivos = (_ARQUIVO_GUARDIAO.get(alvo) or "gateway/main.py").split(",")[0]     # card = 1 arquivo principal
     if app_alvo != "gateway":
         pasta = Path(os.path.expanduser(str((apps_sdlc[app_alvo].get("sdlc") or {}).get("pasta") or "")))
         metrica = {"nome": kpi.get("kpi_nome"), "o_que_e": kpi.get("detalhe")}
-        arquivos = ", ".join(semideuses._arquivos_para_metrica(pasta, metrica)[:2])
+        citados = [a for a in semideuses._arquivos_para_metrica(pasta, metrica) if a in f"{kpi.get('kpi_nome')} {kpi.get('detalhe')}"]
+        if not citados:      # arquivo adivinhado pelo nome do KPI vira card que ninguém consegue fazer (KAN-3076)
+            return "sem_arquivo", None, "O KPI não aponta o arquivo com defeito: precisa de diagnóstico, não de card de código"
+        arquivos = citados[0]
 
     tit, desc = _montar_spec_sdd_kpi(app_alvo, kpi, arquivos, acao_n1)
     try:

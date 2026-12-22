@@ -894,6 +894,16 @@ def test_card_de_kpi_de_app_usa_arquivo_real_da_pasta_dela(tmp_path):
     kpi = {"kpi_id": "semideus:demoapp:erros", "kpi_nome": "Erros da app", "valor": "9%", "meta": "<= 1%", "detalhe": "ver `app/main.py`"}
     cod, ck, _ = olimpo._tentar_card_esteira(kpi, "semideus", "demoapp", "nada", jira=Jira())
     assert (cod, ck) == ("criou_card", "KAN-950") and "Arquivos: app/main.py" in descs[0]
+    vago = {**kpi, "kpi_id": "semideus:demoapp:entrega", "detalhe": "0/1 concluídos"}
+    cod, ck, _ = olimpo._tentar_card_esteira(vago, "semideus", "demoapp", "nada", jira=Jira())
+    assert (cod, ck) == ("sem_arquivo", None)                # sem arquivo citado não nasce card: vai para o diagnóstico
+    demeter = {"kpi_id": "demeter:x", "kpi_nome": "x", "alvo_agente": "demeter", "valor": "1", "meta": "0"}
+    db.execute(
+        "INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES('gateway', ?, 'active', 0, 0)",
+        (json.dumps({"jira_epic": "KAN-1", "sdlc": {"pasta": str(tmp_path), "testes": "pytest -q"}}),),
+    )
+    olimpo._tentar_card_esteira(demeter, "demeter", "gateway", "nada", jira=Jira())
+    assert "Arquivos: gateway/demeter.py\n" in descs.pop()   # 1 arquivo principal
     kpi_mac = {"kpi_id": "semideus:mac-mini:swap_gb", "kpi_nome": "Swap", "valor": "5.7", "meta": "<= 4.5"}
     assert olimpo._tentar_card_esteira(kpi_mac, "semideus", "mac-mini", "nada", jira=Jira())[0] == "infra_direto_n2"
     assert len(descs) == 1                                   # memória do Mac não vira card de código
