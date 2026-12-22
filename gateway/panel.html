@@ -416,7 +416,7 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{}
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
  const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
  if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-rest"></div>'}
- v.querySelector("#esteira-rest").innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
+ v.querySelector("#esteira-rest").innerHTML=`<div class="muted small" style="margin:0 0 8px">Código da esteira: <a href="https://github.com/felipeflose/sdlc" target="_blank" rel="noopener">github.com/felipeflose/sdlc</a> (<code>~/sdlc</code>) · o Gateway só roda</div><div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
  <div class="card kpi"><div class="muted small">Cards aprovados</div><div class="v">${pc(m.cards_aprovados_pct)} <span class="muted small">de ${m.cards??0}</span></div></div>
  <div class="card kpi"><div class="muted small">Na primeira volta</div><div class="v">${pc(m.cards_primeira_volta_pct)}</div></div>
  <div class="card kpi"><div class="muted small">Tempo médio por card</div><div class="v">${m.cards_minutos_medio??"-"} min</div></div>

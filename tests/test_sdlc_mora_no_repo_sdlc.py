@@ -28,3 +28,9 @@ def test_skill_do_coder_vem_do_repo_sdlc():
     from gateway import sdlc_skill
     assert Path(sdlc_skill.ARQUIVO).is_file()
     assert not (RAIZ / "docs" / "sdlc" / "SKILL_CODER.md").exists()
+
+
+def test_aba_esteira_leva_ao_repo_sdlc():
+    html = (RAIZ / "gateway" / "panel.html").read_text()
+    aba = html.split("async esteira(v){", 1)[1].split("\nasync overview(v){", 1)[0]
+    assert 'href="https://github.com/felipeflose/sdlc"' in aba
