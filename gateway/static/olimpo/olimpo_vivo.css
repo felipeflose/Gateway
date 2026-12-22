@@ -1,0 +1,45 @@
+/* Olimpo Vivo: tokens, tipografia lapidada, menu e medalhão. Carregado depois do <style> do panel.html.
+   O claro é fixo (data-theme="light" no <html>): escuro só no Tártaro, na classe .tartaro-vivo. */
+:root,:root[data-theme=light]{
+ --bg:#F8F5EE;--card:#FFFDF8;--fg:#2B2620;--muted:#665C4E;--line:#DED4C1;--accent:#80520F;--ok:#0F6B4F;--warn:#96470A;--bad:#A8123F;--chip:#F0E9DB;
+ --ouro:#B8862F;--bronze:#80520F;--lapide:"Cinzel","Trajan Pro",Georgia,serif;
+ /* a cor de cada agente é a de gateway/panteao.py e gateway/semideuses.py (tests/test_olimpo_vivo.py confere) */
+ --ag-cerbero:#f97316;--ag-odisseu:#38bdf8;--ag-atlas:#34d399;--ag-hestia:#f59e0b;--ag-egide:#a855f7;--ag-hermes:#06b6d4;
+ --ag-prometeu:#ef4444;--ag-argos:#10b981;--ag-mnemosine:#8b5cf6;--ag-nemesis:#ec4899;--ag-arquimedes:#0ea5e9;--ag-demeter:#16a34a;--ag-socrates:#f43f5e;
+ --ag-falador:#ec4899;--ag-investigador:#6366f1;--ag-pilulas:#f43f5e;--ag-obsidian-graph:#14b8a6;--ag-gateway:#eab308;--ag-mac-mini:#b45309}
+body{background:var(--bg) url("/static/olimpo/fundo/marmore-marfim.jpg") center/cover fixed}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* números lapidados: talhados na pedra, com luz embaixo e sombra em cima */
+.lapidado,.kpi .v{font-family:var(--lapide);font-weight:700;letter-spacing:.02em;color:#4A3A22;text-shadow:0 1px 0 #fff,0 -1px 0 rgba(74,58,34,.35)}
+.card h3,header>b,.menu-topo{font-family:var(--lapide);letter-spacing:.01em}
+.card h3 .chip,.card h3 button,.kpi .v .small{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:normal;text-shadow:none}
+
+/* menu: áreas em cima, abas da área aberta embaixo, sempre à vista */
+header{background:rgba(255,253,248,.96);border-bottom:1px solid var(--line);box-shadow:0 1px 0 var(--ouro);gap:6px 12px}
+#nav{order:1;width:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#nav .grupo{display:contents}
+#nav a.menu-topo{padding:8px 14px;border:1px solid transparent;border-radius:6px;font-size:15px;font-weight:700;color:var(--fg)}
+#nav a.menu-topo:hover{border-color:var(--ouro)}
+#nav .grupo:has(.sub a.on) .menu-topo{background:var(--chip);border-color:var(--ouro)}
+#nav .sub{display:none;order:2;width:100%;flex-wrap:wrap;gap:4px;padding-top:6px;border-top:1px solid var(--line)}
+#nav .grupo:has(.sub a.on) .sub{display:flex}
+#nav .sub a{padding:5px 10px;border:1px solid transparent;border-radius:6px;font-size:13px;font-weight:400;color:var(--fg);margin:0;background:none}
+#nav .sub a:hover{border-color:var(--ouro)}
+#nav .sub a.on{background:var(--bronze);border-color:var(--bronze);color:#fff;font-weight:600}
+#nav a.menu-conversar{margin-left:auto;padding:9px 16px;border-radius:6px;background:var(--bronze);color:#fff;font-size:15px;font-weight:700}
+#nav a.menu-conversar:hover{background:#65400A}
+#nav a.menu-conversar.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--bronze)}
+.app-links{order:3}
+@media (max-width:900px){#nav a.menu-conversar{margin-left:0;order:-1;width:100%;text-align:center}#nav a.menu-topo{padding:7px 9px;font-size:13px}}
+@media (max-width:640px){header{position:static}}
+
+/* medalhão: rosto num anel da cor do agente */
+.medalhao{--cor:var(--ouro);--tam:72px;display:inline-grid;place-items:center;flex:none;width:var(--tam);height:var(--tam);border-radius:50%;overflow:hidden;background:var(--chip);
+ border:3px solid var(--cor);box-shadow:0 0 0 1px #fff inset,0 2px 6px rgba(74,58,34,.25);font-size:calc(var(--tam)*.42)}
+.medalhao img{width:100%;height:100%;object-fit:cover;display:block}
+
+.canais{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px}
+.canal{display:flex;gap:12px;align-items:center;text-align:left;padding:10px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--fg)}
+button.canal:hover{border-color:var(--ouro)}
+.canal b{font-family:var(--lapide);font-size:15px;display:block}
