@@ -2,6 +2,7 @@
 
 Ordem (para no primeiro passo que já bastou):
   1. sobras: downloads de modelo interrompidos (*-partial do Ollama);
+  1b. restos temporários do pip e do Ollama parados há mais de 24 h (22/12/2026: 3 GB esquecidos);
   2. caches que se refazem sozinhos (pip, npm, Homebrew, node-gyp…);
   3. arquivar no Google Drive o que as apps declaram no manifesto (`disk.archive`), dos mais velhos aos novos;
   4. só quando alguém precisa do espaço agora: apagar modelos do Ollama parados há dias (nenhuma app usou,
@@ -18,6 +19,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -91,6 +93,30 @@ def _sobras_ollama(q) -> int:
         if a["idade_h"] >= 1 and f.exists() and f.resolve().parent == (OLLAMA / "blobs").resolve():
             n += _tam(f)
             f.unlink(missing_ok=True)
+    return n
+
+
+TEMP = Path(tempfile.gettempdir())
+RESTOS_TEMP = ("pip-build-env-", "pip-unpack-", "pip-install-", "pip-metadata-", "pip-modern-metadata-",
+               "pip-ephem-wheel-cache-", "pip-build-tracker-", "ollama_update_verify")
+
+
+def _restos_temporarios() -> int:
+    """Pastas que o pip e o atualizador do Ollama largam no temporário quando são interrompidos. Só estes nomes, só
+    paradas há mais de 24 h (instalação viva é de agora) e nunca por link."""
+    n = 0
+    if not TEMP.is_dir():
+        return 0
+    limite = time.time() - 86400
+    for d in TEMP.iterdir():
+        try:
+            if not d.name.startswith(RESTOS_TEMP) or d.is_symlink() or not d.is_dir() or d.stat().st_mtime > limite:
+                continue
+            antes = _tam(d)
+            shutil.rmtree(d, ignore_errors=True)
+            n += antes - _tam(d)
+        except OSError:
+            continue
     return n
 
 
@@ -346,6 +372,7 @@ def garantir(livre_alvo_gb: float, q=None, *, pode_apagar_modelo: bool = True, m
 
         passos = [
             ("sobras de download", lambda: _sobras_ollama(q)),
+            ("restos temporários", _restos_temporarios),
             ("caches", _caches),
             ("Caches e Logs da Biblioteca", lambda: cuidar_biblioteca(forcar=True)["liberado"]),
             ("arquivo no Drive", lambda: _arquivar(falta())),

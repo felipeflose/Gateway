@@ -26,6 +26,7 @@ INTERVALO_PADRAO = int(os.environ.get("HESTIA_INTERVALO", "600"))
 SSD_ALERTA_GB = float(os.environ.get("HESTIA_SSD_ALERTA_GB", "20.0"))
 SSD_CRITICO_GB = float(os.environ.get("HESTIA_SSD_CRITICO_GB", "15.0"))
 PG_ALERTA_MB = float(os.environ.get("HESTIA_PG_ALERTA_MB", "4096.0"))
+GANHO_MIN_GB = 0.3     # limpeza que libera menos que isto e não volta à meta não resolveu nada
 
 _lock = threading.Lock()
 _worker: threading.Thread | None = None
@@ -97,7 +98,7 @@ def coletar_saude() -> dict:
     except Exception:
         pass  # SQLite nos testes
 
-    ult_backup = db.one("SELECT ts, status, error FROM audit_events WHERE module='backup' ORDER BY ts DESC LIMIT 1")
+    ult_backup = db.one("SELECT ts, status, error FROM audit_events WHERE action='backup_postgres' ORDER BY ts DESC LIMIT 1")
     return {
         "ssd_livre_gb": ssd_livre_gb,
         "ssd_total_gb": ssd_total_gb,
@@ -107,6 +108,13 @@ def coletar_saude() -> dict:
         "bancos": bancos,
         "ultimo_backup": ult_backup,
     }
+
+
+def _ja_registrada(tipo: str, delegacao: dict) -> bool:
+    """A mesma delegação ainda aberta vira um registro por dia, não um a cada ronda."""
+    return bool(delegacao.get("duplicada") and db.one(
+        "SELECT 1 AS n FROM panteao_acoes WHERE agente=? AND tipo=? AND delegacao_id=? AND criado_em>?",
+        (AGENTE, tipo, delegacao["delegacao_id"], time.time() - 86400)))
 
 
 def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], float] | None = None) -> dict:
@@ -151,11 +159,12 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
 
             livre_depois = round(livre + ganho_gb, 2) if saude_override else round(shutil.disk_usage("/").free / (1024**3), 2)
             if livre_depois >= SSD_CRITICO_GB:
+                resolveu = ganho_gb >= GANHO_MIN_GB or livre_depois >= SSD_ALERTA_GB
                 acoes.append(panteao.registrar_acao(
                     agente=AGENTE, tipo="limpeza_ssd", alvo="ssd", severidade="alta",
                     detalhe=f"SSD baixo ({livre:.1f} GB livres)",
                     acao_tomada=f"Limpeza preventiva liberou {ganho_gb:.2f} GB (agora {livre_depois:.1f} GB)",
-                    status="autocura",
+                    status="autocura" if resolveu else "sem_efeito",
                 ))
             else:
                 d = atlas.criar_delegacao(
@@ -167,12 +176,13 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
                     arquivos_sugeridos="gateway/disco.py, gateway/hestia.py",
                     origem=AGENTE,
                 )
-                acoes.append(panteao.registrar_acao(
-                    agente=AGENTE, tipo="ssd_critico", alvo="ssd", severidade="critica",
-                    detalhe=f"SSD permaneceu em {livre_depois:.1f} GB (< {SSD_CRITICO_GB:.0f} GB)",
-                    acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
-                    delegacao_id=d["delegacao_id"], status="delegado",
-                ))
+                if not _ja_registrada("ssd_critico", d):
+                    acoes.append(panteao.registrar_acao(
+                        agente=AGENTE, tipo="ssd_critico", alvo="ssd", severidade="critica",
+                        detalhe=f"SSD permaneceu em {livre_depois:.1f} GB (< {SSD_CRITICO_GB:.0f} GB)",
+                        acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                        delegacao_id=d["delegacao_id"], status="delegado",
+                    ))
 
         # 2. Alerta de banco PostgreSQL inchado
         if float(saude.get("pg_total_mb") or 0) > PG_ALERTA_MB:
@@ -185,12 +195,13 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
                 arquivos_sugeridos="gateway/db.py, gateway/dba.py",
                 origem=AGENTE,
             )
-            acoes.append(panteao.registrar_acao(
-                agente=AGENTE, tipo="postgres_tamanho", alvo="postgres", severidade="alta",
-                detalhe=f"Total PG: {saude['pg_total_mb']:.0f} MB",
-                acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
-                delegacao_id=d["delegacao_id"], status="delegado",
-            ))
+            if not _ja_registrada("postgres_tamanho", d):
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="postgres_tamanho", alvo="postgres", severidade="alta",
+                    detalhe=f"Total PG: {saude['pg_total_mb']:.0f} MB",
+                    acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                    delegacao_id=d["delegacao_id"], status="delegado",
+                ))
 
         # 3. Backup recente falhou
         ub = saude.get("ultimo_backup")
@@ -204,12 +215,13 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
                 arquivos_sugeridos="gateway/backup.py",
                 origem=AGENTE,
             )
-            acoes.append(panteao.registrar_acao(
-                agente=AGENTE, tipo="backup_falho", alvo="backup", severidade="alta",
-                detalhe=str(ub.get("error") or ub.get("status")),
-                acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
-                delegacao_id=d["delegacao_id"], status="delegado",
-            ))
+            if not _ja_registrada("backup_falho", d):
+                acoes.append(panteao.registrar_acao(
+                    agente=AGENTE, tipo="backup_falho", alvo="backup", severidade="alta",
+                    detalhe=str(ub.get("error") or ub.get("status")),
+                    acao_tomada=f"Delegado para ⚒️ Hefesto ({d['delegacao_id']})",
+                    delegacao_id=d["delegacao_id"], status="delegado",
+                ))
 
         fim = time.time()
         resumo = f"SSD {saude['ssd_livre_gb']:.1f} GB livres · PG {saude['pg_total_mb']:.0f} MB · {len(acoes)} ação(ões)"
@@ -268,7 +280,7 @@ def slos_agente(saude: dict | None = None) -> dict:
     pg_mb = float(s.get("pg_total_mb") or 0)
     ult = s.get("ultimo_backup") or {}
     idade_bkp_h = round((time.time() - float(ult["ts"])) / 3600, 1) if ult.get("ts") else None
-    bkp_ok = (idade_bkp_h is None) or (idade_bkp_h <= 36.0 and ult.get("status") != "erro")
+    bkp_ok = idade_bkp_h is not None and idade_bkp_h <= 36.0 and ult.get("status") == "ok"
     slos = [
         panteao.slo("ssd_livre_gb", "SSD Livre", livre, " GB", ">= 20 GB",
                     livre >= SSD_ALERTA_GB, critica=(livre < SSD_CRITICO_GB),
