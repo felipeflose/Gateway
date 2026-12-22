@@ -76,3 +76,5 @@ mais e 2 a menos); não use `while`; não escreva o arquivo de teste (vem do git
 **A RESPOSTA NÃO É JSON**
 
 (ensaio em 22/12/2026 num clone: com os EDITAR os 5 testes passam; sem eles, 5 failed)
+
+**Aplicada à mão em 22/12/2026**, exceção autorizada pelo Felipe (a esteira estava travada).

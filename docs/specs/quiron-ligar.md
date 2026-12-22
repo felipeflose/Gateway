@@ -97,3 +97,5 @@ arquivo de teste (vem do git).
 **A RESPOSTA NÃO É JSON**
 
 (ensaio em 22/12/2026 num clone: 8 testes passam)
+
+**Aplicada à mão em 22/12/2026**, exceção autorizada pelo Felipe (a esteira estava travada).

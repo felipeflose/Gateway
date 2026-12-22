@@ -139,7 +139,7 @@ SEMIDEUSES: dict[str, dict[str, Any]] = {
         "cor": "#eab308",
         "epiteto": "O Mestre Sábio dos Heróis",
         "filiacao": "Filho de Cronos e da oceânide Filira",
-        "dominio": "Plataforma Gateway, Fila de IA, WhatsApp, Catálogo, Esteira e Panteão",
+        "dominio": "Plataforma Gateway, Fila de IA, WhatsApp, Catálogo, Esteira, Panteão e Memória do Mac",
         "historia": (
             "O mais sábio e justo dos centauros, mentor de Aquiles, Jasão e Asclépio. Enquanto os outros heróis "
             "cumprem missões específicas, Quíron treina e conecta todos eles — exatamente como o Gateway coordena "
@@ -1527,6 +1527,11 @@ def rodar_vigilancia_semideuses() -> dict[str, Any]:
             except Exception as e:
                 log.warning("Vigilância Semideus %s falhou: %s", app, e)
                 resultados[app] = {"status": "erro", "erro": str(e)[:120]}
+        try:
+            from . import quiron_memoria
+            quiron_memoria.ronda(time.time())
+        except Exception as e:
+            log.warning("Ronda de memória do Quíron falhou: %s", e)
         db.kv_set("semideuses_ultima_vigilia", {"quando": time.time(), "resultados": resultados})
         return {"ok": True, "resultados": resultados}
     finally:

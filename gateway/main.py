@@ -1080,6 +1080,12 @@ def post_audit_log(body: dict = Body(...), a: dict = Depends(auth.require_app)):
     return {"ok": True}
 
 
+@app.get("/v1/quiron/memoria")
+def quiron_memoria_estado(a: dict = Depends(auth.require_app)):
+    from . import quiron_memoria
+    return {"metricas": quiron_memoria.metricas(time.time()), "historico": db.kv_get("quiron_memoria_hist") or []}
+
+
 # ======================= vigia =======================
 
 def _mem_loop():
@@ -1098,6 +1104,8 @@ def _mem_loop():
                 if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
                     audit.record("core", "memory_critical", status="error",
                                  error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
+                    from . import quiron_memoria
+                    quiron_memoria.agir(_q(), time.time())
                 critico = True
                 whatsapp.notify_admin(f"🧠 Memória do Mac em nível crítico (livre {mem['livre_gb']} GB, swap "
                                       f"{mem['swap_gb']} GB). Tirei {n} modelo(s) da RAM.",

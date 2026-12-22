@@ -1069,7 +1069,25 @@ class AIQueue:
         if not t.started_at or time.time() - t.started_at < self.CEDER_APOS_S:
             return False
         with self._lock:
-            return any(q.status == "queued" and q.priority <= self.CEDER_URGENTE for q in self._heap)
+            return any(q.status == "queued" and q.priority <= self.CEDER_URGENTE and q.category not in self.NAO_TOMA_A_VEZ
+                       for q in self._heap)
+
+    # Quíron, 21/12/2026: o Mac travou com o phi4 (10 GB presos) rodando e a fila sem poder ejetar nada.
+    NAO_TOMA_A_VEZ = ("odisseu", "atlas")   # agente interno espera a tarefa acabar; o corte é para o vídeo
+    FREIO_MAX = 2
+    FREIO_RESPIRO_S = 60.0
+
+    def frear(self) -> Optional[str]:
+        """Pede para cortar a tarefa local que está rodando, soltar o modelo e devolver a tarefa para a fila."""
+        with self._lock:
+            t = self._active
+            if t is None or t.kind == "transcribe" or nvidia_api.eh_remoto(t.model):
+                return None
+            if int(t.meta.get("freios", 0)) >= self.FREIO_MAX:
+                return None
+            t.meta["freios"] = int(t.meta.get("freios", 0)) + 1
+            t.meta["freio_pedido"] = True
+            return t.task_id
 
     def _stream(self, t: Task, endpoint: str, body: dict, model: str) -> dict:
         """Chama o Ollama em streaming e monta a MESMA resposta do modo sem streaming. Enquanto gera, guarda só em
@@ -1099,7 +1117,7 @@ class AIQueue:
                     for linha in r.iter_lines():
                         if t.status == "cancelled":
                             raise RuntimeError(t.error or "cancelada")
-                        if self._deve_ceder(t):
+                        if t.meta.get("freio_pedido") or self._deve_ceder(t):
                             raise Interrompida(t.task_id)   # fechar o stream faz o Ollama parar de gerar
                         if not linha:
                             continue
@@ -1332,6 +1350,9 @@ class AIQueue:
     def _devolver(self, t: Task, model: str) -> None:
         """Tarefa que cedeu a vez volta para a fila com a mesma prioridade e ordem; quem chamou continua esperando."""
         agora_d = time.time()
+        if t.meta.pop("freio_pedido", None):
+            self.evict(model)
+            self._respiro_ate = agora_d + self.FREIO_RESPIRO_S
         t.meta["cedeu"] = int(t.meta.get("cedeu", 0)) + 1
         rodou = int(agora_d - (t.started_at or agora_d))
         t.status, t.started_at = "queued", None
