@@ -28,3 +28,14 @@ def troca_indevida(pasta: Path, desc_original: str, desc_nova: str) -> str:
             return (f"a reescrita trocou o arquivo do pedido ({', '.join(validos)}) por `{a}`: "
                     "mantenha o arquivo do pedido ou crie um arquivo novo e pequeno")
     return ""
+
+
+def mudar_para_sdlc(pasta: Path, descricao: str, labels: list[str]) -> tuple[str, list[str]] | None:
+    """Card do Gateway que mira só apelido da esteira: devolve a descrição com o arquivo real e as labels a tirar."""
+    principais = _principais(descricao)
+    apelidos = [a for a in principais if (pasta / a).is_file() and _eh_apelido(pasta / a)]
+    if not apelidos or len(apelidos) < len(principais):
+        return None
+    for a in apelidos:
+        descricao = descricao.replace(a, f"sdlc/{Path(a).name}")
+    return descricao, [lb for lb in labels if str(lb).lower() in ("gateway", "sdlc/gateway/pronto-para-ia")]

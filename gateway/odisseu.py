@@ -1020,6 +1020,29 @@ def _sync_iris(
         log.warning("Odisseu erro ao sincronizar card Íris %s: %s", issue.get("key"), e)
 
 
+def _levar_para_o_sdlc(issue: dict, aud: dict, jira) -> dict:
+    """A esteira mora no repo sdlc: card do Gateway que mira o apelido vai para lá em vez de travar (KAN-3070)."""
+    if aud["app"] != "gateway" or not aud.get("pasta") or "sdlc" not in _apps_com_sdlc():
+        return issue
+    novo = odisseu_portao.mudar_para_sdlc(Path(aud["pasta"]), aud["descricao"] or "", aud["labels"])
+    if not novo:
+        return issue
+    desc, tirar = novo
+    key = aud["key"]
+    try:
+        jira = jira or sdlc_agente._jira()
+        jira.atualizar_card(key, desc, add_labels=["sdlc"])
+        for lb in tirar:
+            jira.tirar_label(key, lb)
+        jira.comentar(key, "🧭 [Odisseu] O arquivo pedido é só um atalho no Gateway; o código está no repo sdlc. Levei o card para lá.")
+    except Exception as e:  # noqa: BLE001  (sem Jira o card segue como estava e tenta na próxima rodada)
+        log.warning("Odisseu não levou %s para o sdlc: %s", key, e)
+        return issue
+    _marcar_passo("mudou_de_app", key, "O arquivo é um atalho: card levado do Gateway para o sdlc")
+    labels = [lb for lb in aud["labels"] if lb not in tirar]
+    return {**issue, "fields": {**(issue.get("fields") or {}), "description": desc, "labels": sorted({*labels, "sdlc"})}}
+
+
 def processar_card(
     issue: dict,
     *,
@@ -1030,6 +1053,9 @@ def processar_card(
 ) -> dict:
     """Audita um card; prioriza `iris/prioridade-total` com confirmação do Zeus e ajusta/delega."""
     aud = auditar_card(issue)
+    movido = _levar_para_o_sdlc(issue, aud, jira)
+    if movido is not issue:
+        issue, aud = movido, auditar_card(movido)
     key = aud["key"]
     app = aud["app"]
     urls_orig, linhas_orig = _extrair_links_originais(aud.get("descricao") or "", raw_desc=aud.get("descricao_adf"))
