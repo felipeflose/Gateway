@@ -259,7 +259,12 @@ def sincronizar_enxoval_playbooks() -> list[str]:
         txt = re.sub(r"\bquarentena\b", "Tártaro", txt, flags=re.I)
         bloco = _bloco_enxoval(ag)
         if "## Enxoval" in txt:
-            txt = re.sub(r"## Enxoval.*?(?=\n## |\Z)", bloco + "\n", txt, flags=re.S)
+            m = re.search(r"## Enxoval.*?(?=\n## |\Z)", txt, flags=re.S)
+            novo = txt[:m.start()] + bloco + "\n" + txt[m.end():]
+            # bloco curto que já traz a cadeia fica, se o oficial cortaria o fim do manual na injeção
+            tem_cadeia = "agy" in m.group(0) and "claude-code" in m.group(0)
+            if len(novo) <= MAX_CHARS_INJECAO or not tem_cadeia:
+                txt = novo
         elif "## Contrato de Saída" in txt:
             txt = txt.replace("## Contrato de Saída", f"{bloco}\n\n## Contrato de Saída", 1)
         elif "## Lições Aprendidas" in txt:

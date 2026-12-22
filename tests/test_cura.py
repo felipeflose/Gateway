@@ -205,3 +205,28 @@ def test_anexar_licao_substitui_anti_n2_antigas_sem_estourar_teto(tmp_path, monk
     assert "[anti_n2_20801]" not in pb["conteudo"]
     assert pb["tamanho_chars"] <= playbooks.MAX_CHARS_INJECAO
 
+
+
+def test_sincronizar_enxoval_nao_estoura_o_teto_de_um_manual_com_bloco_curto(tmp_path, monkeypatch):
+    """O Gateway sincroniza ao ligar: o bloco oficial, mais longo, levava o odisseu.md a 2.505 e o modelo perdia o fim."""
+    _preparar(tmp_path, monkeypatch)
+    curto = ("## Enxoval & Cadeia N1 -> N2 (agy) -> N3 (claude-code)\n"
+             "- N1 local. Delegue só a 🦉 Atena (`agy`). N1 nunca chama N3 (`claude-code`).\n")
+    fim = "\n## Contrato de Saída\n- Só JSON.\n"
+    def manual(tamanho, bloco):
+        cabeca = "# Odisseu\n\n## Missão em N1\n"
+        return cabeca + "x" * (tamanho - len(cabeca + "\n\n" + bloco + fim)) + "\n\n" + bloco + fim
+    arq = tmp_path / "pb" / "odisseu.md"
+    # quase no teto e com a cadeia completa: o bloco curto fica
+    cheio = manual(cura.MAX_MANUAL - 50, curto)
+    arq.write_text(cheio, encoding="utf-8")
+    playbooks.sincronizar_enxoval_playbooks()
+    assert arq.read_text(encoding="utf-8") == cheio
+    # com espaço, continua recebendo o bloco oficial
+    arq.write_text(manual(1000, curto), encoding="utf-8")
+    playbooks.sincronizar_enxoval_playbooks()
+    assert "Bloqueio estrito N3" in arq.read_text(encoding="utf-8")
+    # sem a cadeia no bloco, a regra oficial entra mesmo quase no teto
+    arq.write_text(manual(cura.MAX_MANUAL - 50, "## Enxoval\n- N1 local.\n"), encoding="utf-8")
+    playbooks.sincronizar_enxoval_playbooks()
+    assert "Bloqueio estrito N3" in arq.read_text(encoding="utf-8")
