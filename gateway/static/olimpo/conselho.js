@@ -11,6 +11,7 @@
     hestia: ["Héstia", 806, 556], hermes: ["Hermes", 934, 604], argos: ["Argos", 1076, 668],
   };
   const SEMIDEUSES = new Set(["falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
+  window.NOMES_AGENTES = Object.fromEntries(Object.entries(FIGURAS).map(([id, [nome]]) => [id, nome]));
   const catDe = (id) => (SEMIDEUSES.has(id) ? "semideus" : "guardiao");
 
   window.abrirAgente = (id) => (SEMIDEUSES.has(id) ? abrirConversa(id) : go(id));

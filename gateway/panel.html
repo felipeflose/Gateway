@@ -69,6 +69,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/olimpo/olimpo_vivo.js"></script>
 <script src="/static/olimpo/omega_cena.js"></script>
 <script src="/static/olimpo/conselho.js"></script>
+<script src="/static/olimpo/tartaro_vivo.js"></script>
 <script>
 const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
 const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
@@ -223,11 +224,9 @@ async tartaro(v){
  const erros=(errosRes&&errosRes.erros)||[];
  window._tarDados={tar,erros,met,dossie,enx,n3};
  const corSev={critica:"var(--bad)",alta:"var(--warn)",media:"var(--accent)",baixa:"var(--muted)"};
- const sevMap={};(tar.por_severidade||[]).forEach(x=>{sevMap[x.severidade]=x});
- const critAlta=(Number((sevMap.critica||{}).unicos||0)+Number((sevMap.alta||{}).unicos||0))||erros.filter(e=>e.severidade==="critica"||e.severidade==="alta").length;
- const critAltaOc=(Number((sevMap.critica||{}).ocorr||0)+Number((sevMap.alta||{}).ocorr||0))||erros.filter(e=>e.severidade==="critica"||e.severidade==="alta").reduce((s,e)=>s+Number(e.ocorrencias||1),0);
  const modsTodos=(tar.modelos_todos&&tar.modelos_todos.length)?tar.modelos_todos:(tar.modelos_tartaro||[]);
  const metNv=(met&&met.nivel)||{};
+ const metBad=met?((met.dominios||[]).reduce((n,x)=>n+Number(x.bad||0),0)):0;   // o endpoint só traz o total por domínio
  const n3Lista=(n3&&n3.escalonamentos)||[];
  const n3Pend=enx&&enx.n3_claude&&enx.n3_claude.pendentes!=null?enx.n3_claude.pendentes:n3Lista.filter(x=>x.status==="pendente").length;
 
@@ -316,7 +315,7 @@ async tartaro(v){
   corpo=`<div class="card" style="margin-bottom:12px">
    <div class="row" style="justify-content:space-between;margin-top:0">
     <div><h3 style="margin:0">📊 700 Métricas do Tártaro — 7 Domínios × 70 Dimensões</h3>
-    <div class="muted small">${met?`Nível ${met.nivel_int}/5 (${esc(met.nivel_nome)}) · Nota ${met.nota_pct}% · ${met.metricas_ok}/700 ok · ${met.metricas_bad} falhando`:"Carregando resumo…"}</div></div>
+    <div class="muted small">${met?`Nível ${met.nivel_int}/5 (${esc(met.nivel_nome)}) · Nota ${met.nota_pct}% · ${met.metricas_ok}/700 ok · ${metBad} falhando`:"Carregando resumo…"}</div></div>
     <button class="small" onclick="window._tar.metDados=null;tarCarregarMetricas(true)">↻ Recarregar 700 métricas</button>
    </div>
    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:10px">
@@ -388,7 +387,10 @@ async tartaro(v){
   </div>`;
  }
 
- v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid var(--bad)">
+ // o fosso fica num nó próprio: o redesenho de 10 s não apaga a animação
+ if(!v.querySelector("#tar-resto"))v.innerHTML='<div id="tar-fosso"></div><div id="tar-resto"></div>';
+ renderTartaroVivo(v.querySelector("#tar-fosso"),{erros,tar});
+ v.querySelector("#tar-resto").innerHTML=`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">🌋 Tártaro — Central de Erros, Modelos Banidos, 700 Métricas &amp; Enxoval</h3>
    <div class="muted small">Todo erro do Gateway e das apps em um lugar só · N1 (Local / Fila IA) → N2 (<code>agy</code>) → N3 (<code>claude-code</code> exclusivo)</div></div>
@@ -400,17 +402,15 @@ async tartaro(v){
   </div>
  </div>
  <div class="kpis">
-  <div class="card kpi"><div class="muted small">Erros Únicos / Ocorrências</div><div class="v" style="color:${(tar.erros_abertos||0)>0?"var(--bad)":"var(--ok)"}">${tar.total_erros_unicos??0} <span class="muted small">(${tar.total_ocorrencias??0} ocorr. · ${tar.erros_abertos??0} abertos)</span></div></div>
-  <div class="card kpi"><div class="muted small">Críticos + Altos</div><div class="v" style="color:${critAlta>0?"var(--bad)":"var(--ok)"}">${critAlta} <span class="muted small">(${critAltaOc} ocorr.)</span></div></div>
   <div class="card kpi"><div class="muted small">Modelos Banidos</div><div class="v" style="color:${(tar.modelos_banidos||0)>0?"var(--bad)":"var(--ok)"}">${tar.modelos_banidos??0}</div></div>
-  <div class="card kpi"><div class="muted small">Maturidade 700 Métricas</div><div class="v" style="color:${esc(metNv.cor||"var(--accent)")}">${met?`Nv.${met.nivel_int}/5 · ${met.nota_pct}%`:"-"} <span class="muted small">${met?`(${met.metricas_ok}/700 ok · ${met.metricas_bad} bad)`:""}</span></div></div>
+  <div class="card kpi"><div class="muted small">Maturidade 700 Métricas</div><div class="v" style="color:${esc(metNv.cor||"var(--accent)")}">${met?`Nv.${met.nivel_int}/5 · ${met.nota_pct}%`:"-"} <span class="muted small">${met?`(${met.metricas_ok}/700 ok · ${metBad} bad)`:""}</span></div></div>
   <div class="card kpi"><div class="muted small">Enxoval &amp; N3</div><div class="v">${(enx&&enx.total_agentes)??21} <span class="muted small">fichas · ${n3Pend} N3 pend.</span></div></div>
  </div>
  <div class="row" style="margin:0 0 12px">
   ${[
    ["erros",`🔥 Todos os Erros (${erros.length})`],
    ["modelos",`🚫 Modelos & Dossiê LLMs (${tar.modelos_banidos??0} banidos / ${(dossie&&dossie.total_modelos_com_erro)??0} LLMs)`],
-   ["metricas",`📊 700 Métricas (${(met&&met.metricas_ok)??0}/700 · ${(met&&met.metricas_bad)??0} bad)`],
+   ["metricas",`📊 700 Métricas (${(met&&met.metricas_ok)??0}/700 · ${metBad} bad)`],
    ["enxoval",`🧰 Enxoval (${(enx&&enx.total_agentes)??21}) & N3 (${n3Lista.length})`],
   ].map(([k,lbl])=>`<button class="${T.sub===k?"primary":""}" data-sub="${k}" onclick="window._tar.sub=this.dataset.sub;render(true)">${lbl}</button>`).join("")}
  </div>

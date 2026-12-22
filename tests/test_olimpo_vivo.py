@@ -1,6 +1,11 @@
 """Olimpo Vivo (docs/specs/olimpo-vivo): tokens, menu em áreas, assets e tela Conversar."""
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from gateway import panteao, semideuses
 
@@ -94,3 +99,43 @@ def test_conselho_tem_os_19_agentes_do_roster_e_a_imagem_do_pacote():
 def test_video_do_conselho_e_so_textura_e_para_quando_ninguem_ve():
     assert 'muted loop playsinline preload="none" aria-hidden="true"' in CONSELHO
     assert "document.hidden || matchMedia" in CONSELHO and "v.pause()" in CONSELHO
+
+
+TARTARO = (D / "tartaro_vivo.js").read_text(encoding="utf-8")
+
+
+def test_viloes_do_tartaro_sao_o_elenco_que_o_sistema_ja_tem():
+    from gateway import tartaro
+    padrao = r'(\w+): (?:\[|\{ nome: )"([^"]+)", (?:erro: )?"([^"]+)"'
+    novo = re.findall(padrao, TARTARO.split("const VILOES = {", 1)[1].split("};", 1)[0])
+    antigo = re.findall(padrao, (RAIZ / "painel-anim/src/mito/tartaro/dados.ts").read_text(encoding="utf-8"))
+    assert sorted(novo) == sorted(antigo)
+    assert sorted(c for c, _, _ in novo) == sorted(tartaro.CATEGORIAS_ERRO)
+
+
+def test_tartaro_e_leve_e_anima_so_pelo_log():
+    assert "renderTartaroVivo(v.querySelector" in P and "met.metricas_bad" not in P.split("async tartaro(v){", 1)[1].split("async esteira(v){", 1)[0]
+    assert "document.hidden || !C.visivel" in TARTARO and "prefers-reduced-motion" in TARTARO
+    assert "/v1/admin/panteao" not in TARTARO
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem node")
+def test_mudancas_do_log_nasceu_repetiu_resolveu():
+    prova = """
+    global.window={};global.document={addEventListener(){}};require(process.argv[1]);
+    const {mudancas,foto,agrupar,nivelLava}=window._tartaroTeste;
+    const e=(id,fp,o={})=>({erro_id:id,fingerprint:fp,categoria_erro:'timeout',agente:'atlas',severidade:'media',ocorrencias:1,status:'aberto',criado_em:1000,...o});
+    const a=foto([e('1','A'),e('2','B')]), tipos=(l)=>mudancas(a,l,1000).map(x=>x.tipo).join();
+    console.log(JSON.stringify([
+      mudancas(null,[e('1','A')],1000).length,                       // primeira leitura não anima
+      tipos([e('1','A'),e('2','B')]),                                // nada mudou
+      tipos([e('1','A',{ocorrencias:3}),e('2','B')]),                // mais ocorrências
+      tipos([e('1','A'),e('9','A'),e('2','B')]),                     // mesma causa com erro_id da hora seguinte
+      tipos([e('1','A'),e('2','B'),e('3','C')]),                     // causa nova
+      tipos([e('1','A',{status:'resolvido'}),e('2','B')]),           // resolvido
+      tipos([e('2','B')]),                                           // só saiu da lista: não é vitória
+      agrupar([e('1','A',{ocorrencias:4}),e('9','A'),e('2','B',{status:'resolvido'})]).map(g=>[g.oc,g.causas.size]),
+      [nivelLava(null,50),nivelLava(1159,50)>0.95,nivelLava(12,50)<0.15],
+    ]))"""
+    r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
+    assert json.loads(r.stdout or "null") == [0, "", "repetiu", "repetiu", "nasceu", "resolveu", "", [[5, 1]], [0, True, True]], r.stderr

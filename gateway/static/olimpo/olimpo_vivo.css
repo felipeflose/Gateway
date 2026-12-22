@@ -130,3 +130,32 @@ button.cons-ag{position:absolute;transform:translate(-50%,-50%);display:flex;fle
 .cons-ultimo{margin:6px 0 0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cons-ultimo:empty{display:none}
 @media (prefers-reduced-motion:reduce){.cons-ag::before{animation:none!important}}
 @media (max-width:760px){.conselho-faixa video{display:none}}
+
+/* Tártaro: a única cena escura. O resto da aba continua em mármore */
+#app:has(.tartaro-vivo) #mito-anim{display:none!important}
+.tartaro-rolo{overflow-x:auto;margin-bottom:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
+.tartaro-vivo{position:relative;min-width:760px;overflow:hidden;background:#120807;color:#F6EBDD}
+.tartaro-vivo video,.tartaro-vivo canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tartaro-vivo video{object-fit:cover;object-position:50% 100%;opacity:.3}
+.tartaro-vivo.na-meta{background:linear-gradient(#f3dca6 96px,#8a6a3c 170px,#1d0f0a 330px,#120807)}
+.tar-borda{position:absolute;inset:0 0 auto;height:96px;z-index:1;display:flex;justify-content:center;align-items:center;gap:6px;background:linear-gradient(#efe6d3,#cdbd9f);border-bottom:5px solid #8b744f;color:#2B2620}
+.tar-borda button{display:grid;justify-items:center;gap:2px;min-width:92px;padding:2px 6px;border:0;background:none;color:inherit}
+.tar-borda b{font-family:var(--lapide);font-size:12.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tar-vazio{position:absolute;inset:45% 0 auto;margin:0;text-align:center;font-family:var(--lapide);font-size:22px}
+button.vilao{position:absolute;left:0;top:0;display:grid;justify-items:center;padding:0;border:0;background:none;color:#F6EBDD;line-height:1.2;will-change:transform}
+.vil-anel{width:calc(var(--r)*2);height:calc(var(--r)*2);padding:4px;border-radius:50%;background:var(--anel)}
+.vil-rosto{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%;background:radial-gradient(circle at 40% 30%,#6d5334,#23140c);filter:brightness(var(--brilho))}
+.vil-rosto img{width:100%;height:100%;object-fit:cover;filter:brightness(1.9)}.vil-rosto .lapidado{font-size:calc(var(--r)*.95);color:#E7CC93}
+.vil-placa{margin-top:-9px;z-index:1;padding:0 9px;border-radius:3px;background:linear-gradient(#e9dcc0,#bfa97f);color:#2B2620;border:1px solid #6f5a38;font-size:15px}
+.vilao b{font-family:var(--lapide);font-size:14px;margin-top:3px}.vilao small{font-size:11px}
+.vilao b,.vilao small{padding:0 4px;background:rgba(18,8,7,.72)}
+.vilao:hover .vil-anel,.vilao:focus-visible .vil-anel{box-shadow:0 0 0 3px #F6EBDD}
+.vilao.livre .vil-anel{box-shadow:0 0 34px 12px #ffd77a}
+.tar-numeros{padding:10px 16px}.tar-numeros dl{display:flex;flex-wrap:wrap;gap:6px 34px;margin:0}
+.tar-numeros dt{font-size:12.5px;color:var(--muted)}.tar-numeros dd{margin:0;font-size:24px;line-height:1.2}
+.tar-numeros p{margin:4px 0 0;font-size:12.5px;color:var(--muted)}.tar-numeros p:empty{display:none}
+#tarCausas{width:min(720px,94vw);max-height:84vh;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg)}
+#tarCausas header{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+#tarCausas h3{margin:0}#tarCausas>div{padding:6px 16px 14px}
+button.causa{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center;width:100%;padding:9px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left}
+.causa .lapidado{font-size:20px;text-align:right}.causa b{display:block;font-weight:600;overflow-wrap:anywhere}.causa small{color:var(--muted)}
