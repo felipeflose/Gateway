@@ -529,8 +529,8 @@
 
       ${entSel ? `<div class="card" style="margin-bottom:12px;border-left:5px solid ${corPct(entSel.nota_pct)}">
         <div class="row" style="justify-content:space-between;margin-top:0">
-          <div>
-            <h3 style="margin:0">${entSel.icone} ${esc(entSel.nome)} <code>${esc(entSel.prefixo)}</code>
+          <div style="min-width:0;flex:1 1 260px">
+            <h3 style="margin:0;flex-wrap:wrap">${entSel.icone} ${esc(entSel.nome)} <code>${esc(entSel.prefixo)}</code>
               <span class="chip" style="color:${corCss(entSel.nota_pct)}">${entSel.nota_pct}% · Nível ${entSel.nivel_int}/5</span>
               <span class="chip">⚖️ Peso Ω: <b>${entSel.peso_global_pct}%</b> (Raio ${entSel.raio}px)</span>
               <span class="chip">Contribui +${entSel.contribuicao_omega_pts} pts em Ω</span>

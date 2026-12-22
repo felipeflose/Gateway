@@ -157,6 +157,7 @@ button.causa{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;alig
 .causa .lapidado{font-size:20px;text-align:right}.causa b{display:block;font-weight:600;overflow-wrap:anywhere}.causa small{color:var(--muted)}
 
 /* Panteão: galeria de medalhões */
+#pan-resto select{max-width:100%}
 #app:has(.galeria) #mito-anim{display:none!important}
 .galeria{margin-bottom:12px}.galeria h3{margin:14px 0 6px}.galeria h3:first-child{margin-top:0}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:16px 8px}

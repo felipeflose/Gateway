@@ -159,3 +159,9 @@ def test_conversa_so_usa_canais_que_existem():
     assert usadas == {"/v1/admin/semideuses", "/v1/admin/semideuses/{app}", "/v1/admin/semideuses/{app}/chat", "/v1/admin/olimpo", "/v1/admin/olimpo/comando"}
     assert usadas <= set(main.app.openapi()["paths"])
     assert "ainda não tem conversa direta" in CONVERSA
+
+
+def test_cor_de_nivel_no_panteao_fica_legivel_no_marmore():
+    pan = P.split("async panteao(v){", 1)[1].split("async semideuses(v){", 1)[0]
+    assert pan.count("color-mix(in srgb,") == 3
+    assert not re.search(r'style="color:\$\{esc\((?:rnv|nv|mNv)\.cor', pan)
