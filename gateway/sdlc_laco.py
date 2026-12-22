@@ -258,6 +258,15 @@ def executar(card, pasta_app, perguntar):
     
     # Atualiza modelos ativos a cada execução (caso tenham subido/baixado)
     ativos = _armas_da_esteira()
+
+    sug = str(card.get("modelo_sugerido") or "").strip()
+    if sug and not sug.startswith("nvidia/"):
+        for n_match in ORDEM[ORDEM.index(nivel_inicial):]:
+            lista_n = ativos.get(n_match, [])
+            if sug in lista_n:
+                nivel_inicial = n_match
+                ativos[n_match] = [sug] + [m for m in lista_n if m != sug]
+                break
     
     for n in ORDEM[ORDEM.index(nivel_inicial):]:
         modelos_nivel = ativos.get(n, [])

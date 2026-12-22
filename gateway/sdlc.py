@@ -227,6 +227,9 @@ def cards_prontos(buscar=None):
                 zeus_ok = True
 
         nivel = normalizar_nivel(_campo(desc, "Nível"))
+        modelo_sug = _campo(desc, "Modelo")
+        if modelo_sug:
+            modelo_sug = modelo_sug.strip("`").strip()
         prio_nome = str((fields.get("priority") or {}).get("name") or "medium").strip().lower()
         card_out: dict = {
             "key": issue["key"],
@@ -242,6 +245,8 @@ def cards_prontos(buscar=None):
             "_key_num": _key_num(issue["key"]),
             "_idx": idx,
         }
+        if modelo_sug:
+            card_out["modelo_sugerido"] = modelo_sug
         if iris_prio or tem_app_composta:
             card_out["labels"] = labels
         if iris_prio:

@@ -33,6 +33,16 @@ PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atr
 PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
+MAX_TENTATIVAS_REPROCESSAR = int(os.environ.get("ODISSEU_MAX_TENTATIVAS_REPROCESSAR", "3"))
+_MODELOS_FRACOS_LEGADO = {
+    "qwen2.5-coder:7b",
+    "llama3:8b",
+    "qwen2.5-coder:1.5b",
+    "gemma4:e4b",
+    "qwen3.5:4b",
+    "qwen2.5:3b",
+}
+_cache_arsenal: tuple[float, dict] | None = None
 # Começa no primeiro card aberto (KAN-1 em diante) e percorre TODOS os cards abertos (sem limite de 50!)
 JQL_ENTRADA = 'project = KAN AND statusCategory != Done AND issuetype != Epic ORDER BY created ASC'
 JQL_IRIS = iris.JQL_IRIS
@@ -146,6 +156,16 @@ _PLACEHOLDER_ARQS = {"tests/test_x.py", "test_x.py", "arquivo.py", "caminho/do/a
 
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'|\[\]]+")
+_BARE_INSTAGRAM_RE = re.compile(
+    r"(?<!://)(?<!\w)(?:www\.)?(?:instagram\.com|instagr\.am)/[^\s<>\"'|\[\])]+",
+    re.I,
+)
+_TEXTO_VAZADO_PROMPT = "texto completo do card contendo obrigatoriamente:"
+_STOPWORDS_TITULO = {
+    "com", "para", "que", "uma", "dos", "das", "nao", "não", "por", "como",
+    "este", "esta", "card", "spec", "teste", "testes", "sobre", "pelo", "pela",
+    "mais", "sem", "isso", "esse", "essa", "novo", "nova", "ajustar", "criar",
+}
 
 
 def _limpar_url(raw: str) -> str:
@@ -155,27 +175,95 @@ def _limpar_url(raw: str) -> str:
     return u
 
 
+def _extrair_urls_texto(texto: str) -> list[str]:
+    """Extrai URLs completas e links nus do Instagram (normalizando para `https://`)."""
+    txt = texto or ""
+    achadas: list[tuple[int, int, str]] = []
+    spans_url: list[tuple[int, int]] = []
+    for m in _URL_RE.finditer(txt):
+        u = _limpar_url(m.group(0))
+        if u:
+            achadas.append((m.start(), m.end(), u))
+            spans_url.append((m.start(), m.end()))
+    for m in _BARE_INSTAGRAM_RE.finditer(txt):
+        s, e = m.start(), m.end()
+        if any(not (e <= us or s >= ue) for us, ue in spans_url):
+            continue
+        cru = _limpar_url(m.group(0))
+        if cru:
+            achadas.append((s, e, f"https://{cru}"))
+    achadas.sort(key=lambda x: x[0])
+    return [u for _, _, u in achadas]
+
+
+def _url_presente(url: str, texto: str) -> bool:
+    """Confere se a URL original continua presente no texto (inclui variante nua/sem barra final do Instagram)."""
+    txt = texto or ""
+    if not url:
+        return True
+    if url in txt:
+        return True
+    u_low = url.lower()
+    if "instagram.com/" in u_low or "instagr.am/" in u_low:
+        sem_esq = re.sub(r"^https?://(?:www\.)?", "", url, flags=re.I).rstrip("/")
+        if sem_esq:
+            pad = re.compile(rf"{re.escape(sem_esq)}(?![A-Za-z0-9_-])", re.I)
+            return bool(pad.search(txt))
+    return False
+
+
+def _normalizar_links_instagram_linha(linha: str) -> str:
+    """Promove links nus do Instagram na linha de contexto para `https://...` clicável."""
+    spans_url = [(m.start(), m.end()) for m in _URL_RE.finditer(linha)]
+    if not spans_url:
+        return _BARE_INSTAGRAM_RE.sub(lambda m: f"https://{_limpar_url(m.group(0))}" + m.group(0)[len(_limpar_url(m.group(0))):], linha)
+
+    out: list[str] = []
+    pos = 0
+    for m in _BARE_INSTAGRAM_RE.finditer(linha):
+        s, e = m.start(), m.end()
+        if any(not (e <= us or s >= ue) for us, ue in spans_url):
+            continue
+        cru = _limpar_url(m.group(0))
+        suf = m.group(0)[len(cru):]
+        out.append(linha[pos:s])
+        out.append(f"https://{cru}{suf}" if cru else m.group(0))
+        pos = e
+    out.append(linha[pos:])
+    return "".join(out)
+
+
 def _urls_em_adf(no) -> list[str]:
-    """Coleta URLs diretamente de nós ADF (`inlineCard`/`blockCard`/`embedCard` e `marks` `link`)."""
+    """Coleta URLs diretamente de nós ADF (`inlineCard`/`blockCard`/`embedCard`, `marks` `link` e texto)."""
     out: list[str] = []
     if isinstance(no, list):
         for x in no:
             out.extend(_urls_em_adf(x))
     elif isinstance(no, dict):
-        u_attr = (no.get("attrs") or {}).get("url")
-        if u_attr and str(u_attr).startswith(("http://", "https://")):
-            out.append(_limpar_url(str(u_attr)))
+        attrs = no.get("attrs") or {}
+        for chave in ("url", "href"):
+            val = attrs.get(chave)
+            if val:
+                s_val = str(val).strip()
+                if s_val.startswith(("http://", "https://")):
+                    out.append(_limpar_url(s_val))
+                elif _BARE_INSTAGRAM_RE.fullmatch(_limpar_url(s_val)):
+                    out.append(f"https://{_limpar_url(s_val)}")
         for mark in no.get("marks") or ():
             if isinstance(mark, dict) and mark.get("type") == "link":
                 href = (mark.get("attrs") or {}).get("href")
-                if href and str(href).startswith(("http://", "https://")):
-                    out.append(_limpar_url(str(href)))
+                if href:
+                    s_href = str(href).strip()
+                    if s_href.startswith(("http://", "https://")):
+                        out.append(_limpar_url(s_href))
+                    elif _BARE_INSTAGRAM_RE.fullmatch(_limpar_url(s_href)):
+                        out.append(f"https://{_limpar_url(s_href)}")
         if isinstance(no.get("text"), str):
-            out.extend(_limpar_url(m.group(0)) for m in _URL_RE.finditer(no["text"]))
+            out.extend(_extrair_urls_texto(no["text"]))
         if "content" in no:
             out.extend(_urls_em_adf(no["content"]))
     elif isinstance(no, str):
-        out.extend(_limpar_url(m.group(0)) for m in _URL_RE.finditer(no))
+        out.extend(_extrair_urls_texto(no))
     return out
 
 
@@ -193,8 +281,8 @@ def _extrair_links_originais(desc_txt: str, *, raw_desc=None) -> tuple[list[str]
     if raw_desc is not None:
         for u in _urls_em_adf(raw_desc):
             _add_url(u)
-    for m in _URL_RE.finditer(desc_txt or ""):
-        _add_url(m.group(0))
+    for u in _extrair_urls_texto(desc_txt or ""):
+        _add_url(u)
 
     linhas_ctx: list[str] = []
     urls_com_linha: set[str] = set()
@@ -203,10 +291,10 @@ def _extrair_links_originais(desc_txt: str, *, raw_desc=None) -> tuple[list[str]
         ls = re.sub(r"^\*+([^*\n:]+:)\*+\s*", r"\1 ", ls).lstrip("* ").strip()
         ls = re.sub(r"\[((?:https?://)[^|\]]+)\|[^\]]*\]", r"\1", ls)
         ls = re.sub(r"\[([^|\]]+)\|(https?://[^|\]]+)\]", r"\1 (\2)", ls)
-        achadas = [_limpar_url(x.group(0)) for x in _URL_RE.finditer(ls)]
-        achadas = [x for x in achadas if x]
+        achadas = _extrair_urls_texto(ls)
         if achadas and len(ls) <= 320:
-            ls_fmt = ls if re.match(r"^(?:origem|v[ií]deo|link|refer[eê]ncia|fonte|url)\s*:", ls, re.I) else f"Origem: {ls}"
+            ls_norm = _normalizar_links_instagram_linha(ls)
+            ls_fmt = ls_norm if re.match(r"^(?:origem|v[ií]deo|link|refer[eê]ncia|fonte|url|instagram)\s*:", ls_norm, re.I) else f"Origem: {ls_norm}"
             if ls_fmt not in linhas_ctx:
                 linhas_ctx.append(ls_fmt)
             urls_com_linha.update(achadas)
@@ -221,14 +309,14 @@ def _garantir_links_preservados(desc_nova: str, urls_orig: list[str], linhas_ori
     if not urls_orig:
         return desc_nova
     texto = str(desc_nova or "").strip()
-    faltantes = [u for u in urls_orig if u not in texto]
+    faltantes = [u for u in urls_orig if not _url_presente(u, texto)]
     if not faltantes:
         return texto
 
     injetar: list[str] = []
     ja_add: set[str] = set()
     for u in faltantes:
-        linha = next((ln for ln in linhas_orig if u in ln), f"Origem: {u}")
+        linha = next((ln for ln in linhas_orig if u in ln or _url_presente(u, ln)), f"Origem: {u}")
         if linha not in ja_add:
             ja_add.add(linha)
             injetar.append(linha)
@@ -257,6 +345,8 @@ def _validar_caminho_arquivo(pasta: Path, item: str) -> tuple[bool, str]:
         return False, f"caminho inseguro fora do repo: {limpo}"
     alvo = pasta / limpo
     if alvo.is_file():
+        if eh_novo:
+            return False, f"arquivo '{limpo}' já existe no repo (remova '(novo)')"
         return True, limpo
     if eh_novo:
         if alvo.parent.exists() or str(alvo.parent.resolve()).startswith(str(pasta.resolve())):
@@ -345,11 +435,35 @@ def auditar_card(issue: dict) -> dict:
                 if any(t in ("tests/test_x.py", "test_x.py") for t in toks):
                     problemas.append("Aceite usa placeholder inválido (test_x.py)")
                 else:
-                    nota += 20
+                    testes_faltando = []
+                    if "pytest" in ac_limpo.lower() and pasta:
+                        for t in toks:
+                            if t.startswith("-"):
+                                continue
+                            t_path = t.split("::", 1)[0]
+                            if t_path.endswith(".py") and ("test_" in t_path or t_path.startswith("tests/")):
+                                if not (pasta / t_path).is_file() and t_path not in arquivos_lista:
+                                    testes_faltando.append(
+                                        f"Aceite cita '{t_path}', que não existe no repo nem está listado em Arquivos:"
+                                    )
+                    if testes_faltando:
+                        problemas.extend(testes_faltando[:3])
+                    else:
+                        nota += 20
             except ValueError as exc:
                 problemas.append(f"sintaxe inválida no comando 'Aceite:' ({exc})")
 
     # 5. Especificação clara (20 pts)
+    if _TEXTO_VAZADO_PROMPT in desc.lower():
+        problemas.append("descrição contém texto vazado do prompt do Odisseu")
+
+    nivel_raw = sdlc._campo(desc, "Nível")
+    modelo_card = sdlc._campo(desc, "Modelo")
+    if nivel_raw:
+        nivel_norm = nivel_raw.strip().lower().replace("ú", "u").replace("ê", "e")
+        if nivel_norm not in {"1", "2", "3", "junior", "pleno", "senior"}:
+            problemas.append(f"Nível inválido: '{nivel_raw}' (use 1/junior, 2/pleno ou 3/senior)")
+
     if spec and spec.strip().lower() != "card" and pasta and (pasta / spec.strip()).is_file():
         nota += 20
     else:
@@ -391,7 +505,7 @@ def auditar_card(issue: dict) -> dict:
         "nota": min(100, nota),
         "pronto": pronto,
         "problemas": problemas,
-        "campos": {"spec": spec, "aceite": aceite, "arquivos": arquivos_lista},
+        "campos": {"spec": spec, "aceite": aceite, "arquivos": arquivos_lista, "nivel": nivel_raw, "modelo": modelo_card},
     }
 
 
@@ -522,7 +636,89 @@ def pedir_llm(
         return {"ok": False, "error": str(e)[:300], "response": "", "model": m, "task_id": None, "priority": prio}
 
 
-def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
+def _arsenal_esteira_prometeu(ttl_s: float = 60.0) -> dict:
+    """Consulta o arsenal ao vivo do Prometeu por nível da esteira (junior/pleno/senior) e modelos no Tártaro."""
+    global _cache_arsenal
+    agora = time.monotonic()
+    usar_cache = ttl_s > 0 and not os.environ.get("PYTEST_CURRENT_TEST")
+    if usar_cache and _cache_arsenal is not None and (agora - _cache_arsenal[0]) < ttl_s:
+        return _cache_arsenal[1]
+
+    from . import sdlc_laco
+
+    niveis: dict[str, list[str]] = {n: list(sdlc_laco.NIVEIS[n]) for n in ("junior", "pleno", "senior")}
+    tartaro_ban: list[str] = []
+    try:
+        from . import arena_prometeu
+        for n in ("junior", "pleno", "senior"):
+            armas = [
+                str(m) for m in (arena_prometeu.armas_por_nivel(n, sdlc_laco.NIVEIS[n], agente="odisseu") or [])
+                if not str(m).startswith("nvidia/")
+            ]
+            if armas:
+                niveis[n] = armas
+    except Exception:
+        pass
+    try:
+        from . import tartaro
+        tartaro_ban = [str(m.get("model")) for m in (tartaro.modelos_no_tartaro() or []) if m.get("model")]
+    except Exception:
+        pass
+
+    data = {"niveis": niveis, "tartaro": tartaro_ban}
+    if usar_cache:
+        _cache_arsenal = (agora, data)
+    return data
+
+
+def _sugerir_arquivo_teste(card_key: str, titulo: str, lista_arquivos: str) -> str:
+    """Escolhe um arquivo de teste real existente compatível com o título, ou sugere um novo com o slug do card."""
+    linhas = [ln.strip() for ln in (lista_arquivos or "").splitlines() if ln.strip() and not ln.strip().startswith("(")]
+    kws = {
+        w.lower() for w in re.findall(r"[a-zA-Z0-9_]{4,}", titulo or "")
+        if w.lower() not in _STOPWORDS_TITULO
+    }
+    if kws:
+        melhor: tuple[int, str] | None = None
+        for rel in linhas:
+            low = rel.lower()
+            if not (low.endswith(".py") and (low.startswith("tests/test_") or "/test_" in low or low.startswith("test_"))):
+                continue
+            stem = Path(low).stem
+            hits = sum(1 for k in kws if k in stem)
+            if hits > 0 and (melhor is None or hits > melhor[0]):
+                melhor = (hits, rel)
+        if melhor:
+            return melhor[1]
+    slug = re.sub(r"[^a-z0-9]+", "_", str(card_key or "card").lower()).strip("_") or "card"
+    return f"tests/test_{slug}.py (novo)"
+
+
+def _arquivos_grandes(pasta: Path | None, lista_arquivos: str, limite_linhas: int = 300) -> list[str]:
+    """Identifica arquivos grandes (>300 linhas) entre os principais candidatos para orientar Nível 3 + EDITAR."""
+    if not pasta or not pasta.is_dir():
+        return []
+    grandes: list[str] = []
+    for rel in (lista_arquivos or "").splitlines()[:15]:
+        limpo = rel.strip()
+        if not limpo or limpo.startswith("("):
+            continue
+        p = pasta / limpo
+        if not p.is_file():
+            continue
+        try:
+            with p.open("r", encoding="utf-8", errors="ignore") as f:
+                n_linhas = sum(1 for _ in f)
+            if n_linhas > limite_linhas:
+                grandes.append(f"{limpo} ({n_linhas} linhas)")
+                if len(grandes) >= 8:
+                    break
+        except OSError:
+            continue
+    return grandes
+
+
+def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "") -> str:
     cmd_teste = (aud.get("manifest") or {}).get("sdlc", {}).get("testes") or ".venv/bin/python -m pytest -q"
     urls_orig, linhas_orig = _extrair_links_originais(aud.get("descricao") or "", raw_desc=aud.get("descricao_adf"))
     bloco_links = (
@@ -533,11 +729,56 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
         else ""
     )
     exemplo_origem = "Origem: <preservar todos os links originais>\\n" if urls_orig else ""
+
+    candidatos_reais = [ln.strip() for ln in (lista_arquivos or "").splitlines() if ln.strip() and not ln.strip().startswith("(")]
+    arq_exemplo = next(
+        (rel for rel in candidatos_reais if rel.endswith(".py") and "test_" not in rel and not rel.startswith("tests/")),
+        candidatos_reais[0] if candidatos_reais else "modulo.py",
+    )
+    teste_sug = _sugerir_arquivo_teste(aud.get("key") or "card", aud.get("titulo") or "", lista_arquivos)
+    teste_caminho = re.sub(r"\s*\([^)]*\)", "", teste_sug).strip()
+    arquivos_ex = f"{arq_exemplo}, {teste_sug}" if arq_exemplo != teste_caminho else teste_sug
+
+    arsenal = _arsenal_esteira_prometeu()
+    niveis_p = arsenal["niveis"]
+    tartaro_ban = arsenal["tartaro"]
+    pasta = Path(aud["pasta"]) if aud.get("pasta") else None
+    grandes = _arquivos_grandes(pasta, lista_arquivos)
+    bloco_grandes = (
+        "\nARQUIVOS GRANDES (>300 linhas — exigem Nível: 3 e instrução de bloco EDITAR com trecho exato em PASSOS:):\n- "
+        + "\n- ".join(grandes)
+        + "\n"
+        if grandes
+        else ""
+    )
+    linha_tartaro = (
+        f"- PROIBIDOS (no Tártaro): {', '.join(tartaro_ban)} — NUNCA escolha.\n"
+        if tartaro_ban
+        else ""
+    )
+    bloco_feedback = (
+        "\nCORREÇÃO OBRIGATÓRIA (a tentativa anterior foi reprovada pelo portão — corrija TODOS estes pontos):\n"
+        f"{feedback_anterior}\n"
+        if feedback_anterior
+        else ""
+    )
+
     return (
         "Você é o Odisseu, refinador de cards do Jira para a esteira SDLC com modelos locais.\n"
-        "Reescreva o card abaixo no formato SDD exato para atingir nota 100/100 de primeira.\n"
-        "Regras decisivas:\n"
-        "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 3 arquivos). Se o card citar um arquivo que ainda não existe (ex.: um teste novo), mantenha-o marcando ` (novo)` ao lado.\n"
+        "Reescreva o card abaixo no formato SDD exato para atingir nota 100/100 de primeira.\n\n"
+        "PROCESSO DA ESTEIRA SDLC & ARSENAL DO PROMETEU:\n"
+        "- O coder da esteira edita APENAS os arquivos listados em `Arquivos:` (máx. 3) e depois roda o comando de `Aceite:` em worktree isolada.\n"
+        "- NUNCA marque com ` (novo)` um arquivo que já existe na lista de arquivos reais do repositório.\n"
+        "- Marque com ` (novo)` APENAS arquivos que ainda não existem no repositório.\n"
+        "- Todo arquivo de teste citado em `Aceite:` DEVE já existir no repositório OU estar listado em `Arquivos:` com ` (novo)`.\n"
+        "- O comando de `Aceite:` deve validar o comportamento NOVO (evita diff vazio). Nunca use placeholders como `tests/test_x.py`, `test_x.py` ou `arquivo.py`.\n"
+        "- Escolha `Nível:` e `Modelo:` com base nas armas aprovadas pelo Prometeu agora:\n"
+        f"  * Nível: 1 (junior — ajuste pontual em 1 arquivo pequeno): {', '.join(niveis_p.get('junior') or []) or 'sem arma ativa'}\n"
+        f"  * Nível: 2 (pleno — função/rota/ajuste com teste em 1–2 arquivos pequenos): {', '.join(niveis_p.get('pleno') or []) or 'sem arma ativa'}\n"
+        f"  * Nível: 3 (senior — integração, lógica complexa, 3 arquivos ou arquivo >300 linhas): {', '.join(niveis_p.get('senior') or []) or 'sem arma ativa'}\n"
+        f"{linha_tartaro}"
+        "\nRegras decisivas:\n"
+        "1. Use APENAS arquivos reais da lista abaixo em `Arquivos:` (máx. 3 arquivos). Para arquivo novo (ex.: teste sugerido), marque ` (novo)` ao lado.\n"
         "2. Em `Aceite:`, prefira o comando padrão focado no arquivo de teste do card (sem pipes, `&&` ou redirecionamentos).\n"
         "3. Se o escopo for grande (>3 arquivos), recorte na 1ª fatia executável de 1–3 arquivos.\n"
         "4. TENTE SEMPRE resolver (`conseguiu=true`) usando o título, a descrição e a lista real de arquivos. Só responda `conseguiu=false` se o pedido for totalmente vago sem objetivo identificável.\n"
@@ -548,19 +789,84 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str) -> str:
         '  "resumo": "1 frase explicando o que você completou/ajustou",\n'
         '  "descricao_nova": "texto completo do card contendo OBRIGATORIAMENTE:\\n'
         f'Pedido: ...\\n{exemplo_origem}'
-        'Spec: card\\nNível: 2\\nArquivos: caminho1.py, tests/test_x.py (novo)\\n'
-        f'Aceite: {cmd_teste} tests/test_x.py\\n\\n'
+        f'Spec: card\\nNível: 2\\nModelo: {(niveis_p.get("pleno") or niveis_p.get("senior") or ["qwen2.5-coder:7b"])[0]}\\n'
+        f'Arquivos: {arquivos_ex}\\n'
+        f'Aceite: {cmd_teste} {teste_caminho}\\n\\n'
         'O QUE: ...\\nASSINATURA: ...\\nEXEMPLOS: ...\\nCASOS-LIMITE: ...\\nPASSOS: ...\\nNÃO FAÇA: ...",\n'
         '  "motivo_delegacao": ""\n'
         "}\n\n"
         f"CARD: {aud['key']} — {aud['titulo']}\n"
         f"APP: {aud['app']}\n"
         f"COMANDO PADRÃO DE TESTE DA APP: {cmd_teste}\n"
+        f"SUGESTÃO DE TESTE: {teste_sug}\n"
         f"PROBLEMAS ENCONTRADOS:\n- " + "\n- ".join(aud["problemas"]) + "\n"
-        f"{bloco_links}\n"
+        f"{bloco_links}"
+        f"{bloco_grandes}"
+        f"{bloco_feedback}\n"
         f"DESCRIÇÃO ATUAL:\n{(aud['descricao'] or '(vazia)')[:1800]}\n\n"
         f"ARQUIVOS REAIS NO REPOSITÓRIO (use apenas estes ou marque ' (novo)'):\n{lista_arquivos}\n"
     )
+
+
+def _fechar_delegacao_resolvida_em_n1(card_key: str, resumo: str) -> None:
+    """Fecha delegações abertas do Odisseu quando o próprio N1 resolve o card na reavaliação."""
+    agora = time.time()
+    resolucao = f"Auto-resolvido pelo Odisseu (N1) em reavaliação: {resumo}"[:1500]
+    db.execute(
+        "UPDATE atlas_delegacoes SET status='concluida', resolucao=?, atualizado_em=?, concluido_em=? "
+        "WHERE origem='odisseu' AND alvo=? AND status IN ('pendente', 'em_andamento')",
+        (resolucao, agora, agora, card_key),
+    )
+
+
+def _obter_ou_criar_delegacao(
+    *,
+    alvo: str,
+    titulo: str,
+    acao_pedida: str,
+    contexto: str,
+    prioridade: str,
+    app: str | None,
+) -> dict:
+    """Reaproveita delegação aberta do Odisseu para o mesmo card em vez de duplicar fila N2."""
+    ex = db.one(
+        "SELECT delegacao_id FROM atlas_delegacoes "
+        "WHERE origem='odisseu' AND alvo=? AND status IN ('pendente', 'em_andamento') "
+        "ORDER BY atualizado_em DESC LIMIT 1",
+        (alvo,),
+    )
+    if ex and ex.get("delegacao_id"):
+        db.execute(
+            "UPDATE atlas_delegacoes SET acao_pedida=?, contexto=?, atualizado_em=? WHERE delegacao_id=?",
+            (acao_pedida[:1500], contexto[:3000], time.time(), ex["delegacao_id"]),
+        )
+        return {"delegacao_id": ex["delegacao_id"], "reaproveitada": True}
+    return atlas.criar_delegacao(
+        alvo=alvo,
+        titulo=titulo,
+        acao_pedida=acao_pedida,
+        contexto=contexto,
+        prioridade=prioridade,
+        app=app,
+        origem="odisseu",
+    )
+
+
+def _elegivel_reprocessar_delegado(row: dict, modelo_atual: str) -> bool:
+    """Identifica cards delegados antigos recuperáveis pelo Odisseu atual (timeout, placeholder ou modelo fraco)."""
+    if (row.get("status") or "") != "delegado":
+        return False
+    if int(row.get("tentativas") or 1) >= MAX_TENTATIVAS_REPROCESSAR:
+        return False
+    resumo_low = (row.get("resumo_acao") or "").lower()
+    probs_low = (row.get("problemas") or "").lower()
+    if "falha na fila" in resumo_low or "timed out" in resumo_low:
+        return True
+    if "placeholder" in resumo_low or "test_x.py" in probs_low:
+        return True
+    if (row.get("modelo") or "") in _MODELOS_FRACOS_LEGADO and (modelo_atual or "") not in _MODELOS_FRACOS_LEGADO:
+        return True
+    return False
 
 
 def _salvar_card(
@@ -790,6 +1096,7 @@ def processar_card(
             problemas=[], status="aprovado",
             resumo_acao="Card já atende ao contrato da esteira." + (f" ({plano_iris})" if eh_iris else ""),
         )
+        _fechar_delegacao_resolvida_em_n1(key, "Card já atende ao contrato da esteira.")
         if eh_iris:
             ja_res = any("[Odisseu] Resultado (🌈 Íris):" in c for c in comentarios_txt) or card_iris_atual.get("odisseu_status") == "pronto_esteira"
             _comentar_e_mover_iris(
@@ -807,14 +1114,13 @@ def processar_card(
     # Caso 2: Sem app/pasta conhecida -> delega direto ao N2 (não há como inferir arquivos reais)
     if not app or not aud["pasta"]:
         motivo = "; ".join(aud["problemas"])
-        d = atlas.criar_delegacao(
+        d = _obter_ou_criar_delegacao(
             alvo=key,
             titulo=f"Definir app/spec do card {key}: {aud['titulo'][:80]}",
             acao_pedida=f"Adicionar label da app e completar contrato do card ({motivo}).",
             contexto=f"Card: {key} — {aud['titulo']}\nDescrição atual:\n{(aud['descricao'] or '')[:800]}",
             prioridade="alta",
             app=app,
-            origem="odisseu",
         )
         _marcar_passo("delegado", key, f"Delegado ao N2 ({d['delegacao_id']}): {motivo[:120]}")
         _salvar_card(
@@ -844,12 +1150,14 @@ def processar_card(
             desc_c3 = _garantir_links_preservados(aud["descricao"], urls_orig, linhas_orig)
             jira.atualizar_card(key, desc_c3, add_labels=labels_add)
             _marcar_passo("ajustado", key, f"Label(s) adicionada(s) automaticamente ao card ({', '.join(labels_add) or app})")
+            resumo_c3 = f"Adicionada label '{', '.join(labels_add) or app}' faltante (conteúdo já estava pronto)."
             _salvar_card(
                 card_key=key, app=app, titulo=aud["titulo"],
                 nota_antes=aud["nota"], nota_depois=100,
                 problemas=aud["problemas"], status="ajustado",
-                resumo_acao=f"Adicionada label '{', '.join(labels_add) or app}' faltante (conteúdo já estava pronto).",
+                resumo_acao=resumo_c3,
             )
+            _fechar_delegacao_resolvida_em_n1(key, resumo_c3)
             audit.record("odisseu", "card_ajustado", app=_app_valida_fk(app), target=key, status="ok")
             if eh_iris:
                 _comentar_e_mover_iris(
@@ -863,13 +1171,82 @@ def processar_card(
         except Exception as e:
             log.warning("Odisseu erro ao adicionar label em %s: %s", key, e)
 
-    # Caso 4: Pede à LLM local (pela fila de IA) para reescrever o card com contexto real do repositório
+    # Caso 4: Pede à LLM local (pela fila de IA) para reescrever o card com contexto real do repositório (1 retry se falhar no portão)
     pasta = Path(aud["pasta"])
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
     m_pref, _ = _arma_odisseu()
     prio_llm = PRIORIDADE_IRIS if eh_iris else None
-    _marcar_passo("fila_ia", key, f"Enviado à fila de IA (P{prio_llm or PRIORIDADE}) · {m_pref} para refinar card", modelo=m_pref)
-    resp = _chamar_pedir(pedir, _prompt_ajuste(aud, lista_arquivos), f"refinar {key}", prioridade=prio_llm)
+    feedback_anterior = ""
+    resp: dict = {}
+    dados: dict = {}
+    conseguiu = False
+    desc_nova = ""
+    resumo_llm = "Card padronizado no molde SDD."
+    motivo_del = ""
+    re_aud = None
+    faltando_urls: list[str] = []
+
+    for tentativa_llm in (1, 2):
+        if tentativa_llm == 1:
+            _marcar_passo("fila_ia", key, f"Enviado à fila de IA (P{prio_llm or PRIORIDADE}) · {m_pref} para refinar card", modelo=m_pref)
+        resp = _chamar_pedir(
+            pedir,
+            _prompt_ajuste(aud, lista_arquivos, feedback_anterior=feedback_anterior),
+            f"refinar {key}",
+            prioridade=prio_llm,
+        )
+        if not resp.get("ok"):
+            break
+
+        dados_raw = atlas._extrair_json(resp.get("response", ""))
+        dados = dados_raw if isinstance(dados_raw, dict) else {}
+        conseguiu = bool(dados.get("conseguiu"))
+        desc_nova = str(dados.get("descricao_nova") or "").strip()
+        resumo_llm = str(dados.get("resumo") or "Card padronizado no molde SDD.").strip()
+        motivo_del = str(dados.get("motivo_delegacao") or "").strip()
+
+        # LLM respondeu JSON válido dizendo explicitamente que o pedido é vago -> não desperdiça retry
+        if dados and not conseguiu:
+            re_aud = None
+            faltando_urls = []
+            break
+
+        # Portão de validação pós-LLM (não confia cegamente na LLM!)
+        re_aud = None
+        if conseguiu and desc_nova:
+            desc_nova = _garantir_links_preservados(desc_nova, urls_orig, linhas_orig)
+            extra_simul = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app, "sdlc", "pronto-para-ia"]
+            issue_simul = {
+                "key": key,
+                "fields": {
+                    "summary": aud["titulo"],
+                    "labels": list(set(aud["labels"] + extra_simul)),
+                    "parent": f_issue.get("parent"),
+                    "description": desc_nova,
+                },
+            }
+            re_aud = auditar_card(issue_simul)
+
+        faltando_urls = [u for u in urls_orig if not _url_presente(u, desc_nova)]
+        if conseguiu and re_aud and re_aud["pronto"] and not faltando_urls:
+            break
+
+        if tentativa_llm == 1:
+            if not dados:
+                feedback_anterior = (
+                    "Sua resposta anterior não era um objeto JSON válido. "
+                    "Responda SOMENTE um JSON válido com conseguiu, resumo e descricao_nova."
+                )
+            else:
+                erros_fb: list[str] = []
+                if not desc_nova:
+                    erros_fb.append("descricao_nova veio vazia")
+                if re_aud and re_aud.get("problemas"):
+                    erros_fb.extend(re_aud["problemas"])
+                if faltando_urls:
+                    erros_fb.append("URLs originais removidas: " + ", ".join(faltando_urls))
+                feedback_anterior = "; ".join(erros_fb) or "resposta fora do padrão SDD exigido"
+            _marcar_passo("fila_ia", key, f"Retry 2/2 ({m_pref}) corrigindo: {feedback_anterior[:140]}", modelo=m_pref)
 
     if not resp.get("ok"):
         motivo = f"Fila de IA falhou ao refinar {key}: {resp.get('error', '?')}"
@@ -878,14 +1255,13 @@ def processar_card(
             prometeu.provocar_arma("odisseu", f"falha ao refinar {key}: {resp.get('error', '?')}", modelo_atual=resp.get("model"))
         except Exception:
             pass
-        d = atlas.criar_delegacao(
+        d = _obter_ou_criar_delegacao(
             alvo=key,
             titulo=f"Refinar card {key} para a esteira",
             acao_pedida=f"Corrigir problemas do card: {'; '.join(aud['problemas'])}",
             contexto=f"Erro da LLM local: {motivo}\nDescrição atual:\n{(aud['descricao'] or '')[:800]}",
             prioridade="alta" if eh_iris else "media",
             app=app,
-            origem="odisseu",
         )
         _salvar_card(
             card_key=key, app=app, titulo=aud["titulo"],
@@ -904,31 +1280,6 @@ def processar_card(
             _sync_iris(issue, app=app, odisseu_status="delegado", nota_odisseu=aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
         return {"key": key, "status": "delegado", "delegacao_id": d["delegacao_id"], "iris": eh_iris}
 
-    dados = atlas._extrair_json(resp.get("response", ""))
-    if not isinstance(dados, dict):
-        dados = {}
-    conseguiu = bool(dados.get("conseguiu"))
-    desc_nova = str(dados.get("descricao_nova") or "").strip()
-    resumo_llm = str(dados.get("resumo") or "Card padronizado no molde SDD.").strip()
-    motivo_del = str(dados.get("motivo_delegacao") or "").strip()
-
-    # Portão de validação pós-LLM (não confia cegamente na LLM!)
-    re_aud = None
-    if conseguiu and desc_nova:
-        desc_nova = _garantir_links_preservados(desc_nova, urls_orig, linhas_orig)
-        extra_simul = [f"sdlc/{app}/pronto-para-ia", iris.LABEL_PRIORIDADE] if eh_iris else [app, "sdlc", "pronto-para-ia"]
-        issue_simul = {
-            "key": key,
-            "fields": {
-                "summary": aud["titulo"],
-                "labels": list(set(aud["labels"] + extra_simul)),
-                "parent": f_issue.get("parent"),
-                "description": desc_nova,
-            },
-        }
-        re_aud = auditar_card(issue_simul)
-
-    faltando_urls = [u for u in urls_orig if u not in desc_nova]
     if conseguiu and re_aud and re_aud["pronto"] and not faltando_urls:
         try:
             if jira is None:
@@ -954,6 +1305,7 @@ def processar_card(
                 problemas=aud["problemas"], status="ajustado",
                 resumo_acao=resumo_llm, modelo=resp.get("model"), task_id=resp.get("task_id"),
             )
+            _fechar_delegacao_resolvida_em_n1(key, resumo_llm)
             audit.record("odisseu", "card_ajustado", app=_app_valida_fk(app), target=key, status="ok")
             _sync_iris(issue, app=app, odisseu_status="pronto_esteira", nota_odisseu=re_aud["nota"], plano=plano_iris, ordem_fila=ordem_fila, dec_zeus=dec_zeus)
             return {"key": key, "status": "ajustado", "nota_antes": aud["nota"], "nota_depois": re_aud["nota"], "modelo": resp.get("model"), "iris": eh_iris}
@@ -963,14 +1315,13 @@ def processar_card(
     # Não conseguiu sozinho ou não passou no portão pós-LLM -> delega para o N2!
     problemas_pos = re_aud["problemas"] if re_aud else aud["problemas"]
     motivo_final = motivo_del or f"Reescrita da LLM local não atingiu o padrão ({'; '.join(problemas_pos[:3])})"
-    d = atlas.criar_delegacao(
+    d = _obter_ou_criar_delegacao(
         alvo=key,
         titulo=f"Refinar card {key} ({app}): {aud['titulo'][:80]}",
         acao_pedida=f"Ajustar o card {key} no Jira para o padrão SDD. Pendências: {'; '.join(problemas_pos)}. {motivo_final}",
         contexto=f"Descrição original:\n{(aud['descricao'] or '')[:800]}\nArquivos no repo:\n{lista_arquivos[:500]}",
         prioridade="alta",
         app=app,
-        origem="odisseu",
     )
     try:
         if jira is None:
@@ -1077,10 +1428,16 @@ def rodar_ciclo(
         iris_keys = {it.get("key") for it in iris_issues if it.get("key")}
         iris_fila_ordem = [it.get("key") for it in iris_issues if it.get("key")]
 
+        rows_odisseu = db.query(
+            "SELECT card_key, status, modelo, resumo_acao, problemas, tentativas, atualizado_em "
+            "FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado', 'rebaixado_zeus')"
+        )
+        odisseu_mapa = {r["card_key"]: r for r in rows_odisseu}
         ja_processados = {
             r["card_key"]: float(r.get("atualizado_em") or 0)
-            for r in db.query("SELECT card_key, atualizado_em FROM odisseu_cards WHERE status IN ('aprovado', 'ajustado', 'delegado', 'rebaixado_zeus')")
+            for r in rows_odisseu
         }
+        modelo_atual, _ = _arma_odisseu()
         try:
             iris._tabela()
             iris_mapa = {r["card_key"]: r for r in db.query("SELECT * FROM iris_cards")}
@@ -1097,9 +1454,17 @@ def rodar_ciclo(
             and not iris.eh_epico_iris(it)
             and (forcar or it.get("key") not in ja_processados)
         ]
+        reprocessaveis = [] if forcar else [
+            it for it in issues
+            if it.get("key") not in iris_keys
+            and not iris.eh_epico_iris(it)
+            and it.get("key") in odisseu_mapa
+            and _elegivel_reprocessar_delegado(odisseu_mapa[it["key"]], modelo_atual)
+        ]
         n_normais = max(0, max_cards - len(pendentes_iris))
-        lote = pendentes_iris + pendentes_normais[:n_normais]
-        pendentes = pendentes_iris + pendentes_normais
+        candidatos_normais = pendentes_normais + reprocessaveis
+        lote = pendentes_iris + candidatos_normais[:n_normais]
+        pendentes = pendentes_iris + candidatos_normais
 
         if issues or iris_issues:
             faixa = f"{issues[0].get('key', '?')}..{issues[-1].get('key', '?')}" if issues else "0 normais"
