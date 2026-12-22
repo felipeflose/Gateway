@@ -1,0 +1,95 @@
+// Conversar com os agentes, pelos canais que já existem: Olimpo (/v1/admin/olimpo/comando) e semideuses (.../chat).
+// Guardião ainda não tem conversa direta: a tela diz isso e oferece o Olimpo.
+(function () {
+  "use strict";
+  const nomes = () => window.NOMES_AGENTES || {}, enviando = {}, texto = {};
+  let semis = [], vez = 0, vivoAgora = null;
+
+  window.abrirConversa = (id) => { window._conversa = id || "olimpo"; go("conversar"); };
+
+  const semi = (id) => semis.find((s) => s.app === id);
+  const temCanal = (id) => id === "olimpo" || Boolean(semi(id));
+  const catDe = (id) => (id === "olimpo" ? "master" : window.SEMIDEUSES_IDS.has(id) || semi(id) ? "semideus" : "guardiao");
+  const nome = (id) => (id === "olimpo" ? "Olimpo" : (semi(id) || {}).nome || nomes()[id] || id);
+  const rosto = (id, tam) => medalhao(id, { icone: id === "olimpo" ? "👑" : (semi(id) || {}).icone || "", tam, cor: `var(--ag-${id},var(--ouro))` });
+  const item = (id) => `<button type="button" class="conv-ag${id === window._conversa ? " on" : ""}" data-id="${esc(id)}" data-cat="${catDe(id)}" style="--cor:var(--ag-${esc(id)},var(--ouro))"${id === window._conversa ? ' aria-current="true"' : ""}>${rosto(id, 40)}<span><b>${esc(nome(id))}</b><span class="om-estado"></span></span></button>`;
+
+  window.VIEW_CONVERSAR = async function (v) {
+    semis = (await api("/v1/admin/semideuses")).semideuses || [];
+    const todos = ["olimpo", ...semis.map((s) => s.app), ...Object.keys(nomes()).filter((id) => !semi(id))];
+    if (!todos.includes(window._conversa)) window._conversa = "olimpo";
+    v.innerHTML = `<section class="card conversa"><nav aria-label="Agentes"><h3>Com conversa</h3>${todos.filter(temCanal).map(item).join("")}<h3>Ainda sem conversa direta</h3>${todos.filter((id) => !temCanal(id)).map(item).join("")}</nav><div class="conv-tela"></div></section>`;
+    v.querySelectorAll(".conv-ag").forEach((b) => { b.onclick = () => escolher(b.dataset.id); });
+    window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const c = document.querySelector(".conversa"); if (c) window.pintarEstados(c, vivo); });
+    await abrirTela();
+  };
+
+  function escolher(id) {
+    window._conversa = id;
+    document.querySelectorAll(".conv-ag").forEach((b) => { const on = b.dataset.id === id; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+    abrirTela().then(() => { if (innerWidth < 760) document.querySelector(".conv-tela").scrollIntoView({ block: "start" }); });
+  }
+
+  const fmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  const fala = (id, m) => `<div class="fala${m.papel === "user" ? " eu" : ""}"><small>${m.papel === "user" ? "Você" : esc(nome(id))}${m.criado_em ? ` · há ${ago(m.criado_em)}` : ""}${m.destino && m.acao_executada ? ` · acionou ${esc(m.destino)}` : ""}</small><div>${fmt(m.conteudo || "")}</div>${m.rascunho ? `<button type="button" class="small conv-rascunho">Revisar o rascunho de card: ${esc(m.rascunho.titulo || "")}</button>` : ""}</div>`;
+
+  async function abrirTela() {
+    const id = window._conversa, minha = ++vez, tela = document.querySelector(".conv-tela");
+    if (!tela) return;
+    const s = semi(id), epi = id === "olimpo" ? "Entende o pedido e aciona o agente certo" : (s || {}).epiteto || (vivoAgora ? vivoAgora.epiteto(id) : "");
+    const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 72)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span></header>`;
+    if (!temCanal(id)) {
+      tela.innerHTML = `${topo}<div class="conv-vazio"><p>${esc(nome(id))} ainda não tem conversa direta no Gateway.</p><p class="muted">${catDe(id) === "semideus" ? "A app dele não está cadastrada com esteira neste Gateway." : "O Olimpo entende o pedido e pode acionar este guardião."}</p><div class="row"><button type="button" class="primary conv-olimpo">Falar pelo Olimpo</button>${VIEWS[id] ? `<button type="button" onclick="go('${esc(id)}')">Abrir a aba ${esc(nome(id))}</button>` : ""}</div></div>`;
+      tela.querySelector(".conv-olimpo").onclick = () => { texto.olimpo = `${nome(id)}: `; escolher("olimpo"); };
+      return estados(tela);
+    }
+    tela.innerHTML = `${topo}<div class="falas" role="log" aria-live="polite"><p class="muted">carregando a conversa…</p></div>
+      <form><textarea rows="2" aria-label="Mensagem para ${esc(nome(id))}" placeholder="Escreva para ${esc(nome(id))}. Enter envia, Shift+Enter quebra a linha."></textarea><button class="primary">Enviar</button></form>
+      <p class="small muted conv-status" role="status"></p>`;
+    const campo = tela.querySelector("textarea"), form = tela.querySelector("form");
+    campo.value = texto[id] || ""; campo.oninput = () => { texto[id] = campo.value; };
+    campo.onkeydown = (ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); } };
+    form.onsubmit = (ev) => { ev.preventDefault(); enviar(id); };
+    travar(id); estados(tela);
+    if (campo.value) { campo.focus(); campo.setSelectionRange(campo.value.length, campo.value.length); }
+    try {
+      const d = await api(id === "olimpo" ? "/v1/admin/olimpo" : `/v1/admin/semideuses/${encodeURIComponent(id)}`);
+      if (minha === vez) mostrar(id, d.historico || [], (d.semideus || {}).exemplos_prece || []);
+    } catch (e) { if (minha === vez) tela.querySelector(".falas").innerHTML = `<div class="alert">${esc(e.message)}</div>`; }
+  }
+  const estados = (tela) => { if (vivoAgora) window.pintarEstados(tela, vivoAgora); };
+
+  function mostrar(id, hist, exemplos = []) {
+    const caixa = document.querySelector(".conv-tela .falas");
+    if (!caixa || window._conversa !== id) return;
+    const espera = enviando[id] ? [{ papel: "user", conteudo: enviando[id].msg }] : [], jaTem = hist.some((m) => enviando[id] && m.papel === "user" && m.conteudo === enviando[id].msg && m.criado_em * 1000 > enviando[id].t - 5000);
+    caixa.innerHTML = [...hist, ...(jaTem ? [] : espera)].map((m) => fala(id, m)).join("") || `<p class="muted">Nenhuma conversa com ${esc(nome(id))} ainda.</p>${exemplos.slice(0, 3).map((x) => `<button type="button" class="small conv-ex">${esc(x)}</button>`).join("")}`;
+    caixa.querySelectorAll(".conv-ex").forEach((b) => { b.onclick = () => { const c = document.querySelector(".conv-tela textarea"); c.value = texto[id] = b.textContent; c.focus(); }; });
+    // editar e criar o card continua na aba dos semideuses, que já tem o formulário
+    caixa.querySelectorAll(".conv-rascunho").forEach((b) => { b.onclick = () => { window._semiApp = id; go("semideuses"); }; });
+    caixa.scrollTop = caixa.scrollHeight;
+  }
+  function travar(id, erro = "") {
+    const tela = document.querySelector(".conv-tela");
+    if (!tela || window._conversa !== id || !tela.querySelector("form")) return;
+    const on = Boolean(enviando[id]);
+    tela.querySelector("form button").disabled = tela.querySelector("textarea").disabled = on;
+    tela.querySelector(".conv-status").textContent = on ? `${nome(id)} está respondendo. Se precisar da IA, o pedido passa pela fila e pode demorar.` : erro || (id === "olimpo" ? "O Olimpo pode acionar um agente de verdade ao responder." : "");
+  }
+  async function enviar(id) {
+    const msg = String(texto[id] || "").trim();
+    if (!msg || enviando[id]) return;
+    enviando[id] = { msg, t: Date.now() }; texto[id] = "";
+    const caixa = document.querySelector(".conv-tela .falas"), campo = document.querySelector(".conv-tela textarea");
+    if (!caixa.querySelector(".fala")) caixa.innerHTML = "";
+    campo.value = ""; caixa.insertAdjacentHTML("beforeend", fala(id, { papel: "user", conteudo: msg })); caixa.scrollTop = caixa.scrollHeight; travar(id);
+    let erro = "";
+    try {
+      const r = id === "olimpo" ? await post("/v1/admin/olimpo/comando", { mensagem: msg, canal: "painel" }) : await post(`/v1/admin/semideuses/${encodeURIComponent(id)}/chat`, { mensagem: msg });
+      delete enviando[id]; mostrar(id, r.historico || []);
+      if (r.ok === false) erro = `Não deu certo: ${r.error || "sem detalhe"}`;
+    } catch (e) { delete enviando[id]; erro = `Não enviou: ${e.message}`; if (!texto[id]) texto[id] = msg; const c = document.querySelector(".conv-tela textarea"); if (c && window._conversa === id) c.value = texto[id]; }
+    travar(id, erro);
+    const c = document.querySelector(".conv-tela textarea"); if (c && window._conversa === id) c.focus();
+  }
+})();

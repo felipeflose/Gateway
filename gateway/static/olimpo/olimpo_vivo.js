@@ -1,5 +1,5 @@
-// Olimpo Vivo: menu em áreas, medalhão dos agentes e a tela "Conversar com os agentes".
-// Usa api, esc, go e VIEWS do panel.html. Só apresentação: não cria dado.
+// Olimpo Vivo: menu em áreas e medalhão dos agentes.
+// Usa esc e go do panel.html. Só apresentação: não cria dado.
 (function () {
   "use strict";
 
@@ -31,22 +31,5 @@
     const anel = /^(#[0-9a-f]{3,8}|var\(--[\w-]+,var\(--ouro\)\))$/i.test(cor) ? cor : "var(--ouro)";
     return `<span class="medalhao" style="--cor:${anel};--tam:${tam}px">` +
       (ROSTOS.has(id) ? `<img src="/static/olimpo/rosto/${id}.jpg" alt="${esc(nome)}" loading="lazy">` : `<span aria-hidden="true">${esc(icone)}</span>`) + `</span>`;
-  };
-
-  window.abrirConversa = function (app) {
-    if (app) window._semiApp = app;
-    go(app ? "semideuses" : "olimpo");
-  };
-
-  // Só quem tem canal de conversa no Gateway: o Olimpo e os semideuses.
-  window.VIEW_CONVERSAR = async function (v) {
-    const lista = (await api("/v1/admin/semideuses")).semideuses || [];
-    v.innerHTML = `<div class="card"><h3>Conversar com os agentes</h3>
-      <div class="canais">
-        <button class="canal" onclick="abrirConversa('')">${medalhao("olimpo", { icone: "👑", cor: "#b8862f" })}<span><b>Olimpo</b><span class="muted small">Entende o pedido e aciona o agente certo</span></span></button>
-        ${lista.map((s) => `<button class="canal" data-app="${esc(s.app)}" onclick="abrirConversa(this.dataset.app)">${medalhao(s.app, s)}<span><b>${esc(s.nome)}</b><span class="muted small">${esc(s.epiteto)}<br>${esc(s.app)}</span></span></button>`).join("")}
-      </div>
-      ${lista.length ? "" : '<p class="muted">Semideuses: sem dados ainda.</p>'}
-      <p class="muted small">Os 13 guardiões ainda não têm canal de conversa direto. Fale com eles pelo Olimpo.</p></div>`;
   };
 })();

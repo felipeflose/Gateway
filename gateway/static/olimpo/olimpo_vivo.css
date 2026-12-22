@@ -39,10 +39,6 @@ header{background:rgba(255,253,248,.96);border-bottom:1px solid var(--line);box-
  border:3px solid var(--cor);box-shadow:0 0 0 1px #fff inset,0 2px 6px rgba(74,58,34,.25);font-size:calc(var(--tam)*.42)}
 .medalhao img{width:100%;height:100%;object-fit:cover;display:block}
 
-.canais{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px}
-.canal{display:flex;gap:12px;align-items:center;text-align:left;padding:10px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--fg)}
-button.canal:hover{border-color:var(--ouro)}
-.canal b{font-family:var(--lapide);font-size:15px;display:block}
 
 /* Ômega: cabeçalho compacto, faixa Íris/Gateway e a cena */
 .om-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px}
@@ -159,3 +155,34 @@ button.vilao{position:absolute;left:0;top:0;display:grid;justify-items:center;pa
 #tarCausas h3{margin:0}#tarCausas>div{padding:6px 16px 14px}
 button.causa{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:center;width:100%;padding:9px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left}
 .causa .lapidado{font-size:20px;text-align:right}.causa b{display:block;font-weight:600;overflow-wrap:anywhere}.causa small{color:var(--muted)}
+
+/* Panteão: galeria de medalhões */
+#app:has(.galeria) #mito-anim{display:none!important}
+.galeria{margin-bottom:12px}.galeria h3{margin:14px 0 6px}.galeria h3:first-child{margin-top:0}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:16px 8px}
+.gal button.om-ag.gal-ag{--r:42;--u:1px;position:static;transform:none;width:auto;max-width:none;align-content:start}
+.gal .om-ag b{font-size:14.5px;margin-top:7px}.gal .om-ag i{font-size:11.5px}.gal .om-estado{font-size:12px}
+.gal small{font-size:11.5px;color:var(--muted)}.gal small .lapidado{font-size:13px;color:var(--fg)}
+.gal-ag:hover .medalhao{filter:brightness(1.08)}
+.pan-num{display:flex;flex-wrap:wrap;gap:6px 34px;margin:10px 0 0}
+.pan-num dt{font-size:12.5px;color:var(--muted)}.lapidado.sem-dado{font-family:inherit;font-size:13px;font-weight:400;line-height:2;color:var(--muted);text-shadow:none}
+.pan-num dd{margin:0;font-size:22px;line-height:1.2}
+
+/* Conversar */
+.conversa{display:grid;grid-template-columns:230px minmax(0,1fr);gap:0 20px;min-height:min(720px,calc(100vh - 230px))}
+.conversa nav{border-right:1px solid var(--line);padding-right:12px;max-height:calc(100vh - 230px);min-height:520px;overflow:auto}
+.conversa nav h3{font-size:12.5px;margin:12px 0 4px;color:var(--muted)}.conversa nav h3:first-child{margin-top:0}
+button.conv-ag{display:flex;align-items:center;gap:10px;width:100%;padding:5px 8px;border-color:transparent;background:none;text-align:left}
+button.conv-ag.on{background:var(--chip);border-color:var(--ouro)}
+.conv-ag>span:last-child{display:grid;min-width:0}.conv-ag b{font-family:var(--lapide);font-size:14px}.conversa .om-estado{background:none;padding:0;font-size:12px;line-height:1.3}
+#pan-cartao,.conv-tela{scroll-margin-top:200px}
+.conv-tela{display:flex;flex-direction:column;min-width:0;max-height:calc(100vh - 230px);min-height:520px}
+.conv-tela header.om-ag{max-width:none!important;--r:36;--u:1px;display:flex;align-items:center;gap:18px;padding:6px 6px 14px;border-bottom:1px solid var(--line)}
+.conv-tela header>span:last-child{display:grid;justify-items:start}.conv-tela header b{font-size:20px;margin:0;background:none;padding:0}.conv-tela header i{font-size:13px;background:none;padding:0}.conv-tela header .om-estado{font-size:12.5px}
+.falas{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 2px}
+.fala{max-width:min(720px,92%);padding:8px 12px;border:1px solid var(--line);border-radius:4px 12px 12px 12px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.fala.eu{align-self:flex-end;border-radius:12px 4px 12px 12px;background:var(--chip)}
+.fala small{display:block;color:var(--muted);margin-bottom:2px}.fala button{margin-top:8px}
+.conv-tela form{display:flex;gap:10px;align-items:flex-end}.conv-tela textarea{flex:1;min-width:0;resize:vertical}
+.conv-status{margin:4px 0 0;min-height:18px}.conv-vazio{padding:28px 6px;font-size:15px}.conv-ex{text-align:left;white-space:normal}
+@media (max-width:760px){.conversa{grid-template-columns:minmax(0,1fr)}.conversa nav{display:grid;grid-template-columns:1fr 1fr;border:0;padding:0;max-height:none;min-height:0}.conversa nav h3{grid-column:1/-1}.conv-tela{border-top:2px solid var(--ouro);margin-top:12px;padding-top:10px;max-height:none}.falas{max-height:56vh}}

@@ -139,3 +139,23 @@ def test_mudancas_do_log_nasceu_repetiu_resolveu():
     ]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [0, "", "repetiu", "repetiu", "nasceu", "resolveu", "", [[5, 1]], [0, True, True]], r.stderr
+
+
+GALERIA = (D / "panteao_vivo.js").read_text(encoding="utf-8")
+CONVERSA = (D / "conversa.js").read_text(encoding="utf-8")
+
+
+def test_panteao_tem_galeria_e_guarda_os_cartoes_completos():
+    pan = P.split("async panteao(v){", 1)[1].split("async semideuses(v){", 1)[0]
+    assert "renderGaleria(v.querySelector" in pan and "ags.filter(a=>window._panTodos||a.id===sel)" in pan
+    for botao in ("/rodar'", "/diagnosticar'", "/retomar'", "/pausar'", "/v1/admin/panteao/chamar-n2"):
+        assert botao in pan
+
+
+def test_conversa_so_usa_canais_que_existem():
+    from gateway import main
+    rotas = set(re.findall(r'"(/v1/[^"]+)"|`(/v1/[^`]+)`', CONVERSA))
+    usadas = {re.sub(r"\$\{[^}]*\}", "{app}", a or b) for a, b in rotas}
+    assert usadas == {"/v1/admin/semideuses", "/v1/admin/semideuses/{app}", "/v1/admin/semideuses/{app}/chat", "/v1/admin/olimpo", "/v1/admin/olimpo/comando"}
+    assert usadas <= set(main.app.openapi()["paths"])
+    assert "ainda não tem conversa direta" in CONVERSA

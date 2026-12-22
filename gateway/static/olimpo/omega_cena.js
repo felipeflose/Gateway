@@ -160,7 +160,7 @@
   function tique() {
     if (!telaAberta()) { clearInterval(relogio); relogio = null; return; }
     if (document.hidden) return;
-    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
+    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar || telaAberta() === telas.panteao) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
   }
   function agendar() {
     setTimeout(() => { pintarTela(); tique(); }, 0);

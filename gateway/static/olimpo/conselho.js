@@ -12,11 +12,12 @@
   };
   const SEMIDEUSES = new Set(["falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
   window.NOMES_AGENTES = Object.fromEntries(Object.entries(FIGURAS).map(([id, [nome]]) => [id, nome]));
+  window.SEMIDEUSES_IDS = SEMIDEUSES;
   const catDe = (id) => (SEMIDEUSES.has(id) ? "semideus" : "guardiao");
 
   window.abrirAgente = (id) => (SEMIDEUSES.has(id) ? abrirConversa(id) : go(id));
 
-  const num = (rotulo, valor, cor) => `<div><dt>${rotulo}</dt><dd class="lapidado"${cor ? ` style="color:${cor}"` : ""}>${valor}</dd></div>`;
+  const num = (rotulo, valor, cor) => `<div><dt>${rotulo}</dt><dd class="lapidado${valor === "sem dados ainda" ? " sem-dado" : ""}"${cor ? ` style="color:${cor}"` : ""}>${valor}</dd></div>`;
   const pct = (x) => (x == null ? "sem dados ainda" : `${esc(x)}%`);
 
   window.renderConselho = function (st) {

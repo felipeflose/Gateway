@@ -70,6 +70,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/olimpo/omega_cena.js"></script>
 <script src="/static/olimpo/conselho.js"></script>
 <script src="/static/olimpo/tartaro_vivo.js"></script>
+<script src="/static/olimpo/panteao_vivo.js"></script>
+<script src="/static/olimpo/conversa.js"></script>
 <script>
 const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
 const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
@@ -99,7 +101,7 @@ const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 const VIEWS={
 omega:v=>window.VIEW_OMEGA(v),
 iris:v=>window.VIEW_IRIS(v),
-conversar:v=>window.VIEW_CONVERSAR(v),   // /static/olimpo/olimpo_vivo.js
+conversar:v=>window.VIEW_CONVERSAR(v),   // /static/olimpo/conversa.js
 talos:v=>window.VIEW_TALOS(v),   // 🗿 Talos: /static/talos_painel.js
 cura:v=>window.VIEW_CURA(v),
 hercules:v=>window.VIEW_HERCULES(v),   // 💪 Hércules: /static/hercules_painel.js   // ⚕️ Templo de Asclépio: /static/cura_painel.js
@@ -775,21 +777,47 @@ async panteao(v){const [d,matRank,tar,tarMet,enx]=await Promise.all([api("/v1/ad
     </div></div>`;
   }catch(e){}
  }
-  v.innerHTML=`<div class="card" style="margin-bottom:12px">
+  // a galeria fica num nó próprio: o redesenho de 3 s não reinicia os anéis
+  if(!v.querySelector("#pan-galeria"))v.innerHTML='<div id="pan-galeria"></div><div id="pan-resto"></div>';
+  renderGaleria(v.querySelector("#pan-galeria"),d);
+  v.querySelector("#pan-resto").innerHTML=`<div class="card" style="margin-bottom:12px">
    <div class="row" style="justify-content:space-between;margin-top:0">
     <div><h3 style="margin:0">⚡ Panteão do Gateway — 13 Guardiões N1 ↔ 13 Parceiros N2</h3>
     <div class="muted small">Cada item do menu tem seu Guardião ao lado · 🗣️ Sócrates cobra o Olimpo sem parar · LLMs são Armas calibradas pelo 🔥 Prometeu · N2 offline (launchd 08:00)</div></div>
     <div class="row" style="margin-top:0">
-     <span class="chip" style="color:var(--ok)">${rg.ativos??0}/${rg.total_agentes??13} ativos</span>
-     <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct==null?"-":rg.nota_slos_global_pct+"%"}</span>
-     ${matRank?`<span class="chip" style="color:${esc((matRank.media_nivel||{}).cor||"var(--accent)")}">🏆 Maturidade 14 ag.: Nível ${(matRank.media_nivel||{}).nivel_int??0}/5 (${matRank.media_pct??0}%)</span>`:""}
-     <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct==null?"-":rg.score_arquitetura_pct+"%"}</span>
-     <span class="chip" style="color:var(--accent)">${rg.delegacoes_pendentes??0} delegações pendentes</span>
-     <span class="chip">N2 resolvido: ${rg.solucao_n2_global_pct==null?"-":rg.solucao_n2_global_pct+"%"}</span>
+     <button class="small" onclick="window._panTodos=!window._panTodos;render(true)">${window._panTodos?"Esconder":"Abrir"} os ${ags.length} cartões</button>
      <button class="small" onclick="act('Recalcular 1.400 métricas dos Agentes',()=>post('/v1/admin/panteao/maturidade/recalcular'))">🔄 Recalcular 1.400 métricas</button>
      <button class="primary small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 offline agora (mesmo runner headless do launchd 08:00)?')">⚡ Chamar N2 agora</button>
    </div>
   </div>
+  <dl class="pan-num">${[["Guardiões ativos",`${rg.ativos??0}/${rg.total_agentes??ags.length}`,""],["Metas",rg.nota_slos_global_pct==null?"sem dados ainda":rg.nota_slos_global_pct+"%",corPct(rg.nota_slos_global_pct,80,55)],["Maturidade média",matRank&&matRank.media_pct!=null?matRank.media_pct+"%":"sem dados ainda",""],["Arquitetura",rg.score_arquitetura_pct==null?"sem dados ainda":rg.score_arquitetura_pct+"%",corPct(rg.score_arquitetura_pct,80,50)],["Esperando o N2",rg.delegacoes_pendentes??0,""],["Resolvido pelo N2",rg.solucao_n2_global_pct==null?"sem dados ainda":rg.solucao_n2_global_pct+"%",""]].map(([t,x,c])=>`<div><dt>${t}</dt><dd class="lapidado${x==="sem dados ainda"?" sem-dado":""}"${c?` style="color:${c}"`:""}>${esc(x)}</dd></div>`).join("")}</dl>
+ </div>
+ <div id="pan-cartao"></div>
+ <div class="grid" style="margin-bottom:12px">
+  ${ags.filter(a=>window._panTodos||a.id===sel).map(a=>{const m=a.metricas||{};const av=a.ao_vivo||{};const rm=rankMapaAg[a.id]||a.maturidade||null;const rnv=(rm&&(rm.nivel_info||rm.nivel))||{};const pctM=rm?Number(rm.nota_pct||0):0;const trab=!a.pausado&&(a.etapa&&!["ocioso","vigiando","pausado"].includes(a.etapa)||av.status==="gerando_llm");const abaDed=["cerbero","atlas","odisseu"].includes(a.id);return `<div class="card" style="border-top:3px solid ${esc(a.cor)}">
+   <h3><span><span class="dot ${trab?"ok pulse":a.pausado?"bad":"ok"}"></span>${a.icone} ${esc(a.nome)}</span><span><span class="chip">P${a.prioridade}</span> <span class="chip" title="${esc(a.n2_epiteto)}">N2: ${a.n2_icone} ${esc(a.n2_nome)}</span></span></h3>
+   <div class="muted small">${esc(a.epiteto)} · ${esc(a.dominio)}</div>
+   <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${a.arma_atual?`<span class="chip" title="${esc(a.arma_atual.lore||"")}">${a.arma_atual.icone} ${esc(a.arma_atual.nome)} (${esc(a.arma_atual.modelo)})</span>`:""} ${esc(a.detalhe_atual||a.resumo_curto)}</div>
+   ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:4px;color:${esc(a.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
+   ${rm?`<div style="margin-top:6px"><div class="row" style="justify-content:space-between;font-size:12px;margin-top:0"><b style="color:${esc(rnv.cor||"var(--accent)")}">🏆 Nível ${rm.nivel_int}/5 · ${esc(rm.nivel_nome||rnv.nome||"")}</b><span><b>${pctM}%</b> (${rm.metricas_ok}/100)</span></div><div style="height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${Math.min(100,Math.max(0,pctM))}%;background:${esc(rnv.cor||"var(--accent)")}"></div></div></div>`:""}
+   <div class="row" style="margin-top:8px;justify-content:space-between;font-size:12px">
+    <span>🎯 Metas: <b style="color:${corPct(a.nota_slos_pct,80,55)}">${a.nota_slos_pct==null?"-":a.nota_slos_pct+"%"}</b></span>
+    <span>Solução N1: <b style="color:${corPct(m.solucao_pct,60,30)}">${m.solucao_pct==null?"-":m.solucao_pct+"%"}</b></span>
+    <span>Deleg. N2: <b style="color:var(--accent)">${m.delegacao_n2_pct==null?"-":m.delegacao_n2_pct+"%"}</b></span>
+    <span>Sol. N2: <b style="color:${corPct(m.solucao_n2_pct,70,40)}">${m.solucao_n2_pct==null?"-":m.solucao_n2_pct+"%"}</b></span>
+   </div>
+   ${(a.slos||[]).length?`<div style="margin-top:6px">${(a.slos||[]).map(s=>{const cs=s.ok?"var(--ok)":s.severidade==="critica"?"var(--bad)":"var(--warn)";return `<span class="chip" style="color:${cs}" title="${esc(s.nome)} · Meta ${esc(s.meta)} · ${esc(s.detalhe||"")}">${s.ok?"✓":"⚠"} ${esc(s.nome.replace(/^\d+\.\s*/,""))}: ${esc(s.valor)}${esc(s.unidade)}</span>`}).join("")}</div>`:""}
+   <details style="margin-top:6px"><summary class="muted small" style="cursor:pointer">📜 Contexto histórico &amp; parceria com ${a.n2_icone} ${esc(a.n2_nome)}</summary>
+    <div class="small muted" style="margin-top:4px">${esc(a.historia)}<br><b>N2:</b> ${esc(a.relacao_n2)}<br><b>Cena (animação):</b> ${esc(a.visual_animacao)}</div>
+   </details>
+   <div class="row">
+    <button class="primary small" onclick="act('Rodar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/rodar'))">▶ Rodar</button>
+    ${a.id!=="odisseu"?`<button class="small" onclick="act('IA ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/diagnosticar'))">💡 IA</button>`:""}
+    ${a.pausado?`<button class="small" onclick="act('Retomar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/retomar'))">▶ Retomar</button>`:`<button class="small danger" onclick="act('Pausar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/pausar'))">⏸</button>`}
+    <button class="small" onclick="window._panteaoMatAg='${esc(a.id)}';window._panMatDim='ALL';render()">🏆 100 métricas</button>
+    <button class="small" onclick="go('${esc(a.id)}')">Abrir aba →</button>
+   </div>
+  </div>`}).join("")}
  </div>
  ${detHtml}
  ${matRank?`<div class="card" style="margin-bottom:12px">
@@ -844,32 +872,6 @@ async panteao(v){const [d,matRank,tar,tarMet,enx]=await Promise.all([api("/v1/ad
    </details>
   </div>`})():""}
  </div>`:""}
- <div class="grid" style="margin-bottom:12px">
-  ${ags.map(a=>{const m=a.metricas||{};const av=a.ao_vivo||{};const rm=rankMapaAg[a.id]||a.maturidade||null;const rnv=(rm&&(rm.nivel_info||rm.nivel))||{};const pctM=rm?Number(rm.nota_pct||0):0;const trab=!a.pausado&&(a.etapa&&!["ocioso","vigiando","pausado"].includes(a.etapa)||av.status==="gerando_llm");const abaDed=["cerbero","atlas","odisseu"].includes(a.id);return `<div class="card" style="border-top:3px solid ${esc(a.cor)}">
-   <h3><span><span class="dot ${trab?"ok pulse":a.pausado?"bad":"ok"}"></span>${a.icone} ${esc(a.nome)}</span><span><span class="chip">P${a.prioridade}</span> <span class="chip" title="${esc(a.n2_epiteto)}">N2: ${a.n2_icone} ${esc(a.n2_nome)}</span></span></h3>
-   <div class="muted small">${esc(a.epiteto)} · ${esc(a.dominio)}</div>
-   <div class="small" style="margin-top:6px"><span class="chip">${esc(a.pausado?"pausado":a.etapa)}</span> ${a.arma_atual?`<span class="chip" title="${esc(a.arma_atual.lore||"")}">${a.arma_atual.icone} ${esc(a.arma_atual.nome)} (${esc(a.arma_atual.modelo)})</span>`:""} ${esc(a.detalhe_atual||a.resumo_curto)}</div>
-   ${av.status&&av.status!=="livre"?`<div class="small" style="margin-top:4px;color:${esc(a.cor)}">⚡ ${esc(av.mensagem)}</div>`:""}
-   ${rm?`<div style="margin-top:6px"><div class="row" style="justify-content:space-between;font-size:12px;margin-top:0"><b style="color:${esc(rnv.cor||"var(--accent)")}">🏆 Nível ${rm.nivel_int}/5 · ${esc(rm.nivel_nome||rnv.nome||"")}</b><span><b>${pctM}%</b> (${rm.metricas_ok}/100)</span></div><div style="height:5px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:3px"><div style="height:100%;width:${Math.min(100,Math.max(0,pctM))}%;background:${esc(rnv.cor||"var(--accent)")}"></div></div></div>`:""}
-   <div class="row" style="margin-top:8px;justify-content:space-between;font-size:12px">
-    <span>🎯 Metas: <b style="color:${corPct(a.nota_slos_pct,80,55)}">${a.nota_slos_pct==null?"-":a.nota_slos_pct+"%"}</b></span>
-    <span>Solução N1: <b style="color:${corPct(m.solucao_pct,60,30)}">${m.solucao_pct==null?"-":m.solucao_pct+"%"}</b></span>
-    <span>Deleg. N2: <b style="color:var(--accent)">${m.delegacao_n2_pct==null?"-":m.delegacao_n2_pct+"%"}</b></span>
-    <span>Sol. N2: <b style="color:${corPct(m.solucao_n2_pct,70,40)}">${m.solucao_n2_pct==null?"-":m.solucao_n2_pct+"%"}</b></span>
-   </div>
-   ${(a.slos||[]).length?`<div style="margin-top:6px">${(a.slos||[]).map(s=>{const cs=s.ok?"var(--ok)":s.severidade==="critica"?"var(--bad)":"var(--warn)";return `<span class="chip" style="color:${cs}" title="${esc(s.nome)} · Meta ${esc(s.meta)} · ${esc(s.detalhe||"")}">${s.ok?"✓":"⚠"} ${esc(s.nome.replace(/^\d+\.\s*/,""))}: ${esc(s.valor)}${esc(s.unidade)}</span>`}).join("")}</div>`:""}
-   <details style="margin-top:6px"><summary class="muted small" style="cursor:pointer">📜 Contexto histórico &amp; parceria com ${a.n2_icone} ${esc(a.n2_nome)}</summary>
-    <div class="small muted" style="margin-top:4px">${esc(a.historia)}<br><b>N2:</b> ${esc(a.relacao_n2)}<br><b>Cena (animação):</b> ${esc(a.visual_animacao)}</div>
-   </details>
-   <div class="row">
-    <button class="primary small" onclick="act('Rodar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/rodar'))">▶ Rodar</button>
-    ${a.id!=="odisseu"?`<button class="small" onclick="act('IA ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/diagnosticar'))">💡 IA</button>`:""}
-    ${a.pausado?`<button class="small" onclick="act('Retomar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/retomar'))">▶ Retomar</button>`:`<button class="small danger" onclick="act('Pausar ${esc(a.nome)}',()=>post('/v1/admin/panteao/${esc(a.id)}/pausar'))">⏸</button>`}
-    <button class="small" onclick="window._panteaoMatAg='${esc(a.id)}';window._panMatDim='ALL';render()">🏆 100 métricas</button>
-    <button class="small" onclick="go('${esc(a.id)}')">Abrir aba →</button>
-   </div>
-  </div>`}).join("")}
- </div>
  ${(d.feed_autonomo&&d.feed_autonomo.length)?`<div class="card" style="margin-bottom:12px"><h3>🤖 Trabalho Autônomo ao Vivo — Últimas Ações dos 12 Guardiões &amp; 5 Semideuses (${d.feed_autonomo.length})</h3><div class="tbl" style="max-height:32vh"><table><tr><th>Quando</th><th>Agente</th><th>Tipo</th><th>Alvo</th><th>Status</th><th>Ação tomada automaticamente</th></tr>${d.feed_autonomo.map(f=>{const metaA=mapaPares[f.agente]||(f.agente==="semideus"?{icone:"⚔️",nome:"Semideus"+(f.app?" ("+f.app+")":"")}:{icone:"⚡",nome:f.agente});const cSt=f.status==="autocura"||f.status==="tratado"?"var(--ok)":f.status==="delegado"?"var(--accent)":"var(--warn)";return `<tr><td class="small">há ${ago(f.atualizado_em)}</td><td class="small">${metaA.icone} <b>${esc(metaA.nome)}</b></td><td class="small"><code>${esc(f.tipo)}</code></td><td class="small">${esc(f.alvo||f.app||"-")}</td><td><span class="chip" style="color:${cSt}">${esc(f.status)}</span></td><td class="small">${esc(f.acao_tomada||f.detalhe||"-")}</td></tr>`}).join("")}</table></div></div>`:""}
  ${(d.arsenal&&d.arsenal.armas_instaladas&&d.arsenal.armas_instaladas.length)?`<div class="card" style="margin-bottom:12px"><h3>⚔️ Arsenal do Olimpo — Armas (LLMs) Forjadas no Mac 16 GB <span class="muted small">escolhidas e calibradas pelo 🔥 Prometeu</span></h3><div class="grid" style="margin-top:8px">${d.arsenal.armas_instaladas.map(w=>`<div class="card" style="border-left:3px solid ${w.eh_titular?"var(--ok)":(w.no_tartaro||w.em_quarentena)?"var(--bad)":"var(--line)"}"><h3><span>${w.icone} ${esc(w.nome)}</span><span class="chip" style="color:${w.eh_titular?"var(--ok)":(w.no_tartaro||w.em_quarentena)?"var(--bad)":"var(--muted)"}">${w.eh_titular?"★ Titular":(w.no_tartaro||w.em_quarentena)?"🌋 Tártaro":esc(w.faixa)}</span></h3><div class="small"><code>${esc(w.modelo)}</code> · ${esc(w.faixa)} · ${esc(w.velocidade)}</div><div class="small muted" style="margin-top:4px">${esc(w.papel_tatico)}</div><div class="small muted" style="margin-top:3px"><i>${esc(w.lore)}</i></div></div>`).join("")}</div></div>`:""}
  ${tar?`<div class="card" style="margin-bottom:12px">
