@@ -1142,14 +1142,15 @@ def garantir_arsenal_autonomo(
 
     # 3. Antes de baixar extras: mede na Arena (P5) qualquer arma JÁ instalada que ainda não tem todas as 6 provas!
     #    A prova é P5 e espera a vez na fila (fundo roda nas brechas), então não precisa de fila vazia para começar.
-    if arena_prometeu.em_prova():
+    if arena_prometeu.provando_agora():
         return {"ok": True, "status": "arena_em_andamento", "acao": None}
     if fila_livre_override is not False and instalados:
         try:
             provas_cnt: dict[str, int] = {}
             for r in arena_prometeu.provas_validas():
                 provas_cnt[r["model"]] = provas_cnt.get(r["model"], 0) + 1
-            for mod in instalados:
+            cortadas = arena_prometeu.em_prova()      # quem parou no meio continua antes de começar outra
+            for mod in sorted(instalados, key=lambda m: m not in cortadas):
                 if "embed" in mod.lower():
                     continue
                 if provas_cnt.get(mod, 0) < len(arena_prometeu.FUNCOES):

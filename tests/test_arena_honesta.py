@@ -380,3 +380,16 @@ def test_garimpo_sem_disco_devolve_o_modelo_para_a_fila():
     # a régua do garimpo nunca é mais frouxa que a do pull
     assert garimpo.precisa_gb(4.7) >= disco.estimar_gb("x:7b") + disco.RESERVA_GB + 0.5
     assert disco.estimar_gb("smollm:135m") < 1
+
+
+def test_prova_cortada_continua_protegida_e_e_a_primeira_a_voltar():
+    from gateway import prometeu
+    arena.avaliar_modelo("cortada:7b", chamar_fn=lambda *a: ("", 0.0, "Gateway reiniciado: tarefa interrompida"))
+    assert arena.provando_agora() == set() and arena.em_prova() == {"cortada:7b"}      # sobrevive ao reinício
+    provados = []
+    prometeu.garantir_arsenal_autonomo(
+        instalados_override=["outra:7b", "cortada:7b"], baixando_override=[], fila_livre_override=True,
+        avaliar_fn=provados.append, instalar_fn=lambda m, **k: {"ok": False, "status": "bloqueado_resultado"})
+    assert provados == ["cortada:7b"]
+    arena.avaliar_modelo("cortada:7b", chamar_fn=lambda *a: ('{"x": 1}', 1.0, None))
+    assert arena.em_prova() == set()                                                   # terminou: perde a proteção

@@ -180,9 +180,25 @@ def _chamar_fila(model: str, prompt: str, funcao: str) -> tuple[str, float, str 
     return res.get("response", ""), seg, None
 
 
-def em_prova() -> set[str]:
+KV_EM_PROVA = "arena_em_prova"
+
+
+def provando_agora() -> set[str]:
+    """Quem tem bateria rodando neste processo."""
     with _lock:
         return set(_em_prova)
+
+
+def em_prova() -> set[str]:
+    """Quem está fazendo a prova, mesmo com a bateria cortada por reinício ou fila cheia: ela continua de onde parou.
+    É a única proteção de um modelo no SSD (Felipe, 22/12/2026)."""
+    return provando_agora() | set(db.kv_get(KV_EM_PROVA) or [])
+
+
+def _marcar_em_prova(model: str, sim: bool) -> None:
+    with _lock:
+        nomes = set(db.kv_get(KV_EM_PROVA) or []) - {model}
+        db.kv_set(KV_EM_PROVA, sorted(nomes | ({model} if sim else set())))
 
 
 def avaliar_modelo(
@@ -201,13 +217,18 @@ def avaliar_modelo(
         feitas = {r["funcao"] for r in provas_validas() if r["model"] == model}
         funcoes = [f for f in (funcoes or FUNCOES) if f not in feitas]
         if not funcoes:
+            _marcar_em_prova(model, False)
             return {"ok": True, "status": "ja_medido", "model": model, "boletim": {}}
     with _lock:
         if model in _em_prova:
             return {"ok": True, "status": "ja_em_prova", "model": model, "boletim": {}}
         _em_prova.add(model)
     try:
-        return _avaliar(model, funcoes, chamar_fn)
+        _marcar_em_prova(model, True)
+        r = _avaliar(model, funcoes, chamar_fn)
+        if r.get("status") != "inconclusiva":      # cortada no meio segue "em prova": é a próxima a continuar
+            _marcar_em_prova(model, False)
+        return r
     finally:
         with _lock:
             _em_prova.discard(model)
@@ -497,7 +518,7 @@ def melhor_modelo_para_funcao(
 
 def _com_situacao(placar: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Cada LLM com a situação do teste dela, para a tela dizer por que uma nota falta."""
-    rodando = em_prova()
+    rodando = provando_agora()
     fila = {r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('novo','baixando','baixado')")}
     for p in placar:
         n = sum(1 for f in p["funcoes"].values() if f.get("fonte") == "arena")
@@ -527,7 +548,7 @@ def _andamento() -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001 — a tela não cai por causa do motivo
         log.warning("arena: sem o motivo da espera: %s", e)
     return {"cabem": int(cabem or 0), "completas": sum(1 for n in por.values() if n >= len(FUNCOES)),
-            "em_prova": sorted(em_prova()), "nunca_testadas": nunca, "segura_download": segura}
+            "em_prova": sorted(provando_agora()), "nunca_testadas": nunca, "segura_download": segura}
 
 
 def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
