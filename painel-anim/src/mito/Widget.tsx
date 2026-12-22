@@ -21,12 +21,14 @@ import { CenaIris } from "./iris/CenaIris";
 import { cenaIrisDe } from "./iris/dados";
 import { CenaTalos } from "./talos/CenaTalos";
 import { cenaTalosDe } from "./talos/dados";
+import { CenaEsteira } from "./esteira/CenaEsteira";
+import { cenaEsteiraDe } from "./esteira/dados";
 
 // Palco mitológico no topo de cada aba do painel, no formato da Fila de IA (Remotion Player).
 // Montado uma vez fora do #view (o render das abas não encosta nele) e segue a aba pelo location.hash.
 // Dados: o api() do painel guarda toda resposta de GET em window._gw[rota]; o palco lê desse cache e só pede sozinho
 // o que faltar (no máximo a cada 2 min por rota, um pedido por vez). /v1/admin/panteao e /arquitetura são pesados.
-// Fila de IA e Esteira já têm animação própria: lá o palco some.
+// A Fila de IA já tem animação própria: lá o palco some.
 
 type Api = (path: string) => Promise<unknown>;
 type Dados = Record<string, unknown>;
@@ -56,7 +58,9 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   const estadoHer = dados[HERCULES] ?? null, luta = useMemo(() => lutaDe(estadoHer, Date.now() / 1000), [estadoHer]);
   const estadoIris = dados[IRIS] ?? null, irisDados = useMemo(() => cenaIrisDe(estadoIris, Date.now() / 1000), [estadoIris]);
   const estadoTalos = dados[TALOS] ?? null, talos = useMemo(() => cenaTalosDe(estadoTalos), [estadoTalos]);
+  const esteira = useMemo(() => cenaEsteiraDe(sdlc, Date.now() / 1000), [sdlc]);
   if (cena === null) return null;
+  if (cena.tipo === "esteira") return sdlc === null ? null : <CenaEsteira key="esteira" d={esteira} />;
   if (cena.tipo === "talos") return estadoTalos === null ? null : <CenaTalos key="talos" t={talos} />;
   if (cena.tipo === "iris") return estadoIris === null ? null : <CenaIris key="iris" i={irisDados} />;
   if (cena.tipo === "hercules") return estadoHer === null ? null : <CenaHercules key="hercules" l={luta} />;

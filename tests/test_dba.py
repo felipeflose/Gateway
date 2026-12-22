@@ -80,3 +80,10 @@ def test_ensaio_conta_o_erro_sem_quebrar(banco):
     r = dba.ensaiar(banco, "ALTER TABLE events ADD FOREIGN KEY (job_id) REFERENCES jobs(job_id);")
     assert r["ok"] is False and "foreign key" in r["erro"].lower()   # o órfão 'fantasma' impede
     assert r["copia"] not in dba.bancos()
+
+
+def test_ignorar_documenta_colunas_nao_fk_gateway_e_falador():
+    """Colunas independentes ou documentadas em core/ligacoes.py não geram falsos órfãos no Deméter."""
+    assert {"atlas_ocorrencias.erro_id", "tartaro_erros.agente", "semideuses_milagres.card_key"} <= dba.IGNORAR["gateway_db"]
+    assert {"llm_requests.task_id", "governance_lineage_registry.edge_id", "video_production_runs.filename"} <= dba.IGNORAR["falador_db"]
+    assert "ts" in dba.GENERICOS

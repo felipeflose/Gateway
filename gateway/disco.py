@@ -206,7 +206,7 @@ def plano_modelos(q) -> list[dict]:
                 for t in [getattr(q, "_active", None), *list(getattr(q, "_heap", ()) or ())]:
                     if t and getattr(t, "status", None) in ("queued", "running") and getattr(t, "model", None):
                         em_fila.add(t.model)
-                        em_fila.add(t.model.split(":")[0])
+                        em_fila.add(t.model.split(":latest")[0])
         except Exception:  # noqa: BLE001
             pass
     res, prod = reservados(), producao(q)
@@ -294,6 +294,8 @@ def _modelos_parados(q, precisa_bytes: int) -> tuple[int, list[str]]:
     for _, nome, tam in sorted(cand):
         if feito >= precisa_bytes:
             break
+        if hasattr(q, "is_protected") and q.is_protected(nome)[0]:
+            continue
         ok, _why = q.delete_model(nome)
         if ok:
             feito += tam

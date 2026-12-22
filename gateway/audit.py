@@ -122,7 +122,12 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
     por_st = {str(r["status"]): int(r["n"] or 0) for r in rows}
     total = sum(por_st.values())
     erros = por_st.get("erro", 0) + por_st.get("error", 0) + por_st.get("failed", 0)
-    negados = por_st.get("denied", 0)
+    # model_delete_denied é proteção funcionando (como já documentado em ficha_do_tartaro), não falha de acesso/auth
+    negados_prot = int((db.one(
+        "SELECT COUNT(*) AS n FROM audit_events WHERE ts >= ? AND status='denied' AND action='model_delete_denied'",
+        (corte,),
+    ) or {}).get("n") or 0)
+    negados = max(0, por_st.get("denied", 0) - negados_prot)
     ok_n = por_st.get("ok", 0) + por_st.get("completed", 0)
     # Latência média ponderada de serviços/API (exclui `module='ai'` e wrappers HTTP síncronos bloqueantes de IA/disco/memória)
     r_lat = db.one(
@@ -143,19 +148,22 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
     por_mod = db.query(
         "SELECT module, COUNT(*) n, "
         "SUM(CASE WHEN status IN ('erro','error','failed') THEN 1 ELSE 0 END) AS erros, "
-        "SUM(CASE WHEN status='denied' THEN 1 ELSE 0 END) AS negados "
+        "SUM(CASE WHEN status='denied' AND COALESCE(action,'') != 'model_delete_denied' THEN 1 ELSE 0 END) AS negados "
         "FROM audit_events WHERE ts >= ? GROUP BY module ORDER BY n DESC LIMIT 15",
         (corte,),
     )
     top_erros = db.query(
         "SELECT module, action, status, COUNT(*) n FROM audit_events "
         "WHERE ts >= ? AND status IN ('erro','error','failed','denied') "
+        "AND COALESCE(action, '') != 'model_delete_denied' "
         "GROUP BY module, action, status ORDER BY n DESC LIMIT 10",
         (corte,),
     )
     ultimos_erros = db.query(
         "SELECT ts, module, app, action, target, status, error, latency_ms FROM audit_events "
-        "WHERE ts >= ? AND status IN ('erro','error','failed','denied') ORDER BY id DESC LIMIT 15",
+        "WHERE ts >= ? AND status IN ('erro','error','failed','denied') "
+        "AND COALESCE(action, '') != 'model_delete_denied' "
+        "ORDER BY id DESC LIMIT 15",
         (corte,),
     )
     return {
@@ -164,6 +172,7 @@ def resumo_janela(horas: int = 24, agora: Optional[float] = None) -> dict:
         "ok": ok_n,
         "erros": erros,
         "negados": negados,
+        "negados_protecao": negados_prot,
         "taxa_erro_pct": round(erros / total * 100, 1) if total else 0.0,
         "latencia_media_ms": lat_ms,
         "latencia_ai_ms": lat_ai_ms,

@@ -416,3 +416,23 @@ def test_grande_de_app_fica_pequeno_e_garimpo_saem(monkeypatch):
     assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b", "smollm2:135m"]
     n, nomes = disco._modelos_reserva(FilaForcada([("mistral:7b", 8.4)]), int(5 * 2**30))
     assert nomes == ["mistral:7b"]                                             # faltando espaço, até ele sai
+
+
+def test_modelos_parados_pula_protegido(monkeypatch):
+    """_modelos_parados nunca tenta apagar modelo protegido para não gerar model_delete_denied."""
+    agora = time.time()
+    monkeypatch.setattr(disco.registry, "all_apps", lambda: [])
+    class QProt:
+        chamados = []
+        def loaded_models(self):
+            return []
+        def installed_models(self):
+            return [{"name": "phi4:14b", "size_gb": 9.1, "modified_at": "2020-01-01T00:00:00Z"}]
+        def is_protected(self, nome):
+            return (nome == "phi4:14b", "modelo base protegido")
+        def delete_model(self, nome):
+            self.chamados.append(nome)
+            return (False, "modelo base protegido")
+    q = QProt()
+    feito, apagados = disco._modelos_parados(q, int(5 * 2**30))
+    assert feito == 0 and apagados == [] and q.chamados == []

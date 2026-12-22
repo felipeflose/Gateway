@@ -48,9 +48,9 @@ t("pilares e rede da arquitetura; dados estranhos não quebram", () => {
   assert.equal(redeDe({}).rede, null);
   assert.deepEqual(pilaresDe(null), []);
 });
-t("Fila e Esteira já têm animação: sem palco", () => {
+t("Fila já tem animação: sem palco; a Esteira tem o Atlas", () => {
   assert.equal(cenaDaAba("ai"), null);
-  assert.equal(cenaDaAba("esteira"), null);
+  assert.deepEqual(cenaDaAba("esteira"), { tipo: "esteira" });
   assert.equal(cenaDaAba("inexistente"), null);
 });
 t("as 28 abas restantes têm palco", () => {

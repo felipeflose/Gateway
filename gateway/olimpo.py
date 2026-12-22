@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from . import (
@@ -476,7 +477,8 @@ def _tentar_card_esteira(
     """Degrau 2 obrigatório: antes de delegar ao N2, N1 cria card SDD no Jira e manda para a Esteira SDLC."""
     now = time.time()
     kpi_id = str(kpi.get("kpi_id") or alvo)
-    if kpi_id in _KPIS_INFRA_DIRETO_N2 and jira is None:
+    # app mac-mini (Talos): swap, memória e travamento são do Mac, não se corrigem com card de código
+    if (kpi_id in _KPIS_INFRA_DIRETO_N2 and jira is None) or app_alvo == "mac-mini":
         return "infra_direto_n2", None, f"KPI de infraestrutura/dados ({kpi_id}) não se resolve com PR no código do Gateway → escalando direto ao N2"
     reg = db.kv_get(_KV_SOCRATES_CARDS) or {}
     if not isinstance(reg, dict):
@@ -512,8 +514,9 @@ def _tentar_card_esteira(
 
     arquivos = _ARQUIVO_GUARDIAO.get(alvo) or "gateway/main.py"
     if app_alvo != "gateway":
-        arqs_app = semideuses._arquivos_do_projeto(apps_sdlc[app_alvo], limit=3)
-        arquivos = ", ".join(arqs_app[:2]) if arqs_app else "README.md"
+        pasta = Path(os.path.expanduser(str((apps_sdlc[app_alvo].get("sdlc") or {}).get("pasta") or "")))
+        metrica = {"nome": kpi.get("kpi_nome"), "o_que_e": kpi.get("detalhe")}
+        arquivos = ", ".join(semideuses._arquivos_para_metrica(pasta, metrica)[:2])
 
     tit, desc = _montar_spec_sdd_kpi(app_alvo, kpi, arquivos, acao_n1)
     try:

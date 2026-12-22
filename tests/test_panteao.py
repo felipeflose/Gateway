@@ -382,3 +382,27 @@ def test_prometeu_nao_tenta_instalar_modelo_no_tartaro_ou_nao_rodam_e_classifica
     )
     assert r_ssd["status"] == "sem_espaco_ssd"
     assert r_ssd["acao"]["status"] == "tratado"
+
+
+def test_prometeu_ignora_nvidia_remoto_e_estouro_prompt_em_fracos():
+    """Modelos NVIDIA remotos e rejeição de prompt do chamador ('não cabe em') não contam como modelo SDLC fraco."""
+    now = time.time()
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('falador', '{}', 'active', 0, 0)")
+    db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
+    for m in ("nvidia/moonshotai/kimi-k3.1-pro", "phi4:14b"):
+        db.garantir_modelo(m)
+    for i in range(6):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'admin', 'prometeu', 'prova', 'nvidia/moonshotai/kimi-k3.1-pro', 'chat', 0, 'failed', ?, 90.0, 'NVIDIA não respondeu em 90 s')",
+            (f"tnv_{i}", now - 60),
+        )
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at, duration_s, error) "
+            "VALUES(?, 'falador', 'videos', 'roteiro', 'phi4:14b', 'generate', 1, 'failed', ?, 0.1, "
+            "'pedido de ~8203 tokens não cabe em ''phi4:14b'' na GPU (máximo 8192 para modelo grande)')",
+            (f"tphi_{i}", now - 60),
+        )
+    s = prometeu.coletar_saude(agora=now, instalados_override=["phi4:14b"])
+    assert s["modelos_fracos"] == 0
+    assert s["fracos"] == []

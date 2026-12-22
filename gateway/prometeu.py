@@ -149,6 +149,7 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%gateway reiniciado%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%server is shutting down%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%does not support tools%' "
+        "AND LOWER(COALESCE(error, '')) NOT LIKE '%não cabe em%' "
         "AND LOWER(COALESCE(error, '')) NOT LIKE '%ssd com %'"
     )
     rows = db.query(
@@ -222,11 +223,12 @@ def coletar_saude(agora: float | None = None, instalados_override: list[str] | N
             "no_tartaro": no_tartaro,
             "em_quarentena": no_tartaro,
         }
+        eh_remoto = modelo.startswith("nvidia/")
         ranking.append(item)
         por_modelo[modelo] = item
-        if denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0:
+        if not eh_remoto and denom_mod >= MIN_AMOSTRA and taxa_mod < 50.0:
             fracos.append(item)
-        if to_quar:
+        if not eh_remoto and to_quar:
             quarentena.append(item)
 
     instalados = _instalados_ollama() if instalados_override is None else list(instalados_override)

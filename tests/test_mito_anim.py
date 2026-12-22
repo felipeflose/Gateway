@@ -27,8 +27,8 @@ def test_panteao_pesado_e_pedido_uma_vez_so():
     assert "_gw" in w and "const CACHE_MS = 120000;" in w and "pedindo[rota]" in w
 
 
-def test_fila_e_esteira_continuam_com_as_animacoes_delas():
-    assert "function montarFila(el)" in P and "function montarEsteira(el)" in P
+def test_fila_continua_com_a_animacao_dela():
+    assert "function montarFila(el)" in P
 
 
 def test_bundle_existe_e_e_o_widget_do_mito():
@@ -42,3 +42,10 @@ def test_talos_tem_a_cena_dele_no_pacote_publicado():
     assert 'talos: { tipo: "talos" }' in (RAIZ / "painel-anim/src/mito/dados.ts").read_text()
     js = (RAIZ / "gateway/static/mito_anim.js").read_text(errors="ignore")
     assert "/v1/talos" in js and "FILA FREADA" in js
+
+
+def test_esteira_tem_o_atlas_no_pacote_publicado():
+    # sem rodar o build_mito.sh depois de mexer na fonte, a aba da Esteira ficaria sem palco
+    assert 'esteira: { tipo: "esteira" }' in (RAIZ / "painel-anim/src/mito/dados.ts").read_text()
+    js = (RAIZ / "gateway/static/mito_anim.js").read_text(errors="ignore")
+    assert "que carrega a esteira" in js and "PAROU EM" in js

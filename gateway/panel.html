@@ -415,7 +415,7 @@ async tartaro(v){
 async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
  const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
- if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-anim" class="card" style="margin-bottom:12px"></div><div id="esteira-rest"></div>';montarEsteira(v.querySelector("#esteira-anim"))}
+ if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-rest"></div>'}
  v.querySelector("#esteira-rest").innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
  <div class="card kpi"><div class="muted small">Cards aprovados</div><div class="v">${pc(m.cards_aprovados_pct)} <span class="muted small">de ${m.cards??0}</span></div></div>
  <div class="card kpi"><div class="muted small">Na primeira volta</div><div class="v">${pc(m.cards_primeira_volta_pct)}</div></div>
@@ -1835,13 +1835,9 @@ let _filaJs=null;
 function montarFila(el){if(!el)return;
  _filaJs=_filaJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/fila.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
  _filaJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.FilaAoVivo.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/fila.js). Rode painel-anim/build.sh.</div>'})}
-// Esteira SDLC ao vivo (Parte 32): JS puro em /static/esteira.js, montado uma vez no topo da aba
-let _esteiraJs=null;
-function montarEsteira(el){if(!el)return;
- _esteiraJs=_esteiraJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/esteira_anim.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
- _esteiraJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.EsteiraAnim.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/esteira_anim.js). Rode painel-anim/build_esteira.sh.</div>'})}
 // Palco mitológico de cada aba (o guardião dela), no formato da Fila: /static/mito_anim.js, fonte em painel-anim/src/mito.
-// Montado uma vez, depois do login, fora do #view (o render das abas não apaga); segue a aba pelo hash e some em Fila e Esteira.
+// Montado uma vez, depois do login, fora do #view (o render das abas não apaga); segue a aba pelo hash e some na Fila.
+// Na Esteira, o palco é o Atlas carregando o card (painel-anim/src/mito/esteira, 22/12/2026).
 let _mitoJs=null;
 function montarMito(el){if(!el||el._desmontar)return;
  _mitoJs=_mitoJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/mito_anim.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
