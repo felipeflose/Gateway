@@ -1,4 +1,4 @@
-"""Vigia do Mac (Quíron, 22/12/2026): lê a memória a cada 10 s, age antes do travamento e explica cada decisão.
+"""🗿 Talos, semideus do Mac mini (22/12/2026): lê a memória a cada 10 s, age antes do travamento e explica cada decisão.
 
 Em 21/12 o swap chegou a 8,38 GB nove minutos antes da queda e o primeiro aviso "crítico" veio dois minutos depois.
 Por isso a regra olha o swap e a velocidade dele, sem esperar o macOS dizer "crítico".
@@ -25,20 +25,40 @@ LEITURA_S, EFEITO_S = 60, 90
 PAUSA_AGIU_S, PAUSA_SEM_ACAO_S = 60, 600
 GUARDA_DIAS = 30
 PARADA_S = 180              # sem leitura por mais que isto = Mac (ou Gateway) parado
-CHAVE_LIMITE = "quiron_vigia_swap_gb"
+CHAVE_LIMITE = "talos_swap_gb"
+PORQUE_MEMORIA = {
+    "travamentos_7d": "O objetivo é zero.", "critico_sem_alivio_24h": "Vezes em que faltou memória e nada foi solto.",
+    "swap_gb": "Memória jogada no disco. Em 21/12 chegou a 8,4 GB antes da queda.", "wired_gb": "Memória que o Mac não consegue liberar.",
+    "livre_gb": "Folga para o sistema respirar.", "trocas_modelo_1h": "Cada troca carrega vários GB de novo.",
+    "cedeu_a_vez_24h": "Trabalho cortado e refeito: gasta memória à toa.", "freios_24h": "Muitos freios = a causa continua lá."}
 ACOES_CLAUDE = ("soltar_modelos", "ajustar_limite_swap", "nada")
 
 PROGRAMAS = [("Ollama (IA)", r"ollama|llama-server"), ("Chrome", r"Google Chrome"), ("VS Code", r"Visual Studio Code"),
              ("Claude", r"claude"), ("agy", r"\bagy\b|antigravity"), ("Java", r"java|opensearch"),
              ("PostgreSQL", r"postgres"), ("Drive", r"Google Drive"), ("Python", r"python"), ("Node", r"\bnode\b")]
 
+APP = "mac-mini"
+MANIFESTO = {"description": "O próprio Mac mini: memória, swap, disco, energia e paradas. O código dele mora no Gateway.",
+             "owner": "felipe", "jira_epic": "KAN-1", "epico_emprestado": True,
+             "sdlc": {"pasta": "~/Gateway", "testes": ".venv/bin/python -m pytest -q"}}
+
 _serie: deque = deque(maxlen=60)
+_cache: dict = {"t": 0.0, "v": None}
 _estado = {"leitura": 0.0, "acao": 0.0, "pausa": 0.0}
 
 
 def zerar() -> None:
     _serie.clear()
     _estado.update(leitura=0.0, acao=0.0, pausa=0.0)
+    _cache.update(t=0.0, v=None)
+
+
+def cadastrar() -> None:
+    """O Mac entra como app de sistema (igual ao Gateway): assim o Talos aparece onde todo semideus aparece."""
+    agora = time.time()
+    db.execute("INSERT INTO apps(name, manifest, status, created_at, updated_at) VALUES(?,?,'sistema',?,?) "
+               "ON CONFLICT(name) DO UPDATE SET manifest=excluded.manifest, status='sistema', updated_at=excluded.updated_at",
+               (APP, json.dumps(MANIFESTO, ensure_ascii=False), agora, agora))
 
 
 def limite_swap() -> float:
@@ -106,7 +126,7 @@ def _aliviar(q) -> tuple[str, str, str | None]:
     ref = q.frear()
     if ref:
         quiron_memoria.AVISOS.clear()          # a regra antiga não puxa outro freio em cima deste
-        audit.record("quiron", "freio_memoria", ref=ref)
+        audit.record("talos", "freio_memoria", ref=ref)
         return "frear", "tarefa devolvida para a fila e modelo solto", ref
     n = q.aliviar_memoria()
     if n:
@@ -123,7 +143,7 @@ def olhar(q, agora: float, mem: dict) -> bool:
             gravar_leitura(q, agora, mem)
             medir_efeito(agora, mem)
         except Exception:  # noqa: BLE001 — medir nunca pode impedir o freio
-            log.exception("leitura de memória do Quíron falhou")
+            log.exception("leitura de memória do Talos falhou")
     if agora - _estado["acao"] < _estado["pausa"]:
         return False
     motivo = avaliar(mem, subida_swap(agora), limite_swap())
@@ -164,7 +184,7 @@ def metricas(agora: float) -> list[dict]:
     ef = db.one("SELECT COUNT(*) AS n, COALESCE(SUM(ajudou),0) AS s FROM memoria_decisoes "
                 "WHERE acao<>'nada' AND quem='regra' AND ajudou IS NOT NULL AND ts>?", (agora - 7 * 86400,))
     sem = db.one("SELECT COUNT(*) AS n FROM memoria_decisoes WHERE acao='nada' AND quem='regra' AND ts>?", (agora - 86400,))
-    an = db.kv_get("quiron_vigia_analise") or {}
+    an = db.kv_get("talos_analise") or {}
     linhas = [
         ("mac_acordado", "Mac impedido de dormir (1 = sim)", e["acordado"], ">=", 1, "Dormindo, tudo para por ~15 min de cada vez."),
         ("religa_apos_luz", "Mac religa sozinho após falta de luz (1 = sim)", e["religa"], ">=", 1, "Sem isto, uma queda de luz deixa tudo desligado."),
@@ -181,6 +201,33 @@ def metricas(agora: float) -> list[dict]:
             for i, n, v, s, m, p in linhas]
 
 
+def todas(agora: float) -> list[dict]:
+    """As 18 medidas ao vivo. Guardadas por 20 s: várias telas perguntam ao mesmo tempo."""
+    if not _cache["v"] or not 0 <= agora - _cache["t"] < 20:
+        _cache.update(t=agora, v=[{"porque": PORQUE_MEMORIA.get(m["id"], ""), **m} for m in quiron_memoria.metricas(agora)] + metricas(agora))
+    return _cache["v"]
+
+
+def saude(agora: float) -> dict:
+    """No formato dos outros semideuses. Ele mesmo age; por isso medida fora da meta não abre card nem chama o N2."""
+    mem = macmem.estado()
+    achados = [{"tipo": m["id"], "severidade": "media", "titulo": m["nome"], "detalhe": f"{m['valor']} (meta {m['meta']}). {m['porque']}",
+                "autocura_possivel": True, "exige_n2": False, "arquivos_sugeridos": "gateway/talos.py"} for m in todas(agora) if not m["ok"]]
+    perigo = avaliar(mem, subida_swap(agora), limite_swap()) or (mem["nivel"] >= macmem.CRITICO and ("critico", "pressão crítica"))
+    status = "critico" if perigo else "atencao" if achados else "ok"
+    texto = [f"Status: {status} | livre {mem['livre_gb']} GB, swap {mem['swap_gb']} GB, presa {mem['wired_gb']} GB, pressão {mem['nome']}"]
+    r = {"app": APP, "status": status, "erros_ativos": len(achados), "achados": achados, "verificado_em": agora,
+         "resumo_texto": "\n".join(texto + [f"- {a['titulo']}: {a['detalhe']}" for a in achados])}
+    db.kv_set(f"semideus_saude_{APP}", r)
+    return r
+
+
+def slos(agora: float) -> dict:
+    from . import panteao
+    return panteao.avaliar_slos([panteao.slo(m["id"], m["nome"], m["valor"], "", m["meta"], m["ok"], critica=False, detalhe=m["porque"])
+                                 for m in todas(agora)])
+
+
 def dossie(agora: float) -> dict:
     leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
                         (agora - 86400,))
@@ -190,9 +237,9 @@ def dossie(agora: float) -> dict:
     for d in decisoes:
         d["antes"], d["depois"] = json.loads(d["antes"]), json.loads(d["depois"]) if d["depois"] else None
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
-            "metricas": quiron_memoria.metricas(agora) + metricas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
+            "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
             "leituras": leituras[::-1][::passo][::-1], "decisoes": decisoes, "paradas": paradas(agora),
-            "analise": db.kv_get("quiron_vigia_analise")}
+            "analise": db.kv_get("talos_analise")}
 
 
 # ---------------------------------------------------------------- aplicar a análise do Claude
@@ -219,8 +266,8 @@ def aplicar_analise(q, analise: dict, agora: float) -> dict:
         feitas.append({"acao": acao[:60], "resultado": resultado})
     guardada = {"quando": agora, "risco": str(analise.get("risco") or "?")[:10], "acoes": feitas,
                 **{k: str(analise.get(k) or "")[:1200] for k in ("diagnostico", "causa", "recomendacao", "motivo", "modelo")},
-                "fora": [m["id"] for m in quiron_memoria.metricas(agora) + metricas(agora) if not m["ok"] and m["id"] != "horas_sem_analise"]}
-    db.kv_set("quiron_vigia_analise", guardada)
-    db.kv_set("quiron_vigia_analises", ((db.kv_get("quiron_vigia_analises") or []) + [guardada])[-200:])
-    audit.record("quiron", "analise_claude", kind=guardada["risco"])
+                "fora": [m["id"] for m in todas(agora) if not m["ok"] and m["id"] != "horas_sem_analise"]}
+    db.kv_set("talos_analise", guardada)
+    db.kv_set("talos_analises", ((db.kv_get("talos_analises") or []) + [guardada])[-200:])
+    audit.record("talos", "analise_claude", kind=guardada["risco"])
     return guardada

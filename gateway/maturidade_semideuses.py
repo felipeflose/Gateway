@@ -15,7 +15,7 @@ import time
 from typing import Any
 
 from . import db, odisseu, semideuses
-from .maturidade import falador, gateway_hub, investigador, obsidian, pilulas
+from .maturidade import falador, gateway_hub, investigador, mac_mini, obsidian, pilulas
 from .maturidade.base import (
     Coletor,
     NIVEIS_MATURIDADE,
@@ -34,6 +34,7 @@ AVALIADORES = {
     "obsidian-graph": obsidian.avaliar,
     "pilulas": pilulas.avaliar,
     "gateway": gateway_hub.avaliar,
+    "mac-mini": mac_mini.avaliar,
 }
 
 DIMENSOES_POR_SEMIDEUS: dict[str, tuple[dict[str, str], ...]] = {
@@ -42,6 +43,7 @@ DIMENSOES_POR_SEMIDEUS: dict[str, tuple[dict[str, str], ...]] = {
     "obsidian-graph": obsidian.DIMENSOES_OBSIDIAN,
     "pilulas": pilulas.DIMENSOES_PILULAS,
     "gateway": gateway_hub.DIMENSOES_GATEWAY,
+    "mac-mini": mac_mini.DIMENSOES_MAC,
 }
 
 # Compatibilidade com referências anteriores
@@ -112,7 +114,7 @@ def limpar_cache() -> None:
 def obter_maturidade_completa(app: str, *, forcar: bool = False) -> dict[str, Any]:
     """Devolve as 100 métricas exclusivas + 10 dimensões + nível 0..5 + histórico (lê do PG se fresco)."""
     dims_esp = DIMENSOES_POR_SEMIDEUS.get(app)
-    prefixo_esp = {"falador": "FAL-", "investigador": "INV-", "obsidian-graph": "OBS-", "pilulas": "PIL-", "gateway": "GW-"}.get(app)
+    prefixo_esp = {"falador": "FAL-", "investigador": "INV-", "obsidian-graph": "OBS-", "pilulas": "PIL-", "gateway": "GW-", "mac-mini": "MAC-"}.get(app)
     if not forcar:
         try:
             r = db.one(

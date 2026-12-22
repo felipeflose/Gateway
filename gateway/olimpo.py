@@ -67,6 +67,7 @@ _ALIASES_APPS = {
     "pilulas": ("pilulas", "pílulas", "pegaso", "pégaso", "instagram", "bncc"),
     "obsidian-graph": ("obsidian", "dedalo", "dédalo", "grafo", "notas"),
     "gateway": ("gateway", "quiron", "quíron"),
+    "mac-mini": ("mac-mini", "mac mini", "macmini", "talos", "swap"),
 }
 
 
@@ -252,7 +253,7 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- socrates (questionador incansável de todos os KPIs, cadeia Sócrates -> Olimpo -> N1 -> N2)\n"
         "- iris (mensageira externa Muse, cards `iris/prioridade-total`, KAN-2397)\n\n"
         "SEMIDEUSES DOS PROJETOS (acao='semideus_chat' para criar ideia/card, ou 'diagnosticar_semideus' para erros):\n"
-        "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron)\n\n"
+        "- falador (Orfeu), investigador (Perseu), pilulas (Pégaso), obsidian-graph (Dédalo), gateway (Quíron), mac-mini (Talos: memória, swap, disco e paradas do Mac)\n\n"
         "OUTRAS AÇÕES: 'relatorio' (só responder status) ou 'delegar_n2' (tarefa arquitetural para N2).\n\n"
         f"ESTADO ATUAL:\n{snap['resumo_texto']}\n\n"
         f"PEDIDO DO FELIPE:\n{mensagem}\n\n"

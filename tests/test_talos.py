@@ -1,10 +1,10 @@
-"""Vigia do Mac: age antes do travamento, explica cada decisão e só aceita do Claude o que está na lista."""
+"""Talos, semideus do Mac: age antes do travamento, explica cada decisão e só aceita do Claude o que está na lista."""
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
-from gateway import ai_queue, audit, db, macmem, main, quiron_claude as qc, quiron_memoria as qm, quiron_vigia as qv
+from gateway import ai_queue, audit, db, macmem, main, talos_claude as qc, quiron_memoria as qm, talos as qv
 
 AGORA = 1_800_000_000.0
 ADM = {"Authorization": "Bearer admin-test"}
@@ -34,6 +34,8 @@ def limpo(monkeypatch):
     qm.AVISOS.clear()
     monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: mem())
     monkeypatch.setattr(qv, "_sh", lambda *c: {
+        "launchctl": "100\t0\tcom.flose.mac-acordado\n-\t0\tcom.flose.gateway-talos",
+        "sysctl": "{ sec = 1799900000, usec = 0 }",
         "ps": "1048576 /Applications/Ollama.app/llama-server\n524288 /Applications/Google Chrome.app/x\n524288 /usr/bin/coisa\n",
         "pmset": "   PreventUserIdleSystemSleep     1\n autorestart          0\n"}[c[0]])
 
@@ -48,7 +50,7 @@ def test_21_12_freia_sem_esperar_o_nivel_critico():
     d = decisoes()[0]
     assert q.freadas == 1 and d["regra"] == "swap_alto" and d["acao"] == "frear" and d["ref"] == "t1"
     assert "8.38" in d["porque"] and json.loads(d["antes"])["swap_gb"] == 8.38
-    assert audit.list_events(module="quiron")[0]["action"] == "freio_memoria"
+    assert audit.list_events(module="talos")[0]["action"] == "freio_memoria"
 
 
 @pytest.mark.parametrize("m,subida,regra", [
@@ -190,12 +192,12 @@ def test_rotas_pedem_token_e_a_analise_fica_guardada(monkeypatch):
     avisos = []
     monkeypatch.setattr(main.whatsapp, "notify_admin", lambda *a, **k: avisos.append(a))
     c = TestClient(main.app)
-    assert c.get("/v1/quiron/vigia").status_code == 401
-    assert c.post("/v1/quiron/vigia/analise", json={}).status_code == 401
-    assert c.get("/memoria").status_code == 200
-    r = c.post("/v1/quiron/vigia/analise", json={"risco": "alto", "diagnostico": "d", "acoes": []}, headers=ADM)
+    assert c.get("/v1/talos").status_code == 401
+    assert c.post("/v1/talos/analise", json={}).status_code == 401
+    assert c.get("/memoria", follow_redirects=False).headers["location"] == "/#talos"
+    r = c.post("/v1/talos/analise", json={"risco": "alto", "diagnostico": "d", "acoes": []}, headers=ADM)
     assert r.status_code == 200 and len(avisos) == 1
-    d = c.get("/v1/quiron/vigia", headers=ADM).json()
+    d = c.get("/v1/talos", headers=ADM).json()
     assert d["analise"]["risco"] == "alto" and len(d["historico"]) == 1 and len(d["metricas"]) == 18
 
 
@@ -208,3 +210,72 @@ def test_rotas_pedem_token_e_a_analise_fica_guardada(monkeypatch):
 def test_modelo_grande_nao_fura_a_trava_com_swap_pesado(livre, swap, precisa, cabe):
     q = ai_queue.AIQueue(ollama_url="http://ollama.test:11434", start_worker=False)
     assert q._cabe_apertado(mem(livre=livre, swap=swap), precisa) is cabe
+
+
+# ---------------------------------------------------------------- semideus de verdade
+def _semeia(n=130):
+    for i in range(n, 0, -1):
+        qv.gravar_leitura(Fila(), AGORA - i * 60, mem(swap=2.0))
+
+
+def test_talos_aparece_entre_os_semideuses_com_as_medidas_dele():
+    from gateway import semideuses
+    qv.cadastrar()
+    qv.cadastrar()                                  # ligar o Gateway duas vezes não duplica
+    s = [x for x in semideuses.listar_semideuses() if x["app"] == "mac-mini"]
+    assert len(s) == 1 and s[0]["nome"] == "Talos" and len(s[0]["slos"]) == 18
+    assert "swap_gb" in {m["id"] for m in s[0]["slos"]}
+
+
+def test_100_medidas_todas_medidas_de_verdade(tmp_path):
+    from gateway.maturidade import mac_mini
+    _semeia()
+    ms = mac_mini.medir(AGORA, tmp_path)
+    assert len(ms) == 100 and len({m[1] for m in ms}) == 100 and len({m[2] for m in ms}) == 100
+    assert all(sum(1 for m in ms if m[0] == d["id"]) == 10 for d in mac_mini.DIMENSOES_MAC)
+    assert all(m[6] for m in ms)
+    v = {m[1]: m[3] for m in ms}
+    assert v["swp_max24"] == 2.0 and v["liv_min1"] == 5.0 and v["lig_n24"] == 0 and v["trav_24h"] == 0
+
+
+def test_sem_leitura_nao_conta_como_boa(tmp_path):
+    from gateway import semideuses
+    from gateway.maturidade import mac_mini
+    r = mac_mini.avaliar({"now": AGORA, "info_s": semideuses.info_semideus("mac-mini")}, persistir=False, pasta=tmp_path)
+    m = next(x for x in r["metricas"] if x["id"] == "mac_swp_max24")
+    assert m["valor"] == "sem leitura" and m["ok"] is False and m["status"] == "warn"
+    assert r["metricas"][0]["codigo"] == "MAC-001"
+
+
+def test_travamento_velho_conta_na_semana_mas_nao_no_dia(tmp_path):
+    import os
+    from gateway.maturidade import mac_mini
+    p = tmp_path / "configd-x.ips"
+    p.write_text("x")
+    os.utime(p, (AGORA - 2 * 86400, AGORA - 2 * 86400))
+    v = {m[1]: m[3] for m in mac_mini.medir(AGORA, tmp_path)}
+    assert v["trav_24h"] == 0 and v["trav_configd"] == 1 and v["trav_dias"] == 2.0
+
+
+def test_medida_fora_da_meta_nao_abre_card_nem_chama_o_n2(monkeypatch):
+    from gateway import atlas, semideuses
+    qv.cadastrar()
+    monkeypatch.setattr(atlas, "criar_delegacao", lambda **k: pytest.fail("não devia delegar"))
+    monkeypatch.setattr(semideuses, "pedir_milagre", lambda *a, **k: pytest.fail("não devia abrir card"))
+    monkeypatch.setattr(qv, "todas", lambda agora: [{"id": "swap_gb", "nome": "Swap", "valor": 5.0, "meta": "<= 4.5", "ok": False, "porque": "x"}])
+    monkeypatch.setattr(qv.macmem, "estado", lambda: mem(swap=5.0))
+    r = semideuses.diagnosticar_e_tratar("mac-mini")
+    assert r["status"] == "atencao" and r["cards_criados"] == [] and r["delegacoes"] == []
+
+
+def test_o_epico_do_gateway_continua_sendo_do_gateway():
+    from gateway import odisseu
+    qv.cadastrar()
+    assert odisseu.descobrir_app([], "KAN-1")[0] != "mac-mini"
+    assert odisseu.descobrir_app(["mac-mini"])[0] == "mac-mini"
+
+
+def test_painel_tem_a_aba_do_talos():
+    c = TestClient(main.app)
+    assert '["talos","🗿 Talos (Mac)"]' in c.get("/").text
+    assert "VIEW_TALOS" in c.get("/static/talos_painel.js").text

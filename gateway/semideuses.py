@@ -37,7 +37,7 @@ _DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{1,60}$")
 _worker: threading.Thread | None = None
 _vigia_lock = threading.Lock()
 
-ORDEM_SEMIDEUSES = ("falador", "investigador", "pilulas", "obsidian-graph", "gateway")
+ORDEM_SEMIDEUSES = ("falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini")
 
 SEMIDEUSES: dict[str, dict[str, Any]] = {
     "falador": {
@@ -139,7 +139,7 @@ SEMIDEUSES: dict[str, dict[str, Any]] = {
         "cor": "#eab308",
         "epiteto": "O Mestre Sábio dos Heróis",
         "filiacao": "Filho de Cronos e da oceânide Filira",
-        "dominio": "Plataforma Gateway, Fila de IA, WhatsApp, Catálogo, Esteira, Panteão e Memória do Mac",
+        "dominio": "Plataforma Gateway, Fila de IA, WhatsApp, Catálogo, Esteira e Panteão",
         "historia": (
             "O mais sábio e justo dos centauros, mentor de Aquiles, Jasão e Asclépio. Enquanto os outros heróis "
             "cumprem missões específicas, Quíron treina e conecta todos eles — exatamente como o Gateway coordena "
@@ -153,6 +153,29 @@ SEMIDEUSES: dict[str, dict[str, Any]] = {
             "Quero um endpoint de resumo semanal consolidando métricas do Panteão",
             "Preciso adicionar filtro por período na tela de auditoria do painel",
             "Quero um teste garantindo que apps removidas não aparecem na lista ativa",
+        ],
+    },
+    "mac-mini": {
+        "app": "mac-mini",
+        "nome": "Talos",
+        "icone": "🗿",
+        "cor": "#b45309",
+        "epiteto": "O Gigante de Bronze que Nunca Dorme",
+        "filiacao": "Forjado por Hefesto a pedido de Zeus para guardar Creta",
+        "dominio": "Mac mini: memória, swap, disco, energia, paradas e o freio da fila",
+        "historia": (
+            "Gigante de bronze que dava três voltas por dia em torno de Creta para que nada a derrubasse. Talos guarda o "
+            "Mac mini de 16 GB: mede a memória a cada 10 segundos, freia a fila antes do travamento, não deixa o Mac "
+            "dormir e escreve o motivo e o efeito de cada decisão. O Claude é o conselheiro dele."
+        ),
+        "visual_animacao": (
+            "Gigante de bronze caminhando em volta de uma ilha com o Mac mini no centro, veias de luz subindo e descendo "
+            "conforme a memória; quando freia a fila, ele finca o pé e a luz se acalma."
+        ),
+        "exemplos_prece": [
+            "Quero saber por que o swap subiu hoje de madrugada",
+            "Preciso de um aviso no WhatsApp quando o disco cair mais de 5 GB em um dia",
+            "Quero um teste para a regra que freia a fila quando o swap sobe rápido",
         ],
     },
 }
@@ -914,6 +937,9 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
 def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = None) -> dict[str, Any]:
     """Inspeciona erros reais da app no Gateway (`ai_tasks`, `audit_events`, `wa_outbox`) e no banco próprio."""
     now = time.time() if agora is None else float(agora)
+    if app == "mac-mini":
+        from . import talos
+        return talos.saude(now)
     corte = now - 86400
     apps = odisseu._apps_com_sdlc()
     manifest = apps.get(app) or {}
@@ -1176,6 +1202,11 @@ def diagnosticar_e_tratar(
 
     saude = saude_override if saude_override is not None else inspecionar_saude_app(app)
     achados = list(saude.get("achados") or [])
+    if app == "mac-mini":            # o Talos age no próprio laço de 10 s (gateway/talos.py): aqui só mostra o estado
+        from . import talos
+        acoes_t = [{"acao": d["acao"], "alvo": d["regra"], "resultado": d["resultado"]} for d in talos.dossie(time.time())["decisoes"][:10]]
+        return {"ok": True, "app": app, "semideus": info["nome"], "status": saude["status"], "saude": saude, "tentativas_n1": [],
+                "acoes": acoes_t, "delegacoes": [], "cards_criados": [], "rascunho": None}
     if not achados:
         db.kv_set(f"semideus_tentativas_{app}", {})
         return {
@@ -1674,6 +1705,9 @@ def listar_semideuses() -> list[dict[str, Any]]:
         saude_cache = db.kv_get(f"semideus_saude_{app}") or {"status": "ok", "erros_ativos": 0, "achados": []}
         met_app = metricas_controle(app)
         av_slos = slos_semideus(saude_cache, met_app)
+        if app == "mac-mini":
+            from . import talos
+            av_slos = talos.slos(time.time())
         out.append({
             **info,
             "jira_epic": str(manifest.get("jira_epic") or ""),

@@ -665,7 +665,7 @@ def fechar_resultado(
         try:
             db.execute(
                 "INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, ?, ?, ?, ?)",
-                (app, "{}", "sistema" if app == "gateway" else "active", now, now),
+                (app, "{}", "sistema" if app in ("gateway", "mac-mini") else "active", now, now),
             )
             db.execute(
                 "INSERT OR REPLACE INTO semideus_maturidade("

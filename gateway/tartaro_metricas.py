@@ -752,7 +752,7 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("diag_com_app", "Agentes com app associada no Tártaro", int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0) >= 1),
             ("diag_multi_orig", "Agentes com cobertura em múltiplas origens", int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0) >= 1),
             ("diag_panteao_14", "14 agentes do Gateway no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")), "= 14", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")) == 14),
-            ("diag_semi_5", "5 Semideuses no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus"), "= 5", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus") == 5),
+            ("diag_semi_5", "6 Semideuses no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus"), "= 6", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus") == 6),
             ("diag_pb_15", "15 playbooks .md sincronizados", len(ctx["pbs"]), "= 15", len(ctx["pbs"]) == 15),
             ("diag_ai_tot", "Agentes usando Fila IA nos últimos 7d", len(st_ag), ">= 1", len(st_ag) >= 1 or ctx["ai_tot_7d"] == 0),
             ("diag_ag_zero_err24", "Agentes sem nenhum erro nas últimas 24h", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)), ">= 8", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)) >= 8),
@@ -1090,9 +1090,9 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
 
     semis = [a for a in ag_list if a["categoria"] == "semideus"]
     t54 = [
-        ("enx_tot", "Total de fichas no Enxoval (14 + 5 + N2 + N3)", len(ag_list), "= 21", len(ag_list) == 21),
-        ("enx_5_s", "5 Semideuses catalogados no Enxoval", len(semis), "= 5", len(semis) == 5),
-        ("enx_s_apps", "Semideuses ligados aos 5 projetos", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway"}, "5 apps", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway"}),
+        ("enx_tot", "Total de fichas no Enxoval (14 + 6 + N2 + N3)", len(ag_list), "= 22", len(ag_list) == 22),
+        ("enx_5_s", "6 Semideuses catalogados no Enxoval", len(semis), "= 6", len(semis) == 6),
+        ("enx_s_apps", "Semideuses ligados aos 6 projetos", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"}, "6 apps", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"}),
         ("enx_s_agy", "Semideuses delegam para `agy`", all(a["executor_n2"] == "agy" for a in semis), "5/5", all(a["executor_n2"] == "agy" for a in semis)),
         ("enx_s_no_n3", "Semideuses bloqueados de ir direto ao N3", all(a["pode_escalar_n3"] is False for a in semis), "5/5", all(a["pode_escalar_n3"] is False for a in semis)),
         ("enx_olimpo", "Master Olimpo presente no Enxoval", enxoval.ficha_agente("olimpo") is not None, "sim", enxoval.ficha_agente("olimpo") is not None),

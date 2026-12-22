@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import ai_queue, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
@@ -1086,26 +1086,26 @@ def quiron_memoria_estado(a: dict = Depends(auth.require_app)):
     return {"metricas": quiron_memoria.metricas(time.time()), "historico": db.kv_get("quiron_memoria_hist") or []}
 
 
-@app.get("/v1/quiron/vigia")
-def quiron_vigia_estado(_: str = Depends(auth.require_admin)):
-    from . import quiron_vigia
-    return {**quiron_vigia.dossie(time.time()), "historico": db.kv_get("quiron_vigia_analises") or []}
+@app.get("/v1/talos")
+def talos_estado(_: str = Depends(auth.require_admin)):
+    from . import talos
+    return {**talos.dossie(time.time()), "historico": db.kv_get("talos_analises") or []}
 
 
-@app.post("/v1/quiron/vigia/analise")
-def quiron_vigia_analise(corpo: dict, _: str = Depends(auth.require_admin)):
-    from . import quiron_vigia
+@app.post("/v1/talos/analise")
+def talos_analise(corpo: dict, _: str = Depends(auth.require_admin)):
+    from . import talos
     agora = time.time()
-    r = quiron_vigia.aplicar_analise(_q(), corpo, agora)
+    r = talos.aplicar_analise(_q(), corpo, agora)
     if r["risco"] == "alto":
-        whatsapp.notify_admin(f"🩺 Quíron: risco alto no Mac. {r['diagnostico'][:300]} {r['recomendacao'][:300]}",
-                              key="quiron_risco", min_interval_s=6 * 3600)
+        whatsapp.notify_admin(f"🗿 Talos: risco alto no Mac. {r['diagnostico'][:300]} {r['recomendacao'][:300]}",
+                              key="talos_risco", min_interval_s=6 * 3600)
     return r
 
 
-@app.get("/memoria", response_class=HTMLResponse)
-def quiron_vigia_pagina():
-    return HTMLResponse(PANEL.with_name("memoria.html").read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+@app.get("/memoria")
+def talos_atalho():
+    return RedirectResponse("/#talos")
 
 
 # ======================= vigia =======================
@@ -1117,10 +1117,10 @@ def _mem_loop():
         try:
             mem = macmem.estado(max_age_s=0)
             try:
-                from . import quiron_vigia
-                quiron_vigia.olhar(_q(), time.time(), mem)
+                from . import talos
+                talos.olhar(_q(), time.time(), mem)
             except Exception:  # noqa: BLE001
-                log.exception("vigia do Quíron falhou")
+                log.exception("vigia do Talos falhou")
             if mem["nivel"] < macmem.CRITICO:
                 critico = False
             if mem["nivel"] >= macmem.CRITICO:
@@ -1218,6 +1218,8 @@ def _startup():
     import anyio.to_thread
     anyio.to_thread.current_default_thread_limiter().total_tokens = 200
     db.conn()
+    from . import talos
+    talos.cadastrar()
     _q()
     whatsapp.start_delivery_worker()
     whatsapp.start_outbox_worker()

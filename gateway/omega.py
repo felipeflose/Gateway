@@ -60,7 +60,7 @@ PILARES_OMEGA: dict[str, dict[str, Any]] = {
         "icone": "⚔️",
         "cor": "#ec4899",
         "ordem": 2,
-        "descricao": "Produtos do usuário: Falador (Orfeu), Gateway (Quíron), Investigador (Perseu), Obsidian (Dédalo), Pílulas (Pégaso) e novas apps.",
+        "descricao": "Produtos do usuário: Falador (Orfeu), Gateway (Quíron), Investigador (Perseu), Obsidian (Dédalo), Pílulas (Pégaso), Mac mini (Talos) e novas apps.",
     },
     "dados_seguranca": {
         "id": "dados_seguranca",
@@ -106,6 +106,8 @@ _CATALOGO_FIXO: tuple[dict[str, Any], ...] = (
     {"id": "investigador", "nome": "Perseu (Investigador)", "icone": "🔭", "pilar": "apps_semideuses", "categoria": "semideus", "criticidade": 5.0, "prefixo": "INV", "tab": "semideuses", "fonte": "semideus"},
     {"id": "obsidian-graph", "nome": "Dédalo (Obsidian)", "icone": "🕸️", "pilar": "apps_semideuses", "categoria": "semideus", "criticidade": 4.5, "prefixo": "OBS", "tab": "semideuses", "fonte": "semideus"},
     {"id": "pilulas", "nome": "Pégaso (Pílulas)", "icone": "🪽", "pilar": "apps_semideuses", "categoria": "semideus", "criticidade": 4.5, "prefixo": "PIL", "tab": "semideuses", "fonte": "semideus"},
+
+    {"id": "mac-mini", "nome": "Talos (Mac mini)", "icone": "🗿", "pilar": "apps_semideuses", "categoria": "semideus", "criticidade": 7.0, "prefixo": "MAC", "tab": "talos", "fonte": "semideus"},
 
     # Pilar 3: Dados, Segurança & Mensageria
     {"id": "demeter", "nome": "Deméter", "icone": "🌿", "pilar": "dados_seguranca", "categoria": "guardiao", "criticidade": 6.0, "prefixo": "DEM", "tab": "demeter", "fonte": "maturidade_agentes"},
@@ -157,6 +159,8 @@ AMARRACOES_CRUZADAS: tuple[tuple[str, str, str, str, float, str, str], ...] = (
     ("demeter", "mnemosine", "alimenta", "Garante PKs/FKs e linhagem no OpenMetadata", 3.5, "DE02..DE04", "MN01..MN06"),
     ("argos", "hermes", "cobra", "Dispara alertas WhatsApp se app cair", 3.5, "AR01..AR04", "HM01..HM05"),
     ("arquimedes", "socrates", "alimenta", "Envia nota dos 8 pilares para auditoria KPI", 4.0, "AQ01..AQ05", "SO01..SO06"),
+    ("mac-mini", "cerbero", "protege", "Talos freia a fila antes de a memória travar o Mac", 5.0, "M09", "CE02"),
+    ("mac-mini", "hestia", "depende", "Swap precisa de disco livre", 4.0, "M08", "HE01..HE08"),
     ("falador", "odisseu", "alimenta", "Orfeu envia cards SDD de roteiro/voz/Copa", 4.0, "F07", "OD01..OD03"),
     ("falador", "cerbero", "depende", "IA de roteiro/júri/Copa 100% via Fila Única", 4.5, "F01/F06", "CE01..CE06"),
     ("falador", "demeter", "depende", "Todas as tabelas `falador_db` com FKs", 3.5, "F08", "DE01..DE04"),

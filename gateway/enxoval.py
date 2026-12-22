@@ -122,6 +122,18 @@ _SEMIDEUS_META: tuple[dict[str, Any], ...] = (
         "arma_funcao": "sdd_spec",
         "faixa_ideal": "7B–14B",
     },
+    {
+        "id": "talos",
+        "app": "mac-mini",
+        "nome": "Talos",
+        "icone": "🗿",
+        "papel": "Semideus do Mac mini (Memória, Swap, Disco, Energia e Freio da Fila)",
+        "parceiro_n2_id": "conselho_n2",
+        "parceiro_n2_nome": "Conselho N2 (agy)",
+        "parceiro_n2_icone": "⚡",
+        "arma_funcao": "sdd_spec",
+        "faixa_ideal": "7B–14B",
+    },
 )
 
 

@@ -30,8 +30,8 @@ def _registrar_app_sdlc(tmp_path: Path, nome: str = "falador", epico: str = "KAN
     return repo
 
 
-def test_catalogo_5_semideuses_e_fallback():
-    assert set(semideuses.SEMIDEUSES) == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway"}
+def test_catalogo_6_semideuses_e_fallback():
+    assert set(semideuses.SEMIDEUSES) == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"}
     nomes = {k: v["nome"] for k, v in semideuses.SEMIDEUSES.items()}
     assert nomes == {
         "falador": "Orfeu",
@@ -39,6 +39,7 @@ def test_catalogo_5_semideuses_e_fallback():
         "pilulas": "Pégaso",
         "obsidian-graph": "Dédalo",
         "gateway": "Quíron",
+        "mac-mini": "Talos",
     }
     for info in semideuses.SEMIDEUSES.values():
         assert len(info["filiacao"]) > 10

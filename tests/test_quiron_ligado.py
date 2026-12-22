@@ -92,5 +92,6 @@ def test_rota_mostra_as_metricas():
     assert d["historico"] == []
 
 
-def test_memoria_do_mac_e_do_quiron():
-    assert "Memória do Mac" in semideuses.SEMIDEUSES["gateway"]["dominio"]
+def test_a_memoria_do_mac_passou_para_o_talos():
+    assert "memória" in semideuses.SEMIDEUSES["mac-mini"]["dominio"]
+    assert "Memória do Mac" not in semideuses.SEMIDEUSES["gateway"]["dominio"]

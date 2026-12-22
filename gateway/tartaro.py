@@ -184,6 +184,8 @@ def _deduzir_agente(origem: str, agente: str | None, category: str | None = None
         return "pegaso"
     if app == "obsidian-graph":
         return "dedalo"
+    if app == "mac-mini":
+        return "talos"
     if acao and ":" in acao:
         return acao.split(":", 1)[0].strip().lower()[:40]
     return (origem or "gateway").strip().lower()[:40]

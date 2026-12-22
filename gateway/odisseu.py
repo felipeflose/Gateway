@@ -132,6 +132,8 @@ def descobrir_app(labels: list[str], parent_key: str | None = None) -> tuple[str
             return app_lbl, apps[app_lbl]
     if parent_key:
         for nome, m in apps.items():
+            if m.get("epico_emprestado"):      # o Mac usa o épico do Gateway: o épico sozinho quer dizer Gateway
+                continue
             if (m.get("jira_epic") or "").upper() == parent_key.upper():
                 return nome, m
             parents = (m.get("jira") or {}).get("parents") or []

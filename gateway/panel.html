@@ -50,7 +50,6 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <div id="app" style="display:none">
 <header>
   <b>🛰️ Gateway</b>
-  <a href="/memoria" class="small" style="color:var(--accent)">🩺 Memória do Mac</a>
   <nav id="nav"></nav>
   <span style="flex:1"></span>
   <span id="clock" class="muted small"></span>
@@ -64,10 +63,11 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/cura_painel.js"></script>
 <script src="/static/hercules_painel.js"></script>
 <script src="/static/iris_painel.js"></script>
+<script src="/static/talos_painel.js"></script>
 <script src="/static/omega_painel.js"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
-const GUARD_TABS=new Set(["omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"]];
+const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -93,6 +93,7 @@ const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 const VIEWS={
 omega:v=>window.VIEW_OMEGA(v),
 iris:v=>window.VIEW_IRIS(v),
+talos:v=>window.VIEW_TALOS(v),   // 🗿 Talos: /static/talos_painel.js
 cura:v=>window.VIEW_CURA(v),
 hercules:v=>window.VIEW_HERCULES(v),   // 💪 Hércules: /static/hercules_painel.js   // ⚕️ Templo de Asclépio: /static/cura_painel.js
 async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
@@ -895,7 +896,7 @@ async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideus
  v.innerHTML=`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">⚔️ Semideuses — Assistentes &amp; Maturidade (0 a 5 · 100 métricas exclusivas/app)</h3>
-   <div class="muted small">Cada Semideus vigia 100 métricas próprias (500 únicas no ecossistema), sobe seu nível de maturidade de 0 a 5, gera cards SDD e aciona o 🧭 Odisseu</div></div>
+   <div class="muted small">Cada Semideus vigia 100 métricas próprias (600 únicas no ecossistema), sobe seu nível de maturidade de 0 a 5, gera cards SDD e aciona o 🧭 Odisseu</div></div>
    <div class="row" style="margin-top:0">
     ${matRank?`<span class="chip" style="color:${esc(medNv.cor||"var(--accent)")}">🏆 Média: Nível ${medNv.nivel_int??0}/5 (${matRank.media_pct??0}% · ${matRank.total_metricas_ecossistema??500} métricas)</span>`:""}
     <span class="chip">${mg.milagres_total??0} milagres</span>
