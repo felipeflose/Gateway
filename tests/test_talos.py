@@ -57,7 +57,9 @@ def test_21_12_freia_sem_esperar_o_nivel_critico():
 @pytest.mark.parametrize("m,subida,regra", [
     (mem(livre=5.0, swap=8.0), 3.0, None),                      # swap velho com memória livre não é perigo
     (mem(livre=2.0, swap=5.9), 1.9, None),
-    (mem(livre=2.0, swap=6.0), 0.0, "swap_alto"),               # exatamente no limite age
+    (mem(livre=2.0, swap=6.0), 0.5, "swap_alto"),               # exatamente no limite e subindo: age
+    (mem(livre=1.4, swap=6.12), 0.0, None),                     # 22/12 16:47: swap antigo e parado, corte à toa
+    (mem(livre=1.8, swap=7.0), 0.0, "swap_alto"),               # daqui para cima é perigo mesmo parado
     (mem(livre=2.0, swap=4.5), 2.0, "swap_subindo"),
     (mem(livre=0.4, swap=1.0, nivel=2), 0.0, "livre_no_fim"),
     (mem(livre=0.4, swap=1.0, nivel=1), 0.0, None),
@@ -203,9 +205,11 @@ def test_rotas_pedem_token_e_a_analise_fica_guardada(monkeypatch):
 
 
 @pytest.mark.parametrize("livre,swap,precisa,cabe", [
-    (6.0, 4.3, 11.4, True),        # como hoje
-    (6.0, 6.0, 11.4, False),       # phi4 com swap pesado: não entra pela metade
-    (10.4, 8.0, 11.4, True),       # cabe de verdade: a fila não fica parada
+    (6.65, 5.09, 10.6, False),     # 22/12 18:25: entrou, o swap foi a 7,2 GB
+    (7.76, 5.93, 10.6, False),     # 22/12 17:56: entrou, freado aos 6,8 GB
+    (10.24, 6.53, 10.6, True),     # cabe quase todo: a fila não fica parada
+    (8.51, 4.10, 10.6, True),      # 22/12 10:53: trabalhou sem mexer no swap
+    (10.4, 8.0, 11.4, False),      # swap já no teto: seria cortado em seguida
     (3.0, 8.0, 4.9, True),         # modelo pequeno segue andando
 ])
 def test_modelo_grande_nao_fura_a_trava_com_swap_pesado(livre, swap, precisa, cabe):
@@ -312,8 +316,24 @@ def _ativa(q, nome):
     q._active = types.SimpleNamespace(task_id=nome, model="phi4:14b", kind="generate")
 
 
+def test_memoria_no_fim_freia_mesmo_quem_ja_foi_freado():
+    q = Fila()
+    qv.olhar(q, AGORA, mem(livre=0.47, swap=6.67, nivel=macmem.AVISO))
+    assert q.teto is True and decisoes()[0]["regra"] == "livre_no_fim"
+
+
+def test_age_antes_de_medir(monkeypatch):
+    """22/12 18:02: com o Mac engasgado, a medição levou minutos e o freio esperava por ela."""
+    ordem, q = [], Fila()
+    monkeypatch.setattr(q, "frear", lambda teto=False: ordem.append("freou") or "t1")
+    monkeypatch.setattr(qv, "gravar_leitura", lambda *a: ordem.append("mediu"))
+    qv.olhar(q, AGORA, mem(livre=0.9, swap=7.8))
+    assert ordem == ["freou", "mediu"]
+
+
 def test_outra_tarefa_acaba_com_a_pausa():
     """22/12, 08:50: nada a soltar; 08:54: entrou o phi4 e o swap foi a 7,8 GB dentro da pausa de 10 min."""
+    qv._serie.append((AGORA - 60, 5.0))
     q = Fila(tarefa=None)
     _ativa(q, "t1")
     assert qv.olhar(q, AGORA, mem(livre=0.8, swap=6.14)) is False
@@ -324,6 +344,7 @@ def test_outra_tarefa_acaba_com_a_pausa():
 
 
 def test_swap_piorando_acaba_com_a_pausa():
+    qv._serie.append((AGORA - 60, 5.0))
     q = Fila(tarefa=None)
     _ativa(q, "t1")
     qv.olhar(q, AGORA, mem(livre=0.8, swap=6.14))
@@ -337,4 +358,5 @@ def test_no_teto_o_freio_e_forcado_e_explicado():
     d = decisoes()[0]
     assert d["regra"] == "teto_swap" and "10 min" in d["resultado"]
     qv.zerar()
+    qv._serie.append((AGORA + 400, 5.0))
     assert qv.olhar(q, AGORA + 500, mem(livre=0.9, swap=6.5)) is True and q.teto is False

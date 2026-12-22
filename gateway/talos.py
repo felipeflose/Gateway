@@ -21,6 +21,8 @@ SWAP_PADRAO_GB, SWAP_MIN_GB, SWAP_MAX_GB = 6.0, 5.0, 6.5   # a análise do Claud
 SUBIDA_GB, SUBIDA_JANELA_S = 2.0, 300
 LIVRE_FOLGADO_GB = 3.0      # com isto livre, swap alto é sobra antiga, não perigo
 LIVRE_MINIMO_GB = 0.5       # o modelo de 14b trabalha normalmente com ~0,9 GB livres: com 1,0 o freio cortava a esteira (22/12/2026)
+SWAP_VIVO_GB = 0.5          # swap alto só é perigo se subiu isto em 5 min: em 22/12, 32 cortes foram por swap antigo e parado
+SWAP_NUNCA_GB = 7.0         # daqui para cima é perigo mesmo parado
 LEITURA_S, EFEITO_S = 60, 90
 PAUSA_AGIU_S, PAUSA_SEM_ACAO_S = 60, 600
 PIOROU_GB = 0.5             # swap subiu isto desde a última ação: a pausa acaba
@@ -117,8 +119,8 @@ def avaliar(mem: dict, subida: float, limite: float) -> tuple[str, str] | None:
         return "teto_swap", f"swap em {swap} GB, perto da queda de 21/12 (8,4 GB), com só {livre} GB livres"
     if livre < LIVRE_MINIMO_GB and mem["nivel"] >= macmem.AVISO:
         return "livre_no_fim", f"só {livre} GB livres (mínimo {LIVRE_MINIMO_GB}) e o macOS já avisa pressão"
-    if swap >= limite and livre < LIVRE_FOLGADO_GB:
-        return "swap_alto", f"swap em {swap} GB (limite {limite}) com só {livre} GB livres"
+    if swap >= limite and livre < LIVRE_FOLGADO_GB and (subida >= SWAP_VIVO_GB or swap >= SWAP_NUNCA_GB):
+        return "swap_alto", f"swap em {swap} GB (limite {limite}), subiu {subida} GB em 5 min, com só {livre} GB livres"
     if subida >= SUBIDA_GB and swap >= 4.5 and livre < LIVRE_FOLGADO_GB:
         return "swap_subindo", f"swap subiu {subida} GB em 5 min e está em {swap} GB"
     return None
@@ -154,8 +156,15 @@ def _em_pausa(agora: float, ativa: str | None, mem: dict) -> bool:
 
 
 def olhar(q, agora: float, mem: dict) -> bool:
-    """Chamado a cada 10 s pelo guardião. True = agiu agora."""
+    """Chamado a cada 10 s pelo guardião. True = agiu agora. Age primeiro e mede depois: com o Mac engasgado, medir demora."""
     _serie.append((agora, mem["swap_gb"]))
+    try:
+        return _agir(q, agora, mem)
+    finally:
+        _medir(q, agora, mem)
+
+
+def _medir(q, agora: float, mem: dict) -> None:
     if agora - _estado["leitura"] >= LEITURA_S:
         _estado["leitura"] = agora
         try:
@@ -163,13 +172,16 @@ def olhar(q, agora: float, mem: dict) -> bool:
             medir_efeito(agora, mem)
         except Exception:  # noqa: BLE001 — medir nunca pode impedir o freio
             log.exception("leitura de memória do Talos falhou")
+
+
+def _agir(q, agora: float, mem: dict) -> bool:
     ativa = getattr(getattr(q, "_active", None), "task_id", None)
     if _em_pausa(agora, ativa, mem):
         return False
     motivo = avaliar(mem, subida_swap(agora), limite_swap())
     if not motivo:
         return False
-    acao, resultado, ref = _aliviar(q, no_teto(mem))
+    acao, resultado, ref = _aliviar(q, motivo[0] in ("teto_swap", "livre_no_fim"))
     _estado.update(tarefa=ativa, swap=mem["swap_gb"], acao=agora, pausa=PAUSA_SEM_ACAO_S if acao == "nada" else PAUSA_AGIU_S)
     registrar("regra", motivo[0], acao, motivo[1], resultado, mem, agora, ref)
     return acao != "nada"

@@ -1149,7 +1149,20 @@ class AIQueue:
                 t.meta["freio_teto"] = True
             t.meta["freios"] = int(t.meta.get("freios", 0)) + 1
             t.meta["freio_pedido"] = True
-            return t.task_id
+        threading.Thread(target=self._garantir_freio, args=(t,), daemon=True, name="freio").start()
+        return t.task_id
+
+    FREIO_PRAZO_S = 8.0
+
+    def _garantir_freio(self, t: Task) -> None:
+        """O corte normal só acontece quando o modelo solta a próxima palavra. Lendo um texto longo, ou com o Mac engasgado,
+        isso levou 153 s em 22/12/2026. Passou do prazo: encerra o processo do modelo, e a memória volta na hora."""
+        time.sleep(self.FREIO_PRAZO_S)
+        with self._lock:
+            if self._active is not t or not t.meta.get("freio_pedido"):
+                return
+            n = macmem.encerrar_modelos()
+        audit.record("talos", "freio_forcado", app=t.app, target=t.model, ref=t.task_id, kind=str(n))
 
     RECARGA_ESPERA_S = 2.0
 
@@ -1265,7 +1278,9 @@ class AIQueue:
                 retry_at = float(t.meta.get("mem_retry_at") or 0)
                 if agora >= retry_at:
                     e = macmem.estado()
-                    if e.get("nivel", 0) < macmem.CRITICO and e.get("livre_gb", 0) >= 4.0:
+                    precisa = float(t.meta.get("precisa_gb") or 0)     # modelo grande só volta quando passa na porta
+                    if e.get("nivel", 0) < macmem.CRITICO and e.get("livre_gb", 0) >= 4.0 and (
+                            precisa <= self.GRANDE_GB or self._cabe_apertado(e, precisa, self._esperou_memoria(t))):
                         t.blocked_reason = None
             vivas.append(t)
         if expiradas:
@@ -1365,10 +1380,13 @@ class AIQueue:
                 except Interrompida:
                     devolver = True
                 except Exception as e:  # noqa: BLE001
-                    if t.status != "cancelled":
-                        t.status = "failed"
-                        t.error = str(e)[:500]
-                    exc = e
+                    if t.meta.get("freio_pedido") and t.status != "cancelled":
+                        devolver = True      # o freio encerrou o modelo: a tarefa não falhou, volta para a fila
+                    else:
+                        if t.status != "cancelled":
+                            t.status = "failed"
+                            t.error = str(e)[:500]
+                        exc = e
                 finally:
                     if devolver:
                         self._devolver(t, model)
@@ -1438,6 +1456,7 @@ class AIQueue:
         rodou = int(agora_d - (t.started_at or agora_d))
         t.status, t.started_at = "queued", None
         t.meta["requeued_at"] = agora_d
+        t.mem_wait_start = None                 # já rodou: a espera por memória conta de novo do zero
         t._ref_wall = agora_d
         t._ref_mono = time.monotonic()
         db.execute("UPDATE ai_tasks SET status='queued', started_at=NULL WHERE task_id=?", (t.task_id,))
@@ -1465,11 +1484,23 @@ class AIQueue:
         return None
 
     SWAP_PERIGO_GB = 6.0
+    # Porta do modelo grande (Talos, 22/12/2026 18:02): o 14b entrou com 5 GB de swap e 7 GB livres, o swap subiu 2 GB e o
+    # Mac ficou minutos sem responder. Metade do que falta de memória livre vira swap (medido em 72 cargas do dia).
+    PORTA_SWAP_GB, PORTA_SWAP_ESPEROU_GB, PORTA_ESPERA_S = 7.0, 7.5, 600.0
 
-    def _cabe_apertado(self, e: dict, precisa: float) -> bool:
-        """Carregar sem a folga toda: metade basta, menos modelo grande com swap pesado (foi assim em 21/12/2026)."""
-        perigo = precisa > 5.0 and float(e.get("swap_gb") or 0.0) >= self.SWAP_PERIGO_GB
-        return e["nivel"] < macmem.AVISO and e["livre_gb"] >= precisa * (0.9 if perigo else 0.5)
+    def _cabe_apertado(self, e: dict, precisa: float, esperou_s: float = 0.0) -> bool:
+        """Carregar sem a folga toda: metade basta. Modelo grande só entra se o swap PREVISTO ficar abaixo do limite;
+        depois de 10 min esperando o limite sobe um pouco, mas nunca passa do teto em que o Talos corta."""
+        if e["nivel"] >= macmem.AVISO or e["livre_gb"] < precisa * 0.5:
+            return False
+        if precisa <= self.GRANDE_GB:
+            return True
+        previsto = float(e.get("swap_gb") or 0.0) + max(0.0, precisa - e["livre_gb"]) * 0.5
+        return previsto < (self.PORTA_SWAP_ESPEROU_GB if esperou_s >= self.PORTA_ESPERA_S else self.PORTA_SWAP_GB)
+
+    @staticmethod
+    def _esperou_memoria(t: Task) -> float:
+        return time.time() - t.mem_wait_start if t.mem_wait_start else 0.0
 
     def _guardar_memoria(self, t: Task, model: str) -> None:
         """Antes de carregar um modelo: se não cabe na RAM, ejeta LRU (sem reserva, >5 min ocioso),
@@ -1516,7 +1547,7 @@ class AIQueue:
             t.meta["memoria"] = "num_ctx reduzido (pressão de memória)"
         ok, e = macmem.cabe(precisa, sum(m["size_vram_gb"] for m in carregados))
         # Usa mesma lógica do wait loop: ok OU (pressão < AVISO e espaço suficiente)
-        if ok or self._cabe_apertado(e, precisa):
+        if ok or self._cabe_apertado(e, precisa, self._esperou_memoria(t)):
             return
         # 1) Tenta ejetar modelos ociosos (LRU, sem reserva, >5 min)
         if carregados:
@@ -1525,14 +1556,14 @@ class AIQueue:
         ejetaveis = self.modelos_ejetaveis()
         for m in ejetaveis:
             ok, e = macmem.cabe(precisa)
-            if ok or self._cabe_apertado(e, precisa):
+            if ok or self._cabe_apertado(e, precisa, self._esperou_memoria(t)):
                 return
             self.evict(m["modelo"])
             t.meta["memoria"] = f"ejetado LRU {m['modelo']} ({m['gb']:.1f} GB)"
             time.sleep(1)
         # 3) Verifica se cabe após ejeções
         ok, e = macmem.cabe(precisa)
-        if ok or self._cabe_apertado(e, precisa):
+        if ok or self._cabe_apertado(e, precisa, self._esperou_memoria(t)):
             return
         # 4) Se há reservas ativas (mem_lease), bloqueia a tarefa na fila em vez de falhar
         reservas_gb = sum(r["gb"] for r in self._reservas_ativas())
@@ -1549,6 +1580,7 @@ class AIQueue:
             if not t.mem_wait_start:
                 t.mem_wait_start = time.time()
             t.meta["mem_retry_at"] = time.time() + 8.0
+            t.meta["precisa_gb"] = round(precisa, 2)
             t.meta["memoria"] = "bloqueado esperando memória"
             # Não faz heappush aqui: o _loop fará isso após detectar blocked_reason
             return
@@ -1556,7 +1588,7 @@ class AIQueue:
         fim = time.time() + self.GUARDA_ESPERA_S
         while True:
             ok, e = macmem.cabe(precisa)
-            if ok or self._cabe_apertado(e, precisa):
+            if ok or self._cabe_apertado(e, precisa, self._esperou_memoria(t)):
                 return
             if time.time() > fim:
                 break

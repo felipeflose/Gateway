@@ -107,3 +107,88 @@ def test_freio_de_teto_corta_mesmo_quem_ja_foi_freado_2_vezes_e_segura_so_os_gra
         assert q._escolher_proxima_no_lock() is None
         q._grandes_esperam_ate = time.time() - 1             # 10 min: não fica parado para sempre
         assert q._escolher_proxima_no_lock() is outro_grande
+
+
+def _mem(livre, swap, nivel=1):
+    return {"nivel": nivel, "nome": "x", "livre_gb": livre, "swap_gb": swap, "wired_gb": 2.0, "total_gb": 16.0}
+
+
+def test_freio_encerra_o_modelo_que_nao_responde_e_a_tarefa_volta(monkeypatch):
+    """22/12/2026 18:21: o freio levou 153 s porque o modelo ainda lia o texto e não soltava palavra."""
+    comecou, morreu, pedidos = threading.Event(), threading.Event(), []
+
+    def fake(req):
+        body = json.loads(req.content or b"{}")
+        if req.url.path == "/api/generate" and "prompt" in body:
+            pedidos.append(1)
+            if len(pedidos) == 1:
+                comecou.set()
+                assert morreu.wait(10)
+                return httpx.Response(500, json={"error": "model runner has unexpectedly stopped"})
+        return FakeOllama()(req)
+
+    monkeypatch.setattr(ai_queue.AIQueue, "FREIO_RESPIRO_S", 0.0)
+    monkeypatch.setattr(ai_queue.AIQueue, "FREIO_PRAZO_S", 0.1)
+    monkeypatch.setattr(ai_queue.macmem, "encerrar_modelos", lambda: morreu.set() or 1)
+    q = make_queue(fake)
+    registry.register(manifest("fal", ai={"providers": ["ollama"], "models": ["*"], "priority": 0}))
+    t = q.submit(registry.get("fal"), kind="generate", model="qwen2.5:7b", payload={"prompt": "oi"})
+    assert comecou.wait(5)
+    assert q.frear() == t.task_id
+    assert q.wait(t, 10)["response"].startswith("eco:")
+    assert t.status == "completed" and len(pedidos) == 2
+
+
+def test_freio_atendido_a_tempo_nao_encerra_nada(monkeypatch):
+    mortes = []
+    monkeypatch.setattr(ai_queue.AIQueue, "FREIO_PRAZO_S", 0.0)
+    monkeypatch.setattr(ai_queue.macmem, "encerrar_modelos", lambda: mortes.append(1) or 1)
+    q, t = _fila_parada()
+    t.meta["freio_pedido"] = True
+    q._garantir_freio(t)                     # já saiu da vez
+    q._active = t
+    t.meta.pop("freio_pedido")
+    q._garantir_freio(t)                     # já foi atendido
+    assert mortes == []
+
+
+def test_encerra_so_o_modelo_filho_do_ollama(monkeypatch):
+    import types
+    ps = ("  10     1 /Applications/Ollama.app/Contents/Resources/ollama serve\n"
+          "  11    10 /Applications/Ollama.app/Contents/Resources/llama-server --model x\n"
+          "  12     1 /opt/homebrew/bin/llama-server --model y\n"
+          "  13    10 /bin/sh -c outra coisa\n")
+    mortos = []
+    monkeypatch.setattr(ai_queue.macmem.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=ps))
+    monkeypatch.setattr(ai_queue.macmem.os, "kill", lambda pid, s: mortos.append(pid))
+    assert ai_queue.macmem.encerrar_modelos() == 0 and mortos == []      # nos testes a trava segura
+    monkeypatch.setattr(ai_queue.macmem, "ativo", lambda: True)
+    assert ai_queue.macmem.encerrar_modelos() == 1 and mortos == [11]
+
+
+def test_grande_espera_na_porta_e_o_pequeno_passa(monkeypatch):
+    q, t = _fila_parada(model="phi4:14b")
+    agora = {"m": _mem(6.65, 5.09)}
+    monkeypatch.setattr(ai_queue.macmem, "estado", lambda max_age_s=0: agora["m"])
+    t.status, t.blocked_reason, t.mem_wait_start = "queued", "waiting_memory", time.time()
+    t.meta["precisa_gb"] = 10.6
+    q._heap.append(t)
+    pequena = q.submit(registry.get("inv"), kind="generate", model="qwen2.5:7b", payload={"prompt": "p"})
+    with q._cond:
+        assert q._escolher_proxima_no_lock() is pequena
+        assert q._escolher_proxima_no_lock() is None
+        t.mem_wait_start = time.time() - q.PORTA_ESPERA_S - 1     # esperou 10 min: aceita um pouco mais
+        assert q._escolher_proxima_no_lock() is t
+
+
+def test_nem_esperando_o_grande_entra_para_bater_no_teto():
+    q, _ = _fila_parada()
+    assert q._cabe_apertado(_mem(7.19, 6.14), 10.6, esperou_s=9999) is False
+
+
+def test_tarefa_freada_volta_com_a_espera_zerada(monkeypatch):
+    q, t = _fila_parada(model="phi4:14b")
+    monkeypatch.setattr(q, "_after", lambda *a: None)
+    q._active, t.mem_wait_start, t.meta["freio_pedido"] = t, time.time() - 1700, True
+    q._devolver(t, "phi4:14b")
+    assert t.mem_wait_start is None          # senão expirava 100 s depois
