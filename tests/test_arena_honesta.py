@@ -214,3 +214,25 @@ def test_download_barrado_nao_impede_a_arena(monkeypatch):
     assert prometeu.garantir_arsenal_autonomo(**args)["status"] == "avaliando_arena" and provados == ["phi4:14b"]
     monkeypatch.setattr(arena, "_em_prova", {"phi4:14b"})
     assert prometeu.garantir_arsenal_autonomo(**args)["status"] == "arena_em_andamento" and len(provados) == 1
+
+
+def test_matriz_mostra_a_nota_do_modelo_entregue(monkeypatch):
+    from gateway import prometeu
+    linhas = [{"model": "qwen2.5-coder:7b", "funcao": "triagem_json", "nota_pct": 66.7}]
+    monkeypatch.setattr(arena, "provas_validas", lambda: linhas)
+    monkeypatch.setattr(arena, "melhor_modelo_para_funcao", lambda *a, **k: {
+        "model": "phi4:14b", "nota_pct": 100.0, "fonte": "provas_codigo", "qualidade": "boa", "latencia_s": 1})
+    f = prometeu.arma_para_agente("cerbero", instalados=["qwen2.5-coder:7b", "phi4:14b"])
+    assert (f["modelo"], f["nota_arena_pct"], f["qualidade_arena"]) == ("qwen2.5-coder:7b", 66.7, "aceitavel")
+
+
+def test_metrica_de_erro_24h_esquece_erro_velho():
+    from gateway import panteao
+    from gateway.maturidade_agentes import base
+    for i, idade in enumerate((3600, 3 * 86400)):
+        a = panteao.registrar_acao(agente="prometeu", tipo=f"teste_{i}", alvo=f"x{i}", severidade="baixa", detalhe="d",
+                                   acao_tomada="a", status="erro")
+        db.execute("UPDATE panteao_acoes SET criado_em=? WHERE acao_id=?", (time.time() - idade, a["acao_id"]))
+    antes = db.one("SELECT COUNT(*) AS n FROM panteao_acoes WHERE agente='prometeu' AND status='erro' AND criado_em>=?",
+                   (time.time() - 86400,))["n"]
+    assert base.coletar_contexto_global(snap_jobs=[], snap_demeter={})["pa_por_ag"]["prometeu"]["erro"] == antes

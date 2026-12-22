@@ -420,6 +420,12 @@ def arma_para_agente(
                 escolhido = modelo_recomendado() or atlas.modelo_preferido()
                 motivo = "Fallback titular padrão"
 
+    # A nota mostrada é a do modelo entregue, nunca a do campeão que não foi escolhido
+    nota_esc = None
+    if not override_manual:
+        from . import arena_prometeu
+        nota_esc = next((float(r["nota_pct"]) for r in arena_prometeu.provas_validas()
+                         if r["model"] == escolhido and r["funcao"] == perfil.get("funcao")), None)
     info_esc = por_m.get(escolhido) or {}
     st_ag_esc = st_map.get((ag, escolhido)) or {"total": 0, "ok": 0, "falhas": 0, "taxa_ok_pct": None, "dur_s": 0.0}
     pb = playbooks.ler_playbook(ag) if (ag in playbooks.AGENTES_PLAYBOOK or (playbooks.PLAYBOOKS_DIR / f"{ag}.md").is_file()) else {"versao_hash": None, "licoes_count": 0, "tamanho_chars": 0}
@@ -438,8 +444,9 @@ def arma_para_agente(
         "score_16gb": info_esc.get("score_16gb"),
         "ia_agente_7d": st_ag_esc,
         "override_manual": override_manual,
-        "qualidade_arena": (campeao_arena or {}).get("qualidade") if (not override_manual and campeao_arena) else None,
-        "nota_arena_pct": (campeao_arena or {}).get("nota_pct") if (not override_manual and campeao_arena) else None,
+        "qualidade_arena": None if nota_esc is None else (
+            "boa" if nota_esc >= arena_prometeu.NOTA_MINIMA_ARMA_BOA else "aceitavel" if nota_esc >= 60.0 else "fraca"),
+        "nota_arena_pct": nota_esc,
         "motivo": motivo,
         "playbook_versao": pb.get("versao_hash"),
         "playbook_licoes": pb.get("licoes_count", 0),

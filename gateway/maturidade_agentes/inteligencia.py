@@ -96,7 +96,8 @@ def avaliar_prometeu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
     esc_g = str((ctx["esc_prom"] or {}).get("modelo_guardioes") or rec_g or "")
     armas_nomes = [v[1] for v in (getattr(arsenal, "ARMAS_UNICAS", {}) or {}).values()]
     nomes_unicos_ok = bool(armas_nomes) and len(armas_nomes) == len(set(armas_nomes))
-    ranking_ps = ps.get("ranking") or []
+    # frota local: modelo da NVIDIA é medido pela Forja
+    ranking_ps = [x for x in (ps.get("ranking") or []) if not str(x.get("model")).startswith("nvidia/")]
     score_med_7d = round(sum(float(x.get("score_16gb") or 0) for x in ranking_ps) / len(ranking_ps), 1) if ranking_ps else None
     ag_ok_txt = f"{round(ag_arma_ok / ag_com_arma * 100, 1)}% ({ag_arma_ok}/{ag_com_arma})" if ag_com_arma else "sem atribuição"
     mc_ok_txt = f"{round(mc_aptos / mc_tot * 100, 1)}% ({mc_aptos}/{mc_tot})" if mc_tot else "sem cards"

@@ -188,7 +188,9 @@ def coletar_contexto_global(
 
     # Agregações leves em gateway_db (reutilizadas pelos 14 agentes)
     pa_por_ag: dict[str, dict[str, int]] = {}
-    for r in db.query("SELECT agente, status, COUNT(*) AS n FROM panteao_acoes GROUP BY agente, status"):
+    # Erro só conta nas últimas 24 h, como dizem as métricas "zero erros (24h)"; o resto é o histórico inteiro.
+    for r in db.query("SELECT agente, status, COUNT(*) AS n FROM panteao_acoes WHERE status != 'erro' OR criado_em >= ? "
+                      "GROUP BY agente, status", (c24,)):
         ag = str(r.get("agente") or "")
         st = str(r.get("status") or "")
         d = pa_por_ag.setdefault(ag, {"total": 0, "autocura": 0, "delegado": 0, "erro": 0})
