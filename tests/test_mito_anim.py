@@ -35,3 +35,10 @@ def test_bundle_existe_e_e_o_widget_do_mito():
     js = RAIZ / "gateway/static/mito_anim.js"
     assert js.exists() and js.stat().st_size > 100_000
     assert "MitoAnim" in js.read_text(errors="ignore")[:200]
+
+
+def test_talos_tem_a_cena_dele_no_pacote_publicado():
+    # sem rodar o build_mito.sh depois de mexer na fonte, a aba do Talos ficaria sem palco
+    assert 'talos: { tipo: "talos" }' in (RAIZ / "painel-anim/src/mito/dados.ts").read_text()
+    js = (RAIZ / "gateway/static/mito_anim.js").read_text(errors="ignore")
+    assert "/v1/talos" in js and "FILA FREADA" in js
