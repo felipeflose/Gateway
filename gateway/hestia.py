@@ -114,8 +114,9 @@ def tirar_sem_provas(q) -> list[dict]:
     """Felipe, 22/12/2026: "não pode manter uma IA que não está 100% testada; se o Prometeu pedir uma LLM nova, deixa ele
     testar e só". Sai do SSD, mesmo base ou com pin, o modelo sem nota válida nas 6 funções. "Enquanto estiver com o
     status de fazendo prova, não deleta": em prova agora, com a bateria começada e não terminada (isto sobrevive ao
-    reinício do Gateway) ou baixado pelo garimpo para a prova. A fila ainda recusa o que tem tarefa."""
-    from . import arena_prometeu
+    reinício do Gateway) ou baixado pelo garimpo para a prova. Também fica até 1 h depois do último pedido de quem
+    o Zeus adianta. A fila ainda recusa o que tem tarefa."""
+    from . import arena_prometeu, zeus
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []
     fazendo_prova = (arena_prometeu.em_prova() | {r["model"] for r in arena_prometeu.provas_validas()}
@@ -129,6 +130,8 @@ def tirar_sem_provas(q) -> list[dict]:
             continue       # não faz as provas de texto: outra régua
         if nome in fazendo_prova or nome in carregados or nome.split(":latest")[0] in reservados:
             continue
+        if zeus.segura_no_ssd(nome):
+            continue       # quem tem prioridade do Zeus usou há menos de 1 h
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             acoes.append(panteao.registrar_acao(

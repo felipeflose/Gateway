@@ -15,6 +15,7 @@ Regras (número menor = mais prioridade, de 0 a 5):
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -84,7 +85,6 @@ def _ler_placar() -> dict:
     for r in db.query("SELECT t.app, t.category, io.meta, t.status FROM ai_tasks t JOIN ai_task_io io USING(task_id) "
                       "WHERE t.created_at>? AND t.status IN ('completed','failed')", (time.time() - 6 * 3600,)):
         try:
-            import json
             caller = (json.loads(r["meta"] or "{}") or {}).get("caller")
         except Exception:
             caller = None
@@ -129,6 +129,32 @@ def ajustar(app: str, category: str, caller: str | None, prio: int) -> tuple[int
     elif info["sobe"] and nova == prio and esperando >= NA_FILA:
         motivo += f"; não adiantou porque já tem {esperando} esperando"
     return nova, {"agente": agente, "antes": prio, "depois": nova, "motivo": motivo}
+
+
+SEGURA_S = 3600    # modelo sem provas fica no SSD até 1 h depois do último pedido com prioridade
+
+
+def libera_download(app: str | None, category: str | None, caller: str | None) -> bool:
+    """Felipe, 22/12/2026: modelo sem as 6 provas só baixa se o Zeus der prioridade a quem pede. O Prometeu sempre pode
+    (é para testar). Sem placar nenhum o Zeus não opina: a fila nunca para por causa dele."""
+    p, agente = placar(), agente_de(app, category, caller)
+    return not p or agente == "prometeu" or bool((p.get(agente) or {}).get("sobe"))
+
+
+def segura_no_ssd(model: str) -> bool:
+    """Alguém com prioridade usou ou pediu este modelo na última hora?"""
+    p, base = placar(), model.split(":latest")[0]
+    for r in db.query("SELECT t.app, t.category, io.meta FROM ai_tasks t LEFT JOIN ai_task_io io USING(task_id) "
+                      "WHERE t.model IN (?, ?) AND COALESCE(t.finished_at, t.created_at)>?",
+                      (base, f"{base}:latest", time.time() - SEGURA_S)):
+        try:
+            caller = (json.loads(r["meta"] or "{}") or {}).get("caller")
+        except (ValueError, AttributeError):
+            caller = None
+        agente = agente_de(r["app"], r["category"], caller)
+        if agente != "prometeu" and (p.get(agente) or {}).get("sobe"):
+            return True
+    return False
 
 
 def confirmar_prioridade_iris(

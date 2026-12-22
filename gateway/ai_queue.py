@@ -1011,6 +1011,12 @@ class AIQueue:
         # 04/12/2026: o registro do Ollama (R2 da Cloudflare) cai de vez em quando ("connection reset by peer",
         # "max retries exceeded") e o vídeo do Falador perdia o roteirista/juiz. Erro de rede tenta de novo (o Ollama
         # continua o download de onde parou); erro de verdade (não existe, versão) falha na hora.
+        if t.kind != "embed" and not zeus.libera_download(t.app, t.category, (t.meta or {}).get("caller")):
+            from . import arena_prometeu
+            if not arena_prometeu.tem_todas_as_provas(t.model):
+                audit.record("ai", "model_pull_denied", app=t.app, target=t.model, status="denied", error="sem prioridade do Zeus")
+                raise RuntimeError(f"modelo '{t.model}' não está no SSD, não tem as 6 provas e quem pediu não tem "
+                                   "prioridade do Zeus para baixar")
         for tentativa in range(1, self.PULL_TENTATIVAS + 1):
             ok, why = self.pull(t.model)
             if ok or tentativa == self.PULL_TENTATIVAS or not any(p in str(why).lower() for p in _REDE + ("reset",)):

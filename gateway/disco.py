@@ -718,7 +718,9 @@ def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
         prot, why = q.is_protected(model)
         if prot and not str(why).startswith("pin de"):
             return False
-    return not guardar_modelos() and base not in reservados() and not grande_de_app(model, q)
+    from . import zeus
+    return (not guardar_modelos() and base not in reservados() and not grande_de_app(model, q)
+            and not zeus.segura_no_ssd(model))
 
 
 def apagar_modelos_ociosos(q) -> list[str]:
@@ -728,6 +730,7 @@ def apagar_modelos_ociosos(q) -> list[str]:
         return []
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []      # 03/12/2026: apagar durante um download cancelava o download ("context canceled")
+    from . import zeus
     carregados = {m.get("name") for m in q.loaded_models()}
     res, prod = reservados(), producao(q)
     apagados = []
@@ -741,6 +744,8 @@ def apagar_modelos_ociosos(q) -> list[str]:
             continue   # reservado por app num laço de trabalho (até 15 min): fica
         if nome.split(":latest")[0] in prod and float(m.get("size_gb") or 0) > PEQUENO_GB:
             continue   # 08/12/2026: grande de app fica (baixar de novo é caro); só a emergência tira
+        if zeus.segura_no_ssd(nome):
+            continue   # 22/12/2026: quem tem prioridade do Zeus usou há menos de 1 h
         # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"
         prot, _why_prot = q.is_protected(nome) if hasattr(q, "is_protected") else (False, "")
         if prot:
