@@ -47,64 +47,6 @@ def _principais(descricao: str) -> list[str]:
     return [a for a in sdlc.dividir_arquivos(sdlc._campo(descricao, "Arquivos")) if not sdlc_teto.eh_teste(a)]
 
 
-def _sem_passos(descricao: str) -> str:
-    """Tira a seção PASSOS: o modelo copiava cada passo como se fosse um card (KAN-3072)."""
-    return re.sub(r"^[ \t]*PASSOS:.*?(?=^[ \t]*(?:NÃO FAÇA|O QUE|ASSINATURA|EXEMPLOS|CASOS-LIMITE|Aceite|Arquivos)\b|\Z)",
-                  "", descricao or "", flags=re.S | re.M)
-
-
-def prompt_plano(titulo: str, descricao: str, arquivos: str, falha: str = "") -> str:
-    """Uma pergunta só: quantas entregas testáveis há no pedido. Reescrever o card é outra chamada."""
-    return (
-        "Você decide se um pedido de software cabe em 1 card ou precisa de mais. O normal é 1.\n"
-        "Cada card é uma ENTREGA: algo que alguém usa sozinho, mesmo que os outros cards nunca sejam feitos.\n\n"
-        "SÓ separe quando o pedido junta coisas que alguém usaria em separado (regras diferentes para casos "
-        "diferentes, ou telas/comandos diferentes).\n"
-        "NÃO separe etapas da mesma coisa: validar a entrada, tratar erro, chamar uma ferramenta, salvar o resultado, "
-        "registrar log, mapear, definir, escrever teste, documentar. Também não separe a mesma operação repetida em "
-        "tabelas ou itens diferentes: é um laço só.\n"
-        "Máximo de 5, em ordem: a entrega de que as outras precisam vem primeiro.\n"
-        "Lógica nova vai em arquivo novo e pequeno, não em arquivo grande que já existe.\n\n"
-        "EXEMPLO A: 'Importar CSV de clientes: ler o arquivo, validar o CPF, gravar no banco, avisar se falhar, com testes'\n"
-        "-> 1 entrega (importar clientes). Ler, validar, gravar e avisar são etapas dela.\n"
-        "EXEMPLO B: 'Cobrança: fatura no prazo manda lembrete; vencida cobra multa; vencida há 90 dias vai para o jurídico'\n"
-        "-> 3 entregas (lembrete, multa, envio ao jurídico). São regras diferentes, e cada uma serve sozinha.\n\n"
-        'Responda SOMENTE JSON: {"entregas": [{"titulo": "até 10 palavras", "pedido": "o que entra, o que sai e a regra", '
-        '"arquivo": "caminho/do/arquivo.py"}]}\n\n'
-        f"PEDIDO: {titulo}\n{_sem_passos(descricao)[:3500]}\n\n"
-        + (f"A TENTATIVA ANTERIOR FALHOU com o pedido inteiro num card só: {falha}\n"
-           "Confira de novo: se o pedido trata casos diferentes com regras diferentes, faça uma entrega por regra, "
-           "cada uma num arquivo novo só dela. Se é uma regra só, continua 1.\n\n" if falha else "")
-        + f"ARQUIVOS DO PROJETO:\n{arquivos[:1500]}\n"
-    )
-
-
-def ler_plano(dados) -> list[dict]:
-    """Entregas do plano, limpas. Resposta fora do formato vira lista vazia: o card segue sem fatiar."""
-    entregas, vistos = [], set()
-    for f in (dados.get("entregas") if isinstance(dados, dict) else None) or []:
-        if not isinstance(f, dict):
-            continue
-        titulo, pedido = str(f.get("titulo") or "").strip(), str(f.get("pedido") or "").strip()
-        arquivo = str(f.get("arquivo") or "").replace("(novo)", "").strip(" `")
-        if sdlc_teto.eh_teste(arquivo):
-            continue          # teste vai junto da entrega que ele prova
-        if titulo and pedido and titulo not in [x["titulo"] for x in entregas]:
-            if arquivo and arquivo in vistos:
-                return []     # duas entregas no mesmo arquivo são etapas da mesma coisa: fica um card só
-            vistos.add(arquivo)
-            entregas.append({"titulo": titulo[:200], "pedido": pedido[:1500], "arquivo": arquivo})
-    return entregas
-
-
-def escopo(entrega: dict, descricao: str) -> str:
-    """Descrição que o Odisseu reescreve quando o card original vira só a 1ª entrega."""
-    return (f"ESTE CARD ENTREGA SÓ ISTO: {entrega['titulo']}. {entrega['pedido']}\n"
-            f"Arquivo principal sugerido: {entrega['arquivo'] or '(escolha)'}\n"
-            "O resto do pedido já está em outros cards: não descreva aqui.\n\n"
-            f"CONTEXTO (pedido original):\n{descricao}")
-
-
 def _grande(pasta: Path, arquivo: str) -> str:
     """Texto do arquivo, se ele existe e é grande demais para a esteira mostrar ao coder."""
     alvo = pasta / arquivo
@@ -138,15 +80,15 @@ def trechos(pasta: Path, arquivos: list[str], texto: str, linhas: int = 12, maxi
     return "\n".join(saida)[:3000]
 
 
-def restantes(desc_original: str, desc_nova: str, do_modelo: list[dict]) -> list[dict]:
-    """Fatias que faltam: as do plano mais os arquivos do pedido que ele esqueceu."""
-    fatias = list(do_modelo)
-    cobertos = {*_principais(desc_nova), *(f["arquivo"] for f in fatias)}
-    for a in _principais(desc_original):
-        if a not in cobertos:
-            fatias.append({"titulo": f"Parte que mexe em {a}", "arquivo": a,
-                           "pedido": f"Fazer só a parte do pedido original que mexe em `{a}`."})
-    return fatias
+def restantes(desc_original: str, desc_nova: str) -> list[dict]:
+    """Uma fatia por arquivo principal do pedido que a 1ª fatia deixou de fora.
+
+    Quem conta é o código: em 22/12/2026 o qwen2.5-coder:14b, perguntado, picotou etapas ou juntou regras diferentes.
+    """
+    cobertos = set(_principais(desc_nova))
+    return [{"titulo": f"Parte que mexe em {a}", "arquivo": a,
+             "pedido": f"Fazer só a parte do pedido original que mexe em `{a}`."}
+            for a in dict.fromkeys(_principais(desc_original)) if a not in cobertos]
 
 
 def criar(jira, *, key: str, app: str, epico: str, titulo: str, desc_original: str, fatias: list[dict]) -> list[str]:
