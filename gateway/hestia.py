@@ -119,8 +119,7 @@ def tirar_sem_provas(q) -> list[dict]:
     from . import arena_prometeu, zeus
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []
-    fazendo_prova = (arena_prometeu.em_prova() | {r["model"] for r in arena_prometeu.provas_validas()}
-                     | {r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('baixando','baixado')")})
+    fazendo_prova = disco.fazendo_prova()
     reservados = disco.reservados()
     carregados = {m.get("name") for m in q.loaded_models()}
     acoes = []
@@ -130,8 +129,8 @@ def tirar_sem_provas(q) -> list[dict]:
             continue       # não faz as provas de texto: outra régua
         if nome in fazendo_prova or nome in carregados or nome.split(":latest")[0] in reservados:
             continue
-        if zeus.segura_no_ssd(nome):
-            continue       # quem tem prioridade do Zeus usou há menos de 1 h
+        if arena_prometeu.tem_todas_as_provas(nome) or zeus.segura_no_ssd(nome):
+            continue       # 6 provas feitas, ou quem tem prioridade do Zeus usou há menos de 1 h
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             acoes.append(panteao.registrar_acao(

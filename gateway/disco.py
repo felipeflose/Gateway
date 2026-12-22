@@ -709,6 +709,17 @@ def grande_de_app(model: str, q=None) -> bool:
     return base in producao(q) and _tamanho_gb(model, q) > PEQUENO_GB
 
 
+def fazendo_prova() -> set[str]:
+    """Felipe, 22/12/2026: "enquanto estiver com o status de fazendo prova, não deleta". Em prova agora, com a bateria
+    começada e não terminada (sobrevive ao reinício do Gateway) ou com o garimpo, que apaga sozinho no fim."""
+    from . import arena_prometeu
+    feitas: dict[str, set] = {}
+    for r in arena_prometeu.provas_validas():
+        feitas.setdefault(r["model"], set()).add(r["funcao"])
+    return (arena_prometeu.em_prova() | {m for m, f in feitas.items() if not f >= set(arena_prometeu.FUNCOES)}
+            | {r["model"] for r in db.query("SELECT model FROM garimpo WHERE status IN ('baixando','baixado')")})
+
+
 def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
     base = model.split(":latest")[0]
     core = getattr(q, "PROTECTED_CORE_MODELS", None) or _core()
@@ -720,7 +731,7 @@ def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
             return False
     from . import zeus
     return (not guardar_modelos() and base not in reservados() and not grande_de_app(model, q)
-            and not zeus.segura_no_ssd(model))
+            and not zeus.segura_no_ssd(model) and model not in fazendo_prova())
 
 
 def apagar_modelos_ociosos(q) -> list[str]:
@@ -732,7 +743,7 @@ def apagar_modelos_ociosos(q) -> list[str]:
         return []      # 03/12/2026: apagar durante um download cancelava o download ("context canceled")
     from . import zeus
     carregados = {m.get("name") for m in q.loaded_models()}
-    res, prod = reservados(), producao(q)
+    res, prod, em_teste = reservados(), producao(q), fazendo_prova()
     apagados = []
     for m in q.installed_models():
         nome = m.get("name", "")
@@ -744,8 +755,8 @@ def apagar_modelos_ociosos(q) -> list[str]:
             continue   # reservado por app num laço de trabalho (até 15 min): fica
         if nome.split(":latest")[0] in prod and float(m.get("size_gb") or 0) > PEQUENO_GB:
             continue   # 08/12/2026: grande de app fica (baixar de novo é caro); só a emergência tira
-        if zeus.segura_no_ssd(nome):
-            continue   # 22/12/2026: quem tem prioridade do Zeus usou há menos de 1 h
+        if nome in em_teste or zeus.segura_no_ssd(nome):
+            continue   # 22/12/2026: fazendo prova, ou quem tem prioridade do Zeus usou há menos de 1 h
         # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"
         prot, _why_prot = q.is_protected(nome) if hasattr(q, "is_protected") else (False, "")
         if prot:

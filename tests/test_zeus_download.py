@@ -74,3 +74,20 @@ def test_modelo_fica_uma_hora_depois_do_ultimo_pedido_com_prioridade(placar, mon
     assert disco.pode_apagar_depois_de_usar("velho:7b") is True
     _pedido("leve:3b", "sdlc", 5)
     assert disco.pode_apagar_depois_de_usar("leve:3b") is False
+
+
+def test_fila_nao_apaga_entre_uma_pergunta_e_outra_da_prova(placar, monkeypatch):
+    """22/12/2026: a fila apagava e baixava o modelo a cada pergunta da prova (64 downloads em 2 h)."""
+    monkeypatch.setattr(disco, "guardar_modelos", lambda: False)
+    monkeypatch.setattr(disco, "producao", lambda q=None: set())
+    monkeypatch.setattr(arena_prometeu, "em_prova", lambda: {"provando:1b"})
+    db.garantir_modelo("garimpo:1b")
+    db.execute("INSERT INTO garimpo(model, status) VALUES('garimpo:1b', 'baixando')")
+    _prova("metade:1b", list(arena_prometeu.FUNCOES)[:2])
+    _prova("completo:1b", list(arena_prometeu.FUNCOES))
+    for m in ("provando:1b", "garimpo:1b", "metade:1b"):
+        assert disco.pode_apagar_depois_de_usar(m) is False
+    assert disco.pode_apagar_depois_de_usar("completo:1b") is True       # terminou: vale a regra normal
+    assert disco.pode_apagar_depois_de_usar("parado:1b") is True
+    q = _Fila([(m, 48) for m in ("provando:1b", "garimpo:1b", "metade:1b", "parado:1b")])
+    assert disco.apagar_modelos_ociosos(q) == ["parado:1b"]
