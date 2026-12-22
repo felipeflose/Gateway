@@ -74,4 +74,6 @@ Ollama falso; nunca apontar para o Ollama ou o Jira de verdade.
 ## Outras sessões
 
 Arquivo com mudança não commitada pode ser de outra sessão do Claude. Antes de editar, veja `git status` e, se
-não for seu, combine antes. Registre o trabalho no Jira (épico KAN-1 do Gateway).
+não for seu, combine antes. Registre o trabalho no Jira (épico KAN-1 do Gateway). Ao terminar mudanças testadas
+(suíte passando), sempre faça o commit usando `git commit --only -m "..." -- <seus arquivos>` para não puxar
+mudanças ou arquivos staged de outras sessões. Só faça `git push` se pedido.
