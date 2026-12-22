@@ -293,3 +293,14 @@ def test_memoria_no_fim_de_verdade_ainda_freia():
     q = Fila()
     assert qv.olhar(q, AGORA, mem(livre=0.4, swap=3.0, nivel=macmem.AVISO, wired=11.5)) is True
     assert decisoes()[0]["regra"] == "livre_no_fim"
+
+
+def test_o_conselheiro_usa_o_haiku(monkeypatch):
+    import types
+    visto = []
+    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: None)
+    monkeypatch.setattr(qc.hercules, "_env_assinatura", lambda: {})
+    monkeypatch.setattr(qc.hercules, "_sh", lambda cmd, **k: visto.append(cmd) or types.SimpleNamespace(
+        stdout=json.dumps({"result": '{"risco":"baixo","diagnostico":"ok"}'})))
+    assert qc.perguntar({"memoria": {}})["risco"] == "baixo"
+    assert visto[0][visto[0].index("--model") + 1] == "haiku"
