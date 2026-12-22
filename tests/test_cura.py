@@ -230,3 +230,44 @@ def test_sincronizar_enxoval_nao_estoura_o_teto_de_um_manual_com_bloco_curto(tmp
     arq.write_text(manual(cura.MAX_MANUAL - 50, "## Enxoval\n- N1 local.\n"), encoding="utf-8")
     playbooks.sincronizar_enxoval_playbooks()
     assert "Bloqueio estrito N3" in arq.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("troca,status", [
+    (("- regra\n", "- regra\n\n## Lições Aprendidas\n- lição do dia [anti_n2_1]\n"), "revertida"),  # o Prometeu anota todo dia
+    (("- N1 -> N2 (agy)", "- bloco oficial novo (agy)"), "revertida"),                              # o Gateway sincroniza ao ligar
+    (("Refinar cards.", "Refinar cards do Felipe."), "piorou"),                                     # edição de gente: não se apaga
+])
+def test_cura_que_piorou_nao_passa_por_curada_porque_o_manual_mudou(tmp_path, monkeypatch, troca, status):
+    _preparar(tmp_path, monkeypatch)
+    respostas = [{"diagnostico": "d", "causas": [], "mudar_no_manual": ["r"], "fora_do_manual": []},
+                 {"confirma": True, "motivo": "ok", "regras_aprovadas": ["r"]}, {"manual": NOVO, "resumo": "r"}]
+    assert cura.tratar("odisseu", placar={"odisseu": {"pontos": 100}}, agy=_agy(respostas, []))["status"] == "aplicada"
+    mudado = troca[1].join(playbooks.ler_playbook("odisseu")["conteudo"].rsplit(troca[0], 1))
+    playbooks.salvar_playbook("odisseu", mudado, autor="teste")
+    r = cura.conferir(agora=time.time() + 2 * 86400, placar={"odisseu": {"pontos": 150}})
+    assert r[0]["status"] == status
+    esperado = MANUAL if status == "revertida" else mudado
+    assert playbooks.ler_playbook("odisseu")["conteudo"].strip() == esperado.strip()
+
+
+def test_consulta_que_falha_chama_o_iolau_na_hora(tmp_path, monkeypatch):
+    from gateway import iolau
+    _preparar(tmp_path, monkeypatch)
+    monkeypatch.setattr(cura.nvidia, "disponivel", lambda: True)
+    monkeypatch.setattr(cura, "escolher_paciente", lambda *a, **k: "odisseu")
+    socorros = []
+    monkeypatch.setattr(iolau, "socorrer_asclepio", lambda **k: socorros.append(1) or {"status": "aplicada"})
+    monkeypatch.setattr(cura, "tratar", lambda ag, **k: {"agente": ag, "status": "erro"})
+    assert cura.rodada()["socorro"] == {"status": "aplicada"} and len(socorros) == 1
+    monkeypatch.setattr(cura, "tratar", lambda ag, **k: {"agente": ag, "status": "recusada"})
+    assert cura.rodada()["socorro"] is None and len(socorros) == 1
+
+
+def test_iolau_nao_repete_consulta_que_esta_em_andamento(tmp_path, monkeypatch):
+    from gateway import iolau
+    _preparar(tmp_path, monkeypatch)
+    iolau._tabela()
+    db.execute("INSERT INTO curas_manuais(cura_id,agente,status,criado_em) VALUES('e','odisseu','erro',?)", (time.time(),))
+    monkeypatch.setattr(cura, "tratar", lambda *a, **k: pytest.fail("repetiu a consulta"))
+    cura._etapa("odisseu", "mentor", "x")
+    assert "em andamento" in iolau.socorrer_asclepio()["pulou"]

@@ -11,6 +11,7 @@
     aplicada: ["var(--accent)", "🩺 em observação", "Manual novo no lugar. Em 1 dia o placar diz se fica."],
     mantida: ["var(--ok)", "💚 curado", "O placar melhorou: o manual novo ficou."],
     revertida: ["#7c3aed", "↩️ voltou o antigo", "O placar piorou: o manual antigo voltou sozinho."],
+    piorou: ["var(--bad)", "📈 piorou", "O placar piorou, mas alguém editou o manual depois: a edição ficou."],
     recusada: ["var(--warn)", "🚫 recusado", "Palamedes não achou prova: o manual não mudou."],
     erro: ["var(--bad)", "🌋 erro", "Deu erro e foi para o Tártaro."],
   };
@@ -72,7 +73,7 @@
 
   function cartao(c) {
     const [cor, rot, expl] = ST[c.status] || ST.erro;
-    const escreveu = ["aplicada", "mantida", "revertida"].includes(c.status);
+    const escreveu = ["aplicada", "mantida", "revertida", "piorou"].includes(c.status);
     const aberta = window._curaAbertas.has(c.cura_id), man = window._curaManuais[c.cura_id];
     const d = c.diagnostico || {}, cf = c.confirmacao || {};
     const causas = (d.causas || []).map((x) => `<b>${esc(x.causa)}</b> <span class="muted">— prova: ${esc(x.prova)}</span>`);
@@ -122,7 +123,7 @@
       ${sem && cota.msg ? `<div class="small muted" style="margin-top:8px">Resposta do agy: ${esc(cota.msg)}</div>` : ""}
     </div>
     <div class="kpis">
-      ${[["🩺", "em observação", conta("aplicada"), "var(--accent)"], ["💚", "curados", conta("mantida"), "var(--ok)"], ["↩️", "voltou o antigo", conta("revertida"), "#7c3aed"], ["🚫", "recusados", conta("recusada"), "var(--warn)"], ["🌋", "erros", conta("erro"), "var(--bad)"]]
+      ${[["🩺", "em observação", conta("aplicada"), "var(--accent)"], ["💚", "curados", conta("mantida"), "var(--ok)"], ["↩️", "voltou o antigo", conta("revertida"), "#7c3aed"], ["📈", "pioraram", conta("piorou"), "var(--bad)"], ["🚫", "recusados", conta("recusada"), "var(--warn)"], ["🌋", "erros", conta("erro"), "var(--bad)"]]
         .map(([i, r, n, c]) => `<div class="card kpi"><div class="v" style="color:${c}">${i} ${n}</div><div class="muted small">${r}</div></div>`).join("")}
     </div>
     <div style="display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1.4fr);gap:12px;align-items:start">
@@ -137,7 +138,7 @@
             <td>${tag}</td></tr>`;
         }).join("") || '<tr><td colspan="3" class="muted">Ninguém com problema. 🎉</td></tr>'}</table></div>
       <div><h3 style="margin:4px 0 8px;font-size:15px">📜 Consultas</h3>
-        ${curas.map(cartao).join("") || `<div class="card muted">Nenhuma consulta ainda. A primeira roda ${sem ? `quando a cota do agy voltar (${esc(hora(sem))})` : "às 09:30"}.</div>`}
+        ${curas.map(cartao).join("") || `<div class="card muted">Nenhuma consulta ainda. A primeira roda ${sem ? `quando a cota do agy voltar (${esc(hora(sem))})` : "às 14:30"}.</div>`}
       </div>
     </div>`;
   };

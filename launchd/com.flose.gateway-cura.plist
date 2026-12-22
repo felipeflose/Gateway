@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Asclépio, Palamedes e Mentor curam o manual (.md) do agente que mais erra, pelo agy (gateway/cura.py).
-     Todo dia às 09:30, depois da rodada do Conselho N2 das 08:00 (os dois usam a mesma cota do agy). -->
+     Todo dia às 14:30, depois da rodada do Conselho N2 das 08:00 (os dois usam a mesma cota do agy) e fora da
+     madrugada até as 10:00, quando a NVIDIA mais recusa (429). Era 09:30 até 22/12/2026. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -17,7 +18,7 @@
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
-        <integer>9</integer>
+        <integer>14</integer>
         <key>Minute</key>
         <integer>30</integer>
     </dict>

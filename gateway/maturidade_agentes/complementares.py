@@ -304,7 +304,7 @@ def avaliar_cura(
     tot = len(curas)
     aplicadas = sum(1 for x in curas if x.get("status") == "aplicada")
     mantidas = sum(1 for x in curas if x.get("status") == "mantida")
-    revertidas = sum(1 for x in curas if x.get("status") == "revertida")
+    revertidas = sum(1 for x in curas if x.get("status") in ("revertida", "piorou"))
     recusadas = sum(1 for x in curas if x.get("status") == "recusada")
     erros = sum(1 for x in curas if x.get("status") == "erro")
     conf_tot = mantidas + revertidas
@@ -419,7 +419,7 @@ def avaliar_cura(
     job_cura = next((j for j in jobs if j.get("label") == "com.flose.gateway-cura"), None)
     curas_24 = sum(1 for x in curas if float(x.get("criado_em") or 0) >= h24)
     _add_grupo(c, "AS07", [
-        _r("as07_plist_repo", "Manifesto `launchd/com.flose.gateway-cura.plist` versionado", "sim" if plist_repo.is_file() else "não", "sim", plist_repo.is_file(), "Define agenda diária oficial (09:30).", "Permite reinstalação reprodutível.", "Manter plist no repositório.", 1),
+        _r("as07_plist_repo", "Manifesto `launchd/com.flose.gateway-cura.plist` versionado", "sim" if plist_repo.is_file() else "não", "sim", plist_repo.is_file(), "Define agenda diária oficial (14:30).", "Permite reinstalação reprodutível.", "Manter plist no repositório.", 1),
         _r("as07_plist_home", "LaunchAgent `com.flose.gateway-cura.plist` instalado", "sim" if plist.is_file() else "não", "sim", plist.is_file(), "Arquivo ativo em `~/Library/LaunchAgents`.", "Sem ele o agendamento automático não dispara.", "Copiar/carregar `launchd/com.flose.gateway-cura.plist`.", 2, warn=plist_repo.is_file()),
         _r("as07_launchd_loaded", "LaunchAgent `com.flose.gateway-cura` carregado", "sim" if (job_cura and job_cura.get("loaded")) else ("n/a (mock)" if snap_jobs is not None and not jobs else "não"), "carregado", bool(job_cura and job_cura.get("loaded")) or (snap_jobs is not None and not jobs), "Confirmado via `launchctl list`.", "Assegura disparo diário sem intervenção manual.", "Rodar `launchctl load` se descarregado.", 3, warn=True),
         _r("as07_sem_trava_and", "Sem consulta travada (> 1h) em `cura_andamento`", "limpo" if not stale_and else "travado", "limpo", not stale_and, "Evita botão bloqueado na UI após queda de processo.", "Recuperação limpa se processo morrer no meio.", "Limpar KV `cura_andamento` se preso > 1h.", 2),
@@ -784,7 +784,7 @@ def avaliar_zeus(
     ])
 
     _add_grupo(c, "ZE05", [
-        _r("ze05_cura_usa_zeus", "Templo de Asclépio (`cura.py`) escolhe paciente via Zeus", "zeus.placar()" in src_cu, "sim", "zeus.placar()" in src_cu, "Zeus define quem sobe para a maca às 09:30.", "Integra priorização e autocura de manuais.", "Manter `zeus.placar()` em `cura.py`.", 1),
+        _r("ze05_cura_usa_zeus", "Templo de Asclépio (`cura.py`) escolhe paciente via Zeus", "zeus.placar()" in src_cu, "sim", "zeus.placar()" in src_cu, "Zeus define quem sobe para a maca às 14:30.", "Integra priorização e autocura de manuais.", "Manter `zeus.placar()` em `cura.py`.", 1),
         _r("ze05_painel_triagem", "UI `cura_painel.js` exibe 'Triagem do Zeus'", "Triagem do Zeus" in _ler(raiz / "gateway" / "static" / "cura_painel.js"), "sim", "Triagem do Zeus" in _ler(raiz / "gateway" / "static" / "cura_painel.js"), "Mostra barra de pontos, reclamações e erros por agente.", "Visibilidade imediata da decisão do Zeus.", "Manter bloco Triagem na aba Asclépio.", 2),
         _r("ze05_pontos_antes_after", "`cura.conferir()` re-consulta `zeus.placar()` após 24h", "zeus.placar()" in src_cu and "pontos_depois" in src_cu, "sim", "pontos_depois" in src_cu, "O placar do Zeus serve como juiz objetivo do rollback.", "Fecha ciclo de feedback dos manuais.", "Preservar conferência via placar do Zeus.", 2),
         _r("ze05_semi_map", "Mapeamento consistente `semideus <-> semideuses` com Asclépio", '"orfeu": "falador"' in src and '"semideuses"' in src_cu, "sim", '"semideuses"' in src_cu, "Alinha apelidos de apps ao `semideus.md`.", "Evita perder Semideuses na triagem.", "Manter aliases entre Zeus e Asclépio.", 2),

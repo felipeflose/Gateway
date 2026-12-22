@@ -2,7 +2,7 @@
 // Asclépio analisa, Palamedes confirma e Mentor reescreve o manual (.md) do agente que mais erra, pelo agy.
 
 export type Etapa = "asclepio" | "palamedes" | "mentor";
-export type Desfecho = "aplicada" | "mantida" | "revertida" | "recusada" | "erro";
+export type Desfecho = "aplicada" | "mantida" | "revertida" | "piorou" | "recusada" | "erro";
 export type Modo = "ao_vivo" | "replay" | "sem_cota" | "vazio";
 
 export type Consulta = {
@@ -42,7 +42,7 @@ const lista = (v: unknown, n = 6): string[] => (Array.isArray(v) ? v : []).map((
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : v != null && v !== "" && isFinite(Number(v)) ? Number(v) : null);
 const ETAPAS: Etapa[] = ["asclepio", "palamedes", "mentor"];
 const etapa = (v: unknown): Etapa | null => (ETAPAS.includes(v as Etapa) ? (v as Etapa) : null);
-const DESFECHOS: Desfecho[] = ["aplicada", "mantida", "revertida", "recusada", "erro"];
+const DESFECHOS: Desfecho[] = ["aplicada", "mantida", "revertida", "piorou", "recusada", "erro"];
 
 export function consultaDe(estado: unknown, agora: number): Consulta {
   const e = ob(estado), and = ob(e.andamento), cota = ob(e.cota);

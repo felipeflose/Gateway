@@ -815,6 +815,9 @@ def socorrer_asclepio(*, agora: float | None = None, forcar: bool = False,
     """N2 reserva do ⚕️ Asclépio: se a última consulta em 24h deu erro, refaz usando agy -> claude -> local."""
     agora = agora or time.time()
     cura._tabela()
+    and_ = db.kv_get(cura.ANDAMENTO, None)
+    if and_ and time.time() - float(and_.get("desde") or 0) < 3600:
+        return {"pulou": "já tem uma consulta do Asclépio em andamento"}
     ult = db.one("SELECT cura_id, agente, status, criado_em FROM curas_manuais WHERE criado_em>? "
                  "ORDER BY criado_em DESC LIMIT 1", (agora - hercules.DIA,))
     if not forcar and (not ult or ult.get("status") != "erro"):
@@ -875,8 +878,8 @@ def rodada(*, forcar_ia: bool = False, **kw: Any) -> dict:
             esp = destravar_esperando(reinicia=kw.get("reinicia", hercules.reiniciar),
                                       rodar_testes=kw.get("rodar_testes", hercules.testes))
             fechados = _limpar_erros_externos_superados(time.time())
+            asc = socorrer_asclepio(forcar=forcar_ia, motores_json=kw.get("motores_json"))   # minutos; o outro leva horas
             soc = socorrer_com_ia(forcar=forcar_ia, **{k: v for k, v in kw.items() if k != "motores_json"})
-            asc = socorrer_asclepio(forcar=forcar_ia, motores_json=kw.get("motores_json"))
             return {"higiene": hig, "esperando": esp, "erros_superados": fechados, "socorro": soc, "asclepio": asc}
         finally:
             _etapa(None)

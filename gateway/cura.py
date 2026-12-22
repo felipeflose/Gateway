@@ -338,18 +338,27 @@ def tratar(agente: str, *, placar: dict | None = None, agy: Callable = chamar_mo
         _etapa(None, None)
 
 
+def _miolo(manual: str) -> str:
+    """O manual sem as seções que o próprio Gateway reescreve (Enxoval, ao ligar; Lições, todo dia, pelo Prometeu)."""
+    return " ".join(re.sub(r"## (?:Enxoval|Lições Aprendidas).*?(?=\n## |\Z)", "", manual or "", flags=re.S).split())
+
+
 def conferir(agora: float | None = None, placar: dict | None = None) -> list[dict]:
-    """Curas aplicadas há mais de 1 dia: se o placar do agente piorou, o manual antigo volta."""
+    """Curas aplicadas há mais de 1 dia: se o placar do agente piorou, o manual antigo volta. Se alguém editou o manual
+    depois da cura, a edição fica e a cura é marcada como "piorou"."""
     agora = agora or time.time()
     placar = zeus.placar() if placar is None else placar
     out = []
-    for r in db.query("SELECT cura_id, agente, manual_antes, pontos_antes, versao_depois FROM curas_manuais "
+    for r in db.query("SELECT cura_id, agente, manual_antes, pontos_antes, versao_depois, manual_depois FROM curas_manuais "
                       "WHERE status='aplicada' AND criado_em<?", (agora - INTERVALO_S,)):
         ag = r["agente"]
         depois = float((placar.get("semideuses" if ag == "semideus" else ag) or {}).get("pontos", 0))
         antes = float(r["pontos_antes"] or 0)
-        mexeram = playbooks.ler_playbook(ag)["versao_hash"] != r["versao_depois"]
-        if depois > antes * PIORA and not mexeram:
+        atual = playbooks.ler_playbook(ag)
+        mexeram = atual["versao_hash"] != r["versao_depois"] and _miolo(atual["conteudo"]) != _miolo(r["manual_depois"])
+        if depois > antes * PIORA and mexeram:
+            status = "piorou"
+        elif depois > antes * PIORA:
             playbooks.salvar_playbook(ag, r["manual_antes"], autor="mentor_volta")
             status = "revertida"
         else:
@@ -367,7 +376,13 @@ def rodada(agy: Callable = chamar_motor) -> dict:
     if ate and (agy is chamar_agy or (agy is chamar_motor and not nvidia.disponivel())):
         return {"conferidas": conferidas, "cura": None, "sem_cota_ate": ate}
     ag = escolher_paciente()
-    return {"conferidas": conferidas, "cura": tratar(ag, agy=agy) if ag else None}
+    c = tratar(ag, agy=agy) if ag else None
+    socorro = None
+    if c and c["status"] == "erro" and agy is chamar_motor:      # sem esperar a vez do Iolau (22/12: levou 2 h)
+        from . import iolau
+        iolau._tabela()
+        socorro = iolau.socorrer_asclepio()
+    return {"conferidas": conferidas, "cura": c, "socorro": socorro}
 
 
 def _json(v: Any) -> Any:
@@ -406,7 +421,7 @@ def estado(placar: dict | None = None) -> dict:
         "cota": {"sem_cota_ate": sem_cota_ate(), **{k: v for k, v in (db.kv_get(COTA, None) or {}).items() if k == "msg"}},
         "agy": AGY_BIN.is_file() or nvidia.disponivel(),
         "nvidia": nvidia.disponivel(),
-        "agenda": "todo dia às 09:30",
+        "agenda": "todo dia às 14:30",
         "proximo": {"agente": prox, **(placar.get("semideuses" if prox == "semideus" else prox or "") or {})} if prox else None,
         "placar": [{"agente": a, "tem_manual": ("semideus" if a == "semideuses" else a) in playbooks.AGENTES_PLAYBOOK, **i}
                    for a, i in fila],
@@ -418,4 +433,5 @@ if __name__ == "__main__":
     r = rodada()
     c = r["cura"] or {}
     print(json.dumps({"conferidas": r["conferidas"], "agente": c.get("agente"), "status": c.get("status"),
-                      "resumo": c.get("resumo"), "erro": c.get("erro")}, ensure_ascii=False))
+                      "resumo": c.get("resumo"), "erro": c.get("erro"), "socorro": r.get("socorro")},
+                     ensure_ascii=False))

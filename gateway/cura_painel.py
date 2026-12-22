@@ -19,7 +19,7 @@ def cura_estado(_: str = Depends(auth.require_admin)):
 
 @router.post("/v1/admin/cura/rodar")
 def cura_rodar(_: str = Depends(auth.require_admin)):
-    """Chama os três agora (o launchd chama todo dia às 09:30). Leva minutos: roda em segundo plano."""
+    """Chama os três agora (o launchd chama todo dia às 14:30). Leva minutos: roda em segundo plano."""
     ate = cura.sem_cota_ate()
     if ate and not cura.nvidia.disponivel():                 # a NVIDIA é o motor principal; o agy, a reserva
         return {"ok": False, "error": f"o agy está sem cota até {time.strftime('%d/%m %H:%M', time.localtime(ate))}"}

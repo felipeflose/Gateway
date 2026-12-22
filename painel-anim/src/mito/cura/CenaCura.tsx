@@ -33,6 +33,7 @@ const DESFECHO = {
   aplicada: { cor: "#0f766e", texto: "EM OBSERVAÇÃO" },
   mantida: { cor: "#16a34a", texto: "CURADO" },
   revertida: { cor: "#7c3aed", texto: "VOLTOU O ANTIGO" },
+  piorou: { cor: "#b45309", texto: "PIOROU" },
   recusada: { cor: "#b91c1c", texto: "RECUSADO" },
   erro: { cor: "#7f1d1d", texto: "ERRO → TÁRTARO" },
 };
@@ -231,7 +232,7 @@ export const CenaCura: React.FC<PropsCura> = ({ c, inicio }) => {
   // legenda (o relógio da etapa anda entre uma leitura da API e outra)
   const r0 = useDesde(c.desde), seg0 = c.desde + (inicio == null ? r0 / 30 : 0);
   const pac = nomeDe(c.paciente);
-  let quem = "ZEUS", cor = "#b45309", texto = c.proximo ? `O Zeus mandou ${nomeDe(c.proximo.agente)} para a maca: ${milhar(c.proximo.pontos)} pontos de problema. A consulta é todo dia às 09:30.` : "Ninguém na maca: nenhum agente com problema que o manual resolva.";
+  let quem = "ZEUS", cor = "#b45309", texto = c.proximo ? `O Zeus mandou ${nomeDe(c.proximo.agente)} para a maca: ${milhar(c.proximo.pontos)} pontos de problema. A consulta é todo dia às 14:30.` : "Ninguém na maca: nenhum agente com problema que o manual resolva.";
   if (dormem) { quem = "AGY SEM COTA"; cor = "#4338ca"; texto = `Os três descansam até ${quando(c.semCotaAte ?? 0)}. ${c.proximo ? `O próximo paciente é ${nomeDe(c.proximo.agente)}, com ${milhar(c.proximo.pontos)} pontos de problema.` : ""}`; }
   else if (vivo && c.etapa) {
     quem = NOME[c.etapa].toUpperCase(); cor = COR[c.etapa];
@@ -245,6 +246,7 @@ export const CenaCura: React.FC<PropsCura> = ({ c, inicio }) => {
     else if (t < T.c1) { quem = "MENTOR"; cor = COR.mentor; texto = c.resumo || c.regras.join("; "); }
     else { quem = pac.toUpperCase(); cor = des?.cor ?? "#0f766e"; texto = c.desfecho === "mantida" ? `Melhorou: de ${milhar(c.pontos ?? 0)} para ${milhar(c.pontosDepois ?? 0)} pontos de problema. O manual novo fica.`
       : c.desfecho === "revertida" ? `Piorou (${milhar(c.pontos ?? 0)} → ${milhar(c.pontosDepois ?? 0)} pontos): o manual antigo voltou.`
+      : c.desfecho === "piorou" ? `Piorou (${milhar(c.pontos ?? 0)} → ${milhar(c.pontosDepois ?? 0)} pontos), mas alguém editou o manual depois: a edição ficou.`
       : `Manual novo no lugar. Em observação por 1 dia: se piorar, o antigo volta.${c.fora.length ? ` Fora do manual: ${c.fora[0]}` : ""}`; }
     if (c.desfecho === "recusada" && t >= T.b1 && c.fora.length) { quem = "ASCLÉPIO"; cor = COR.asclepio; texto = `Não é do manual: ${c.fora.join("; ")}`; }
     if (c.desfecho === "erro" && t >= para - 40) { const e = c.etapaErro ?? "asclepio"; quem = NOME[e].toUpperCase(); cor = "#7f1d1d"; texto = `Deu erro e foi para o Tártaro: ${c.erro || "sem mensagem"}`; }
@@ -272,7 +274,7 @@ export const CenaCura: React.FC<PropsCura> = ({ c, inicio }) => {
       <g transform="translate(1048 44)">
         <rect x={0} y={0} width={200} height={34} rx={9} fill={dormem ? "#312e81" : vivo ? "#0f766e" : "#fffaf0"} stroke={LINHA} strokeWidth={2.6} />
         {vivo ? <circle cx={18} cy={17} r={6} fill="#4ade80" opacity={0.5 + 0.5 * Math.abs(Math.sin(f / 6))} stroke={LINHA} strokeWidth={1.5} /> : null}
-        <text x={vivo ? 32 : 14} y={22} fontFamily={PX} fontSize={8.5} fill={dormem || vivo ? "#fff" : LINHA}>{dormem ? `SEM COTA · ${quando(c.semCotaAte ?? 0)}` : vivo ? "EM CONSULTA" : c.modo === "replay" ? "ÚLTIMA CONSULTA" : "PRÓXIMA ÀS 09:30"}</text>
+        <text x={vivo ? 32 : 14} y={22} fontFamily={PX} fontSize={8.5} fill={dormem || vivo ? "#fff" : LINHA}>{dormem ? `SEM COTA · ${quando(c.semCotaAte ?? 0)}` : vivo ? "EM CONSULTA" : c.modo === "replay" ? "ÚLTIMA CONSULTA" : "PRÓXIMA ÀS 14:30"}</text>
       </g>
 
       {/* a maca com o paciente */}
