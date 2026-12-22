@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sdlc import sdlc_teto
 
-from . import ai_queue, atlas, audit, config, db, iris, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
+from . import ai_queue, atlas, audit, config, db, iris, odisseu_busca, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
@@ -519,32 +519,8 @@ def auditar_card(issue: dict) -> dict:
 
 
 def _contexto_repo(pasta: Path, titulo: str, descricao: str, limite: int = 28) -> str:
-    """Lista arquivos reais do repositório relevantes às palavras do card para evitar alucinação de caminhos."""
-    palavras = {
-        w.lower() for w in re.findall(r"[a-zA-Z0-9_]{3,}", f"{titulo} {descricao}")
-        if w.lower() not in {"com", "para", "que", "uma", "dos", "das", "nao", "não", "por", "como", "este", "esta", "card", "spec", "teste", "testes"}
-    }
-    todos: list[str] = []
-    for p in pasta.rglob("*"):
-        try:
-            rel = p.relative_to(pasta)
-        except ValueError:
-            continue
-        if any(parte in IGNORAR_DIRS for parte in rel.parts):
-            continue
-        if p.is_file() and p.suffix in (".py", ".js", ".ts", ".tsx", ".html", ".sh", ".json", ".md", ".yml", ".yaml"):
-            todos.append(str(rel))
-            if len(todos) >= 600:
-                break
-
-    def _score(rel_str: str) -> tuple[int, int, str]:
-        low = rel_str.lower()
-        hits = sum(1 for w in palavras if w in low)
-        eh_py = 1 if low.endswith(".py") else 0
-        return (-hits, -eh_py, rel_str)
-
-    todos.sort(key=_score)
-    return "\n".join(todos[:limite]) or "(nenhum arquivo listado)"
+    """Lista os arquivos reais do repositório mais ligados ao pedido, para evitar alucinação de caminhos."""
+    return "\n".join(odisseu_busca.ordenar(pasta, f"{titulo} {descricao}", IGNORAR_DIRS, limite)) or "(nenhum arquivo listado)"
 
 
 def _arma_odisseu(modelo: str | None = None) -> tuple[str, dict]:
@@ -585,6 +561,7 @@ def pedir_llm(
         "options": options,
     }
     titulo_completo = f"Odisseu: {titulo[:80]}"
+    task = None
 
     try:
         q = ai_queue.get_queue()
@@ -633,6 +610,9 @@ def pedir_llm(
                 }
             return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority}
     except Exception as e:
+        if task is not None:       # o pedido já entrou na fila: mandar de novo por HTTP só dobra o trabalho
+            return {"ok": False, "error": str(e)[:300] or type(e).__name__, "response": "", "model": m,
+                    "task_id": task.task_id, "priority": prio}
         log.warning("Odisseu submit in-process falhou, tentando HTTP: %s", e)
 
     url = f"http://{config.HOST}:{config.PORT}/v1/ai/generate"

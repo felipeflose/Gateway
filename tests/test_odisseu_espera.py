@@ -91,11 +91,11 @@ def test_fila_cheia_adia_sem_mandar_o_pedido_de_novo(monkeypatch):
 
 
 def test_prazo_estourado_pelo_modelo_continua_sendo_falha(monkeypatch):
-    fila = _Fila(terminou=True)
-    _sem_http(monkeypatch)
+    fila, http = _Fila(terminou=True), _sem_http(monkeypatch)
     monkeypatch.setattr(ai_queue, "get_queue", lambda: fila)
     r = odisseu.pedir_llm("p", "refinar KAN-1")
     assert r["ok"] is False and not r.get("adiado") and fila.cancelados == []
+    assert r["error"] == "timed out" and http == []          # erro do modelo não vira segundo pedido (KAN-3063)
 
 
 def test_card_adiado_nao_vai_para_o_n2_e_fecha_a_rodada(pasta):
@@ -158,3 +158,17 @@ def test_regras_do_fim_do_pedido_chegam_ao_modelo(pasta):
         return {"ok": False, "adiado": True, "model": "m"}
     odisseu.processar_card(_issue("KAN-4", "Pedido: x\n" + "y" * 2500 + "\nNÃO FAÇA: mexer no KAN-2373"), jira=Jira(), pedir=pedir)
     assert "mexer no KAN-2373" in vistos[0]
+
+
+def test_busca_acha_o_arquivo_pelo_assunto_e_nao_pela_ordem_alfabetica(tmp_path):
+    g = tmp_path / "gateway"
+    g.mkdir()
+    (g / "aaa_cliente.py").write_text("def ola():\n    pass\n")
+    (g / "tartaro.py").write_text("def listar_erros():\n    pass\n")
+    (g / "atlas.py").write_text("def criar_delegacao():\n    'delegacoes represadas'\n")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "tartaro.py").write_text("tartaro erros")
+    lista = odisseu._contexto_repo(tmp_path, "Gateway: agrupar erros do Tártaro", "").splitlines()
+    assert lista[0] == "gateway/tartaro.py" and not any(".venv" in x for x in lista)
+    assert odisseu._contexto_repo(tmp_path, "Gateway: tratar delegações represadas", "").startswith("gateway/atlas.py")
+    assert odisseu._contexto_repo(tmp_path / "gateway" / "vazia", "x", "") == "(nenhum arquivo listado)"
