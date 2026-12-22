@@ -160,5 +160,7 @@ def test_arquivo_grande_sem_trecho_real_nao_passa(app, tmp_path):
 
 
 def test_aceite_que_ja_passa_volta_com_a_dica_do_teste_que_falha_antes():
-    for motivo in ("Nenhuma alteração para commitar (diff vazio)", "Aceite já passa antes do código: ele não prova nada."):
-        assert "falhe antes e passe depois" in odisseu_fatias.motivo_da_falha({"motivo": motivo})
+    for motivo in ("Nenhuma alteração para commitar (diff vazio)", "Aceite já passa antes do código: ele não prova nada.",
+                   "O teste que você escreveu passa sem o seu código (ou foi pulado): ele não prova nada. " + "saída " * 200):
+        volta = odisseu_fatias.motivo_da_falha({"motivo": motivo})
+        assert "falhe antes e passe depois" in volta and motivo[:40] in volta and len(volta) < 700

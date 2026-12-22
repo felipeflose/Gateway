@@ -130,12 +130,14 @@ def falhas_da_esteira() -> dict[str, dict]:
 
 
 def motivo_da_falha(ex: dict) -> str:
-    motivo = " ".join(str(ex.get("motivo") or "sem motivo gravado").split())[-500:]
+    motivo = " ".join(str(ex.get("motivo") or "sem motivo gravado").split())
     dica = ""
-    if "diff vazio" in motivo or "já passa antes do código" in motivo:
+    if "diff vazio" in motivo or "já passa antes do código" in motivo or "passa sem o seu código" in motivo:
         dica = " O Aceite já passava sem mudança: use um teste que falhe antes e passe depois."
     elif "trecho não encontrado" in motivo or "arquivo grande" in motivo:
         dica = " O arquivo é grande e o coder não o vê: ponha a lógica num arquivo novo e pequeno."
     elif "skipped" in motivo or "no tests ran" in motivo:
         dica = " Nenhum teste rodou: aponte um teste que existe ou liste o arquivo de teste novo em `Arquivos:`."
+    if len(motivo) > 500:
+        motivo = motivo[:200] + " (...) " + motivo[-300:]      # a causa vem no começo; o erro do teste, no fim
     return f"a esteira tentou e reprovou: {motivo}.{dica}"
