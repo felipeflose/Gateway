@@ -77,3 +77,20 @@ def test_omega_nao_martela_o_panteao_pesado():
     assert "PESADO_MS = 120000" in CENA and "buscar(PANTEAO, PESADO_MS)" in CENA
     assert "if (document.hidden) return;" in CENA and "clearInterval(relogio)" in CENA
     assert "prefers-reduced-motion" in CSS
+
+
+CONSELHO = (D / "conselho.js").read_text(encoding="utf-8")
+
+
+def test_conselho_tem_os_19_agentes_do_roster_e_a_imagem_do_pacote():
+    from gateway import semideuses
+    figuras = CONSELHO.split("const FIGURAS = {", 1)[1].split("};", 1)[0]
+    ids = re.findall(r'"?([\w-]+)"?: \["', figuras)
+    assert sorted(ids) == sorted([*panteao.PANTEAO, *semideuses.SEMIDEUSES])
+    assert "conselho/agentes-v1.jpg" in CONSELHO and (D / "conselho/agentes-v1.jpg").is_file()
+    assert "/static/olimpo/conselho.js" in P and "renderConselho(st)" in P
+
+
+def test_video_do_conselho_e_so_textura_e_para_quando_ninguem_ve():
+    assert 'muted loop playsinline preload="none" aria-hidden="true"' in CONSELHO
+    assert "document.hidden || matchMedia" in CONSELHO and "v.pause()" in CONSELHO

@@ -68,6 +68,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/omega_painel.js"></script>
 <script src="/static/olimpo/olimpo_vivo.js"></script>
 <script src="/static/olimpo/omega_cena.js"></script>
+<script src="/static/olimpo/conselho.js"></script>
 <script>
 const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
 const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
@@ -1035,21 +1036,18 @@ async semideuses(v){const [d,matRank]=await Promise.all([api("/v1/admin/semideus
  const box=document.getElementById("semiChatBox");if(box)box.scrollTop=box.scrollHeight;
  if(window._semiMatMetricas&&window._semiMatMetricas.length)semiFiltrarMetricas()},
 async olimpo(v){const d=await api("/v1/admin/olimpo");const st=d.status||{};const hist=d.historico||[];const rg=st.resumo_global||{};const armas=st.arsenal||{};const tit=armas.titular;
- const corPct=(x,bom,med)=>x==null?"var(--muted)":x>=bom?"var(--ok)":x>=med?"var(--warn)":"var(--bad)";
- v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #eab308">
+ v.innerHTML=renderConselho(st)+`<div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">👑 Olimpo — Agente Master Orquestrador <span class="chip">OpenBot + Painel</span></h3>
-   <div class="muted small">Vê todo o Panteão (13 Guardiões, 5 Semideuses, Bancos, Arquitetura, Arsenal de Armas e DORA), responde ao 🗣️ Sócrates e delega para o agente certo</div></div>
+   <div class="muted small">Vê todo o Panteão (${rg.total_agentes??"-"} Guardiões, ${rg.total_semideuses??"-"} Semideuses, Bancos, Arquitetura, Arsenal de Armas e DORA), responde ao 🗣️ Sócrates e delega para o agente certo</div></div>
    <div class="row" style="margin-top:0">
-    <span class="chip" style="color:${corPct(rg.nota_slos_global_pct,80,55)}">🎯 Metas: ${rg.nota_slos_global_pct??"-"}%</span>
-    <span class="chip" style="color:${corPct(rg.score_arquitetura_pct,80,50)}">🏛️ Arq.: ${rg.score_arquitetura_pct??"-"}%</span>
     ${tit?`<span class="chip">${tit.icone} ${esc(tit.nome)} (${esc(tit.modelo)})</span>`:""}
     <button class="primary small" onclick="act('Chamar N2 agora',()=>post('/v1/admin/panteao/chamar-n2?forcar=true'),'Disparar o Conselho N2 offline agora?')">⚡ Chamar N2</button>
     <button class="small" onclick="render()">↻ Atualizar</button>
     <button class="small danger" onclick="act('Limpar chat do Olimpo',()=>post('/v1/admin/olimpo/limpar-chat'),'Limpar histórico do Olimpo?')">🗑 Limpar</button>
    </div>
   </div>
-  <pre style="margin:10px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif">${esc(st.resumo_texto||"")}</pre>
+  <pre style="margin:10px 0 0;padding:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif">${esc(st.resumo_texto||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>")}</pre>
   <div class="row" style="margin-top:8px"><span class="muted small">Comandos rápidos:</span>
    ${["O que está acontecendo agora?","Validar arquitetura","Auditar bancos de dados","Liberar memória e destravar fila","Calibrar armas e modelos","Ver erros do Investigador","Sincronizar catálogo","Checar auditoria e segurança"].map(q=>`<button class="small" onclick="document.getElementById('olimpoMsg').value=${esc(JSON.stringify(q))};olimpoEnviar()">${esc(q)}</button>`).join("")}
   </div>

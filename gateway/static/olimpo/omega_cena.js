@@ -106,6 +106,16 @@
       <span class="om-fio" aria-hidden="true"></span>
       <button type="button" onclick="go('ai')">${medalhao("portao", { icone: "🛰️", cor: "#b8862f", tam: 44 })}<span><b>Gateway</b><span class="small" data-campo="fila">carregando…</span></span></button></div>`);
 
+  /** Estado com o que já chegou: a fila responde antes do Panteão; até ele vir, o resto está "carregando…". */
+  function estadoAgora(id, cat) {
+    const pan = cache(PANTEAO), e = estadoDe(id, cat, cache(FILA), pan, cache(IRIS));
+    return e.tipo === "vazio" && !pan && !falhou[PANTEAO] && (cat === "guardiao" || cat === "semideus") ? { tipo: "vazio", texto: "carregando…" } : e;
+  }
+  function epitetoDe(id) {
+    const pan = cache(PANTEAO) || {}, a = (pan.agentes || []).find((x) => x.id === id) || (pan.semideuses || []).find((x) => x.app === id);
+    return (a && a.epiteto) || "";
+  }
+
   function pintar() {
     const cena = document.getElementById("omCena"), faixa = document.getElementById("omFaixa");
     const fila = cache(FILA), pan = cache(PANTEAO), iris = cache(IRIS);
@@ -117,17 +127,12 @@
       faixa.classList.toggle("ativa", Boolean(at));
     }
     if (!cena) return;
-    const epi = {};
-    ((pan || {}).agentes || []).forEach((a) => { epi[a.id] = a.epiteto; });
-    ((pan || {}).semideuses || []).forEach((s) => { epi[s.app] = s.epiteto; });
     cena.querySelectorAll(".om-ag").forEach((b) => {
       const { id, cat } = b.dataset, el = b.querySelector(".om-estado");
-      const e = !pan && !falhou[PANTEAO] && (cat === "guardiao" || cat === "semideus") ? { tipo: "vazio", texto: "carregando…" } : estadoDe(id, cat, fila, pan, iris);
-      const vivo = (cat === "guardiao" || cat === "semideus") && e.tipo === "vazio" && e.texto === "carregando…" ? estadoDe(id, cat, fila, null, null) : e;
-      const f = vivo.tipo === "trabalhando" || vivo.tipo === "fila" ? vivo : e;
+      const f = estadoAgora(id, cat);
       b.dataset.estado = f.tipo; el.dataset.estado = f.tipo;
       if (el.textContent !== f.texto) el.textContent = f.texto;
-      b.querySelector(".om-epiteto").textContent = epi[id] || "";
+      b.querySelector(".om-epiteto").textContent = epitetoDe(id);
     });
     // delegação real para o N2: linha com a contagem; corre só quando está em andamento
     const n2 = cena.querySelector('[data-id="conselho_n2"]'), g = document.getElementById("omFluxo");
@@ -142,21 +147,23 @@
     }).join("");
   }
 
-  // ---- dados ao vivo: só com o Ômega aberto e a aba do navegador à vista
-  const falhou = {}, pedido = {}, voando = {};
+  // ---- dados ao vivo: só com o Ômega ou o Olimpo aberto e a aba do navegador à vista
+  const falhou = {}, pedido = {}, voando = {}, telas = { omega: pintar };
+  const telaAberta = () => telas[location.hash.slice(1).split("?")[0]];
+  const pintarTela = () => { const f = telaAberta(); if (f) f({ estado: estadoAgora, epiteto: epitetoDe, panteao: () => cache(PANTEAO) }); };
   let relogio = null;
   function buscar(rota, cada) {
     if (voando[rota] || Date.now() - Math.max(pedido[rota] || 0, ((window._gw || {})[rota] || {}).t || 0) < cada) return;
     voando[rota] = true; pedido[rota] = Date.now();
-    api(rota).then(() => { falhou[rota] = false; }, () => { falhou[rota] = true; }).finally(() => { voando[rota] = false; pintar(); });
+    api(rota).then(() => { falhou[rota] = false; }, () => { falhou[rota] = true; }).finally(() => { voando[rota] = false; pintarTela(); });
   }
   function tique() {
-    if (location.hash.slice(1).split("?")[0] !== "omega") { clearInterval(relogio); relogio = null; return; }
+    if (!telaAberta()) { clearInterval(relogio); relogio = null; return; }
     if (document.hidden) return;
-    buscar(FILA, FILA_MS - 200); buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
+    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
   }
   function agendar() {
-    setTimeout(() => { pintar(); tique(); }, 0);
+    setTimeout(() => { pintarTela(); tique(); }, 0);
     if (!relogio) relogio = setInterval(tique, FILA_MS);
   }
   document.addEventListener("pointerover", (ev) => {
@@ -166,5 +173,5 @@
     cena.classList.toggle("com-foco", Boolean(id));
     cena.querySelectorAll(".lig").forEach((p) => p.classList.toggle("perto", Boolean(id) && (p.dataset.de === id || p.dataset.para === id)));
   });
-  window.estadoDoAgente = estadoDe;
+  window.olimpoAoVivo = (aba, pintarAba) => { telas[aba] = pintarAba; agendar(); };
 })();
