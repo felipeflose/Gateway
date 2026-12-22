@@ -100,7 +100,7 @@ assert.ok(cenas.vivo_trabalhando_31.includes("POW"), "o golpe da clava acerta");
 assert.ok(cenas.vivo_trabalhando_31.includes("Há 5 min"));
 assert.ok(cenas.vencido_fim.includes("VENCIDO") && cenas.vencido_fim.includes("Espera o Gateway voltar"));
 assert.ok(cenas.reprovado_fim.includes("BARRADO") && cenas.reprovado_fim.includes("sem teste novo"));
-assert.ok(cenas.pronto.includes("Sócrates elogia 25%") && cenas.pronto.includes("340 erros no Tártaro"));
+assert.ok(cenas.pronto.includes("Sócrates ainda cobra 30 de 40") && !cenas.pronto.includes("elogia") && cenas.pronto.includes("340 erros no Tártaro"));
 assert.ok(cenas.vazio.includes("Tártaro está vazio"));
 // pela aba (o widget só desenha com dados)
 const aba = (dados: object) => renderToStaticMarkup(<Thumbnail component={Raiz as any} inputProps={{ aba: "hercules", dados, carregando: false }} compositionWidth={1280} compositionHeight={400} durationInFrames={900} fps={30} frameToDisplay={10} style={{ width: 1280, height: 400 }} />);

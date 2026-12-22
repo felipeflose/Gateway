@@ -263,7 +263,7 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
     texto = `O Olimpo manda: próximo trabalho é ${m.nome} (${m.erro}, de ${m.quem})${m.motivo ? `. ${m.motivo}` : ""}. Trabalha o tempo todo, um por vez.`;
   }
   const l0 = useDesde(quem + texto), tLeg = inicio == null ? l0 : 999;
-  const pct = l.perguntas ? Math.round((100 * l.elogios) / l.perguntas) : 0;
+  const cobra = l.perguntas - l.elogios;
   const placaSub = vivo && l.motorNome ? `em ação: ${curto(l.motorNome, 22)}` : replay && l.motorNome ? `última: ${curto(l.motorNome, 22)}` : "Forja NVIDIA · ajuda: Claude";
   const powTxt = rodAtual && rodAtual.status !== "pronto" ? (rodAtual.status === "reprovado" ? "BARRADO" : rodAtual.status === "sem_mudanca" ? "EXTERNO" : "FALHOU") : "POW";
   const powCor = rodAtual && rodAtual.status !== "pronto" ? "#ef4444" : OURO;
@@ -289,7 +289,7 @@ export const CenaHercules: React.FC<PropsHercules> = ({ l, inicio }) => {
       <g transform="translate(16 72)">
         <rect x={0} y={0} width={236} height={58} rx={10} fill="#1c0707" stroke={LINHA} strokeWidth={2.5} opacity={0.92} />
         <text x={12} y={22} fontFamily={SANS} fontSize={13} fontWeight={800} fill="#fca5a5">{`🌋 ${mil(l.abertos)} erros no Tártaro`}</text>
-        <text x={12} y={44} fontFamily={SANS} fontSize={13} fontWeight={800} fill={pct >= 50 ? "#86efac" : "#fde68a"}>{`🗣️ Sócrates elogia ${pct}%`}</text>
+        <text x={12} y={44} fontFamily={SANS} fontSize={12} fontWeight={800} fill={cobra ? "#fca5a5" : "#86efac"}>{`🗣️ Sócrates ainda cobra ${cobra} de ${l.perguntas}`}</text>
       </g>
 
       {/* placar das rodadas no replay */}
