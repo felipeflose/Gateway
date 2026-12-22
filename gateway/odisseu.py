@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sdlc import sdlc_teto
 
-from . import ai_queue, atlas, audit, config, db, iris, odisseu_fatias, registry, sdlc, sdlc_agente, zeus
+from . import ai_queue, atlas, audit, config, db, iris, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
@@ -34,6 +34,8 @@ CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
 PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
+ESPERA_FILA_S = int(os.environ.get("ODISSEU_ESPERA_FILA_S", "5400"))   # espera a vez na fila antes de adiar o card
+MAX_RODADA_S = int(os.environ.get("ODISSEU_MAX_RODADA_S", "1800"))     # passou disso, a rodada fecha e relê o Jira
 MAX_POR_RODADA = int(os.environ.get("ODISSEU_MAX_POR_RODADA", "15"))
 MAX_TENTATIVAS_REPROCESSAR = int(os.environ.get("ODISSEU_MAX_TENTATIVAS_REPROCESSAR", "3"))
 _MODELOS_FRACOS_LEGADO = {
@@ -605,7 +607,15 @@ def pedir_llm(
                     caller="odisseu",
                     acao="refinar_card_jira",
                 )
-            res = task.future.result(timeout=timeout)
+            try:
+                res = task.future.result(timeout=max(timeout, ESPERA_FILA_S))
+            except TimeoutError:
+                if task.future.done():      # o prazo que estourou foi o do modelo, não o da espera
+                    raise
+                # Fila cheia não é falha do card: sai da fila e tenta na próxima rodada, sem mandar o pedido de novo.
+                q.cancel(task.task_id, reason="Odisseu desistiu de esperar a vez")
+                return {"ok": False, "adiado": True, "error": "fila cheia: fica para a próxima rodada", "response": "",
+                        "model": m, "task_id": task.task_id, "priority": prio}
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
                 return {
@@ -732,7 +742,8 @@ def _prompt_ajuste(aud: dict, lista_arquivos: str, *, feedback_anterior: str = "
     )
     exemplo_origem = "Origem: <preservar todos os links originais>\\n" if urls_orig else ""
 
-    candidatos_reais = [ln.strip() for ln in (lista_arquivos or "").splitlines() if ln.strip() and not ln.strip().startswith("(")]
+    do_pedido = [a for a in aud["campos"]["arquivos"] if a.endswith(".py") and not sdlc_teto.eh_teste(a)]
+    candidatos_reais = do_pedido + [ln.strip() for ln in (lista_arquivos or "").splitlines() if ln.strip() and not ln.strip().startswith("(")]
     arq_exemplo = next(
         (rel for rel in candidatos_reais if rel.endswith(".py") and "test_" not in rel and not rel.startswith("tests/")),
         candidatos_reais[0] if candidatos_reais else "modulo.py",
@@ -1250,6 +1261,10 @@ def processar_card(
                 },
             }
             re_aud = auditar_card(issue_simul)
+            troca = odisseu_portao.troca_indevida(pasta, aud["descricao"] or "", desc_nova)
+            if troca:
+                re_aud["pronto"] = False
+                re_aud["problemas"].append(troca)
 
         faltando_urls = [u for u in urls_orig if not _url_presente(u, desc_nova)]
         if conseguiu and re_aud and re_aud["pronto"] and not faltando_urls:
@@ -1271,6 +1286,10 @@ def processar_card(
                     erros_fb.append("URLs originais removidas: " + ", ".join(faltando_urls))
                 feedback_anterior = "; ".join(erros_fb) or "resposta fora do padrão SDD exigido"
             _marcar_passo("fila_ia", key, f"Retry 2/2 ({m_pref}) corrigindo: {feedback_anterior[:140]}", modelo=m_pref)
+
+    if resp.get("adiado"):
+        _marcar_passo("adiado", key, "Fila cheia: o card fica para a próxima rodada", modelo=resp.get("model"))
+        return {"key": key, "status": "adiado", "iris": eh_iris}
 
     if not resp.get("ok"):
         motivo = f"Fila de IA falhou ao refinar {key}: {resp.get('error', '?')}"
@@ -1519,6 +1538,8 @@ def rodar_ciclo(
         resultados = []
         ordem_iris_map = {k: idx + 1 for idx, k in enumerate(iris_fila_ordem)}
         for idx, issue in enumerate(lote, 1):
+            if resultados and (time.time() - inicio > MAX_RODADA_S or resultados[-1].get("status") == "adiado"):
+                break          # pedido novo não espera o lote antigo inteiro
             key = issue.get("key", "?")
             prefixo = "🌈 Íris P1" if key in iris_keys else "Auditando"
             _marcar_passo("auditando", key, f"{prefixo} {idx}/{len(lote)}: {key}", progresso=f"{idx}/{len(lote)}")
