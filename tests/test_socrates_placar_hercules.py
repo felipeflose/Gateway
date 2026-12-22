@@ -1,4 +1,4 @@
-"""O placar do Hércules diz o que o Sócrates ainda cobra: ele não elogia ninguém."""
+"""O placar da aba do Hércules mostra o que o Sócrates ainda cobra."""
 from pathlib import Path
 
 JS = (Path(__file__).resolve().parent.parent / "gateway" / "static" / "hercules_painel.js").read_text(encoding="utf-8")

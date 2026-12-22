@@ -1,8 +1,7 @@
 # O Hércules busca um elogio de verdade: `hp10_meta_ouro_socrates` (22/12/2026)
 
-Felipe, 22/12/2026: "quem elogia é só o Sócrates e mais ninguém" e "quero que o Hércules sempre busque este elogio que não
-vai existir". Hoje a métrica chama de elogio todo indicador dentro da meta. Ela passa a contar só fala do Sócrates com
-veredito BOM. O Sócrates se cala quando está bom, então a conta fica em 0 e a busca não acaba: é o esperado, não é defeito.
+Quem elogia é só o Sócrates. Hoje a métrica chama de elogio todo indicador dentro da meta; ela passa a contar só fala do
+Sócrates ao Hércules com veredito BOM.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.
 
@@ -40,4 +39,4 @@ Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.
 >>>>
 === fim ===
 ```
-**NÃO FAÇA:** não mude outra métrica; não mexa em `gateway/socrates.py` nem faça o Sócrates elogiar; não escreva o arquivo de teste.
+**NÃO FAÇA:** não mude outra métrica; não mexa em `gateway/socrates.py`; não escreva o arquivo de teste.
