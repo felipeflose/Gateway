@@ -22,7 +22,7 @@ def haiku(monkeypatch):
             f.set_exception(c.erro) if c.erro else f.set_result({"response": c.texto})
             return types.SimpleNamespace(future=f)
     monkeypatch.setattr(ai_queue, "get_queue", lambda: Fila())
-    monkeypatch.setattr(zeus_haiku, "MODELO", "claude/haiku")
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
     monkeypatch.setattr(zeus_haiku.claude_fila, "pode_usar", lambda: (True, "ok"))
     monkeypatch.setattr(zeus_metricas, "medir", lambda a, agora=None: {"videos_esperando": 7})
     return c
@@ -44,27 +44,85 @@ def test_prometeu_tambem_passa_pelo_haiku(haiku):
     assert zeus_pedido.vigente("prometeu", agora=1001.0) is None
 
 
-def test_negado_so_pergunta_de_novo_em_3_horas_mas_o_felipe_pode(haiku):
+def test_negado_nao_espera_mas_precisa_mudar_o_pedido(haiku):
     haiku.texto = '```json\n{"aprova": false, "porque": "pode esperar"}\n```'
+    r = zeus_haiku.pedir("argos", MOTIVO, agora=1000.0)
+    assert "mude o pedido" in r["como_corrigir"]
+    assert zeus_haiku.pedir("argos", MOTIVO.upper() + " !!", agora=1001.0)["guardada"] is True and len(haiku.pedidos) == 1
+    haiku.texto = '{"aprova": true, "porque": "agora sim"}'
+    r = zeus_haiku.pedir("argos", MOTIVO + "; o Falador está fora do ar desde 20h", agora=1002.0)
+    assert r["aprova"] is True and r["guardada"] is False and len(haiku.pedidos) == 2
+
+
+def test_felipe_pergunta_de_novo_com_o_mesmo_texto(haiku):
+    haiku.texto = '{"aprova": false, "porque": "pode esperar"}'
     zeus_haiku.pedir("argos", MOTIVO, agora=1000.0)
-    assert zeus_haiku.pedir("argos", MOTIVO, agora=2000.0)["guardada"] is True and len(haiku.pedidos) == 1
-    zeus_haiku.pedir("argos", MOTIVO, agora=2000.0, de_novo=True)
-    zeus_haiku.pedir("argos", MOTIVO, agora=2000.0 + 3 * 3600)
-    assert len(haiku.pedidos) == 3
+    assert zeus_haiku.pedir("argos", MOTIVO, agora=1001.0, de_novo=True)["guardada"] is False
 
 
-@pytest.mark.parametrize("texto", ["não sei", '{"aprova": "talvez"}', "[1]"])
-def test_sem_resposta_boa_do_haiku_ninguem_e_aprovado(haiku, texto):
-    haiku.texto = texto
-    r = zeus_haiku.pedir("hestia", MOTIVO, agora=1000.0)
-    assert r["aprova"] is False and r["quem"] == "sem_haiku" and r["ate"] == 1600.0
+def test_aviso_conta_ao_agente_por_que_foi_negado(haiku):
+    assert zeus_haiku.aviso("argos") == zeus_haiku.AVISO
+    haiku.texto = '{"aprova": false, "porque": "nada parado"}'
+    zeus_haiku.pedir("argos", MOTIVO)
+    assert "negado: nada parado" in zeus_haiku.aviso("argos") and "mude o pedido" in zeus_haiku.aviso("argos")
+    assert zeus_haiku.aviso("hestia") == zeus_haiku.AVISO
 
 
-def test_haiku_fora_do_ar_ninguem_e_aprovado(haiku, monkeypatch):
-    haiku.erro = RuntimeError("limite da assinatura")
-    assert zeus_haiku.pedir("hestia", MOTIVO, agora=1000.0)["quem"] == "sem_haiku"
+def _escada(monkeypatch, **respostas):
+    chamados = []
+
+    def juiz(nome):
+        def f(texto, agente):
+            chamados.append(nome)
+            r = respostas.get(nome, RuntimeError("fora do ar"))
+            if isinstance(r, Exception):
+                raise r
+            return r
+        return f
+    monkeypatch.setattr(zeus_haiku, "JUIZES", {n: juiz(n) for n in zeus_haiku.JUIZES})
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku", "agy", "nvidia", "prometeu"))
+    return chamados
+
+
+@pytest.mark.parametrize("quem,ordem", [
+    ("haiku", ["haiku"]), ("agy", ["haiku", "agy"]), ("nvidia", ["haiku", "agy", "nvidia"]),
+    ("prometeu", ["haiku", "agy", "nvidia", "prometeu"])])
+def test_escada_na_ordem_do_felipe(monkeypatch, quem, ordem):
+    chamados = _escada(monkeypatch, **{quem: {"aprova": True, "porque": "ok"}})
+    assert zeus_haiku.julgar("hestia", MOTIVO, {})["quem"] == quem and chamados == ordem
+
+
+def test_quem_nega_encerra_e_resposta_torta_passa_adiante(monkeypatch):
+    chamados = _escada(monkeypatch, haiku={"aprova": False, "porque": "não"}, agy={"aprova": True, "porque": "sim"})
+    assert zeus_haiku.julgar("hestia", MOTIVO, {})["aprova"] is False and chamados == ["haiku"]
+    chamados = _escada(monkeypatch, haiku={"aprova": "talvez"}, agy={"aprova": True, "porque": "sim"})
+    assert zeus_haiku.julgar("hestia", MOTIVO, {})["quem"] == "agy"
+
+
+def test_todos_fora_nao_aprova_e_pode_pedir_na_hora(monkeypatch):
+    chamados = _escada(monkeypatch)
+    monkeypatch.setattr(zeus_metricas, "medir", lambda a, agora=None: {})
+    assert zeus_haiku.pedir("hestia", MOTIVO, agora=1000.0)["quem"] == "ninguem"
+    zeus_haiku.pedir("hestia", MOTIVO, agora=1001.0)
+    assert len(chamados) == 8
+
+
+def test_haiku_sem_vez_passa_adiante_sem_chamar(haiku, monkeypatch):
     monkeypatch.setattr(zeus_haiku.claude_fila, "pode_usar", lambda: (False, "teto do dia"))
-    assert zeus_haiku.pedir("argos", MOTIVO, agora=1000.0)["quem"] == "sem_haiku" and len(haiku.pedidos) == 1
+    assert zeus_haiku.julgar("hestia", MOTIVO, {})["quem"] == "ninguem" and haiku.pedidos == []
+
+
+def test_nvidia_e_prometeu_vao_pela_fila(haiku, monkeypatch):
+    from gateway import forja_nvidia, nvidia, prometeu
+    vistos = {}
+    monkeypatch.setattr(nvidia, "pedir_json", lambda p, s, **k: vistos.update(k) or {"aprova": True, "porque": "ok"})
+    assert zeus_haiku._nvidia("t", "hestia")["aprova"] is True
+    assert vistos["quem"] == "zeus" and vistos["modelo"] in forja_nvidia.CANDIDATOS
+    assert "zeus" in forja_nvidia.PELA_FILA
+    monkeypatch.setattr(prometeu, "escolher_arma_para_tarefa", lambda f, **k: {"model": "bom:7b", "num_ctx": 4096})
+    assert zeus_haiku._prometeu("t", "hestia")["aprova"] is True
+    k = haiku.pedidos[-1]
+    assert (k["model"], k["caller"], k["priority"], k["category"]) == ("bom:7b", "zeus", 0, "zeus")
 
 
 @pytest.mark.parametrize("motivo", ["", None, "urgente!!"])

@@ -24,7 +24,7 @@ from . import db, nvidia
 
 log = logging.getLogger("gateway.forja_nvidia")
 
-ACESSO = ("hercules", "asclepio")
+ACESSO = ("hercules", "asclepio", "zeus")       # Zeus: só de reserva do Haiku e do agy (Felipe, 22/12/2026)
 PELA_FILA = ACESSO + ("prometeu",)              # quem a fila deixa pedir modelo da NVIDIA (o Prometeu só para provar)
 CANDIDATOS = [                                  # ordem de preferência quando todos estão bem
     "nvidia/moonshotai/kimi-k3.1-pro",

@@ -556,7 +556,7 @@ class AIQueue:
                 raise QueueDenied(f"modelo '{model}' é da assinatura do Claude: na fila, só {', '.join(claude_fila.QUEM)} usa")
         elif caller not in forja_nvidia.PELA_FILA:
             audit.record("ai", "denied_nvidia", app=app["name"], target=model, status="denied", error=f"caller={caller}")
-            raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam "
+            raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam, e o Zeus de reserva "
                               f"(e o Prometeu, para provar); quem pediu: {caller or 'ninguém'}")
         category = str(caller)
         text = payload.get("prompt") or "".join(str(m.get("content") or "") for m in payload.get("messages") or [])

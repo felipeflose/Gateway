@@ -421,7 +421,7 @@ def pedir_llm(
         opts = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
         combate = {"playbook_versao": None}
     from . import zeus_haiku
-    prompt_final = zeus_haiku.AVISO + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
+    prompt_final = zeus_haiku.aviso(agente) + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
     payload = {"prompt": prompt_final, "options": opts}
     titulo_completo = f"{meta.get('nome', agente)}: {titulo[:80]}"
 

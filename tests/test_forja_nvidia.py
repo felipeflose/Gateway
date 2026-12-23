@@ -51,7 +51,7 @@ def test_prova_codigo_exige_ferramenta_e_json_exige_resposta_certa(monkeypatch):
                  (GLM, "codigo"): False, (GLM, "json"): False}
     assert forja_nvidia.armas("codigo", "hercules")[0] == QWEN
     p = forja_nvidia.painel()
-    assert p["acesso"] == ["hercules", "asclepio"] and p["armas"]["codigo"][0]["modelo"] == QWEN
+    assert p["acesso"] == ["hercules", "asclepio", "zeus"] and p["armas"]["codigo"][0]["modelo"] == QWEN
 
 
 def test_sem_chave_nao_prova(monkeypatch):

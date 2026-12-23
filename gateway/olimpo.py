@@ -354,7 +354,7 @@ def executar_pedido(
             ate = time.strftime("%d/%m %H:%M", time.localtime(resultado_exec["ate"]))
             resposta = f"⚡ **Zeus** deu prioridade máxima na fila a `{alvo}` até {ate}. Motivo: {resultado_exec['porque']}"
         else:
-            resposta = f"⚡ **Zeus** não deu prioridade a `{alvo}`. Motivo: {resultado_exec['porque']}"
+            resposta = f"⚡ **Zeus** não deu prioridade a `{alvo}`. Motivo: {resultado_exec['porque']} {zeus_haiku.MUDE}"
 
     elif acao == "delegar_n2":
         d = atlas.criar_delegacao(

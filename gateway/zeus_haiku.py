@@ -1,28 +1,34 @@
-"""O pedido de prioridade ao Zeus: quem escolhe é sempre o Claude Haiku, com as medidas na mão (Felipe, 22/12/2026).
+"""O pedido de prioridade ao Zeus: quem escolhe é o Claude Haiku, com as medidas na mão (Felipe, 22/12/2026).
 
-Caminho único: `pedir(agente, motivo)`. Mede (`zeus_metricas`), pergunta ao Haiku pela pista expressa da fila e guarda.
-Aprovado: P-1 por 6 h (`zeus_pedido`). Negado: o agente só pergunta de novo em 3 h, porque o teto de 600 chamadas por
-dia é o mesmo do Odisseu. Sem Haiku ninguém é aprovado: a fila segue como está e o agente pede de novo em 10 min.
+Caminho único: `pedir(agente, motivo)`. Mede (`zeus_metricas`), pergunta e guarda. Escada, se um estiver fora do ar:
+Haiku -> agy -> NVIDIA -> o modelo local que o Prometeu indicar para triagem.
+Aprovado: P-1 por 6 h (`zeus_pedido`). Negado: o agente muda o pedido e pede de novo na hora; o mesmo texto recebe a
+mesma resposta, sem gastar outra chamada.
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
+import re
 import threading
 import time
 
 from . import ai_queue, atlas, audit, claude_fila, db, zeus, zeus_metricas, zeus_pedido
 
 log = logging.getLogger("gateway.zeus_haiku")
-MODELO = os.environ.get("ZEUS_MODELO", "claude/haiku")   # vazio só nos testes
-ESPERA_S = 20
+MODELO = "claude/haiku"
+LIGADOS = tuple(x for x in os.environ.get("ZEUS_JUIZES", "haiku,agy,nvidia,prometeu").split(",") if x)   # vazio nos testes
+ESPERA_S, ESPERA_NVIDIA_S, ESPERA_LOCAL_S = 20, 45, 120
+SCHEMA = {"type": "object", "properties": {"aprova": {"type": "boolean"}, "porque": {"type": "string"}},
+          "required": ["aprova", "porque"]}
 ADMIN = {"name": "admin", "admin": True, "manifest": {}}
 KV = "zeus_respostas"
-DE_NOVO_S = {"haiku": 3 * 3600.0, "sem_haiku": 600.0}
+IGUAL_S = 3 * 3600.0           # por quanto tempo o mesmo texto negado recebe a mesma resposta
 MOTIVO_MIN = 20
 COMO_PEDIR = ("Diga, em uma ou duas frases e com números: (1) o que está parado, (2) quem depende disso, "
               "(3) o que acontece se esperar. Só \"é urgente\" é negado.")
+MUDE = "Não precisa esperar: mude o pedido (dados novos, o que está parado, quem depende) e peça de novo."
 AVISO = ("[ZEUS · PRIORIDADE NA FILA] Só se o seu trabalho estiver parado e isso prejudicar outros, acrescente ao JSON da "
          f"resposta o campo \"pedido_zeus\" com o motivo. {COMO_PEDIR} Sem necessidade, não use o campo.\n\n")
 PROMPT = """Você é o Zeus. Decida se um agente passa na frente de todos numa fila de IA que roda uma tarefa por vez, por 6 horas.
@@ -44,43 +50,109 @@ Medidas: {medidas}
 Responda só com JSON: {{"aprova": true ou false, "porque": "até 15 palavras, citando a medida que decidiu"}}"""
 
 _lock = threading.Lock()
+_vez: dict[str, threading.Lock] = {}
+
+
+def _haiku(texto: str, agente: str) -> dict:
+    ok, porque = claude_fila.pode_usar()
+    if not ok:
+        raise RuntimeError(f"claude: {porque}")
+    t = ai_queue.get_queue().submit(ADMIN, kind="generate", model=MODELO, payload={"prompt": texto},
+                                    title=f"Zeus: {agente} pede prioridade", caller="zeus")
+    return atlas._extrair_json(t.future.result(timeout=ESPERA_S)["response"])
+
+
+def _agy(texto: str, agente: str) -> dict:
+    from . import cura
+    return cura.chamar_agy(texto, SCHEMA, timeout_s=60)      # tenta mesmo com cota anotada: a anotação já errou
+
+
+def _nvidia(texto: str, agente: str) -> dict:
+    from . import forja_nvidia, nvidia
+    modelo, t0 = forja_nvidia.armas("json", "zeus")[0], time.time()     # a primeira da lista do Prometeu
+    try:
+        out = nvidia.pedir_json(texto, SCHEMA, timeout_s=ESPERA_NVIDIA_S, modelo=modelo, quem="zeus")
+    except Exception as e:
+        forja_nvidia.relatar(modelo, "json", "zeus", False, time.time() - t0, str(e))
+        raise
+    forja_nvidia.relatar(modelo, "json", "zeus", True, time.time() - t0)
+    return out
+
+
+def _prometeu(texto: str, agente: str) -> dict:
+    from . import prometeu
+    arma = prometeu.escolher_arma_para_tarefa("triagem_json", categoria="zeus")
+    q = ai_queue.get_queue()
+    t = q.submit(ADMIN, kind="generate", model=arma["model"], category="zeus", priority=0, caller="zeus",
+                 title=f"Zeus: {agente} pede prioridade",
+                 payload={"prompt": texto, "format": "json",
+                          "options": {"temperature": 0.0, "num_ctx": arma["num_ctx"], "num_predict": 200}})
+    try:
+        return atlas._extrair_json(t.future.result(timeout=ESPERA_LOCAL_S)["response"])
+    except Exception:
+        q.cancel(t.task_id, reason="Zeus: o modelo local demorou")
+        raise
+
+
+JUIZES = {"haiku": _haiku, "agy": _agy, "nvidia": _nvidia, "prometeu": _prometeu}      # nesta ordem (Felipe, 22/12/2026)
 
 
 def julgar(agente: str, motivo: str, medidas: dict) -> dict:
-    try:
-        if MODELO and claude_fila.pode_usar()[0]:
-            texto = PROMPT.format(agente=agente, motivo=motivo[:600], medidas=json.dumps(medidas, ensure_ascii=False))
-            t = ai_queue.get_queue().submit(ADMIN, kind="generate", model=MODELO, payload={"prompt": texto},
-                                            title=f"Zeus: {agente} pede prioridade", caller="zeus")
-            dados = atlas._extrair_json(t.future.result(timeout=ESPERA_S)["response"])
+    """O Haiku decide. Fora do ar ou resposta sem pé nem cabeça: passa para o próximo da escada."""
+    texto = PROMPT.format(agente=agente, motivo=motivo[:600], medidas=json.dumps(medidas, ensure_ascii=False))
+    for quem in LIGADOS:
+        try:
+            dados = JUIZES[quem](texto, agente)
             if isinstance(dados, dict) and isinstance(dados.get("aprova"), bool):
-                return {"aprova": dados["aprova"], "porque": str(dados.get("porque") or "")[:200], "quem": "haiku"}
-    except Exception:
-        log.exception("Zeus: o Haiku falhou no pedido de %s", agente)
-    return {"aprova": False, "porque": "o Haiku não respondeu; peça de novo em 10 minutos", "quem": "sem_haiku"}
+                return {"aprova": dados["aprova"], "porque": str(dados.get("porque") or "")[:200], "quem": quem}
+            log.warning("Zeus: %s respondeu fora do formato no pedido de %s", quem, agente)
+        except Exception as e:
+            log.warning("Zeus: %s fora no pedido de %s: %s", quem, agente, str(e)[:200])
+    return {"aprova": False, "porque": "ninguém da escada respondeu; peça de novo", "quem": "ninguem"}
+
+
+def _igual(a: str, b: str) -> bool:
+    return re.findall(r"\w+", a.lower()) == re.findall(r"\w+", b.lower())
 
 
 def pedir(agente: str, motivo: str, *, de_novo: bool = False, agora: float | None = None) -> dict:
-    """Pede prioridade e devolve a decisão. `de_novo` ignora a resposta guardada (pedido do Felipe no Olimpo)."""
+    """Pede prioridade e devolve a decisão. Negado não espera: muda o pedido e pede de novo (Felipe, 22/12/2026).
+    `de_novo` ignora a resposta guardada (pedido do Felipe no Olimpo)."""
     agente = str(agente or "").strip().lower()
     agente = zeus.APELIDOS.get(agente, agente)
-    motivo = " ".join(str(motivo or "").split())
+    motivo = " ".join(str(motivo or "").split())[:600]
     if not agente or len(motivo) < MOTIVO_MIN:
         raise ValueError(f"pedido incompleto. {COMO_PEDIR}")
-    agora = time.time() if agora is None else agora
     with _lock:
-        guardadas = db.kv_get(KV) or {}
-        ultima = guardadas.get(agente)
-        if ultima and agora < ultima["ate"] and not de_novo:
+        vez = _vez.setdefault(agente, threading.Lock())
+    with vez:                                               # um pedido por agente de cada vez; os outros não esperam
+        agora = time.time() if agora is None else agora
+        ultima = (db.kv_get(KV) or {}).get(agente)
+        if ultima and agora < ultima["ate"] and not de_novo and (ultima["aprova"] or _igual(ultima["motivo"], motivo)):
             return {**ultima, "guardada": True}
         medidas = zeus_metricas.medir(agente, agora)
         d = julgar(agente, motivo, medidas)
-        ate = zeus_pedido.pedir(agente, motivo, agora)["ate"] if d["aprova"] else agora + DE_NOVO_S[d["quem"]]
-        resposta = {**d, "agente": agente, "motivo": motivo[:300], "medidas": medidas, "em": agora, "ate": ate}
-        db.kv_set(KV, {**guardadas, agente: resposta})
+        with _lock:
+            ate = zeus_pedido.pedir(agente, motivo, agora)["ate"] if d["aprova"] else agora + (
+                IGUAL_S if d["quem"] != "ninguem" else 0)
+            resposta = {**d, "agente": agente, "motivo": motivo, "medidas": medidas, "em": agora, "ate": ate}
+            if not d["aprova"]:
+                resposta["como_corrigir"] = MUDE
+            db.kv_set(KV, {**(db.kv_get(KV) or {}), agente: resposta})
     audit.record("zeus", "pedido_prioridade", target=agente, kind=d["quem"], status="ok" if d["aprova"] else "negado",
                  error=None if d["aprova"] else d["porque"])
     return {**resposta, "guardada": False}
+
+
+def aviso(agente: str) -> str:
+    """O aviso que vai no pedido de IA do agente; se o último pedido foi negado, diz o porquê."""
+    try:
+        u = (db.kv_get(KV) or {}).get(zeus.APELIDOS.get(agente, agente))
+        if u and not u["aprova"] and u["quem"] != "ninguem" and time.time() < u["ate"]:
+            return AVISO + f"[ZEUS] Seu último pedido foi negado: {u['porque']} {MUDE}\n\n"
+    except Exception:
+        log.exception("Zeus: não li a última resposta de %s", agente)
+    return AVISO
 
 
 def pedir_sem_parar(agente: str, motivo: str) -> None:
