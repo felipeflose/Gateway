@@ -28,6 +28,7 @@ STATIC = Path(__file__).with_name("static")
 STATIC.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 from .sdlc_painel import router as _sdlc_router; app.include_router(_sdlc_router)
+from .controle import router as _controle_router; app.include_router(_controle_router)   # sala de controle: /controle
 from .atlas_painel import router as _atlas_router; app.include_router(_atlas_router)
 from .cerbero_painel import router as _cerbero_router; app.include_router(_cerbero_router)
 from .odisseu_painel import router as _odisseu_router; app.include_router(_odisseu_router)

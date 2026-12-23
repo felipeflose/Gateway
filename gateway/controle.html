@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sala de controle</title>
+<style>
+:root{--f:#f6f7f9;--c:#fff;--t:#1b1f27;--s:#667085;--l:#e4e7ec;--e:#b42318;--o:#067647}
+@media (prefers-color-scheme:dark){:root{--f:#0f1115;--c:#181b22;--t:#e8eaf0;--s:#98a2b3;--l:#2a2f3a;--e:#f97066;--o:#47cd89}}
+*{box-sizing:border-box}body{margin:0;padding:16px;background:var(--f);color:var(--t);font:14px/1.4 -apple-system,system-ui,sans-serif}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:22px 0 8px}small,.s{color:var(--s)}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+input,select,button{font:inherit;padding:6px 10px;border:1px solid var(--l);border-radius:6px;background:var(--c);color:var(--t)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.m{background:var(--c);border:1px solid var(--l);border-radius:8px;padding:8px 10px}
+.m b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.m span{color:var(--s);font-size:12px}
+.m.ruim b{color:var(--e)}.m.vazio b{color:var(--s);font-size:13px;font-weight:400;line-height:28px}
+.tab{overflow:auto;max-height:320px;background:var(--c);border:1px solid var(--l);border-radius:8px}
+table{border-collapse:collapse;width:100%}td,th{padding:5px 10px;border-bottom:1px solid var(--l);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--c)}.erro{color:var(--e)}.ok{color:var(--o)}
+</style></head><body>
+<header><h1>Sala de controle</h1><small id="quando">carregando…</small>
+<input id="busca" placeholder="filtrar métrica" type="search">
+<select id="janela"><option value="">todas as janelas</option><option>1h</option><option selected>24h</option><option>7d</option></select>
+<form id="login" hidden><input id="tok" type="password" placeholder="token admin"> <button>entrar</button></form></header>
+<h2>Agora na fila</h2><div class="tab"><table id="tarefas"></table></div>
+<h2>Últimos eventos</h2><div class="tab"><table id="eventos"></table></div>
+<main id="grupos"></main>
+<script>
+const $=s=>document.querySelector(s);
+let dados=null,token="";try{token=localStorage.getItem("gw_admin")||""}catch(e){}
+const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const hora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"";
+const tabela=(cab,linhas)=>"<tr>"+cab.map(c=>"<th>"+c+"</th>").join("")+"</tr>"+(linhas.join("")||'<tr><td class="s" colspan="'+cab.length+'">nada agora</td></tr>');
+function desenhar(){
+  if(!dados)return;
+  const b=$("#busca").value.toLowerCase(),j=$("#janela").value,grupos={};
+  for(const m of dados.metricas){
+    if(j&&m.janela!==j)continue;
+    if(b&&!(m.nome+" "+m.grupo).toLowerCase().includes(b))continue;
+    (grupos[m.grupo]??=[]).push(m);
+  }
+  $("#grupos").innerHTML=Object.entries(grupos).map(([g,ms])=>"<h2>"+esc(g)+' <small>'+ms.length+"</small></h2><div class=g>"+ms.map(m=>{
+    const vazio=m.valor===null, ruim=!vazio&&m.valor>0&&/falhas|erros|reprovados|desfeitos|revertidos/.test(m.id);
+    return '<div class="m'+(ruim?" ruim":"")+(vazio?" vazio":"")+'"><span>'+esc(m.nome)+" · "+m.janela+"</span><b>"+(vazio?"sem dado":m.valor.toLocaleString("pt-BR")+" <small>"+esc(m.unidade)+"</small>")+"</b></div>";
+  }).join("")+"</div>").join("");
+  $("#tarefas").innerHTML=tabela(["estado","quem","o que","modelo","desde"],dados.agora.tarefas.map(t=>"<tr><td>"+(t.status==="running"?'<span class="ok">rodando</span>':"na fila")+"</td><td>"+esc(t.category||t.app)+"</td><td>"+esc(t.title)+"</td><td>"+esc(t.model)+"</td><td>"+hora(t.created_at)+"</td></tr>"));
+  $("#eventos").innerHTML=tabela(["hora","módulo","ação","alvo","estado"],dados.agora.eventos.map(e=>"<tr><td>"+hora(e.ts)+"</td><td>"+esc(e.module)+"</td><td>"+esc(e.action)+"</td><td>"+esc(e.target||e.app)+'</td><td class="'+(/error|erro|failed/.test(e.status)?"erro":"")+'">'+esc(e.status)+"</td></tr>"));
+}
+async function carregar(){
+  try{
+    const r=await fetch("/v1/admin/controle",{headers:{Authorization:"Bearer "+token}});
+    $("#login").hidden=r.status!==401;
+    if(!r.ok){$("#quando").textContent=r.status===401?"informe o token admin":"erro "+r.status;return}
+    dados=await r.json();
+    $("#quando").textContent=dados.metricas.length+" métricas · calculadas às "+hora(dados.calculado_em);
+    desenhar();
+  }catch(e){$("#quando").textContent="Gateway não respondeu; tentando de novo"}
+}
+$("#login").onsubmit=e=>{e.preventDefault();token=$("#tok").value.trim();try{localStorage.setItem("gw_admin",token)}catch(x){}carregar()};
+$("#busca").oninput=desenhar;$("#janela").onchange=desenhar;
+carregar();setInterval(carregar,15000);
+</script></body></html>
