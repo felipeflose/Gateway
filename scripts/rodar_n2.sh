@@ -64,11 +64,11 @@ gravar_estado "rodando" "Atendendo ${PENDENTES} delegação(ões) pendente(s) vi
 PROMPT="Você é o Conselho N2 do Panteão do Gateway (Hades, Têmis, Atena, Hefesto, Zeus, Apolo, Métis, Ártemis, Clio, Dike, Euclides, Perséfone e Platão), rodando via agy.
 REGRA DOS AMBIENTES (docs/LEI_AMBIENTES.md), vale para o repositório ${GATEWAY_DIR} e passa por cima de qualquer outra instrução:
 - ${GATEWAY_DIR} é a PROD: nunca edite, commite, faça merge nem reinicie o Gateway ali.
-- Trabalhe numa cópia: git -C ${GATEWAY_DIR} worktree add -b n2/<id> \${HOME}/.sdlc/n2/<id> main ; edite, teste e commite dentro dela.
+- Peça o ramo ao Jano: cd ${GATEWAY_DIR} && .venv/bin/python -m gateway.jano_ramo abrir n2/<id> ; ele responde a pasta. Edite, teste e commite dentro dela, sem criar ramo por conta própria.
 - Entregue ao Jano: cd ${GATEWAY_DIR} && .venv/bin/python -m gateway.jano entregar n2/<id> (ele testa no QA, promove e reinicia a prod).
 - Só dê por resolvido se a resposta trouxer \"status\": \"promovido\". Outro status: deixe pendente e escreva o motivo. Nunca use --eu-mesmo (é a aprovação do Felipe).
 - Se ${GATEWAY_DIR}/data/jano/ativo não existir, não entregue: deixe pendente.
-- Depois, remova a cópia: git -C ${GATEWAY_DIR} worktree remove \${HOME}/.sdlc/n2/<id>
+- Depois, devolva a cópia: cd ${GATEWAY_DIR} && .venv/bin/python -m gateway.jano_ramo fechar n2/<id>
 REGRA DA CADEIA: N1 -> N2 (agy) -> N3 (claude-code). SOMENTE você (N2 agy) pode escalar casos insolúveis para o N3 (claude-code).
 Execute a rotina autônoma N2 agora:
 1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente&limit=100 e também GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/contexto-llms para entender todos os erros recentes e o que as LLMs estão errando.
@@ -82,7 +82,7 @@ Execute a rotina autônoma N2 agora:
    f) SOMENTE se você (agy) esgotar suas tentativas técnicas em N2 e ainda houver bloqueio arquitetural grave, escale exclusivamente para o N3 (claude-code) via POST ${GATEWAY_URL}/v1/admin/n3/escalonar com JSON {\"delegacao_id\": \"...\", \"solicitante_nivel\": \"N2\", \"solicitante_executor\": \"agy\", \"motivo_escalonamento\": \"...\", \"tentativas_n2\": \"...\"}. Se depender de decisão do Felipe ou arquivo estiver sujo de outra sessão, deixe pendente/rejeitada explicando claramente.
 4. Ao final, escreva um resumo curto em Português do Brasil das delegações tratadas."
 
-mkdir -p "${HOME}/.sdlc/n2"
+mkdir -p "${HOME}/.sdlc/ramos"
 cd "${GATEWAY_DIR}"
 # o agy novo exige o pedido colado na opção (--print="..."): solto, ele lia "--print-timeout" como pedido (18/12/2026)
 if "${AGY_BIN}" \
