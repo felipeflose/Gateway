@@ -5,13 +5,14 @@ Cada grupo é uma consulta agrupada; o que não tem dado sai como `None` ("sem d
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from . import auth, config, db, jano
+from . import auth, config, db, jano, limentino
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -188,6 +189,21 @@ def acontecendo() -> dict:
         "SELECT ts, module, action, app, target, status, error FROM audit_events WHERE module<>'http' "
         "ORDER BY ts DESC LIMIT 40")]
     return {"tarefas": tarefas, "eventos": eventos}
+
+
+@router.post("/v1/admin/jano/ambiente/{amb}/{acao}")
+def ambiente_do_jano(amb: str, acao: str, _: str = Depends(auth.require_admin)):
+    """O botão da aba do Jano: pede ao Limentino. Ligar o QA copia os dados, por isso roda em segundo plano."""
+    if amb not in limentino.AMBS or acao not in ("ligar", "desligar"):
+        raise HTTPException(400, "ambiente ou ação inválidos")
+    f = limentino.ligar if acao == "ligar" else limentino.desligar
+    threading.Thread(target=f, args=(amb, "painel"), daemon=True).start()
+    return {"ok": True}
+
+
+@router.get("/v1/admin/jano/ambientes")
+def ambientes_do_jano(_: str = Depends(auth.require_admin)):
+    return limentino.status()
 
 
 @router.get("/controle", response_class=HTMLResponse)

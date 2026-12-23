@@ -180,6 +180,10 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
         return not novas
 
     def saudavel_qa():
+        from . import limentino
+        if erro := limentino.copiar_dados():          # o QA é idêntico à prod também nos dados
+            motivo.append(f"não copiei os dados da prod para o QA: {erro}")
+            return False
         falhas = fumaca_qa()
         motivo.extend(falhas)
         return not falhas
@@ -209,11 +213,14 @@ def entregar(ramo: str, *, forcar: bool = False) -> dict:
     with open(_pasta() / "trava", "w") as trava:
         fcntl.flock(trava, fcntl.LOCK_EX)          # um por vez
         for _ in range(3):
+            from . import limentino
+            limentino.soltar_qa()                      # quem olhava o QA espera o teste acabar
             r = _uma_vez(ramo, forcar)
             # a main andou durante os testes (outro commit): o candidato ficou velho, testa de novo sobre ela
             if not (r["status"] == "revertido" and "não avançou" in r.get("motivo", "") and _head(PROD) != r["anterior"]):
                 break
         _zerar_qa()
+        limentino.retomar_qa()
     _anotar({"ramo": ramo, **r})
     return r
 
@@ -262,6 +269,8 @@ def main(argv: list[str]) -> int:
         return 0
     if ativo():
         processar()
+    from . import limentino
+    limentino.varrer()                                # desliga dev/QA que ninguém está usando
     return 0
 
 
