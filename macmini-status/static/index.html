@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PyMonitor PRO | Painel de Controle de Processos Python</title>
+    <meta name="description" content="Dashboard ultra moderno para monitorar, ligar e desligar processos Python em segundo plano.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-glow"></div>
+    
+    <div class="app-layout">
+        <!-- Sidebar / Navbar -->
+        <header class="navbar">
+            <div class="brand">
+                <div class="brand-logo">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 2L2 7L12 12L22 7L12 2Z" fill="url(#grad1)"/>
+                        <path d="M2 17L12 22L22 17" stroke="url(#grad2)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M2 12L12 17L22 12" stroke="url(#grad1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <defs>
+                            <linearGradient id="grad1" x1="2" y1="2" x2="22" y2="12" gradientUnits="userSpaceOnUse">
+                                <stop stop-color="#00F2FE"/>
+                                <stop offset="1" stop-color="#4FACFE"/>
+                            </linearGradient>
+                            <linearGradient id="grad2" x1="2" y1="17" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                                <stop stop-color="#7F00FF"/>
+                                <stop offset="1" stop-color="#E100FF"/>
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                </div>
+                <div class="brand-title">
+                    <h2>PyMonitor<span class="pro-badge">PRO</span></h2>
+                    <p>Gerenciador de Processos Python</p>
+                </div>
+            </div>
+
+            <div class="navbar-actions">
+                <div class="status-indicator">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Monitor Ativo</span>
+                </div>
+                <div class="refresh-picker">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <select id="auto-refresh-select">
+                        <option value="2000" selected>Atualizar: 2s</option>
+                        <option value="5000">Atualizar: 5s</option>
+                        <option value="10000">Atualizar: 10s</option>
+                        <option value="0">Manual</option>
+                    </select>
+                </div>
+                <button id="btn-manual-refresh" class="btn btn-glass icon-btn" title="Atualizar agora">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                </button>
+                <button id="btn-recreate-all" class="btn btn-glass" title="Recria as aplicações sob o domínio do PyMonitor">
+                    🔄 Adotar & Recriar Aplicações
+                </button>
+                <button id="btn-open-launcher" class="btn btn-gradient">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>Ligar Novo Script</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Warning Banner (if sandbox restricted) -->
+        <div id="sandbox-warning" class="banner-alert hidden">
+            <div class="banner-icon">⚠️</div>
+            <div class="banner-content">
+                <strong>Modo Restrito de Sandbox Detectado</strong>
+                <p>Para visualizar e gerenciar todos os processos Python globais do seu Mac, execute <code>python3 server.py 8000</code> diretamente no seu Terminal externo!</p>
+            </div>
+        </div>
+
+        <!-- Metric KPI Cards -->
+        <section class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-header">
+                    <span class="kpi-title">Processos Ativos</span>
+                    <div class="kpi-icon icon-cyan">⚡</div>
+                </div>
+                <div class="kpi-value-group">
+                    <span id="metric-active-count" class="kpi-number">--</span>
+                    <span class="kpi-sub">executando agora</span>
+                </div>
+                <div class="kpi-bar-bg"><div id="kpi-active-bar" class="kpi-bar-fill bar-cyan" style="width: 20%;"></div></div>
+            </div>
+
+            <div class="kpi-card">
+                <div class="kpi-header">
+                    <span class="kpi-title">Uso de CPU</span>
+                    <div class="kpi-icon icon-purple">🧠</div>
+                </div>
+                <div class="kpi-value-group">
+                    <span id="metric-total-cpu" class="kpi-number">0.0%</span>
+                    <span class="kpi-sub">carga combinada</span>
+                </div>
+                <div class="kpi-bar-bg"><div id="kpi-cpu-bar" class="kpi-bar-fill bar-purple" style="width: 5%;"></div></div>
+            </div>
+
+            <div class="kpi-card">
+                <div class="kpi-header">
+                    <span class="kpi-title">Uso de Memória</span>
+                    <div class="kpi-icon icon-emerald">💾</div>
+                </div>
+                <div class="kpi-value-group">
+                    <span id="metric-total-mem" class="kpi-number">0.0%</span>
+                    <span class="kpi-sub">consumo de RAM</span>
+                </div>
+                <div class="kpi-bar-bg"><div id="kpi-mem-bar" class="kpi-bar-fill bar-emerald" style="width: 5%;"></div></div>
+            </div>
+
+            <div class="kpi-card">
+                <div class="kpi-header">
+                    <span class="kpi-title">Status do Servidor</span>
+                    <div class="kpi-icon icon-amber">🛡️</div>
+                </div>
+                <div class="kpi-value-group">
+                    <span id="metric-server-pid" class="kpi-number">--</span>
+                    <span class="kpi-sub">PID do Manager</span>
+                </div>
+                <div class="kpi-bar-bg"><div class="kpi-bar-fill bar-amber" style="width: 100%;"></div></div>
+            </div>
+        </section>
+
+        <!-- Main Content Area -->
+        <main class="content-area">
+            <!-- Toolbar & Controls -->
+            <div class="toolbar">
+                <div class="search-field">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="text" id="search-input" placeholder="Buscar por nome da aplicação, comando ou PID...">
+                </div>
+
+                <div class="toolbar-right">
+                    <div class="filter-tabs">
+                        <button class="tab-pill active" data-filter="all">Todos os Processos</button>
+                        <button class="tab-pill" data-filter="managed">Gerenciados (2º Plano)</button>
+                        <button class="tab-pill" data-filter="system">Sistema</button>
+                    </div>
+
+                    <div class="view-switch">
+                        <button id="view-cards-btn" class="switch-btn active" title="Visualização em Cards">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                        </button>
+                        <button id="view-table-btn" class="switch-btn" title="Visualização em Tabela">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cards Container -->
+            <div id="process-cards-container" class="cards-grid">
+                <!-- Dynamically populated card items -->
+            </div>
+
+            <!-- Table Container (Hidden by default, user can toggle) -->
+            <div id="process-table-container" class="table-card hidden">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Aplicação & PID</th>
+                            <th>Descrição / Função</th>
+                            <th>Comando</th>
+                            <th>CPU</th>
+                            <th>RAM</th>
+                            <th>Uptime</th>
+                            <th style="text-align: right;">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="process-table-body">
+                        <!-- Dynamic rows -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Empty State -->
+            <div id="empty-state" class="empty-card hidden">
+                <div class="empty-icon">🔎</div>
+                <h3>Nenhum processo encontrado</h3>
+                <p>Tente ajustar a busca ou ligue um novo script Python através do botão no topo.</p>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal: Launcher / Ligar Script -->
+    <div id="modal-launcher" class="modal-backdrop hidden">
+        <div class="modal-box">
+            <div class="modal-top">
+                <div class="modal-title-group">
+                    <span class="modal-icon">⚡</span>
+                    <div>
+                        <h3>Ligar Script em Segundo Plano</h3>
+                        <p>Selecione um script existente ou crie um novo para rodar em background</p>
+                    </div>
+                </div>
+                <button class="modal-close-btn" id="btn-close-launcher">&times;</button>
+            </div>
+
+            <div class="modal-nav">
+                <button class="nav-tab active" data-tab="tab-presets">Scripts Prontos</button>
+                <button class="nav-tab" data-tab="tab-custom">Caminho do Arquivo</button>
+                <button class="nav-tab" data-tab="tab-create">Criar Código Python</button>
+            </div>
+
+            <div class="modal-body">
+                <!-- Tab 1: Presets -->
+                <div id="tab-presets" class="tab-pane active">
+                    <div id="preset-list" class="preset-cards">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Tab 2: Custom Path -->
+                <div id="tab-custom" class="tab-pane">
+                    <form id="form-custom-launch" class="form-stack">
+                        <div class="input-group">
+                            <label>Caminho do Script Python (.py):</label>
+                            <input type="text" id="input-script-path" placeholder="/Users/.../meu_script.py" required>
+                        </div>
+                        <div class="input-group">
+                            <label>Argumentos Opcionais:</label>
+                            <input type="text" id="input-script-args" placeholder="--port 8080 --verbose">
+                        </div>
+                        <button type="submit" class="btn btn-gradient btn-full">🚀 Iniciar Execução em Segundo Plano</button>
+                    </form>
+                </div>
+
+                <!-- Tab 3: Create Script -->
+                <div id="tab-create" class="tab-pane">
+                    <form id="form-create-script" class="form-stack">
+                        <div class="input-group">
+                            <label>Nome do Arquivo:</label>
+                            <input type="text" id="create-filename" placeholder="minha_tarefa.py" required>
+                        </div>
+                        <div class="input-group">
+                            <label>Código Fonte Python:</label>
+                            <textarea id="create-code" rows="7" placeholder="import time&#10;print('Script em 2º plano ativo!')&#10;while True:&#10;    time.sleep(3)"></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-full">💾 Salvar & Ligar Script</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Logs Console -->
+    <div id="modal-logs" class="modal-backdrop hidden">
+        <div class="modal-box modal-wide">
+            <div class="modal-top">
+                <div class="modal-title-group">
+                    <span class="modal-icon">📜</span>
+                    <div>
+                        <h3>Console de Logs <span id="modal-log-pid" class="chip chip-blue">PID --</span></h3>
+                        <p id="log-script-name">Script: --</p>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                    <button id="btn-refresh-log" class="btn btn-glass btn-sm">🔄 Atualizar Logs</button>
+                    <button class="modal-close-btn" id="btn-close-logs">&times;</button>
+                </div>
+            </div>
+            <div class="modal-body">
+                <pre id="log-console" class="terminal-view">Carregando logs...</pre>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Details -->
+    <div id="modal-details" class="modal-backdrop hidden">
+        <div class="modal-box">
+            <div class="modal-top">
+                <div class="modal-title-group">
+                    <span class="modal-icon">🔍</span>
+                    <div>
+                        <h3>Detalhes da Aplicação <span id="detail-pid" class="chip chip-purple">PID --</span></h3>
+                        <p id="detail-script-name">--</p>
+                    </div>
+                </div>
+                <button class="modal-close-btn" id="btn-close-details">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="detail-cards">
+                    <div class="detail-card full-width">
+                        <span class="detail-title">O que esta aplicação faz:</span>
+                        <p id="detail-desc" class="detail-text">--</p>
+                    </div>
+                    <div class="detail-card">
+                        <span class="detail-title">Status:</span>
+                        <div id="detail-status-badge">--</div>
+                    </div>
+                    <div class="detail-card">
+                        <span class="detail-title">Processo Pai (PPID):</span>
+                        <span id="detail-ppid" class="detail-text font-mono">--</span>
+                    </div>
+                    <div class="detail-card">
+                        <span class="detail-title">Uptime (Tempo Rodando):</span>
+                        <span id="detail-etime" class="detail-text font-mono">--</span>
+                    </div>
+                    <div class="detail-card">
+                        <span class="detail-title">Recursos:</span>
+                        <span id="detail-resources" class="detail-text">--</span>
+                    </div>
+                    <div class="detail-card full-width">
+                        <span class="detail-title">Comando Completo de Execução:</span>
+                        <div id="detail-full-cmd" class="cmd-box">--</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toast-container" class="toast-stack"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

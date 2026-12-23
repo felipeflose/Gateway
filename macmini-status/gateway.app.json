@@ -1,0 +1,21 @@
+{
+  "name": "macmini-status",
+  "description": "macmini-status: painel web que monitora, inicia e para processos Python do Mac (LaunchAgents com keep-alive).",
+  "owner": "felipe",
+  "repo_path": "/Users/felipeflose/Gateway/macmini-status",
+  "jira_epic": "KAN-108",
+  "processes": [
+    {
+      "label": "com.pymonitor.status",
+      "port": 8000
+    }
+  ],
+  "catalog": {
+    "pipelines": [
+      {
+        "name": "monitor_processos",
+        "description": "lista e controla processos Python em segundo plano"
+      }
+    ]
+  }
+}
