@@ -12,7 +12,9 @@ from gateway import panteao, semideuses
 RAIZ = Path(__file__).resolve().parent.parent
 P = (RAIZ / "gateway/panel.html").read_text(encoding="utf-8")
 D = RAIZ / "gateway/static/olimpo"
-CSS = (D / "olimpo_vivo.css").read_text(encoding="utf-8")
+TOKENS = (D / "tokens.css").read_text(encoding="utf-8")
+CENAS = (D / "olimpo_vivo.css").read_text(encoding="utf-8")
+CSS = TOKENS + CENAS
 JS = (D / "olimpo_vivo.js").read_text(encoding="utf-8")
 
 
@@ -208,7 +210,7 @@ def test_animacao_carrega_o_motor_antes_das_cenas_e_sem_biblioteca():
 def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
     prova = """
     global.window={};global.document={addEventListener(){}};global.window.NOMES_AGENTES={};require(process.argv[1]);
-    const {mudancas,foto,juntar,agrupar,trofeus,vidas,combo,mesclar,medidas,corpo,corrente,pct,novidades,dano,escolher,cadeia}=window._tartaroTeste;
+    const {mudancas,foto,juntar,agrupar,trofeus,vidas,combo,mesclar,medidas,corpo,corrente,pct,novidades,dano,escolher,ultimaLuta,cadeia}=window._tartaroTeste;
     const e=(id,o={})=>({erro_id:id,fingerprint:id,categoria_erro:'timeout',agente:'atlas',ocorrencias:1,status:'aberto',criado_em:1000,...o});
     const evs=juntar(mudancas(foto([e('1'),e('2',{fingerprint:'1'}),e('3')]),[e('1',{ocorrencias:5}),e('2',{fingerprint:'1',ocorrencias:3}),e('3',{ocorrencias:2})],1000));
     const g=agrupar([e('1',{ocorrencias:80,agente:'prometeu',app:'sdlc'}),e('2',{ocorrencias:20,agente:'cerbero'}),e('3',{categoria_erro:'ssd_disco',ocorrencias:5,agente:'semideus',app:'admin'})]);
@@ -229,12 +231,12 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
       seq, mesclar([e('1',{atualizado_em:9,ocorrencias:7}),e('2')],[e('1',{atualizado_em:5})],false).map(x=>[x.erro_id,x.ocorrencias]),
       [novidades(null,her.trabalhos).length,novidades(new Map([['2','trabalhando'],['3','vencido']]),her.trabalhos).map(x=>x.trabalho_id)],
       [dano({ocorr_antes:9,ocorr_depois:4}),dano({ocorr_antes:9,ocorr_depois:9}),dano({ocorr_antes:9,ocorr_depois:null})],
-      [escolher({...her,andamento:{familia:{categoria:'ram_oom'}}},[],[],0).vivo, escolher(her,[],['timeout'],5).revendo, escolher(her,[],[],0), escolher(null,[],['timeout'],0)],
+      [escolher({...her,andamento:{familia:{categoria:'ram_oom'}}}).vivo, escolher(her), escolher(null), ultimaLuta(her).revendo, ultimaLuta({trabalhos:[]})],
       cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1]]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [
-        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.82], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
-        [["ram_oom", 70], 14], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, 1, None, None],
+        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.86], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
+        [["ram_oom", 70], 14], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, None, None, 1, None],
         ["falador", "gerar roteiro", "cerbero", "tempo esgotado, severidade média"], "não registrado no log"], r.stderr
 
 
@@ -277,4 +279,70 @@ def test_sem_emoji_e_sem_selfie_na_conversa():
 def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
     m = RAIZ / "painel-anim" / "src"
     assert "estado(a) === false" in (m / "mito/oficios/oficiosB.tsx").read_text(encoding="utf-8")
-    assert 'k.agente === "prometeu"' in (m / "fila/FilaAoVivo.tsx").read_text(encoding="utf-8")
+    assert 'k.agente === "prometeu"' in (m / "FilaAoVivo.tsx").read_text(encoding="utf-8")
+
+
+# ---- sistema de design único (fase 11)
+def test_menu_e_componentes_tem_uma_definicao_so():
+    assert CENAS.startswith('@import url("/static/olimpo/tokens.css");')
+    for so_nos_tokens in ("#nav", "#app>header", "#clock", ".menu-topo", "--bronze:", "--ouro:", "--raio:"):
+        assert so_nos_tokens in TOKENS and so_nos_tokens not in CENAS, so_nos_tokens
+    for valor in ("--menu:56px", "--submenu:40px", "--bronze:#b08d57", "--ouro:#ffd98a", "--raio:18px", "--e8:8px;--e16:16px;--e24:24px;--e40:40px", "blur(12px)", "font:600 13px/var(--menu) var(--lapide);letter-spacing:2px", "--tam:48px", "animation:tela .3s"):
+        assert valor in TOKENS, valor
+
+
+def test_tema_escuro_so_troca_valores():
+    escuro = re.search(r":root\[data-tema=escuro\]\{(.*?)\}", TOKENS, re.S).group(1)
+    claro = re.search(r":root\{(.*?)\n :?.*?--menu", TOKENS, re.S).group(0)
+    assert TOKENS.count("data-tema=escuro]{") == 1 and "data-tema" not in CENAS
+    nomes = re.findall(r"(?:^|;)\s*([\w-]+):", escuro)
+    assert nomes and all(n.startswith("--") and f"{n}:" in claro for n in nomes)
+    assert not {"--menu", "--submenu", "--rodape", "--raio", "--t32"} & set(nomes)
+
+
+def test_letra_so_na_escala():
+    escala = {32, 24, 18, 14, 12, 10}
+    soltos = {float(x) for x in re.findall(r"font-size:([\d.]+)px", CSS)} | {float(x) for x in re.findall(r"font:[^;}]*?([\d.]+)px/", CSS)}
+    assert soltos <= escala | {13}      # 13 px é o item do menu, pedido à parte
+
+
+def test_toda_cena_usa_o_mesmo_rodape():
+    cenas = (D / "cenas.js").read_text(encoding="utf-8")
+    assert cenas.count(">Registros</button>") == 1 and 'window.vestirCenas()' in JS
+    telas = {"omega": RAIZ / "gateway/static/omega_painel.js", "olimpo": D / "conselho.js", "semideuses": D / "semideuses_casa.js", "tartaro": D / "tartaro_vivo.js", "panteao": D / "panteao_vivo.js", "conversar": D / "conversa.js", "ai": D / "cenas.js", "apps": D / "cenas.js"}
+    for aba, arquivo in telas.items():
+        texto = arquivo.read_text(encoding="utf-8")
+        assert f'window.hud("{aba}"' in texto and "botaoRegistros" not in texto, aba
+
+
+# ---- Fase 12: o estado é ação no Ômega; no Tártaro, sem trabalho ninguém luta
+def test_tartaro_nunca_passa_replay_sozinho():
+    assert TARTARO.count("revendo: 1") == 1 and TARTARO.count("ultimaLuta(C.her)") == 1      # só o clique no botão pede replay
+    assert 'closest(".tar-rever")' in TARTARO and "Rever última luta" in TARTARO and "nenhum trabalho agora" in TARTARO
+    assert TARTARO.count("comecar(") == 4      # a definição, o trabalho de agora (ao ler e de guarda) e o botão
+    assert "if (!C.luta || !C.luta.vivo) return;" in TARTARO.split("function multidao", 1)[1][:200]
+
+
+def test_omega_so_se_move_pelo_que_mudou_no_log():
+    cena = (D / "omega_cena.js").read_text(encoding="utf-8")
+    assert "FILA_MS = 1000" in cena and "PASSE_S = 0.8" in cena and "V.t * 120" in cena
+    assert "fila.expressas" in cena      # tarefa expressa também é uso da IA
+    assert '"/v1/atlas/delegacoes?limit=100"' in cena and "antes.get(d.delegacao_id) !== d.status" in cena
+    assert cena.split('class="om-legenda"', 1)[1].split("</dl>", 1)[0].count("<dt") == 5
+    assert '@router.get("/v1/atlas/delegacoes")' in (RAIZ / "gateway/atlas_painel.py").read_text(encoding="utf-8")
+
+
+# ---- Fase 13: Íris é a mensageira na Conversar e no Ômega
+def test_iris_e_personagem_na_conversa_e_so_voa_com_mensagem():
+    iris = (D / "iris.js").read_text(encoding="utf-8")
+    assert "/static/olimpo/iris.js" in P and P.index("olimpo/iris.js") < P.index("olimpo/omega_cena.js")
+    assert "window.Iris.figura()" in CONVERSA and ".conv-iris .iris{height:36vh" in CENAS
+    assert "iris-asa" in iris and "ARCO" in iris and "<image" not in iris      # desenho próprio: nenhum retrato alheio com o nome dela
+    voos = [x for x in CONVERSA.splitlines() if "voar(" in x and "function voar" not in x]
+    assert len(voos) == 2      # ao enviar e quando o histórico traz fala nova
+    assert "a primeira leitura é histórico" in CONVERSA and "VIVO_MS" in CONVERSA
+
+
+def test_iris_aparece_uma_vez_no_omega():
+    cena = (D / "omega_cena.js").read_text(encoding="utf-8")
+    assert cena.count("pos.iris = {") == 1 and "om-ponte" in cena and 'data-campo="iris"' not in cena

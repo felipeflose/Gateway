@@ -426,13 +426,10 @@
       ? `<svg viewBox="0 0 180 34" width="180" height="34" style="vertical-align:middle"><polyline fill="none" stroke="${esc(nv.cor || "#38bdf8")}" stroke-width="2" points="${hist.map((h, i) => `${(i * 180 / (hist.length - 1)).toFixed(1)},${(32 - 30 * (Number(h.nota_pct || 0) / 100)).toFixed(1)}`).join(" ")}"/></svg>`
       : "";
 
-    const grava = (valor, rotulo, extra = "") => `<div${extra}><dd class="lapidado">${valor}</dd><dt>${rotulo}</dt></div>`;
+    window.hud("omega", [[`${data.nivel_int}/5`, "nível"], [`${data.metricas_ok}/${data.total_metricas}`, "métricas na meta"], ...(data.pior_pilar ? [[`${data.pior_pilar.nota_pct}%`, `pior pilar: ${esc(data.pior_pilar.nome)}`]] : []), ...(audNem ? [[`${audNem.confiabilidade_pct}%`, "veracidade, por Nêmesis", "", `${audNem.falsos_verdes} falso(s) verde(s) na auditoria da Nêmesis`]] : [])]);
     v.innerHTML = `
       <section class="palco-cheio omega-palco">${renderFaixaOmega()}
-        <div class="om-rolo">${renderCenaOmega(data, st, { cor: TIPO_COR, nome: TIPO_LABEL })}</div>
-        <dl class="om-grava esq">${grava(`${data.nivel_int}/5`, "nível")}${grava(`${data.metricas_ok}/${data.total_metricas}`, "métricas na meta")}</dl>
-        <dl class="om-grava dir">${data.pior_pilar ? grava(`${data.pior_pilar.nota_pct}%`, `pior pilar: ${esc(data.pior_pilar.nome)}`) : ""}${audNem ? grava(`${audNem.confiabilidade_pct}%`, "veracidade, por Nêmesis", ` title="${audNem.falsos_verdes} falso(s) verde(s) na auditoria da Nêmesis"`) : ""}</dl>
-        ${botaoRegistros("Métricas e ligações")}</section>
+        <div class="om-rolo">${renderCenaOmega(data, st, { cor: TIPO_COR, nome: TIPO_LABEL })}</div></section>
       <div class="card" style="margin-bottom:12px">
         <div class="om-topo">
           <div><div class="muted small">Ω Ômega, maturidade do sistema</div><div class="lapidado om-nota">${data.omega_pct}%</div></div>
