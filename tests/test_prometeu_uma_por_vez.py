@@ -45,11 +45,6 @@ def test_arma_ja_provada_volta_mesmo_com_a_arena_ocupada_se_for_a_melhor(ronda):
     assert rodar([], ocupada=["outra:7b"]) == "instalando" and baixadas == ["nova:1b"]
 
 
-class _FilaQ(_Fila):
-    def delete_model(self, nome):                    # o Prometeu nunca força: pin e base continuam valendo
-        return super().delete_model(nome)
-
-
 def _notas(model, nota):
     _prova(model, list(arena_prometeu.FUNCOES))
     db.execute("UPDATE prometeu_provas SET nota_pct=? WHERE model=?", (nota, model))
@@ -63,7 +58,7 @@ def test_ex_campea_sai_e_nao_volta(monkeypatch):
     _notas("usada:3b", 30)
     _prova("metade:1b", list(arena_prometeu.FUNCOES)[:2])
     monkeypatch.setattr(zeus, "segura_no_ssd", lambda m: m == "usada:3b")
-    q = _FilaQ([(m, 48) for m in ("boa:7b", "antiga:1b", "usada:3b", "metade:1b")])
+    q = _Fila([(m, 48) for m in ("boa:7b", "antiga:1b", "usada:3b", "metade:1b")])
     assert prometeu.aposentar_ex_campeas(q) == ["antiga:1b"] == q.apagados
     assert db.one("SELECT COUNT(*) n FROM prometeu_provas WHERE model='antiga:1b'")["n"] == 6     # as notas ficam
     assert "não é o melhor" in prometeu.nao_baixar("antiga:1b", ["boa:7b"])                       # e não é rebaixada
@@ -72,6 +67,6 @@ def test_ex_campea_sai_e_nao_volta(monkeypatch):
 def test_o_ultimo_modelo_nunca_sai_por_nota_baixa(monkeypatch):
     monkeypatch.setattr(arena_prometeu, "em_prova", lambda: set())
     _notas("unica:7b", 20)
-    q = _FilaQ([("unica:7b", 48)])
+    q = _Fila([("unica:7b", 48)])
     assert garimpo.vale_manter("unica:7b") is None
     assert prometeu.aposentar_ex_campeas(q) == []

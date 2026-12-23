@@ -1074,8 +1074,8 @@ def nao_baixar(modelo: str, instalados: list[str]) -> str | None:
 
 def aposentar_ex_campeas(q) -> list[str]:
     """Felipe, 22/12/2026: quem tira do SSD o modelo que deixou de ser o melhor é o Prometeu. Sai quem tem as 6 provas,
-    não é campeão geral e tem, no próprio SSD, alguém melhor em todas as funções. As notas ficam. Pin, base, tarefa na
-    fila, reserva e uso recente de quem o Zeus adianta seguram."""
+    não é campeão geral e tem, no próprio SSD, alguém melhor em todas as funções. As notas ficam. Base, tarefa na fila,
+    reserva e uso recente de quem o Zeus adianta seguram; pin de app, sozinho, não."""
     from . import arena_prometeu, disco, garimpo, zeus
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []
@@ -1088,7 +1088,7 @@ def aposentar_ex_campeas(q) -> list[str]:
         if (nome in parados or nome in melhores or not arena_prometeu.tem_todas_as_provas(nome)
                 or garimpo.vale_manter(nome) or zeus.segura_no_ssd(nome)):
             continue
-        ok, _why = q.delete_model(nome)
+        ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             saiu.append(nome)
             panteao.registrar_acao(

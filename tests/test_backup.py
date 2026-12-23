@@ -72,3 +72,23 @@ def test_dump_quebrado_nao_conta_como_feito(tmp_path, monkeypatch):
     monkeypatch.setattr(whatsapp, "notify_admin", lambda t, **k: True)
     r = backup.fazer()
     assert not r["ok"] and r["bancos"]["x_db"]["conferido"] is False
+
+
+def test_so_o_backup_mais_novo_ocupa_o_disco(tmp_path, monkeypatch):
+    for dia in ("2026-12-20", "2026-12-21", "2026-12-22", "outra-pasta"):
+        (tmp_path / dia).mkdir()
+        (tmp_path / dia / "a_db.dump").write_bytes(b"x" * 9000)
+    pedidos = []
+    monkeypatch.setattr(backup, "_soltar", lambda arqs: pedidos.extend(arqs) or arqs[:1])   # o 2º ainda não subiu
+    r = backup.soltar_antigos(tmp_path)
+    assert [p.split("/")[-2] for p in pedidos] == ["2026-12-20", "2026-12-21"]
+    assert r["soltos"] == 1 and r["esperando_envio"] == 1
+    assert all((tmp_path / d / "a_db.dump").exists() for d in ("2026-12-20", "2026-12-21", "2026-12-22"))
+
+
+def test_arquivo_fora_da_nuvem_nunca_e_solto(tmp_path):
+    if not os.path.exists("/usr/bin/osascript"):
+        pytest.skip("só no Mac")
+    arq = tmp_path / "x.dump"
+    arq.write_bytes(b"dados")
+    assert backup._soltar([str(arq)]) == [] and arq.read_bytes() == b"dados"

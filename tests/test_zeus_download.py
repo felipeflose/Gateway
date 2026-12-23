@@ -91,3 +91,15 @@ def test_fila_nao_apaga_entre_uma_pergunta_e_outra_da_prova(placar, monkeypatch)
     assert disco.pode_apagar_depois_de_usar("parado:1b") is True
     q = _Fila([(m, 48) for m in ("provando:1b", "garimpo:1b", "metade:1b", "parado:1b")])
     assert disco.apagar_modelos_ociosos(q) == ["parado:1b"]
+
+
+def test_app_ter_escolhido_o_modelo_nao_basta(placar, monkeypatch):
+    """22/12/2026: "os agentes precisam te convencer e Zeus precisa deixar"."""
+    from gateway import garimpo
+    monkeypatch.setattr(disco, "guardar_modelos", lambda: False)
+    monkeypatch.setattr(disco, "producao", lambda q=None: {"melhor:7b": ["app"], "comum:7b": ["app"]})
+    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo" if m == "melhor:7b" else None)
+    q = _Fila([("melhor:7b", 48), ("comum:7b", 48)])
+    assert disco.pode_apagar_depois_de_usar("melhor:7b", q) is False
+    assert disco.pode_apagar_depois_de_usar("comum:7b", q) is True
+    assert disco.apagar_modelos_ociosos(q) == ["comum:7b"]

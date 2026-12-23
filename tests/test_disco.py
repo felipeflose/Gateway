@@ -347,6 +347,8 @@ def test_agente_nao_apaga_durante_download_nem_o_recem_baixado(monkeypatch):
 def test_producao_tambem_sai_so_a_reserva_segura(monkeypatch):
     """Felipe, 04/12/2026: "eu falo sobre não manter modelos e você mantém". Sem 150 GB livres, nenhum modelo fica
     no disco depois de usado, nem o de produção; só a reserva de um laço de trabalho (até 15 min) segura."""
+    from gateway import garimpo
+    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo")     # 22/12: só a escolha da app não basta
     monkeypatch.setattr(disco, "MANTER_MODELOS_GB", 150.0)
     monkeypatch.setattr(disco, "livre_gb", lambda: 46.0)
     monkeypatch.setattr(disco.registry, "all_apps",
@@ -405,6 +407,8 @@ def test_oportunidades_acha_e_so_apaga_o_que_esta_na_lista(tmp_path, monkeypatch
 
 def test_grande_de_app_fica_pequeno_e_garimpo_saem(monkeypatch):
     """Felipe, 08/12/2026: o grandão de 8 GB fica (baixar de novo é ruim); até 1 GB baixa toda hora."""
+    from gateway import garimpo
+    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo")     # 22/12: só a escolha da app não basta
     monkeypatch.setattr(disco, "MANTER_MODELOS_GB", 150.0)
     monkeypatch.setattr(disco, "livre_gb", lambda: 30.0)
     monkeypatch.setattr(disco.registry, "all_apps",

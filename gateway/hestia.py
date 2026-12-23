@@ -166,6 +166,16 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
                 acoes += tirar_sem_provas(ai_queue.get_queue())
             except Exception as e:
                 log.warning("Héstia erro ao tirar modelo sem provas: %s", e)
+            try:        # backup que já subiu não ocupa o SSD (só o mais novo fica aqui)
+                from . import backup
+                r = backup.soltar_antigos()
+                if r["soltos"]:
+                    acoes.append(panteao.registrar_acao(
+                        agente=AGENTE, tipo="backup_so_na_nuvem", alvo="backup", severidade="baixa",
+                        detalhe=f"{r['soltos']} arquivo(s) de backup já enviados ao Drive",
+                        acao_tomada=f"Liberou {r['gb']:.2f} GB; os arquivos continuam no Drive", status="autocura"))
+            except Exception as e:
+                log.warning("Héstia erro ao soltar backups antigos: %s", e)
 
         # 1. Proteção preventiva do SSD (evita travar downloads de modelos como ocorreu ontem!)
         livre = float(saude.get("ssd_livre_gb") or 0)

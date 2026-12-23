@@ -235,7 +235,7 @@ def plano_modelos(q) -> list[dict]:
                         em_fila.add(t.model.split(":latest")[0])
         except Exception:  # noqa: BLE001
             pass
-    res, prod = reservados(), producao(q)
+    res = reservados()
     agora = time.time()
     out, cand = [], []
     for m in q.installed_models():
@@ -259,8 +259,8 @@ def plano_modelos(q) -> list[dict]:
         elif agora - baixado < RECENTE_H * 3600:   # 03/12: um download apagava o que o outro tinha acabado de trazer
             d["protegido"] = f"baixado há {int((agora - baixado) / 60)} min"
         else:
-            if base in prod and d["size_gb"] > PEQUENO_GB:
-                d["fica"] = f"grande de app (> {PEQUENO_GB:g} GB): fica; sai só se faltar espaço"
+            if grande_de_app(nome, q):
+                d["fica"] = f"grande de app (> {PEQUENO_GB:g} GB) e o melhor em algo: fica; sai só se faltar espaço"
             cand.append(((base in com_pin, base in de_app, ultimo), d))
         out.append(d)
     for i, (_, d) in enumerate(sorted(cand, key=lambda x: x[0]), 1):
@@ -705,8 +705,11 @@ def _tamanho_gb(model: str, q) -> float:
 
 
 def grande_de_app(model: str, q=None) -> bool:
+    """22/12/2026 (Felipe: "os agentes precisam te convencer e Zeus precisa deixar"): a app ter escolhido não basta mais;
+    o modelo fica se for o melhor em alguma função. Sem isso, só a prioridade do Zeus segura (zeus.segura_no_ssd)."""
+    from . import garimpo
     base = model.split(":latest")[0]
-    return base in producao(q) and _tamanho_gb(model, q) > PEQUENO_GB
+    return base in producao(q) and _tamanho_gb(model, q) > PEQUENO_GB and bool(garimpo.vale_manter(base))
 
 
 def fazendo_prova() -> set[str]:
@@ -743,7 +746,7 @@ def apagar_modelos_ociosos(q) -> list[str]:
         return []      # 03/12/2026: apagar durante um download cancelava o download ("context canceled")
     from . import zeus
     carregados = {m.get("name") for m in q.loaded_models()}
-    res, prod, em_teste = reservados(), producao(q), fazendo_prova()
+    res, em_teste = reservados(), fazendo_prova()
     apagados = []
     for m in q.installed_models():
         nome = m.get("name", "")
@@ -753,8 +756,8 @@ def apagar_modelos_ociosos(q) -> list[str]:
             continue   # baixou agora e ainda não foi usado: quem apaga depois do uso é a fila
         if nome.split(":latest")[0] in res:
             continue   # reservado por app num laço de trabalho (até 15 min): fica
-        if nome.split(":latest")[0] in prod and float(m.get("size_gb") or 0) > PEQUENO_GB:
-            continue   # 08/12/2026: grande de app fica (baixar de novo é caro); só a emergência tira
+        if grande_de_app(nome, q):
+            continue   # grande de app que é o melhor em algo fica (baixar de novo é caro); só a emergência tira
         if nome in em_teste or zeus.segura_no_ssd(nome):
             continue   # 22/12/2026: fazendo prova, ou quem tem prioridade do Zeus usou há menos de 1 h
         # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"

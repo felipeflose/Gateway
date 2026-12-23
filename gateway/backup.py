@@ -4,12 +4,14 @@ Todo dia às 03:30 (horário do Mac), um `pg_dump -Fc` de cada banco do PostgreS
 modelos) vai para o Google Drive, em `Meu Drive/Gateway-backups/postgres/AAAA-MM-DD/<banco>.dump`.
   * conferido: `pg_restore --list` lê o arquivo inteiro; arquivo que não abre não conta como backup;
   * retenção: os últimos 7 dias e mais 4 domingos; só apaga pastas com nome de data (vão para a lixeira do Drive);
+  * espaço no Mac: só o backup mais novo fica no disco; os outros ficam só na nuvem, depois de enviados (22/12/2026);
   * falhou (sem Drive, dump quebrado): aviso no grupo admin. Deu certo: só auditoria.
 Status: GET /v1/admin/backup; agora: POST /v1/admin/backup (admin).
 Restaurar: pg_restore -d <banco_novo> <arquivo>.dump  (crie o banco antes com createdb).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -83,6 +85,39 @@ def aplicar_retencao(pasta: Path, hoje: date) -> list[str]:
             shutil.rmtree(p)
             apagados.append(p.name)
     return apagados
+
+
+# Pede ao macOS para tirar do disco a cópia local; quem ainda não subiu fica. O arquivo continua no Drive.
+_SOLTAR_JS = """ObjC.import('Foundation');
+function run(a){return JSON.stringify(a.filter(p=>{const u=$.NSURL.fileURLWithPath(p),v=$();
+u.getResourceValueForKeyError(v,$.NSURLUbiquitousItemIsUploadedKey,null);
+return ObjC.unwrap(v)===true && $.NSFileManager.defaultManager.evictUbiquitousItemAtURLError(u,null)}))}"""
+
+
+def _soltar(arquivos: list[str]) -> list[str]:
+    r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", _SOLTAR_JS, *arquivos],
+                       capture_output=True, text=True, timeout=120, check=True)
+    return json.loads(r.stdout or "[]")
+
+
+def soltar_antigos(base: Optional[Path] = None) -> dict:
+    """Deixa só na nuvem os backups anteriores ao mais novo. Nada é apagado: abrir o arquivo baixa de novo."""
+    base = base or destino()
+    datas = []
+    for p in (base.iterdir() if base and base.is_dir() else []):
+        try:
+            datas.append((date.fromisoformat(p.name), p))
+        except ValueError:
+            continue
+    locais = {}
+    for _, p in sorted(datas)[:-1]:
+        for arq in p.glob("*.dump"):
+            ocupa = arq.stat().st_blocks * 512          # 0 = já está só na nuvem
+            if ocupa:
+                locais[str(arq)] = ocupa
+    soltos = _soltar(sorted(locais)) if locais else []
+    return {"soltos": len(soltos), "gb": round(sum(locais.get(a, 0) for a in soltos) / 1024**3, 2),
+            "esperando_envio": len(locais) - len(soltos)}
 
 
 def fazer() -> dict:
