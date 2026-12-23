@@ -43,3 +43,11 @@ def test_prova_existe_no_codigo():
     for r in relacoes.mapa():
         arquivo, trecho = r["prova"].split(":", 1)
         assert trecho in (PASTA / arquivo).read_text(encoding="utf-8"), r
+
+
+def test_asclepio_cuida_do_manual_de_quem_tem_manual():
+    pares = _pares("manual")
+    assert ("prometeu", "asclepio") in pares and ("investigador", "asclepio") in pares
+    assert ("hercules", "asclepio") not in pares          # sem manual, não passa por lá
+    assert {("asclepio", "palamedes")} == _pares("confirmacao")
+    assert {("asclepio", "mentor")} == _pares("execucao")
