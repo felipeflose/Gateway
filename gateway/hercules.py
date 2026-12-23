@@ -415,6 +415,17 @@ def aplicar(t: dict, *, reinicia: Callable[[], int] = reiniciar) -> dict:
         return {"status": "esperando", "erro": "arquivo com mudança de outra sessão: " + ", ".join(sujos(arquivos)[:4])}
     fam = _fam_trabalho(t)
     extra_etapa: dict[str, Any] = {**({"familia": fam} if fam else {}), **({"motor": t["motor"]} if t.get("motor") else {})}
+    from . import jano
+    if jano.ativo():                       # quem leva para a prod é o Jano: QA primeiro (docs/LEI_AMBIENTES.md)
+        _etapa("aplicando", trabalho_id=t["trabalho_id"], **extra_etapa)
+        r = jano.entregar(t["commit_sha"])
+        if r["status"] != "promovido":
+            return {"status": "revertido" if r["status"] == "revertido" else "reprovado",
+                    "erro": f"Jano: {r['status']}. {r.get('motivo', '')}"[:600]}
+        ocorr, taxa = _soma(t["categoria"], t["origem"], t["agente"])
+        glob, taxa_g = _soma_global()
+        return {"status": "aplicado", "erro": None, "aplicado_em": time.time(), "ocorr_antes": ocorr,
+                "taxa_antes": taxa, "global_antes": glob, "taxa_global": taxa_g}
     _etapa("aplicando", trabalho_id=t["trabalho_id"], **extra_etapa)
     p = _git("cherry-pick", t["commit_sha"])
     if p.returncode != 0:

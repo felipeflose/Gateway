@@ -23,12 +23,22 @@ ROTAS = ("/v1/admin/ocioso", "/v1/apps", "/v1/ai/status", "/v1/ai/nao-rodam", "/
          "/v1/catalog/om/system/version")
 
 
+def pode_reiniciar(resposta: dict, esperou_s: float) -> bool:
+    """Ocioso, ou só IA segurando há 10 min: a fila mora no banco e volta depois do reinício."""
+    if resposta.get("ocioso"):
+        return True
+    motivos = resposta.get("motivos") or []
+    return bool(motivos) and esperou_s >= 600 and all("de IA" in m for m in motivos)
+
+
 def main(prazo_s: float = 1800) -> int:
     h = {"Authorization": "Bearer " + config.env("ADMIN_TOKEN")}
-    fim = time.time() + prazo_s
+    inicio = time.time()
+    fim = inicio + prazo_s
     while time.time() < fim:
         try:
-            if requests.get(BASE + "/v1/admin/ocioso", headers=h, timeout=5).json().get("ocioso"):
+            resposta = requests.get(BASE + "/v1/admin/ocioso", headers=h, timeout=5).json()
+            if pode_reiniciar(resposta, time.time() - inicio):
                 break
         except Exception:  # noqa: BLE001
             pass

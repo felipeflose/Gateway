@@ -596,6 +596,9 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
+        from . import lei
+        payload = lei.com_lei((category or (app.get("manifest") or {}).get("ai", {}).get("category")
+                               or app["name"]).lower(), payload)
         if nvidia_api.eh_remoto(model) or claude_fila.eh_claude(model):
             return self._submit_expresso(app, kind=kind, model=model, payload=payload, title=title, caller=caller)
         from . import prometeu                # todo agente pede a LLM ao Prometeu ao chegar na fila

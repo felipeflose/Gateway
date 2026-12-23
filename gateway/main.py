@@ -1223,6 +1223,11 @@ def _startup():
     from . import talos
     talos.cadastrar()
     _q()
+    import os
+    from . import ambiente
+    if not ambiente.efeitos_externos(os.environ):   # QA e dev: sem agentes, sem WhatsApp
+        audit.record("core", "gateway_started", direction="admin")
+        return
     whatsapp.start_delivery_worker()
     whatsapp.start_outbox_worker()
     backup.start_worker()           # backup diário dos bancos no Drive, 03:30 (gateway/backup.py)
