@@ -7,8 +7,9 @@
   const AREAS = [
     ["Ômega", ["omega", "aovivo", "overview", "arquitetura", "arquimedes"]],
     ["Olimpo", ["olimpo", "socrates", "iris", "cura", "hercules"]],
+    ["Semideuses", ["semideuses", "talos"]],
     ["Tártaro", ["tartaro", "audit", "nemesis"]],
-    ["Panteão", ["panteao", "semideuses", "talos"]],
+    ["Panteão", ["panteao"]],
     ["Fila e Esteira", ["ai", "cerbero", "modelos", "prometeu", "esteira", "atlas", "jira", "odisseu"]],
     ["Apps e Dados", ["apps", "argos", "procs", "egide", "disco", "hestia", "bancos", "demeter", "whatsapp", "hermes", "catalog", "mnemosine"]],
   ];
