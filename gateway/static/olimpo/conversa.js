@@ -12,13 +12,13 @@
   const catDe = (id) => (id === "olimpo" ? "master" : window.SEMIDEUSES_IDS.has(id) || semi(id) ? "semideus" : "guardiao");
   const nome = (id) => (id === "olimpo" ? "Olimpo" : (semi(id) || {}).nome || nomes()[id] || id);
   const rosto = (id, tam) => medalhao(id, { icone: id === "olimpo" ? "👑" : (semi(id) || {}).icone || "", tam, cor: `var(--ag-${id},var(--ouro))` });
-  const item = (id) => `<button type="button" class="conv-ag${id === window._conversa ? " on" : ""}" data-id="${esc(id)}" data-cat="${catDe(id)}" style="--cor:var(--ag-${esc(id)},var(--ouro))"${id === window._conversa ? ' aria-current="true"' : ""}>${rosto(id, 40)}<span><b>${esc(nome(id))}</b><span class="om-estado"></span></span></button>`;
+  const item = (id) => `<button type="button" class="conv-ag${id === window._conversa ? " on" : ""}" data-id="${esc(id)}" data-cat="${catDe(id)}" style="--cor:var(--ag-${esc(id)},var(--ouro))"${id === window._conversa ? ' aria-current="true"' : ""}>${rosto(id, 54)}<span><b>${esc(nome(id))}</b><span class="om-estado"></span></span></button>`;
 
   window.VIEW_CONVERSAR = async function (v) {
     semis = (await api("/v1/admin/semideuses")).semideuses || [];
     const todos = ["olimpo", ...semis.map((s) => s.app), ...Object.keys(nomes()).filter((id) => !semi(id))];
     if (!todos.includes(window._conversa)) window._conversa = "olimpo";
-    v.innerHTML = `<section class="card conversa"><nav aria-label="Agentes"><h3>Com conversa</h3>${todos.filter(temCanal).map(item).join("")}<h3>Ainda sem conversa direta</h3>${todos.filter((id) => !temCanal(id)).map(item).join("")}</nav><div class="conv-tela"></div></section>`;
+    v.innerHTML = `<section class="palco-cheio conversa"><div class="conv-cena" aria-hidden="true"></div><div class="conv-tela"></div><nav aria-label="Agentes"><h3>Com conversa</h3>${todos.filter(temCanal).map(item).join("")}<h3>Ainda sem conversa direta</h3>${todos.filter((id) => !temCanal(id)).map(item).join("")}</nav></section>`;
     v.querySelectorAll(".conv-ag").forEach((b) => { b.onclick = () => escolher(b.dataset.id); });
     window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const c = document.querySelector(".conversa"); if (c) { window.pintarEstados(c, vivo); estados(c.querySelector(".conv-tela")); } });
     await abrirTela();
@@ -36,15 +36,17 @@
   async function abrirTela() {
     const id = window._conversa, minha = ++vez, tela = document.querySelector(".conv-tela");
     if (!tela) return;
+    const fundo = document.querySelector(".conv-cena"), foto = document.createElement("img");      // o personagem toma a cena; a anterior some por baixo
+    foto.alt = ""; foto.src = id === "olimpo" || !window.temCena(id) ? "/static/olimpo/conselho/selfie.jpg" : `/static/olimpo/cena/${id}.jpg`; foto.className = id === "olimpo" ? "grupo" : ""; fundo.append(foto); while (fundo.children.length > 2) fundo.firstChild.remove();
     const s = semi(id), epi = id === "olimpo" ? "Entende o pedido e aciona o agente certo" : (s || {}).epiteto || (vivoAgora ? vivoAgora.epiteto(id) : "");
-    const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 72)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span><canvas aria-hidden="true"></canvas></header>`;
+    const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 96)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span><canvas aria-hidden="true"></canvas></header>`;
     if (!temCanal(id)) {
-      tela.innerHTML = `${topo}<div class="conv-vazio"><p>${esc(nome(id))} ainda não tem conversa direta no Gateway.</p><p class="muted">${catDe(id) === "semideus" ? "A app dele não está cadastrada com esteira neste Gateway." : "O Olimpo entende o pedido e pode acionar este guardião."}</p><div class="row"><button type="button" class="primary conv-olimpo">Falar pelo Olimpo</button>${VIEWS[id] ? `<button type="button" onclick="go('${esc(id)}')">Abrir a aba ${esc(nome(id))}</button>` : ""}</div></div>`;
+      tela.innerHTML = `${topo}<div class="conv-vazio"><p>${esc(nome(id))} ainda não tem conversa direta no Gateway.</p><p class="muted">${catDe(id) === "semideus" ? "A app dele não está cadastrada com esteira neste Gateway." : "O Olimpo entende o pedido e pode acionar este guardião."}</p><div class="row"><button type="button" class="selo conv-olimpo">Falar pelo Olimpo</button>${VIEWS[id] ? `<button type="button" onclick="go('${esc(id)}')">Abrir a aba ${esc(nome(id))}</button>` : ""}</div></div>`;
       tela.querySelector(".conv-olimpo").onclick = () => { texto.olimpo = `${nome(id)}: `; escolher("olimpo"); };
       return estados(tela);
     }
     tela.innerHTML = `${topo}<div class="falas" role="log" aria-live="polite"><p class="muted">carregando a conversa…</p></div>
-      <form><textarea rows="2" aria-label="Mensagem para ${esc(nome(id))}" placeholder="Escreva para ${esc(nome(id))}. Enter envia, Shift+Enter quebra a linha."></textarea><button class="primary">Enviar</button></form>
+      <form><textarea rows="2" aria-label="Mensagem para ${esc(nome(id))}" placeholder="Escreva para ${esc(nome(id))}. Enter envia, Shift+Enter quebra a linha."></textarea><button class="selo" aria-label="Enviar">Enviar</button></form>
       <p class="small muted conv-status" role="status"></p>`;
     const campo = tela.querySelector("textarea"), form = tela.querySelector("form");
     campo.value = texto[id] || ""; campo.oninput = () => { texto[id] = campo.value; };

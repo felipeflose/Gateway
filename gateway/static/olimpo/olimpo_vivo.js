@@ -16,7 +16,7 @@
     "falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
 
   window.menuOlimpo = function (tabs) {
-    const nome = new Map(tabs), usadas = new Set(["conversar", ...AREAS.flatMap(([, ks]) => ks)]);
+    const nome = new Map(tabs.map(([k, n]) => [k, n.replace(/^[^\p{L}]+(?=\p{L}{2})/u, "").replace(/^Ω /, "")])), usadas = new Set(["conversar", ...AREAS.flatMap(([, ks]) => ks)]);
     const mais = tabs.map(([k]) => k).filter((k) => !usadas.has(k));
     const areas = mais.length ? [...AREAS, ["Mais", mais]] : AREAS;
     return areas.map(([area, ks]) => {
@@ -29,7 +29,7 @@
   /** Troca de tela: a anterior fica apagada até a nova estar pronta, e a nova entra com os medalhões em cascata. */
   let troca = 0;
   window.trocarTela = async function () {
-    const v = document.getElementById("view"), minha = ++troca;
+    const v = document.getElementById("view"), minha = ++troca; document.getElementById("app").classList.remove("registros"); scrollTo(0, 0);
     v.classList.remove("chega"); v.classList.add("saindo"); v.setAttribute("aria-busy", "true");
     if (!v.innerHTML.trim()) v.innerHTML = '<p class="muted">Carregando…</p>';
     await render(true);
@@ -37,6 +37,36 @@
     v.classList.remove("saindo"); v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega");
     v.querySelectorAll("#omCena .om-ag,.cons-ag,.conv-ag").forEach((b, i) => b.style.setProperty("--i", i));
     setTimeout(() => { if (minha === troca) v.classList.remove("chega"); }, 1800);
+  };
+
+  // ---- palco: nas cinco telas novas a cena ocupa a janela inteira e o menu flutua por cima.
+  // O que é tabela, filtro ou controle continua existindo, guardado até alguém pedir.
+  window.botaoRegistros = (rotulo) => `<button type="button" class="abre-registros" onclick="abrirRegistros()">${rotulo}</button>`;
+  window.abrirRegistros = function (alvo) {
+    const app = document.getElementById("app"), abre = alvo ? true : !app.classList.contains("registros"); app.classList.toggle("registros", abre);
+    const no = alvo ? document.querySelector(alvo) : document.querySelector(".palco-cheio"); if (!no) return;
+    scrollTo({ top: abre ? (alvo ? no.getBoundingClientRect().top + scrollY - 150 : no.offsetHeight - 60) : 0, behavior: window.Palco.parado() ? "auto" : "smooth" });
+  };
+  addEventListener("load", () => {
+    const h = document.querySelector("#app>header"), mede = () => document.documentElement.style.setProperty("--topo", `${h.offsetHeight}px`);
+    if (window.ResizeObserver) new ResizeObserver(mede).observe(h); mede();
+  });
+  /** Onde a figura está na imagem da cena de cada agente (0 a 1): o nicho e a conversa enquadram por aqui. */
+  const FOCO = { argos: 0.76, arquimedes: 0.74, atlas: 0.7, cerbero: 0.66, demeter: 0.68, egide: 0.71, falador: 0.69, gateway: 0.66, hermes: 0.76, hestia: 0.76, investigador: 0.68, "mac-mini": 0.76, mnemosine: 0.7, nemesis: 0.76, "obsidian-graph": 0.76, odisseu: 0.77, pilulas: 0.72, prometeu: 0.78, socrates: 0.77 };
+  window.enquadre = (id, larg = 0.33) => `${Math.max(0, Math.min(100, (((FOCO[id] ?? 0.5) - larg / 2) / (1 - larg)) * 100)).toFixed(1)}%`;
+  window.temCena = (id) => ROSTOS.has(id);
+
+  /** Estela: a pedra que se ergue ao tocar num agente. Só mostra o que os endpoints já disseram. */
+  window.abrirEstela = function (id, cat, nome, abrirMais) {
+    const vivo = window._olimpoVivo, pan = (vivo && vivo.panteao()) || {}, a = (pan.agentes || []).find((x) => x.id === id), s = (pan.semideuses || []).find((x) => x.app === id), e = vivo ? vivo.estado(id, cat) : { texto: "" }, n = vivo ? vivo.tarefas(id, cat) : 0;
+    const linhas = [a && a.nota_slos_pct != null && [`${a.nota_slos_pct}%`, "das metas"], a && (a.metricas || {}).n2_pendentes != null && [a.metricas.n2_pendentes, "esperando o N2"], s && (s.saude || {}).erros_ativos != null && [s.saude.erros_ativos, "erros ativos"], [n, "tarefas na fila"]].filter(Boolean);
+    let d = document.getElementById("estela"); if (!d) { d = document.createElement("dialog"); d.id = "estela"; document.body.append(d); d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); }); }
+    d.style.setProperty("--cor", `var(--ag-${/^[\w-]+$/.test(id) ? id : "x"},var(--ouro))`);
+    d.innerHTML = `${ROSTOS.has(id) ? `<img src="/static/olimpo/cena/${id}.jpg" alt="" style="object-position:${enquadre(id, 0.4)} 50%">` : ""}<div><h2>${esc(nome)}</h2><p>${esc((a || s || {}).epiteto || "")}</p><p class="est-estado">${esc(e.texto || "sem dados ainda")}</p><dl>${linhas.map(([v, r]) => `<div><dd class="lapidado">${esc(v)}</dd><dt>${r}</dt></div>`).join("")}</dl><nav><button type="button" class="selo" data-a="fala">Conversar</button><button type="button" data-a="mais">Ver tudo dele</button><button type="button" data-a="fecha">Fechar</button></nav></div>`;
+    const ir = (f) => () => { d.close(); f(); };
+    d.querySelector("[data-a=fala]").onclick = ir(() => window.abrirConversa(ROSTOS.has(id) ? id : "olimpo")); d.querySelector("[data-a=fecha]").onclick = ir(() => {});
+    d.querySelector("[data-a=mais]").onclick = ir(abrirMais || (() => window.abrirAgente(id)));
+    d.showModal();
   };
 
   /** Rosto do agente num anel da cor dele. Sem retrato, mostra o ícone que o sistema já usa. */

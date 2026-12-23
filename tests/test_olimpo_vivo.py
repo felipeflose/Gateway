@@ -69,7 +69,7 @@ def test_omega_usa_a_cena_nova_e_continua_com_o_grafo_de_metricas():
     assert "/static/olimpo/omega_cena.js" in P
     assert "renderCenaOmega(data, st" in OMEGA and "${renderFaixaOmega()}" in OMEGA and "renderSvgGrafoMetricas(gm" in OMEGA
     assert "#090d16" not in OMEGA.split("function renderSvgGrafoMetricas", 1)[1].split("window.omSetModoGrafo", 1)[0]
-    assert "conselho/felipe-original.jpg" in CENA and (D / "conselho/felipe-original.jpg").is_file()
+    assert "conselho/selfie.jpg" in CENA and "abrirEstela(" in CENA
 
 
 def test_ordem_dos_guardioes_na_cena_e_o_roster():
@@ -92,13 +92,17 @@ def test_conselho_tem_os_19_agentes_do_roster_e_a_imagem_do_pacote():
     figuras = CONSELHO.split("const FIGURAS = {", 1)[1].split("};", 1)[0]
     ids = re.findall(r'"?([\w-]+)"?: \["', figuras)
     assert sorted(ids) == sorted([*panteao.PANTEAO, *semideuses.SEMIDEUSES])
-    assert "conselho/agentes-v1.jpg" in CONSELHO and (D / "conselho/agentes-v1.jpg").is_file()
+    assert "conselho/selfie.jpg" in CONSELHO and (D / "conselho/selfie.jpg").is_file()      # a imagem aprovada pelo Felipe
     assert "/static/olimpo/conselho.js" in P and "renderConselho(st)" in P
 
 
-def test_video_do_conselho_e_so_textura_e_para_quando_ninguem_ve():
-    assert 'muted loop playsinline preload="none" aria-hidden="true"' in CONSELHO
-    assert "document.hidden || matchMedia" in CONSELHO and "v.pause()" in CONSELHO
+def test_telas_novas_sao_palco_em_tela_cheia_e_guardam_os_registros():
+    for nome in ("conselho", "tartaro_vivo", "panteao_vivo", "conversa"):
+        assert 'class="palco-cheio' in (D / f"{nome}.js").read_text(encoding="utf-8"), nome
+    assert 'class="palco-cheio omega-palco"' in OMEGA
+    # tabela e controle antigos ficam escondidos, nunca removidos: um botão abre
+    assert "#app:not(.registros) #view:has(.palco-cheio)>*:not(.palco-cheio)" in CSS
+    assert "window.abrirRegistros" in (D / "olimpo_vivo.js").read_text(encoding="utf-8")
 
 
 PALCO = (D / "palco_vivo.js").read_text(encoding="utf-8")
@@ -174,7 +178,8 @@ def test_todo_vilao_tem_imagem_e_so_dois_sao_retrato():
     retratos = set(re.findall(r'"(\w+)"', TARTARO.split("const RETRATO = new Set([", 1)[1].split("]", 1)[0]))
     from gateway import tartaro
     for cat in tartaro.CATEGORIAS_ERRO:
-        assert (D / "vilao" / f"{cat}.{'jpg' if cat in retratos else 'webp'}").is_file(), cat
+        assert (D / "vilao" / f"{cat}.webp").is_file(), cat
+    assert retratos == {"timeout", "json_invalido"}
 
 
 def test_animacao_carrega_o_motor_antes_das_cenas_e_sem_biblioteca():
@@ -193,10 +198,9 @@ def test_tartaro_agrupa_eventos_e_o_chefe_e_o_maior():
     const {mudancas,foto,juntar,arrumar,FOGO}=window._tartaroTeste;
     const e=(id,o={})=>({erro_id:id,fingerprint:id,categoria_erro:'timeout',agente:'atlas',ocorrencias:1,status:'aberto',criado_em:1000,...o});
     const evs=juntar(mudancas(foto([e('1'),e('2')]),[e('1',{ocorrencias:5}),e('2',{ocorrencias:3})],1000));
-    const cats=Array.from({length:15},(_,i)=>({cat:'c'+i,oc:i===3?900:i+1})), m=[...arrumar(cats,736).entries()];
-    const xs=m.map(([,v])=>[v.x-v.larg/2,v.x+v.larg/2]).sort((a,b)=>a[0]-b[0]);
+    const cats=Array.from({length:15},(_,i)=>({cat:'c'+i,oc:i===3?900:i+1})), ok=(W)=>{const m=[...arrumar(cats,W,900).values()];return m.length===15&&m.every(v=>v.x-v.larg/2>=0&&v.x+v.larg/2<=W+0.5)&&[...new Set(m.map(v=>v.fila))].every(f=>{const l=m.filter(v=>v.fila===f).sort((a,b)=>a.x-b.x);return l.every((v,i)=>!i||v.x-v.larg/2>=l[i-1].x+l[i-1].larg/2-0.5)})}, m=[...arrumar(cats,1440,900).entries()];
     console.log(JSON.stringify([evs.length,evs[0].n,m.filter(([,v])=>v.chefe).map(([k])=>k),
-      Math.max(...m.map(([,v])=>v.r))===arrumar(cats,736).get('c3').r, xs.every((x,i)=>!i||x[0]>=xs[i-1][1]-0.5)&&xs[0][0]>=0&&xs[14][1]<=736.5,
+      Math.max(...m.map(([,v])=>v.alt))===m.find(([k])=>k==='c3')[1].alt, [390,768,1024,1440,1920].every(ok),
       FOGO.every((f,i)=>!i||f.alt>FOGO[i-1].alt)&&new Set(FOGO.map(f=>f.fora)).size===4, arrumar([],700).size]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [1, 6, ["c3"], True, True, True, 0], r.stderr
