@@ -454,6 +454,27 @@ def _atualizar(tid: str, campos: dict) -> None:
 
 
 # ---------------------------------------------------------------- conferir (1 dia depois)
+def _reverter(t: dict, reinicia: Callable[[], int]) -> bool:
+    """Desfaz o commit do trabalho. Com o Jano ligado, o desfazer também passa pelo QA antes da prod."""
+    from . import jano
+    if not jano.ativo():
+        r = _git("revert", "--no-edit", str(t["commit_sha"]))
+        if r.returncode == 0:
+            reinicia()
+        else:
+            _git("revert", "--abort")      # conflito largado deixa o main.py quebrado: o Gateway não sobe mais
+        return r.returncode == 0
+    ramo, pasta = f"hercules/reverter-{t['trabalho_id']}", OBRA / f"reverter-{t['trabalho_id']}"
+    if _git("worktree", "add", "-B", ramo, str(pasta), "HEAD").returncode != 0:
+        return False
+    try:
+        if _git("revert", "--no-edit", str(t["commit_sha"]), cwd=pasta).returncode != 0:
+            return False
+        return jano.entregar(ramo)["status"] == "promovido"
+    finally:
+        _git("worktree", "remove", "--force", str(pasta))
+
+
 def conferir(agora: float | None = None, *, reinicia: Callable[[], int] = reiniciar) -> list[dict]:
     agora = agora or time.time()
     out = []
@@ -476,12 +497,7 @@ def conferir(agora: float | None = None, *, reinicia: Callable[[], int] = reinic
         elif novas < taxa * 0.5:
             status = "parcial"
         elif novas_g > taxa_g * PIORA and not sujos(json.loads(t["arquivos"] or "[]")):
-            r = _git("revert", "--no-edit", str(t["commit_sha"]))
-            status = "revertido" if r.returncode == 0 else "sem_efeito"
-            if r.returncode == 0:
-                reinicia()
-            else:
-                _git("revert", "--abort")      # conflito largado deixa o main.py quebrado: o Gateway não sobe mais
+            status = "revertido" if _reverter(t, reinicia) else "sem_efeito"
         else:
             status = "sem_efeito"
         _atualizar(t["trabalho_id"], {"status": status, "ocorr_depois": ocorr, "global_depois": glob, "avaliado_em": agora})

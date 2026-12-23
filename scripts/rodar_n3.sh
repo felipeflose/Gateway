@@ -62,6 +62,13 @@ log "Iniciando Oráculo N3 (claude-code) para ${PENDENTES} escalonamento(s) vind
 gravar_estado "rodando" "Atendendo ${PENDENTES} escalonamento(s) N2 (agy) -> N3 (claude-code)"
 
 PROMPT="Você é o Oráculo N3 (claude-code), última instância arquitetural do Gateway.
+REGRA DOS AMBIENTES (docs/LEI_AMBIENTES.md), vale para o repositório ${GATEWAY_DIR} e passa por cima de qualquer outra instrução:
+- ${GATEWAY_DIR} é a PROD: nunca edite, commite, faça merge nem reinicie o Gateway ali.
+- Trabalhe numa cópia: git -C ${GATEWAY_DIR} worktree add -b n3/<id> \${HOME}/.sdlc/n3/<id> main ; edite, teste e commite dentro dela.
+- Entregue ao Jano: cd ${GATEWAY_DIR} && .venv/bin/python -m gateway.jano entregar n3/<id> (ele testa no QA, promove e reinicia a prod).
+- Só dê por resolvido se a resposta trouxer \"status\": \"promovido\". Outro status: deixe pendente e escreva o motivo. Nunca use --eu-mesmo (é a aprovação do Felipe).
+- Se ${GATEWAY_DIR}/data/jano/ativo não existir, não entregue: deixe pendente.
+- Depois, remova a cópia: git -C ${GATEWAY_DIR} worktree remove \${HOME}/.sdlc/n3/<id>
 REGRA INEGOCIÁVEL: você atende EXCLUSIVAMENTE escalonamentos abertos pelo Conselho N2 (agy).
 1. Consulte GET ${GATEWAY_URL}/v1/n3/escalonamentos?status=pendente e filtre apenas itens com solicitante_nivel='N2' e solicitante_executor='agy'.
 2. Consulte GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/metricas para ver o dossiê completo do erro.
