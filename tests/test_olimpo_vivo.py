@@ -12,6 +12,7 @@ from gateway import panteao, semideuses
 RAIZ = Path(__file__).resolve().parent.parent
 P = (RAIZ / "gateway/panel.html").read_text(encoding="utf-8")
 D = RAIZ / "gateway/static/olimpo"
+REGUA = (D / "assinaturas.js").read_text(encoding="utf-8")
 TOKENS = (D / "tokens.css").read_text(encoding="utf-8")
 CENAS = (D / "olimpo_vivo.css").read_text(encoding="utf-8")
 CSS = TOKENS + CENAS
@@ -325,7 +326,7 @@ def test_tartaro_nunca_passa_replay_sozinho():
 
 def test_omega_so_se_move_pelo_que_mudou_no_log():
     cena = (D / "omega_cena.js").read_text(encoding="utf-8")
-    assert "FILA_MS = 1000" in cena and "PASSE_S = 0.8" in cena and "V.t * 120" in cena
+    assert "FILA_MS = 1000" in cena and "PASSE_S = 0.8" in cena and "window.feixeDeLuz(" in cena and "(t * 120) %" in REGUA
     assert "fila.expressas" in cena      # tarefa expressa também é uso da IA
     assert '"/v1/atlas/delegacoes?limit=100"' in cena and "antes.get(d.delegacao_id) !== d.status" in cena
     assert cena.split('class="om-legenda"', 1)[1].split("</dl>", 1)[0].count("<dt") == 5
@@ -375,3 +376,33 @@ def test_faixa_do_submenu_fixa_e_arquivos_sem_cache_velho():
     # o servidor não manda Cache-Control nos estáticos: mudou um arquivo daqui, suba o número nos dois lugares
     v = set(re.findall(r"/static/(?:olimpo/\w+|omega_painel)\.(?:js|css)(\?v=\d+)?\"", P)) | set(re.findall(r"/tokens\.css(\?v=\d+)?\"", CENAS))
     assert len(v) == 1 and re.fullmatch(r"\?v=\d+", v.pop())
+
+
+# ---- Fase 15: a mesma régua de estado em todas as telas, uma fonte só nas Apps e nenhuma tela vazia
+def test_todas_as_telas_usam_a_regua_do_omega():
+    for f in ("omega_cena", "conselho"):
+        t = (D / f"{f}.js").read_text(encoding="utf-8")
+        assert "window.sinalDoEstado(c," in t and "window.feixeDeLuz(c," in t, f
+    for f in ("semideuses_casa", "panteao_vivo", "cenas"):
+        assert "window.nichoVivo(c," in (D / f"{f}.js").read_text(encoding="utf-8"), f
+    nicho = REGUA.split("window.nichoVivo = ", 1)[1]
+    assert "window.feixeDeLuz(" in nicho and "window.sinalDoEstado(" in nicho and "window.livraRosto(" in nicho
+    rostos = REGUA.split("const NA_CENA = {", 1)[1].split("};", 1)[0]
+    assert sorted(re.findall(r'"?([\w-]+)"?: \[', rostos)) == sorted(_agentes())
+    assert ".pulso" not in CENAS and re.search(r"\[data-estado=alerta\]>\.semi-porta[^{]*\{animation:v-abalo", CENAS)      # cor parada saiu; erro treme
+
+
+def test_apps_tem_uma_fonte_so():
+    apps = (D / "cenas.js").read_text(encoding="utf-8").split("// ---- Apps:", 1)[1].split("// ---- nenhuma tela abre vazia", 1)[0]
+    assert set(re.findall(r'lido\("([^"]+)"\)', apps)) == {"/v1/overview"} and "mito" not in apps
+    assert "#app:has(.palco-cheio) #mito-anim{display:none" in CENAS      # o friso com a outra conta não aparece mais
+
+
+def test_nenhuma_tela_abre_vazia():
+    cenas = (D / "cenas.js").read_text(encoding="utf-8")
+    esboco = cenas.split("const ESBOCO = {", 1)[1].split("\n  };", 1)[0]
+    assert re.findall(r"^    (\w+): \(v\)", esboco, re.M) == ["olimpo", "semideuses", "panteao", "tartaro"]
+    assert cenas.split("async function apps(v, original)", 1)[1].index("pintarPorto()") < cenas.split("async function apps(v, original)", 1)[1].index("await")
+    conversar = (D / "conversa.js").read_text(encoding="utf-8").split("window.VIEW_CONVERSAR = async", 1)[1]
+    assert conversar.index("montar(v)") < conversar.index("await")
+    assert "telaFalhou(e)" in P and 'v.innerHTML=`<div class="alert">${esc(e.message)}' not in P      # leitura que falha não apaga a cena

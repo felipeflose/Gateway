@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   let L = 1200, CX = 600, CY = 420;      // a constelação se mede pela janela
-  const FILA_MS = 1000, SONO_S = 300, LACUNA_MS = 10000, PESADO_MS = 120000, RONDA_MS = 1500;      // na ronda, o estado leve de um guardião por vez
+  const FILA_MS = 1000, LACUNA_MS = 10000, PESADO_MS = 120000, RONDA_MS = 1500;      // na ronda, o estado leve de um guardião por vez
   const PANTEAO = "/v1/admin/panteao", IRIS = "/v1/admin/iris", FILA = "/v1/ai/status", ERROS = "/v1/tartaro/erros?limit=60", DELEG = "/v1/atlas/delegacoes?limit=100", SEMI = "/v1/admin/semideuses", LOG = "/v1/audit?limit=40&ocultar_ruido=true", um = (id) => `/v1/panteao/${id}`;
   const CATEGORIA = { cura: "asclepio" };                    // id no Ômega -> categoria na fila, quando muda
   const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide"];
@@ -218,32 +218,15 @@
 
   /** Usando a IA: feixe do agente até o centro, com luzes correndo a 120 px/s. */
   function feixe(c, a, cor) {
-    const P = window.Palco, d = Math.hypot(CX - a.x, CY - a.y) || 1, ux = (CX - a.x) / d, uy = (CY - a.y) / d, ini = a.base ? 16 : a.r + 4, fim = d - 84; if (fim <= ini) return;
-    const x0 = a.x + ux * ini, y0 = a.y + uy * ini, x1 = a.x + ux * fim, y1 = a.y + uy * fim, vibra = 0.5 + 0.5 * Math.sin(TAU * (V.t + a.fase)); c.lineCap = "round";
-    for (const [w, k, al] of [[20 + 5 * vibra, cor, 0.2], [9, cor, 0.5], [2.6, "#fffdf4", 0.95]]) { c.globalAlpha = al; c.strokeStyle = k; c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); }
-    for (let s = ini + ((V.t * 120) % 30); s < fim; s += 30) P.luz(c, a.x + ux * s, a.y + uy * s, 9, cor, 1);
-    P.luz(c, x1, y1, 24 + 6 * vibra, cor, 0.9);
-  }
-  /** O corpo de cada estado. `ciclo(hz)` anda em voltas, com a fase própria do agente. */
-  function sinal(c, a) {
-    const P = window.Palco, k = P.corDe(a.id), { x, y, r } = a, ciclo = (hz) => V.t * hz + a.fase, onda = (hz) => 0.5 - 0.5 * Math.cos(TAU * ciclo(hz));
-    if (a.estado === "trabalhando" || a.estado === "questionando") {
-      const p = onda(1); P.aura(c, x, y, r * 1.75 + 12 * p, k, 0.95); roda(c, x, y, r + 8 + 12 * p, 0, TAU, k, 2, 0.75 - 0.5 * p);
-      roda(c, x, y, r + 7, 0, TAU, "#fffdf4", 5, 0.9); const g = TAU * ciclo(0.55); c.lineCap = "round"; roda(c, x, y, r + 7, g, g + 1.9, k, 5, 1); roda(c, x, y, r + 7, g + Math.PI, g + Math.PI + 0.7, k, 5, 0.6);
-    } else if (a.estado === "vigiando") {
-      const R = (r + 6) * (1 + 0.06 * onda(0.4)), g = TAU * ciclo(0.07); c.fillStyle = k;
-      for (const [w, l, al] of [[0.42, 30, 0.2], [0.26, 34, 0.26]]) { c.globalAlpha = al; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r + l, g - w, g + w); c.fill(); }
-      roda(c, x, y, R, 0, TAU, k, 2.4, 0.8); P.luz(c, x + Math.cos(g) * (r + 30), y + Math.sin(g) * (r + 30), 6, k, 0.9);
-    } else if (a.estado === "fila") roda(c, x, y, r + 6, 0, TAU, k, 1.6, 0.35 + 0.3 * onda(0.3));
-    else if (a.estado === "alerta") roda(c, x, y, r + 6, 0, TAU, "#d11f1f", 3, 0.9);
-    else if (a.estado === "ocioso" && Date.now() / 1000 - (V.ocio[a.id] || Infinity) > SONO_S) for (let i = 0; i < 3; i++) { const f = (ciclo(0.16) + i / 3) % 1; c.globalAlpha = 0.6 * Math.sin(f * Math.PI); c.fillStyle = "#5C5040"; c.font = `700 ${(9 + 6 * f).toFixed(1)}px Cinzel, serif`; c.fillText("z", x + r * 0.8 + f * 14 + Math.sin(f * 6) * 3, y - r * 0.8 - f * 22); }
+    const d = Math.hypot(CX - a.x, CY - a.y) || 1, ux = (CX - a.x) / d, uy = (CY - a.y) / d, ini = a.base ? 16 : a.r + 4, fim = d - 84; if (fim <= ini) return;
+    window.feixeDeLuz(c, a.x + ux * ini, a.y + uy * ini, a.x + ux * fim, a.y + uy * fim, cor, V.t, a.fase);
   }
   function luzes(c, W, A, dt) {
     const P = window.Palco, e = W / L, cor = P.corDe, t = (V.t += dt); c.scale(e, e);
     // luz que respira atrás do Felipe e pó de ouro subindo
     P.aura(c, CX, CY, 205 + Math.sin(t * 0.9) * 16, "#f0b94a", 0.62); P.aura(c, CX, CY, 330 + Math.sin(t * 0.6) * 20, "#f7dfa2", 0.55);
     if (dt && Math.random() < dt * 9) V.p.nasce({ x: CX + (Math.random() - 0.5) * 230, y: CY + 90, vy: -30 - Math.random() * 45, r: 1.4 + Math.random() * 2, dur: 3 + Math.random() * 2, cor: "#e0a32e", onda: 7 });
-    for (const a of V.agentes) if (!a.base) sinal(c, a);
+    for (const a of V.agentes) if (!a.base) window.sinalDoEstado(c, { ...a, t: V.t, desde: V.ocio[a.id] });
     for (const { t: tarefa, a } of V.ia) { feixe(c, a, cor(a.id)); if (!a.base) { const el = a.b.querySelector(".om-estado"), s = `na IA há ${segundos(tarefa)}s`; if (a.b.dataset.ia && el.textContent !== s) el.textContent = s; } }
     // a fila: uma luz por tarefa em volta do centro; quanto mais espera, mais rápido gira
     if (V.luzes.size) for (const R of ORBITA.slice(0, V.luzes.size)) { c.setLineDash([4, 7]); roda(c, CX, CY, R, 0, TAU, "#b8862f", 1.2, 0.6); c.setLineDash([]); }

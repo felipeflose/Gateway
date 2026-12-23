@@ -19,8 +19,19 @@
   setInterval(() => { if (!document.hidden) selo(); }, 1000);
   window.pintarSelo = selo;
 
-  /** Enquanto a tela nova não chega: blocos de mármore no lugar dela. Nada da tela anterior fica à vista. */
-  window.esqueleto = () => `<div class="esqueleto${window.temPalco() ? " palco-cheio" : ""}" role="status" aria-label="Carregando"><span></span><span></span><span></span><span></span><span></span><span></span></div>`;
+  /** Valor que ainda não chegou: um brilho no lugar do número, nunca um zero inventado. */
+  window.ESPERA = '<span class="om-espera"></span>';
+  const DONO = { aovivo: "argos", overview: "argos", arquitetura: "arquimedes", talos: "mac-mini", audit: "nemesis", modelos: "prometeu", esteira: "atlas", jira: "odisseu", procs: "egide", disco: "hestia", bancos: "demeter", whatsapp: "hermes", catalog: "mnemosine", ai: "prometeu" };
+  /** Leitura que falhou não apaga a tela: o que já estava pintado fica, e a faixa diz o que houve. As abas sem relógio próprio tentam de novo em 10 s. */
+  let outra = 0;
+  window.telaFalhou = function (e) {
+    clearTimeout(outra); let b = document.getElementById("falha"); if (!e) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("p"); b.id = "falha"; b.setAttribute("role", "alert"); document.getElementById("app").append(b); }
+    b.textContent = `O servidor não respondeu: ${e.message}. Tentando de novo.`; const aba = tab; outra = setTimeout(() => { if (tab === aba && document.getElementById("falha")) render(true); }, 10000);
+  };
+  /** Enquanto a tela nova não chega: o guardião dela e blocos de mármore. Nada da tela anterior fica à vista. */
+  window.esqueleto = () => { const id = window.temCena(tab) ? tab : DONO[tab], nome = (window.NOMES_AGENTES || {})[id] || { cura: "Asclépio", hercules: "Hércules", iris: "Íris" }[tab]; return blocos().replace("<span></span>", nome ? `<span class="esq-dono${id ? "" : " sem-foto"}">${id ? `<img src="/static/olimpo/cena/${id}.jpg" alt="" style="object-position:${window.enquadre(id, 0.6)} 50%">` : ""}<b>${nome}</b><i>carregando…</i></span>` : "<span></span>"); };
+  const blocos = () => `<div class="esqueleto${window.temPalco() ? " palco-cheio" : ""}" role="status" aria-label="Carregando"><span></span><span></span><span></span><span></span><span></span><span></span></div>`;
 
   /** Uma linha do log de auditoria: quem, o quê e há quanto tempo. O nome técnico da ação fica como o log grava. */
   const MODULO = { ai: "Fila de IA", catalog: "Catálogo", whatsapp: "WhatsApp", core: "Gateway", jira: "Jira", http: "Painel" };

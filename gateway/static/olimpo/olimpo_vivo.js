@@ -32,7 +32,7 @@
   /** Telas de janela inteira: o esqueleto já nasce com o mesmo menu delas, e o cabeçalho não pula. */
   window.temPalco = () => ["omega", "olimpo", "semideuses", "tartaro", "panteao", "ai", "apps", "conversar"].includes(tab);
   window.trocarTela = async function () {
-    const v = document.getElementById("view"), minha = ++troca; document.getElementById("app").classList.remove("registros"); scrollTo(0, 0);
+    const v = document.getElementById("view"), minha = ++troca; document.getElementById("app").classList.remove("registros"); scrollTo(0, 0); window.telaFalhou(null);
     window.vestirCenas(); window.limparRodape(); window.pintarSelo(); document.documentElement.dataset.tema = tab === "tartaro" ? "escuro" : "claro";
     v.classList.remove("chega"); v.setAttribute("aria-busy", "true");
     v.querySelectorAll("*").forEach((e) => { if (e._desmontar) e._desmontar(); }); v.innerHTML = window.esqueleto();

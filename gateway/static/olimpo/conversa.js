@@ -21,17 +21,23 @@
     return l.map((id, i) => { const on = id === window._conversa; return `<button type="button" class="conv-ag${on ? " on" : ""}${temCanal(id) ? "" : " indireto"}" data-id="${esc(id)}" data-cat="${catDe(id)}" title="${esc(nome(id))}${temCanal(id) ? "" : ": fala pelo Olimpo"}" style="--cor:var(--ag-${esc(id)},var(--bronze));--k:${(((i - meio) / (meio || 1)) ** 2).toFixed(3)}"${on ? ' aria-current="true"' : ""}>${rosto(id, 48)}<span><b>${esc(nome(id))}</b><span class="om-estado"></span></span></button>`; }).join("");
   }
 
+  /** Íris e os agentes entram na hora, com os nomes conhecidos; quem tem conversa direta, só o servidor diz. */
   window.VIEW_CONVERSAR = async function (v) {
-    semis = (await api("/v1/admin/semideuses")).semideuses || [];
-    const todos = ["olimpo", ...semis.map((s) => s.app), ...Object.keys(nomes()).filter((id) => !semi(id))];
+    const rota = "/v1/admin/semideuses", ja = ((window._gw || {})[rota] || {}).d, chave = () => semis.map((s) => s.app + s.nome).join(); semis = (ja && ja.semideuses) || []; const antes = chave();
+    if (ja || !v.querySelector(".conversa")) { montar(v); if (ja) abrirTela(); else v.querySelector(".conv-tela").innerHTML = '<div class="falas"><div class="esq-falas" role="status" aria-label="Carregando a conversa"><span></span><span></span><span></span></div></div>'; if (!ja) window.hud("conversar", ["guardiões ativos", "na fila de IA", "esperando o N2"].map((r) => [window.ESPERA, r])); }
+    semis = (await api(rota)).semideuses || []; if (tab !== "conversar") return;
+    if (!ja || chave() !== antes) { montar(v); await abrirTela(); }
+  };
+  function montar(v) {
+    const todos = ["olimpo", ...semis.map((s) => s.app), ...Object.keys(nomes()).filter((id) => !semi(id)).sort((a, b) => window.SEMIDEUSES_IDS.has(b) - window.SEMIDEUSES_IDS.has(a))];
     if (!todos.includes(window._conversa)) window._conversa = "olimpo";
     v.innerHTML = `<section class="palco-cheio conversa"><canvas class="conv-luz" aria-hidden="true"></canvas><nav aria-label="Agentes">${arco(todos)}</nav>
       <div class="conv-iris">${window.Iris.figura()}<p role="status"><b>Íris</b><span></span></p></div><div class="conv-tela"></div></section>`;
     C.pulsos = []; C.iris = v.querySelector(".conv-iris"); C.cena = window.Palco.cena({ nome: "Conversar", canvas: v.querySelector(".conv-luz"), quadro: luzes });
     v.querySelectorAll(".conv-ag").forEach((b) => { b.onclick = () => escolher(b.dataset.id); });
-    window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const rg = (vivo.panteao() || {}).resumo_global || {}, fila = vivo.fila() || {}; window.hud("conversar", [[rg.ativos == null ? null : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos"], [fila.waiting, "na fila de IA"], [rg.delegacoes_pendentes, "esperando o N2"]]); const c = document.querySelector(".conversa"); if (c) { window.pintarEstados(c, vivo); frase(); envelhecer(); novidade(vivo.log()); reler(); } });
-    aVista(); await abrirTela();
-  };
+    window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const rg = (vivo.panteao() || {}).resumo_global || {}, fila = vivo.fila() || {}; const z = vivo.panteao() ? null : window.ESPERA; window.hud("conversar", [[rg.ativos == null ? z : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos"], [fila.waiting ?? (vivo.fila() ? null : window.ESPERA), "na fila de IA"], [rg.delegacoes_pendentes ?? z, "esperando o N2"]]); const c = document.querySelector(".conversa"); if (c) { window.pintarEstados(c, vivo); frase(); envelhecer(); novidade(vivo.log()); reler(); } });
+    aVista();
+  }
 
   function escolher(id) {
     window._conversa = id;
@@ -48,7 +54,7 @@
     const acao = Date.now() < C.voo ? "voa" : e ? "leva" : Date.now() - C.digitou < 2500 ? "escuta" : "", iris = vivoAgora && vivoAgora.estado("iris", "autonomo");
     if (el.dataset.acao !== acao) el.dataset.acao = acao;
     if (b) { const a = b.getBoundingClientRect(), i = el.getBoundingClientRect(), x = a.left + a.width / 2 - i.left - i.width / 2; el.style.setProperty("--ida", `${(Math.sign(x) * Math.min(34, Math.abs(x) * 0.12)).toFixed(1)}px`); }      // voa para o lado de quem vai receber
-    const f = e ? `levou para ${nome(id)}, esperando há ${Math.floor((Date.now() - e.t) / 1000)}s` : acao === "escuta" ? "escutando você" : C.entregou && C.entregou.id === id ? `entregou a resposta às ${hora(C.entregou.t)}` : iris && iris.texto ? `mensageira, ${iris.texto.split(" · ")[0]}` : "mensageira";
+    const f = e ? `levou para ${nome(id)}, esperando há ${Math.floor((Date.now() - e.t) / 1000)}s` : acao === "escuta" ? "escutando você" : C.entregou && C.entregou.id === id ? `entregou a resposta às ${hora(C.entregou.t)}` : iris && iris.texto && vivoAgora.panteao() ? `mensageira, ${iris.texto.split(" · ")[0]}` : "mensageira";
     const s = el.querySelector("p span"); if (s.textContent !== f) s.textContent = f;
   }
   /** Voo de Íris com um pulso na linha. `volta`: do agente para ela. */

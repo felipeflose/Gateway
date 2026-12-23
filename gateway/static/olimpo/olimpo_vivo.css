@@ -1,4 +1,4 @@
-@import url("/static/olimpo/tokens.css?v=14");
+@import url("/static/olimpo/tokens.css?v=15");
 /* Cenas do Olimpo. Valores, menu, moldura, medalhão, selo, barra e HUD vêm do tokens.css: aqui só o que é de cada cena. */
 
 
@@ -11,7 +11,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-off
 
 
 /* ===== Palco: nas cinco telas novas a cena é a janela inteira e o menu é a pedra de cima. O resto fica guardado em "registros" ===== */
-#app:has(.palco-cheio):not(:has(.cena-apps)) #mito-anim{display:none!important}
+#app:has(.palco-cheio) #mito-anim{display:none!important}
 
 #app:has(.palco-cheio) #view{max-width:none;padding:0}
 
@@ -158,9 +158,7 @@ button.causa{display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px;alig
 .pensando{display:flex;gap:6px;padding:12px 18px}.pensando i{width:9px;height:9px;border-radius:50%;background:var(--bronze);animation:pensa 1.1s ease-in-out infinite}.pensando i:nth-child(2){animation-delay:.18s}.pensando i:nth-child(3){animation-delay:.36s}
 @keyframes pensa{50%{translate:0 -7px;opacity:.45}}
 
-@keyframes entra{from{opacity:0;scale:.35;translate:0 34px}60%{opacity:1;scale:1.08;translate:0 -4px}to{scale:1;translate:0 0}}
 @keyframes chega{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
-.gal-ag.entra{animation:entra .62s cubic-bezier(.2,.8,.3,1) backwards;animation-delay:calc(var(--i,0)*42ms)}
 @keyframes abre{from{scale:1.09;opacity:0}}
 
 .esqueleto{min-height:calc(100vh - 140px);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1.6fr 1fr;gap:22px;padding:26px}#app:has(.esqueleto) #mito-anim{position:absolute;visibility:hidden}
@@ -180,10 +178,7 @@ time[data-ha]{font-weight:700;color:var(--destaque);font-variant-numeric:tabular
 @keyframes v-olha{0%,100%{transform:scale(1.03) translateX(-1.4%)}50%{transform:scale(1.03) translateX(1.4%)}}
 @keyframes v-gesto{0%,100%{transform:scale(1.04) rotate(calc(var(--g,1)*-2.2deg))}50%{transform:scale(calc(1.04 + var(--g,1)*.02)) rotate(calc(var(--g,1)*2.4deg)) translateY(calc(var(--g,1)*-1.6%))}}
 @keyframes v-treme{0%,44%,100%{transform:scale(1.02)}4%,12%,20%,28%,36%{transform:scale(1.02) translateX(-1.5%)}8%,16%,24%,32%,40%{transform:scale(1.02) translateX(1.5%)}}
-.pulso{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;opacity:0}
-[data-estado=vigiando] .pulso{animation:v-pulso 2.4s ease-out infinite}[data-estado=trabalhando] .pulso,[data-estado=questionando] .pulso{opacity:1;box-shadow:inset 0 0 46px 6px var(--cor);animation:v-aura 1.6s ease-in-out infinite}[data-estado=alerta] .pulso{box-shadow:inset 0 0 44px 8px #e0241c;animation:v-aura 1.1s ease-in-out infinite}
-@keyframes v-pulso{0%{opacity:.95;box-shadow:inset 0 0 0 5px var(--cor)}100%{opacity:0;box-shadow:inset 0 0 0 26px transparent}}@keyframes v-aura{0%,100%{opacity:.45}50%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.figura,.pulso,.esqueleto span,.esq-falas span{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.figura,.esqueleto span,.esq-falas span{animation:none!important}}
 .semi-ultima{margin:10px 0 0;padding-top:8px;border-top:1px solid #DECBA0;font-size:var(--t12);line-height:1.35;min-height:41px;color:#3B2F1C;overflow-wrap:anywhere}.semi-ultima em,.cons-ultimo em{font-style:normal;color:var(--bad)}
 /* Ômega: N1 por dentro, N2 por fora */
 .om-rotulo{position:absolute;transform:translate(-50%,-50%);padding:3px 12px;font:700 var(--t14)/1.2 var(--lapide);color:#3B2C14;background:#FBF4E2;border:1px solid var(--bronze);white-space:nowrap;z-index:1}
@@ -232,16 +227,17 @@ time[data-ha]{font-weight:700;color:var(--destaque);font-variant-numeric:tabular
 /* Fila: a animação no maior tamanho que cabe entre o menu e o rodapé */
 .cena-fila,.cena-apps{background:var(--pedra) var(--fundo) center/cover}
 .cena-fila #fila-anim{position:absolute;top:var(--topo);left:50%;translate:-50% 0;width:min(100vw,calc((100svh - var(--topo) - var(--rodape))*2.06))}
-/* Apps: o friso do Argos em cima, as apps em medalhões embaixo */
-#app:has(.cena-apps) #mito-anim{position:absolute;z-index:1;top:var(--topo);left:50%;translate:-50% 0;width:min(100vw,calc((100svh - var(--topo) - var(--rodape) - 190px)*3.2));max-width:none!important;padding:0!important}
-#app.registros:has(.cena-apps) #mito-anim{z-index:1}
-.apps-fila{position:absolute;inset:auto 24px 0;height:calc(100svh - var(--topo) - var(--rodape) - min(100vw/3.2,100svh - var(--topo) - var(--rodape) - 190px));display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:24px 40px;overflow:auto}
-.app-peca{display:grid;justify-items:center;align-content:start;gap:6px;min-width:130px}.app-peca b{font:700 14px/1.2 var(--lapide);color:var(--texto)}.app-peca a{font-size:var(--t12);color:var(--destaque);text-underline-offset:3px}
+/* Apps: Argos no nicho dele e um farol por app, no canvas; o medalhão e a etiqueta ficam no pé de cada farol */
+.cena-apps>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#rodapeExtra a{color:var(--destaque);font:600 var(--t14)/1 var(--lapide);margin-right:var(--e16);text-underline-offset:4px}
+button.apps-argos{position:absolute;z-index:2;left:40px;bottom:24px;width:220px;padding:0;border:0;background:none;display:grid;justify-items:center;line-height:1.15}.apps-argos .nicho-arco{height:clamp(240px,calc(100svh - var(--topo) - var(--rodape) - 190px),440px)}.apps-argos b{margin-top:16px;font:700 var(--t18)/1.2 var(--lapide);color:var(--texto)}.apps-argos .om-estado{margin-top:4px}
+.apps-fila{position:absolute;z-index:2;inset:calc(var(--topo) + 16px) 24px 0 290px;display:flex;justify-content:space-evenly;gap:8px;padding-bottom:24px;overflow:hidden}
+.app-peca{flex:1 1 0;min-width:0;max-width:240px;display:grid;grid-template-rows:1fr 48px auto 22px 18px;justify-items:center;gap:6px}.app-peca b{font:700 14px/1.2 var(--lapide);color:var(--texto)}.app-peca a{font-size:var(--t12);color:var(--destaque);text-underline-offset:3px}.farol{width:100%;min-height:180px}
 /* Tártaro: a mesma moldura, com os valores do tema escuro */
 .tartaro-vivo{min-height:716px;background:var(--pedra);color:var(--texto)}.tar-chefe{top:calc(var(--topo) + 10px)}
 .tar-chefe>.barra{height:14px;border-width:2px}.cela .barra{flex:1;height:6px}.cela .barra::after{display:none}
 .tar-trabalho{display:grid;grid-template-columns:auto auto;grid-auto-flow:column;grid-template-rows:auto auto auto;column-gap:24px;align-items:center;bottom:8px;max-width:none}.tar-trabalho i{grid-row:1/3}
-@media (max-width:900px){.palco-cheio.conselho,.palco-cheio.semi-casa,.palco-cheio.conversa{height:auto}.semi-fila{padding:16px}.tar-trabalho{grid-auto-flow:row;grid-template-columns:auto;grid-template-rows:none}.tar-trabalho i{grid-row:auto}.apps-fila{position:static;height:auto;padding:calc(var(--topo) + 100vw/3.2 + 24px) 16px 24px}.cons-ultimo{position:static;padding:8px 16px 16px}.tar-chefe{top:calc(var(--topo) + 10px)}.cena-fila,.cena-apps{height:auto;min-height:calc(100svh - var(--rodape))}}
+@media (max-width:900px){.palco-cheio.conselho,.palco-cheio.semi-casa,.palco-cheio.conversa{height:auto}.semi-fila{padding:16px}.tar-trabalho{grid-auto-flow:row;grid-template-columns:auto;grid-template-rows:none}.tar-trabalho i{grid-row:auto}.cena-apps{padding-top:calc(var(--topo) + 20px)}button.apps-argos{position:relative;left:auto;bottom:auto;margin:0 auto}.apps-argos .nicho-arco{height:200px}.apps-fila{position:relative;inset:auto;flex-wrap:wrap;padding:24px 16px;gap:24px 8px}.app-peca{flex:0 0 calc(50% - 4px)}.farol{height:200px}.cons-ultimo{position:static;padding:8px 16px 16px}.tar-chefe{top:calc(var(--topo) + 10px)}.cena-fila,.cena-apps{height:auto;min-height:calc(100svh - var(--rodape))}}
 .cena-fila #fila-anim label,.cena-fila #fila-anim>div>div:first-child{padding-left:24px}
 /* Ômega: o estado é ação. O canvas desenha feixe, cone, órbita e pulso; aqui, o corpo de cada um, com fase própria */
 .om-cena .om-ag .medalhao img{animation-delay:var(--fase,0s)}.om-cena .om-anel{transform-origin:50% 130%;transition:rotate .5s,scale .28s}
@@ -304,3 +300,15 @@ button.conv-ag:hover,button.conv-ag.on{translate:0 4px}button.conv-ag.on .medalh
 .om-cena .om-ag:not(.base) .medalhao{transition:filter .5s}.om-cena .om-ag:not([data-estado]) .medalhao,.om-cena [data-estado=vazio] .medalhao{filter:grayscale(1) contrast(.8) brightness(1.22)}
 .om-placa small{font:600 var(--t14)/1 var(--corpo)}
 @media (prefers-reduced-motion:reduce){.om-espera{animation:none}}
+
+/* ---- o estado é ação também no Olimpo, nos Semideuses e no Panteão. A luz é do canvas (assinaturas.js); aqui, o corpo */
+[data-ia="1"] .om-estado{background:#2B2620;border-color:var(--cor);color:#ffd98a!important;font-variant-numeric:tabular-nums}
+.nicho[data-estado=trabalhando] .figura,.semi-ag[data-estado=trabalhando] .figura,.nicho[data-estado=questionando] .figura{--g:1.3;animation-duration:1.7s}
+[data-estado=alerta]>.semi-porta,[data-estado=alerta]>.nicho-arco{animation:v-abalo 2s linear infinite}@keyframes v-abalo{0%,30%,100%{translate:0}3%,11%,19%,27%{translate:-3px 0}7%,15%,23%{translate:3px 0}}
+.semi-ag:not([data-estado]) img,.semi-ag[data-estado=vazio] img,.nicho:not([data-estado]) img,.nicho[data-estado=vazio] img{filter:grayscale(1) brightness(1.12)}.semi-porta img,.nicho-arco img{transition:scale .7s cubic-bezier(.2,.8,.3,1),filter .5s}
+/* esqueleto com o guardião da aba, e a faixa que avisa a leitura que falhou sem apagar a tela */
+.esqueleto .esq-dono{position:relative;overflow:hidden}.esqueleto .esq-dono:not(.sem-foto){animation:none;background:none}.esq-dono img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;filter:grayscale(1) brightness(1.1)}.esq-dono b,.esq-dono i{position:absolute;left:16px;bottom:34px;font:700 var(--t24)/1 var(--lapide);color:#FFE9B8;text-shadow:0 2px 8px #000}.esq-dono i{bottom:14px;font:600 var(--t12)/1 var(--corpo)}.esq-dono::after{content:"";position:absolute;inset:50% 0 0;background:linear-gradient(transparent,rgba(22,12,4,.8))}.esq-dono b,.esq-dono i{z-index:1}
+#fila-anim .esqueleto{min-height:calc(100svh - var(--topo) - var(--rodape))}
+#falha{position:fixed;z-index:30;top:calc(var(--topo) + 8px);left:50%;translate:-50% 0;margin:0;padding:8px 16px;border:1px solid var(--ruim);border-radius:var(--raio);background:var(--pedra-alta);color:var(--ruim);font:600 var(--t14)/1.3 var(--corpo);max-width:calc(100vw - 32px)}
+@media (prefers-reduced-motion:reduce){[data-estado=alerta]>.semi-porta,[data-estado=alerta]>.nicho-arco{animation:none}}
+@media (max-width:760px){#rodapeExtra{display:none}}
