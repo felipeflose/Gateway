@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 
-from . import auth, config, db
+from . import auth, config, db, jano
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -161,6 +161,24 @@ def metricas(agora: float | None = None) -> list[dict]:
     return _fila(agora) + _auditoria(agora) + _tartaro(agora) + _entregas(agora) + _maquina(agora)
 
 
+def quadro_do_jano() -> dict:
+    """🚪 Jano agora: ligado?, o que está na prod e no QA, a fila e as últimas entregas com o motivo."""
+    fila = []
+    for arq in sorted((config.DATA_DIR / "jano" / "fila").glob("*.json")):
+        try:
+            fila.append(json.loads(arq.read_text(encoding="utf-8")))
+        except (OSError, ValueError):      # o Jano pode tirar o pedido enquanto a tela lê
+            pass
+
+    def commit(pasta):
+        if not pasta.is_dir():
+            return ""
+        return jano._git(pasta, "log", "-1", "--format=%h %s").stdout.strip()
+
+    return {"ligado": jano.ativo(), "prod": commit(jano.PROD), "qa": commit(jano.QA), "fila": fila,
+            "entregas": _jano_historico()[-10:][::-1]}
+
+
 def acontecendo() -> dict:
     """O que está acontecendo neste momento: tarefa rodando, fila e os últimos eventos."""
     tarefas = [dict(r) for r in db.query(
@@ -181,4 +199,5 @@ def pagina():
 def dados(_: str = Depends(auth.require_admin)):
     if not _cache["dados"] or time.time() - _cache["em"] > VALIDADE_S:
         _cache.update(em=time.time(), dados=metricas())
-    return {"calculado_em": _cache["em"], "metricas": _cache["dados"], "agora": acontecendo()}
+    return {"calculado_em": _cache["em"], "metricas": _cache["dados"], "agora": acontecendo(),
+            "jano": quadro_do_jano()}

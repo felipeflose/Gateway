@@ -20,6 +20,8 @@ th{position:sticky;top:0;background:var(--c)}.erro{color:var(--e)}.ok{color:var(
 <input id="busca" placeholder="filtrar métrica" type="search">
 <select id="janela"><option value="">todas as janelas</option><option>1h</option><option selected>24h</option><option>7d</option></select>
 <form id="login" hidden><input id="tok" type="password" placeholder="token admin"> <button>entrar</button></form></header>
+<h2>🚪 Jano (QA antes da prod) <small id="jano-estado"></small></h2>
+<p class="s" id="jano-versoes"></p><div class="tab"><table id="jano"></table></div>
 <h2>Agora na fila</h2><div class="tab"><table id="tarefas"></table></div>
 <h2>Últimos eventos</h2><div class="tab"><table id="eventos"></table></div>
 <main id="grupos"></main>
@@ -41,6 +43,12 @@ function desenhar(){
     const vazio=m.valor===null, ruim=!vazio&&m.valor>0&&/falhas|erros|reprovados|desfeitos|revertidos/.test(m.id);
     return '<div class="m'+(ruim?" ruim":"")+(vazio?" vazio":"")+'"><span>'+esc(m.nome)+" · "+m.janela+"</span><b>"+(vazio?"sem dado":m.valor.toLocaleString("pt-BR")+" <small>"+esc(m.unidade)+"</small>")+"</b></div>";
   }).join("")+"</div>").join("");
+  const q=dados.jano;
+  $("#jano-estado").textContent=(q.ligado?"ligado":"desligado")+" · "+q.fila.length+" na fila";
+  $("#jano-versoes").innerHTML="prod: "+esc(q.prod)+"<br>QA: "+esc(q.qa);
+  $("#jano").innerHTML=tabela(["quando","ramo","resultado","motivo"],
+    q.fila.map(p=>"<tr><td>"+hora(p.quando)+"</td><td>"+esc(p.ramo)+"</td><td>na fila</td><td></td></tr>").concat(
+    q.entregas.map(e=>"<tr><td>"+hora(e.quando)+"</td><td>"+esc(e.ramo)+'</td><td class="'+(e.status==="promovido"?"ok":"erro")+'">'+esc(e.status)+"</td><td>"+esc(e.motivo)+"</td></tr>")));
   $("#tarefas").innerHTML=tabela(["estado","quem","o que","modelo","desde"],dados.agora.tarefas.map(t=>"<tr><td>"+(t.status==="running"?'<span class="ok">rodando</span>':"na fila")+"</td><td>"+esc(t.category||t.app)+"</td><td>"+esc(t.title)+"</td><td>"+esc(t.model)+"</td><td>"+hora(t.created_at)+"</td></tr>"));
   $("#eventos").innerHTML=tabela(["hora","módulo","ação","alvo","estado"],dados.agora.eventos.map(e=>"<tr><td>"+hora(e.ts)+"</td><td>"+esc(e.module)+"</td><td>"+esc(e.action)+"</td><td>"+esc(e.target||e.app)+'</td><td class="'+(/error|erro|failed/.test(e.status)?"erro":"")+'">'+esc(e.status)+"</td></tr>"));
 }
