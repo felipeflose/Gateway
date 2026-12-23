@@ -1,0 +1,184 @@
+"""Sala de controle: GET /controle mostra o que acontece agora e 400 métricas, todas calculadas do banco.
+
+Cada grupo é uma consulta agrupada; o que não tem dado sai como `None` ("sem dado" na tela), nunca inventado.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import HTMLResponse
+
+from . import auth, config, db
+
+router = APIRouter()
+PAGINA = Path(__file__).with_name("controle.html")
+JANELAS = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+AGENTES = ("governanca_openmetadata", "general", "chat", "socrates", "investigador", "sdlc", "videos", "odisseu",
+           "hercules", "ficha_tecnica", "prometeu_arena", "copa_redatores", "atlas", "prova_codigo", "prometeu")
+MODULOS = ("socrates", "prometeu", "cerbero", "ai", "olimpo", "http", "core", "sdlc", "hermes", "odisseu")
+SEVERIDADES = ("todas", "baixa", "media", "alta", "critica")
+ERRO = "('error','erro','failed')"
+VALIDADE_S = 30
+_cache: dict = {"em": 0.0, "dados": None}
+
+
+def _m(chave, grupo, nome, janela, valor, unidade=""):
+    if isinstance(valor, float):
+        valor = round(valor, 2)
+    return {"id": chave, "grupo": grupo, "nome": nome, "janela": janela, "valor": valor, "unidade": unidade}
+
+
+def _por(sql: str, params: tuple) -> dict:
+    return {r["chave"]: dict(r) for r in db.query(sql, params)}
+
+
+def _fila(agora):
+    """135: 15 agentes × 3 janelas × (tarefas, falhas, duração média)."""
+    out = []
+    for j, seg in JANELAS.items():
+        linhas = _por("SELECT category AS chave, COUNT(*) AS n, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS f, "
+                      "AVG(duration_s) AS d FROM ai_tasks WHERE created_at>=? GROUP BY category", (agora - seg,))
+        for a in AGENTES:
+            r = linhas.get(a, {})
+            out += [_m(f"fila.{a}.tarefas.{j}", "Fila de IA", f"{a}: tarefas", j, int(r.get("n") or 0)),
+                    _m(f"fila.{a}.falhas.{j}", "Fila de IA", f"{a}: falhas", j, int(r.get("f") or 0)),
+                    _m(f"fila.{a}.duracao.{j}", "Fila de IA", f"{a}: duração média", j, r.get("d"), "s")]
+    return out
+
+
+def _auditoria(agora):
+    """150: 10 módulos × 3 janelas × (eventos, erros, % de erro, latência média, ações distintas)."""
+    out = []
+    for j, seg in JANELAS.items():
+        linhas = _por(f"SELECT module AS chave, COUNT(*) AS n, SUM(CASE WHEN status IN {ERRO} THEN 1 ELSE 0 END) AS e, "
+                      "AVG(latency_ms) AS lat, COUNT(DISTINCT action) AS acoes FROM audit_events WHERE ts>=? "
+                      "GROUP BY module", (agora - seg,))
+        for mod in MODULOS:
+            r = linhas.get(mod, {})
+            n, e = int(r.get("n") or 0), int(r.get("e") or 0)
+            lat = r.get("lat")
+            for chave, nome, valor, un in (("eventos", "eventos", n, ""), ("erros", "erros", e, ""),
+                                           ("pct", "% de erro", 100.0 * e / n if n else None, "%"),
+                                           ("latencia", "latência média", None if lat is None else float(lat), "ms"),
+                                           ("acoes", "ações distintas", int(r.get("acoes") or 0), "")):
+                out.append(_m(f"audit.{mod}.{chave}.{j}", "Auditoria", f"{mod}: {nome}", j, valor, un))
+    return out
+
+
+def _tartaro(agora):
+    """45: 5 severidades × 3 janelas × (erros novos, resolvidos, ocorrências)."""
+    out = []
+    for j, seg in JANELAS.items():
+        desde = agora - seg
+        linhas = _por("SELECT severidade AS chave, SUM(CASE WHEN criado_em>=? THEN 1 ELSE 0 END) AS novos, "
+                      "SUM(CASE WHEN resolvido_em>=? THEN 1 ELSE 0 END) AS resolvidos, "
+                      "SUM(CASE WHEN atualizado_em>=? THEN ocorrencias ELSE 0 END) AS oc FROM tartaro_erros "
+                      "GROUP BY severidade", (desde, desde, desde))
+        for s in SEVERIDADES:
+            rs = linhas.values() if s == "todas" else [linhas.get(s, {})]
+            for chave, nome, col in (("novos", "erros novos", "novos"), ("resolvidos", "resolvidos", "resolvidos"),
+                                     ("ocorrencias", "ocorrências", "oc")):
+                out.append(_m(f"tartaro.{s}.{chave}.{j}", "Erros (Tártaro)", f"severidade {s}: {nome}", j,
+                              int(sum(r.get(col) or 0 for r in rs))))
+    return out
+
+
+def _jano_historico() -> list[dict]:
+    arq = config.DATA_DIR / "jano" / "historico.jsonl"
+    if not arq.is_file():
+        return []
+    out = []
+    for linha in arq.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(linha))
+        except ValueError:
+            pass
+    return out
+
+
+def _entregas(agora):
+    """45: 3 janelas × 15 medidas de esteira, Jano, Hércules e totais da fila."""
+    deploys, jano = db.kv_get("sdlc_deploys") or [], _jano_historico()
+    out = []
+    for j, seg in JANELAS.items():
+        desde = agora - seg
+        dp = [d for d in deploys if d.get("quando", 0) >= desde]
+        ja = [d.get("status") for d in jano if d.get("quando", 0) >= desde]
+        leads = [d["lead_time_s"] for d in dp if d.get("status") == "aplicado" and d.get("lead_time_s") is not None]
+        try:
+            h = _por("SELECT status AS chave, COUNT(*) AS n FROM hercules_trabalhos WHERE criado_em>=? GROUP BY status",
+                     (desde,))
+        except Exception:  # noqa: BLE001  (a tabela só existe depois da primeira rodada do Hércules)
+            h = {}
+        f = db.query("SELECT COUNT(*) AS n, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS falhas, "
+                     "SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS canc, SUM(eval_count) AS tokens, "
+                     "AVG(started_at-created_at) AS espera FROM ai_tasks WHERE created_at>=?", (desde,))[0]
+        medidas = [
+            ("esteira.aplicados", "Esteira: cards aplicados", sum(d.get("status") == "aplicado" for d in dp), ""),
+            ("esteira.falhas", "Esteira: falhas", sum(d.get("status") == "falhou" for d in dp), ""),
+            ("esteira.revertidos", "Esteira: revertidos", sum(d.get("status") == "revertido" for d in dp), ""),
+            ("esteira.lead", "Esteira: tempo médio até entregar", sum(leads) / len(leads) if leads else None, "s"),
+            ("jano.promovidos", "Jano: promovidos para a prod", ja.count("promovido"), ""),
+            ("jano.reprovados", "Jano: reprovados no QA", ja.count("reprovado_qa"), ""),
+            ("jano.revertidos", "Jano: desfeitos na prod", ja.count("revertido"), ""),
+            ("hercules.aplicados", "Hércules: consertos aplicados", int(h.get("aplicado", {}).get("n") or 0), ""),
+            ("hercules.erros", "Hércules: rodadas com erro", int(h.get("erro", {}).get("n") or 0), ""),
+            ("hercules.revertidos", "Hércules: consertos desfeitos", int(h.get("revertido", {}).get("n") or 0), ""),
+            ("fila.total", "Fila: tarefas no total", int(f["n"] or 0), ""),
+            ("fila.falhas", "Fila: falhas no total", int(f["falhas"] or 0), ""),
+            ("fila.canceladas", "Fila: canceladas", int(f["canc"] or 0), ""),
+            ("fila.tokens", "Fila: tokens gerados", int(f["tokens"] or 0), ""),
+            ("fila.espera", "Fila: espera média", None if f["espera"] is None else float(f["espera"]), "s"),
+        ]
+        out += [_m(f"{c}.{j}", "Entregas e agentes", n, j, v, u) for c, n, v, u in medidas]
+    return out
+
+
+def _maquina(agora):
+    """25: (memória livre, swap, wired, disco, pressão) × (atual, mínimo, máximo, média 24 h, média 7 dias)."""
+    linhas = [dict(r) for r in db.query("SELECT ts, livre_gb, swap_gb, wired_gb, disco_gb, nivel FROM memoria_leituras "
+                                        "WHERE ts>=? ORDER BY ts", (agora - JANELAS["7d"],))]
+    out = []
+    for col, nome, un in (("livre_gb", "Memória livre", "GB"), ("swap_gb", "Swap", "GB"), ("wired_gb", "Wired", "GB"),
+                          ("disco_gb", "Disco", "GB"), ("nivel", "Nível de pressão", "")):
+        semana = [float(r[col]) for r in linhas if r[col] is not None]
+        dia = [float(r[col]) for r in linhas if r[col] is not None and r["ts"] >= agora - 86400]
+        for chave, rotulo, janela, valor in (
+                ("atual", "última leitura", "7d", semana[-1] if semana else None),
+                ("min", "mínimo", "7d", min(semana) if semana else None),
+                ("max", "máximo", "7d", max(semana) if semana else None),
+                ("media24h", "média", "24h", sum(dia) / len(dia) if dia else None),
+                ("media7d", "média", "7d", sum(semana) / len(semana) if semana else None)):
+            out.append(_m(f"maquina.{col}.{chave}", "Máquina", f"{nome}: {rotulo}", janela, valor, un))
+    return out
+
+
+def metricas(agora: float | None = None) -> list[dict]:
+    agora = agora or time.time()
+    return _fila(agora) + _auditoria(agora) + _tartaro(agora) + _entregas(agora) + _maquina(agora)
+
+
+def acontecendo() -> dict:
+    """O que está acontecendo neste momento: tarefa rodando, fila e os últimos eventos."""
+    tarefas = [dict(r) for r in db.query(
+        "SELECT app, category, title, model, status, created_at FROM ai_tasks WHERE status IN ('running','queued') "
+        "ORDER BY CASE WHEN status='running' THEN 0 ELSE 1 END, created_at LIMIT 30")]
+    eventos = [dict(r) for r in db.query(
+        "SELECT ts, module, action, app, target, status, error FROM audit_events WHERE module<>'http' "
+        "ORDER BY ts DESC LIMIT 40")]
+    return {"tarefas": tarefas, "eventos": eventos}
+
+
+@router.get("/controle", response_class=HTMLResponse)
+def pagina():
+    return HTMLResponse(PAGINA.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/v1/admin/controle")
+def dados(_: str = Depends(auth.require_admin)):
+    if not _cache["dados"] or time.time() - _cache["em"] > VALIDADE_S:
+        _cache.update(em=time.time(), dados=metricas())
+    return {"calculado_em": _cache["em"], "metricas": _cache["dados"], "agora": acontecendo()}

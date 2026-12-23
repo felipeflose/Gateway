@@ -31,6 +31,13 @@ def pode_reiniciar(resposta: dict, esperou_s: float) -> bool:
     return bool(motivos) and esperou_s >= 600 and all("de IA" in m for m in motivos)
 
 
+def _codigo(rota: str, h: dict) -> int:
+    try:
+        return requests.get(BASE + rota, headers=h, timeout=15).status_code
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def main(prazo_s: float = 1800) -> int:
     h = {"Authorization": "Bearer " + config.env("ADMIN_TOKEN")}
     inicio = time.time()
@@ -46,6 +53,7 @@ def main(prazo_s: float = 1800) -> int:
     else:
         print("não ficou ocioso no prazo; não reiniciei")
         return 1
+    antes = {rota: _codigo(rota, h) for rota in ROTAS}     # o que já estava fora (ex.: OpenMetadata) não é culpa nossa
     subprocess.run(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/com.flose.gateway"], check=True)
     print("reiniciado ocioso", time.strftime("%H:%M:%S"))
     for _ in range(60):
@@ -57,9 +65,9 @@ def main(prazo_s: float = 1800) -> int:
     time.sleep(5)
     ok = True
     for rota in ROTAS:
-        code = requests.get(BASE + rota, headers=h, timeout=15).status_code
-        ok &= code == 200
-        print(rota, code)
+        code = _codigo(rota, h)
+        ok &= code == 200 or antes[rota] != 200
+        print(rota, code, "" if code == 200 or antes[rota] == 200 else f"(já respondia {antes[rota]} antes)")
     return 0 if ok else 2
 
 
