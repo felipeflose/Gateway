@@ -30,3 +30,15 @@ def test_pagina_aberta_e_dados_so_com_token():
     assert c.get("/v1/admin/controle").status_code == 401
     r = c.get("/v1/admin/controle", headers={"Authorization": "Bearer admin-test"}).json()
     assert len(r["metricas"]) == 400 and set(r["agora"]) == {"tarefas", "eventos"}
+
+
+def test_quadro_do_jano(tmp_path, monkeypatch):
+    monkeypatch.setattr(controle.config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(controle.jano, "PROD", tmp_path / "nao-existe")
+    monkeypatch.setattr(controle.jano, "QA", tmp_path / "nao-existe")
+    (tmp_path / "jano" / "fila").mkdir(parents=True)
+    (tmp_path / "jano" / "fila" / "a.json").write_text('{"ramo": "a", "quando": 1}')
+    (tmp_path / "jano" / "historico.jsonl").write_text('{"ramo": "x", "status": "promovido"}\n{"ramo": "y", "status": "reprovado_qa"}\n')
+    q = controle.quadro_do_jano()
+    assert q["ligado"] is False and q["prod"] == "" and [p["ramo"] for p in q["fila"]] == ["a"]
+    assert [e["ramo"] for e in q["entregas"]] == ["y", "x"]
