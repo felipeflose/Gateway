@@ -900,7 +900,7 @@ class AIQueue:
             return False, "arma da nuvem (NVIDIA): não fica no disco"
         if forcar:
             prot, why = self.is_protected(model, exclude_task)
-            if prot and not why.startswith("pin de"):
+            if prot and (not why.startswith("pin de") or "embed" in model):
                 audit.record("ai", "model_delete_denied", app=app, target=model, status="denied", error=why)
                 return False, why
             prot, why = False, ""
@@ -918,6 +918,8 @@ class AIQueue:
             ok = r.status_code == 200
         except Exception as e:
             return False, str(e)
+        if r.status_code == 404:
+            return False, "não está no SSD"
         audit.record("ai", "model_deleted", target=model, status="ok" if ok else "error")
         return ok, "" if ok else "Ollama recusou"
 
