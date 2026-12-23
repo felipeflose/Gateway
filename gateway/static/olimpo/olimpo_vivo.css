@@ -81,18 +81,10 @@ button.om-ag{position:absolute;transform:translateX(-50%);display:grid;justify-i
 .om-estado[data-estado=vigiando]{color:var(--ok)}.om-estado[data-estado=fila],.om-estado[data-estado=alerta]{color:var(--warn)}
 .om-estado[data-estado=trabalhando],.om-estado[data-estado=questionando]{color:var(--accent)}.om-estado[data-estado=pausado],.om-estado[data-estado=vazio]{color:var(--muted)}
 /* o anel conta o estado: respira ao vigiar, gira ao trabalhar, pulsa na fila, irradia ao questionar */
-.om-anel::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid transparent;pointer-events:none}
-.om-ag[data-estado=vigiando] .om-anel::after{border-color:var(--cor);animation:om-respira 4s ease-in-out infinite}
-.om-ag[data-estado=trabalhando] .om-anel::after{border:3px solid var(--cor);border-right-color:transparent;border-bottom-color:transparent;animation:om-gira 1.1s linear infinite}
-.om-ag[data-estado=fila] .om-anel::after{border:3px dotted var(--cor);animation:om-gira 9s linear infinite}
-.om-ag[data-estado=questionando] .om-anel::after{border-color:var(--cor);animation:om-irradia 1.8s ease-out infinite}
-.om-ag[data-estado=alerta] .om-anel::after{border:3px solid var(--bad);animation:om-respira 1.2s ease-in-out infinite}
 .om-ag[data-estado=pausado] .medalhao{filter:grayscale(1)}
-@keyframes om-respira{50%{opacity:.15;transform:scale(1.04)}}
 @keyframes om-gira{to{transform:rotate(360deg)}}
-@keyframes om-irradia{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.28)}}
 @media (max-width:640px){.om-faixa{flex-wrap:wrap}.om-fio{flex-basis:100%;order:3}}
-@media (prefers-reduced-motion:reduce){.om-anel::after,.om-deleg.anda,.om-faixa.ativa .om-fio{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.om-deleg.anda,.om-faixa.ativa .om-fio{animation:none!important}}
 
 /* Olimpo: a cena do conselho. Com ela na tela, o palco desenhado sai (o Player pausa sozinho fora da vista) */
 #app:has(.conselho) #mito-anim{display:none!important}
@@ -131,22 +123,20 @@ button.cons-ag{position:absolute;transform:translate(-50%,-50%);display:flex;fle
 #app:has(.tartaro-vivo) #mito-anim{display:none!important}
 .tartaro-rolo{overflow-x:auto;margin-bottom:12px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
 .tartaro-vivo{position:relative;min-width:760px;overflow:hidden;background:#120807;color:#F6EBDD}
-.tartaro-vivo video,.tartaro-vivo canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.tartaro-vivo video{object-fit:cover;object-position:50% 100%;opacity:.3}
-.tartaro-vivo.na-meta{background:linear-gradient(#f3dca6 96px,#8a6a3c 170px,#1d0f0a 330px,#120807)}
+.tar-palco{position:absolute;inset:-14px;will-change:transform}
+.tar-palco video,.tar-palco canvas{position:absolute;inset:14px;width:calc(100% - 28px);height:calc(100% - 28px);pointer-events:none}
+.tar-palco video{object-fit:cover;object-position:50% 60%;scale:1.05}
 .tar-borda{position:absolute;inset:0 0 auto;height:96px;z-index:1;display:flex;justify-content:center;align-items:center;gap:6px;background:linear-gradient(#efe6d3,#cdbd9f);border-bottom:5px solid #8b744f;color:#2B2620}
 .tar-borda button{display:grid;justify-items:center;gap:2px;min-width:92px;padding:2px 6px;border:0;background:none;color:inherit}
 .tar-borda b{font-family:var(--lapide);font-size:12.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tar-vazio{position:absolute;inset:45% 0 auto;margin:0;text-align:center;font-family:var(--lapide);font-size:22px}
+.tar-vazio{position:absolute;inset:44% 0 auto;margin:0;text-align:center;font-family:var(--lapide);font-size:30px;text-shadow:0 2px 14px #000,0 0 4px #000}
 button.vilao{position:absolute;left:0;top:0;display:grid;justify-items:center;padding:0;border:0;background:none;color:#F6EBDD;line-height:1.2;will-change:transform}
-.vil-anel{width:calc(var(--r)*2);height:calc(var(--r)*2);padding:4px;border-radius:50%;background:var(--anel)}
-.vil-rosto{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;border-radius:50%;background:radial-gradient(circle at 40% 30%,#6d5334,#23140c);filter:brightness(var(--brilho))}
-.vil-rosto img{width:100%;height:100%;object-fit:cover;filter:brightness(1.9)}.vil-rosto .lapidado{font-size:calc(var(--r)*.95);color:#E7CC93}
-.vil-placa{margin-top:-9px;z-index:1;padding:0 9px;border-radius:3px;background:linear-gradient(#e9dcc0,#bfa97f);color:#2B2620;border:1px solid #6f5a38;font-size:15px}
-.vilao b{font-family:var(--lapide);font-size:14px;margin-top:3px}.vilao small{font-size:11px}
-.vilao b,.vilao small{padding:0 4px;background:rgba(18,8,7,.72)}
-.vilao:hover .vil-anel,.vilao:focus-visible .vil-anel{box-shadow:0 0 0 3px #F6EBDD}
-.vilao.livre .vil-anel{box-shadow:0 0 34px 12px #ffd77a}
+.vil-alvo{width:calc(var(--r)*2);height:calc(var(--r)*2);border-radius:50%}
+.vil-placa{margin-top:-12px;z-index:1;padding:0 9px;border-radius:3px;background:linear-gradient(#f3e8cf,#c2ab7e);color:#2B2620;border:1px solid #6f5a38;font-size:16px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+.vilao b{font-family:var(--lapide);font-size:14.5px;margin-top:3px}.vilao small{font-size:11.5px}
+.vilao b,.vilao small{padding:0 5px;background:rgba(14,5,4,.8)}
+.vilao.chefe .vil-placa{font-size:28px;padding:0 16px;margin-top:-20px}.vilao.chefe b{font-size:21px}.vilao.chefe small{font-size:13px}
+.vilao:hover .vil-alvo,.vilao:focus-visible .vil-alvo{box-shadow:0 0 0 4px #F6EBDD}
 .tar-numeros{padding:10px 16px}.tar-numeros dl{display:flex;flex-wrap:wrap;gap:6px 34px;margin:0}
 .tar-numeros dt{font-size:12.5px;color:var(--muted)}.tar-numeros dd{margin:0;font-size:24px;line-height:1.2}
 .tar-numeros p{margin:4px 0 0;font-size:12.5px;color:var(--muted)}.tar-numeros p:empty{display:none}
@@ -179,7 +169,7 @@ button.conv-ag.on{background:var(--chip);border-color:var(--ouro)}
 #pan-cartao,.conv-tela{scroll-margin-top:200px}
 .conv-tela{display:flex;flex-direction:column;min-width:0;max-height:calc(100vh - 230px);min-height:520px}
 .conv-tela header.om-ag{max-width:none!important;--r:36;--u:1px;display:flex;align-items:center;gap:18px;padding:6px 6px 14px;border-bottom:1px solid var(--line)}
-.conv-tela header>span:last-child{display:grid;justify-items:start}.conv-tela header b{font-size:20px;margin:0;background:none;padding:0}.conv-tela header i{font-size:13px;background:none;padding:0}.conv-tela header .om-estado{font-size:12.5px}
+.conv-tela header>span:last-of-type{display:grid;justify-items:start}.conv-tela header b{font-size:20px;margin:0;background:none;padding:0}.conv-tela header i{font-size:13px;background:none;padding:0}.conv-tela header .om-estado{font-size:12.5px}
 .falas{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 2px}
 .fala{max-width:min(720px,92%);padding:8px 12px;border:1px solid var(--line);border-radius:4px 12px 12px 12px;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
 .fala.eu{align-self:flex-end;border-radius:12px 4px 12px 12px;background:var(--chip)}
@@ -187,3 +177,20 @@ button.conv-ag.on{background:var(--chip);border-color:var(--ouro)}
 .conv-tela form{display:flex;gap:10px;align-items:flex-end}.conv-tela textarea{flex:1;min-width:0;resize:vertical}
 .conv-status{margin:4px 0 0;min-height:18px}.conv-vazio{padding:28px 6px;font-size:15px}.conv-ex{text-align:left;white-space:normal}
 @media (max-width:760px){.conversa{grid-template-columns:minmax(0,1fr)}.conversa nav{display:grid;grid-template-columns:1fr 1fr;border:0;padding:0;max-height:none;min-height:0}.conversa nav h3{grid-column:1/-1}.conv-tela{border-top:2px solid var(--ouro);margin-top:12px;padding-top:10px;max-height:none}.falas{max-height:56vh}}
+
+/* Movimento (fase 7): o canvas fica entre as linhas e os medalhões; quem anima é palco_vivo.js, pelo estado real */
+.om-cena>canvas,.conselho-cena>canvas,.galeria>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.conselho-cena>canvas{height:auto;aspect-ratio:16/9}
+.galeria{position:relative}.galeria>canvas{z-index:1}.galeria .gal-ag b,.galeria .gal-ag i,.galeria .gal-ag .om-estado,.galeria .gal-ag small{position:relative;z-index:2}
+.gal{gap:26px 8px}
+.conv-tela header.om-ag{position:relative;padding:26px 6px 22px 26px}.conv-tela header>canvas{position:absolute;left:0;top:0;width:124px;height:124px;pointer-events:none}
+@keyframes entra{from{opacity:0;scale:.35;translate:0 34px}60%{opacity:1;scale:1.08;translate:0 -4px}to{scale:1;translate:0 0}}
+@keyframes chega{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
+.gal-ag.entra,#view.chega #omCena .om-ag,#view.chega .cons-ag,#view.chega .conv-ag{animation:entra .62s cubic-bezier(.2,.8,.3,1) backwards;animation-delay:calc(var(--i,0)*42ms)}
+#view.chega>*{animation:chega .42s ease-out backwards}
+#view{transition:opacity .22s ease,filter .22s ease}
+#view.saindo{opacity:.32;filter:saturate(.4);pointer-events:none}
+.fala{animation:chega .3s ease-out}.pensando{display:flex;gap:6px;padding:12px 14px}
+.pensando i{width:9px;height:9px;border-radius:50%;background:var(--ouro);animation:pensa 1.1s ease-in-out infinite}.pensando i:nth-child(2){animation-delay:.18s}.pensando i:nth-child(3){animation-delay:.36s}
+@keyframes pensa{50%{translate:0 -7px;opacity:.45}}
+@media (prefers-reduced-motion:reduce){#view,#view *{animation:none!important;transition:none!important}}

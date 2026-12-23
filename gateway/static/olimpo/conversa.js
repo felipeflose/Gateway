@@ -20,7 +20,7 @@
     if (!todos.includes(window._conversa)) window._conversa = "olimpo";
     v.innerHTML = `<section class="card conversa"><nav aria-label="Agentes"><h3>Com conversa</h3>${todos.filter(temCanal).map(item).join("")}<h3>Ainda sem conversa direta</h3>${todos.filter((id) => !temCanal(id)).map(item).join("")}</nav><div class="conv-tela"></div></section>`;
     v.querySelectorAll(".conv-ag").forEach((b) => { b.onclick = () => escolher(b.dataset.id); });
-    window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const c = document.querySelector(".conversa"); if (c) window.pintarEstados(c, vivo); });
+    window.olimpoAoVivo("conversar", (vivo) => { vivoAgora = vivo; const c = document.querySelector(".conversa"); if (c) { window.pintarEstados(c, vivo); estados(c.querySelector(".conv-tela")); } });
     await abrirTela();
   };
 
@@ -37,7 +37,7 @@
     const id = window._conversa, minha = ++vez, tela = document.querySelector(".conv-tela");
     if (!tela) return;
     const s = semi(id), epi = id === "olimpo" ? "Entende o pedido e aciona o agente certo" : (s || {}).epiteto || (vivoAgora ? vivoAgora.epiteto(id) : "");
-    const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 72)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span></header>`;
+    const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 72)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span><canvas aria-hidden="true"></canvas></header>`;
     if (!temCanal(id)) {
       tela.innerHTML = `${topo}<div class="conv-vazio"><p>${esc(nome(id))} ainda não tem conversa direta no Gateway.</p><p class="muted">${catDe(id) === "semideus" ? "A app dele não está cadastrada com esteira neste Gateway." : "O Olimpo entende o pedido e pode acionar este guardião."}</p><div class="row"><button type="button" class="primary conv-olimpo">Falar pelo Olimpo</button>${VIEWS[id] ? `<button type="button" onclick="go('${esc(id)}')">Abrir a aba ${esc(nome(id))}</button>` : ""}</div></div>`;
       tela.querySelector(".conv-olimpo").onclick = () => { texto.olimpo = `${nome(id)}: `; escolher("olimpo"); };
@@ -57,7 +57,7 @@
       if (minha === vez) mostrar(id, d.historico || [], (d.semideus || {}).exemplos_prece || []);
     } catch (e) { if (minha === vez) tela.querySelector(".falas").innerHTML = `<div class="alert">${esc(e.message)}</div>`; }
   }
-  const estados = (tela) => { if (vivoAgora) window.pintarEstados(tela, vivoAgora); };
+  const estados = (tela) => { if (vivoAgora) { window.pintarEstados(tela, vivoAgora); window.acenderMedalhoes("Conversar", tela, vivoAgora); } };
 
   function mostrar(id, hist, exemplos = []) {
     const caixa = document.querySelector(".conv-tela .falas");
@@ -73,6 +73,9 @@
     const tela = document.querySelector(".conv-tela");
     if (!tela || window._conversa !== id || !tela.querySelector("form")) return;
     const on = Boolean(enviando[id]);
+    const topo = tela.querySelector("header"), caixa = tela.querySelector(".falas"); if (on) topo.dataset.pensa = "1"; else delete topo.dataset.pensa;      // a marca dele acende enquanto a resposta não chega
+    const pontos = caixa.querySelector(".pensando"); if (on && !pontos) { caixa.insertAdjacentHTML("beforeend", '<div class="fala pensando" aria-hidden="true"><i></i><i></i><i></i></div>'); caixa.scrollTop = caixa.scrollHeight; } else if (!on && pontos) pontos.remove();
+    estados(tela);
     tela.querySelector("form button").disabled = tela.querySelector("textarea").disabled = on;
     tela.querySelector(".conv-status").textContent = on ? `${nome(id)} está respondendo. Se precisar da IA, o pedido passa pela fila e pode demorar.` : erro || (id === "olimpo" ? "O Olimpo pode acionar um agente de verdade ao responder." : "");
   }

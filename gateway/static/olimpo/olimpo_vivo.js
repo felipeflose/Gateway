@@ -26,6 +26,19 @@
     }).join("") + `<a href="#conversar" data-k="conversar" class="menu-conversar" onclick="go('conversar')">Conversar com os agentes</a>`;
   };
 
+  /** Troca de tela: a anterior fica apagada até a nova estar pronta, e a nova entra com os medalhões em cascata. */
+  let troca = 0;
+  window.trocarTela = async function () {
+    const v = document.getElementById("view"), minha = ++troca;
+    v.classList.remove("chega"); v.classList.add("saindo"); v.setAttribute("aria-busy", "true");
+    if (!v.innerHTML.trim()) v.innerHTML = '<p class="muted">Carregando…</p>';
+    await render(true);
+    if (minha !== troca) return;
+    v.classList.remove("saindo"); v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega");
+    v.querySelectorAll("#omCena .om-ag,.cons-ag,.conv-ag").forEach((b, i) => b.style.setProperty("--i", i));
+    setTimeout(() => { if (minha === troca) v.classList.remove("chega"); }, 1800);
+  };
+
   /** Rosto do agente num anel da cor dele. Sem retrato, mostra o ícone que o sistema já usa. */
   window.medalhao = function (id, { nome = "", cor = "", icone = "", tam = 72 } = {}) {
     const anel = /^(#[0-9a-f]{3,8}|var\(--[\w-]+,var\(--ouro\)\))$/i.test(cor) ? cor : "var(--ouro)";
