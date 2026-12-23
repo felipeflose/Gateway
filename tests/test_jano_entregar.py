@@ -87,3 +87,19 @@ def test_mudanca_no_proprio_jano_espera_o_dono(mundo):
 def test_fila_nao_repete_o_ramo(mundo):
     assert jano.pedir("esteira/KAN-1", "KAN-1") == jano.pedir("esteira/KAN-1", "KAN-1")
     assert len(list((jano._pasta() / "fila").glob("*.json"))) == 1
+
+
+def test_prod_doente_com_commit_por_cima_reverte_so_o_candidato(mundo, monkeypatch):
+    prod, _, estado = mundo
+
+    def reiniciar():
+        estado["reinicios"] += 1
+        if estado["reinicios"] == 1:
+            escrever(prod, "de_outro.txt", "outro")     # alguém commita durante o reinício
+            return 2
+        return 0
+
+    monkeypatch.setattr(jano, "reiniciar_prod", reiniciar)
+    r = jano.entregar("card")
+    assert r["status"] == "revertido"
+    assert not (prod / "novo.txt").exists() and (prod / "de_outro.txt").exists()
