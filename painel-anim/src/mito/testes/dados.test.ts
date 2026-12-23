@@ -1,4 +1,4 @@
-// bash painel-anim/src/esteira/testar.sh src/mito/testes/dados.test.ts   (caminho relativo a painel-anim/)
+// bash painel-anim/testar.sh src/mito/testes/dados.test.ts   (caminho relativo a painel-anim/)
 import assert from "node:assert/strict";
 import { cenaDaAba, delegacoesAbertas, detalhe, guardiaoDe, humorDaNota, meta, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe } from "../dados";
 

@@ -1,4 +1,4 @@
-// bash painel-anim/src/esteira/testar.sh src/mito/testes/esteira.test.tsx
+// bash painel-anim/testar.sh src/mito/testes/esteira.test.tsx
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

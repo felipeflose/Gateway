@@ -1,4 +1,4 @@
-// bash painel-anim/src/esteira/testar.sh src/mito/testes/cenas.test.tsx   (caminho relativo a painel-anim/)
+// bash painel-anim/testar.sh src/mito/testes/cenas.test.tsx   (caminho relativo a painel-anim/)
 // Renderiza o palco de cada uma das 28 abas em vários quadros: com dados vazios e com o panteão e a arquitetura de verdade
 // (gravados em PANTEAO_JSON e ARQUITETURA_JSON, quando existem).
 import assert from "node:assert/strict";

@@ -1,4 +1,4 @@
-// bash painel-anim/src/esteira/testar.sh src/mito/testes/fila.test.tsx   (caminho relativo a painel-anim/)
+// bash painel-anim/testar.sh src/mito/testes/fila.test.tsx   (caminho relativo a painel-anim/)
 // A fila mostra AGENTES com a arma (modelo) na mão; guardião passa no Prometeu, app não.
 import assert from "node:assert/strict";
 import React from "react";

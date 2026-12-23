@@ -1,4 +1,4 @@
-// LOGS_DIR=<pasta com _tartaro.json e _tartaro_erros.json> bash painel-anim/src/esteira/testar.sh src/mito/testes/tartaro.test.tsx
+// LOGS_DIR=<pasta com _tartaro.json e _tartaro_erros.json> bash painel-anim/testar.sh src/mito/testes/tartaro.test.tsx
 import assert from "node:assert/strict";
 import React from "react";
 import { existsSync, readFileSync } from "node:fs";

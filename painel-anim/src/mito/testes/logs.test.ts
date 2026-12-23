@@ -1,4 +1,4 @@
-// bash painel-anim/src/esteira/testar.sh src/mito/testes/logs.test.ts
+// bash painel-anim/testar.sh src/mito/testes/logs.test.ts
 // O motor das cenas: do log para o evento, sem inventar nada.
 import assert from "node:assert/strict";
 import { deAcao, desfechoDe, dirige, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, fala, haQuanto, junta, ROTEIRO_VAZIO, type Evento } from "../oficios/logs";

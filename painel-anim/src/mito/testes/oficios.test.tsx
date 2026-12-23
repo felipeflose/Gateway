@@ -1,4 +1,4 @@
-// LOGS_DIR=<pasta com <agente>.json> bash painel-anim/src/esteira/testar.sh src/mito/testes/oficios.test.tsx
+// LOGS_DIR=<pasta com <agente>.json> bash painel-anim/testar.sh src/mito/testes/oficios.test.tsx
 // Cada guardião encena cada tipo de log, do começo ao fim, com os cinco desfechos. Com LOGS_DIR, também os logs de verdade.
 import assert from "node:assert/strict";
 import React from "react";
