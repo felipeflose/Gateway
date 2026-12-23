@@ -13,3 +13,5 @@ Tabelas, filtros e controles antigos continuam: o botão discreto no canto da ce
 Custo por quadro (Chrome sem placa de vídeo, 1440x900): Tártaro 2 a 5 ms (16 vilões), Olimpo 1,5, Ômega 1,5, Panteão 1,1, Conversar 0,4. No Mac Mini: `custoAnimacao()` no console.
 
 Falta: comparar lado a lado com o protótipo do Stitch.
+
+> O Tártaro, o arco do Olimpo e o menu desta fase foram substituídos pela [Fase 9](FASE_9.md).

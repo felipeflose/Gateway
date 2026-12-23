@@ -87,17 +87,19 @@ def test_omega_nao_martela_o_panteao_pesado():
 CONSELHO = (D / "conselho.js").read_text(encoding="utf-8")
 
 
-def test_conselho_tem_os_19_agentes_do_roster_e_a_imagem_do_pacote():
+def test_olimpo_e_so_dos_13_guardioes_e_tem_a_imagem_aprovada():
     from gateway import semideuses
     figuras = CONSELHO.split("const FIGURAS = {", 1)[1].split("};", 1)[0]
     ids = re.findall(r'"?([\w-]+)"?: \["', figuras)
-    assert sorted(ids) == sorted([*panteao.PANTEAO, *semideuses.SEMIDEUSES])
+    assert sorted(ids) == sorted(panteao.PANTEAO) and len(ids) == 13
+    casa = CONSELHO.split("const CASA = {", 1)[1].split("}", 1)[0]      # os nomes dos seis continuam valendo no resto do painel
+    assert sorted(re.findall(r'"?([\w-]+)"?: "', casa)) == sorted(semideuses.SEMIDEUSES)
     assert "conselho/selfie.jpg" in CONSELHO and (D / "conselho/selfie.jpg").is_file()      # a imagem aprovada pelo Felipe
     assert "/static/olimpo/conselho.js" in P and "renderConselho(st)" in P
 
 
 def test_telas_novas_sao_palco_em_tela_cheia_e_guardam_os_registros():
-    for nome in ("conselho", "tartaro_vivo", "panteao_vivo", "conversa"):
+    for nome in ("conselho", "tartaro_vivo", "panteao_vivo", "conversa", "semideuses_casa"):
         assert 'class="palco-cheio' in (D / f"{nome}.js").read_text(encoding="utf-8"), nome
     assert 'class="palco-cheio omega-palco"' in OMEGA
     # tabela e controle antigos ficam escondidos, nunca removidos: um botão abre
@@ -141,11 +143,12 @@ def test_mudancas_do_log_nasceu_repetiu_resolveu():
       tipos([e('1','A'),e('2','B'),e('3','C')]),                     // causa nova
       tipos([e('1','A',{status:'resolvido'}),e('2','B')]),           // resolvido
       tipos([e('2','B')]),                                           // só saiu da lista: não é vitória
-      agrupar([e('1','A',{ocorrencias:4}),e('9','A'),e('2','B',{status:'resolvido'})]).map(g=>[g.oc,g.causas.size]),
+      agrupar([e('1','A',{ocorrencias:4}),e('9','A'),e('2','B',{status:'resolvido'})]).map(g=>[g.id,g.oc,g.nivel]),
+      mudancas(a,[e('2','B')],1000,1000,true).map(x=>[x.tipo,x.causa]),   // leitura que trouxe o log inteiro: sumiu, foi vencido
       [nivelLava(null,50),nivelLava(1159,50)>0.95,nivelLava(12,50)<0.15],
     ]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
-    assert json.loads(r.stdout or "null") == [0, "", "repetiu", "repetiu", "nasceu", "resolveu", "", [[5, 1]], [0, True, True]], r.stderr
+    assert json.loads(r.stdout or "null") == [0, "", "repetiu", "repetiu", "nasceu", "resolveu", "", [["A", 5, 1]], [["resolveu", "A"]], [0, True, True]], r.stderr
 
 
 GALERIA = (D / "panteao_vivo.js").read_text(encoding="utf-8")
@@ -174,16 +177,26 @@ def test_cor_de_nivel_no_panteao_fica_legivel_no_marmore():
     assert not re.search(r'style="color:\$\{esc\((?:rnv|nv|mNv)\.cor', pan)
 
 
-def test_todo_vilao_tem_imagem_e_so_dois_sao_retrato():
-    retratos = set(re.findall(r'"(\w+)"', TARTARO.split("const RETRATO = new Set([", 1)[1].split("]", 1)[0]))
+def test_todo_vilao_tem_corpo_que_se_mexe_e_nenhuma_imagem_parada():
     from gateway import tartaro
-    for cat in tartaro.CATEGORIAS_ERRO:
-        assert (D / "vilao" / f"{cat}.webp").is_file(), cat
-    assert retratos == {"timeout", "json_invalido"}
+    elenco = (D / "tartaro_elenco.js").read_text(encoding="utf-8").split("const FICHAS = {", 1)[1].split("\n  };", 1)[0]
+    assert sorted(re.findall(r"^    (\w+): \{", elenco, re.M)) == sorted(tartaro.CATEGORIAS_ERRO)
+    assert "olimpo/vilao" not in TARTARO and not (D / "vilao").exists()
+
+
+def test_semideuses_tem_casa_propria_no_menu_e_saem_do_panteao():
+    from gateway import semideuses
+    casa, menu = (D / "semideuses_casa.js").read_text(encoding="utf-8"), (D / "olimpo_vivo.js").read_text(encoding="utf-8")
+    ordem = re.findall(r'"([^"]+)"', casa.split("const ORDEM = [", 1)[1].split("]", 1)[0])
+    assert sorted(ordem) == sorted(semideuses.SEMIDEUSES) and all((D / "cena" / f"{a}.jpg").is_file() for a in ordem)
+    areas = re.findall(r'^    \["([^"]+)", \[', menu.split("const AREAS = [", 1)[1].split("];", 1)[0], re.M)
+    assert areas == ["Ômega", "Olimpo", "Semideuses", "Tártaro", "Panteão", "Fila e Esteira", "Apps e Dados"]
+    assert "renderSemideuses(lista)" in P and '"Semideuses"' not in GALERIA
+    assert "sem dados ainda" in casa
 
 
 def test_animacao_carrega_o_motor_antes_das_cenas_e_sem_biblioteca():
-    ordem = [P.index(f"/static/olimpo/{a}.js") for a in ("palco_vivo", "assinaturas", "omega_cena", "conselho", "tartaro_vivo", "panteao_vivo")]
+    ordem = [P.index(f"/static/olimpo/{a}.js") for a in ("palco_vivo", "assinaturas", "omega_cena", "conselho", "tartaro_elenco", "tartaro_vivo", "panteao_vivo", "semideuses_casa")]
     assert ordem == sorted(ordem)
     marcas = (D / "assinaturas.js").read_text(encoding="utf-8")
     for agente in _agentes():      # cada guardião e semideus tem a marca dele
@@ -192,15 +205,26 @@ def test_animacao_carrega_o_motor_antes_das_cenas_e_sem_biblioteca():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="sem node")
-def test_tartaro_agrupa_eventos_e_o_chefe_e_o_maior():
+def test_arena_do_tartaro_andares_chefe_vagas_e_multidao():
     prova = """
     global.window={};global.document={addEventListener(){}};require(process.argv[1]);
-    const {mudancas,foto,juntar,arrumar,FOGO}=window._tartaroTeste;
+    const {mudancas,foto,juntar,arrumar,vidas,combo,mesclar,FOGO}=window._tartaroTeste;
     const e=(id,o={})=>({erro_id:id,fingerprint:id,categoria_erro:'timeout',agente:'atlas',ocorrencias:1,status:'aberto',criado_em:1000,...o});
-    const evs=juntar(mudancas(foto([e('1'),e('2')]),[e('1',{ocorrencias:5}),e('2',{ocorrencias:3})],1000));
-    const cats=Array.from({length:15},(_,i)=>({cat:'c'+i,oc:i===3?900:i+1})), ok=(W)=>{const m=[...arrumar(cats,W,900).values()];return m.length===15&&m.every(v=>v.x-v.larg/2>=0&&v.x+v.larg/2<=W+0.5)&&[...new Set(m.map(v=>v.fila))].every(f=>{const l=m.filter(v=>v.fila===f).sort((a,b)=>a.x-b.x);return l.every((v,i)=>!i||v.x-v.larg/2>=l[i-1].x+l[i-1].larg/2-0.5)})}, m=[...arrumar(cats,1440,900).entries()];
-    console.log(JSON.stringify([evs.length,evs[0].n,m.filter(([,v])=>v.chefe).map(([k])=>k),
-      Math.max(...m.map(([,v])=>v.alt))===m.find(([k])=>k==='c3')[1].alt, [390,768,1024,1440,1920].every(ok),
-      FOGO.every((f,i)=>!i||f.alt>FOGO[i-1].alt)&&new Set(FOGO.map(f=>f.fora)).size===4, arrumar([],700).size]))"""
+    const evs=juntar(mudancas(foto([e('1'),e('2',{fingerprint:'1'}),e('3')]),[e('1',{ocorrencias:5}),e('2',{fingerprint:'1',ocorrencias:3}),e('3',{ocorrencias:2})],1000));
+    const g=Array.from({length:40},(_,i)=>({id:'c'+i,cat:'timeout',oc:i===3?900:i+1,nivel:1+i%3}));
+    const ok=(W)=>{const {chao,lug,fora}=arrumar(g,W,900),m=[...lug.values()];return m.length+fora.length===40&&lug.get('c3').chefe&&m.every(v=>v.alt<=lug.get('c3').alt&&v.x0>=0&&v.x1<=W&&v.x0<=v.x1&&chao[v.p])&&new Set(m.map(v=>v.vaga)).size===m.length};
+    const y=(id)=>{const r=arrumar(g.slice(0,9),1440,900);return r.chao[r.lug.get(id).p].y};
+    const antes=arrumar(g.slice(0,9),1440,900), depois=arrumar(g.slice(0,9).filter(x=>x.id!=='c8'),1440,900,{vagas:antes.vagas});
+    const quente=arrumar(g,1440,900,{quentes:new Set(['c0'])}), v=vidas([e('a',{ocorrencias:100}),e('b',{ocorrencias:9}),e('c',{status:'resolvido',ocorrencias:50})]);
+    let c={n:0,t:-99}; const n=[];for(const t of [0,9,18,40]){c=combo(c,1,t);n.push(c.n)}
+    console.log(JSON.stringify([
+      evs.map(x=>[x.causa,x.n]),                                      // um golpe por causa, somando as horas dela
+      [390,768,1024,1440,1920].every(ok),                              // o maior é o chefe; ninguém sai da tela nem divide vaga
+      y('c0')>y('c1')&&y('c1')>y('c2'),                                // N1 embaixo, N3 perto da saída
+      [...depois.vagas].every(([id,k])=>antes.vagas.get(id)===k),      // quem sai não desloca os outros
+      [arrumar(g,1440,900).lug.has('c0'),quente.lug.has('c0')],        // quem acabou de mudar no log sai da multidão
+      [v.get('a')===1,v.get('b')>0&&v.get('b')<1,v.get('c')],
+      n, mesclar([e('1',{atualizado_em:9,ocorrencias:7}),e('2')],[e('1',{atualizado_em:5})],false).map(x=>[x.erro_id,x.ocorrencias]),
+      FOGO.every((f,i)=>!i||f.alt>FOGO[i-1].alt)&&new Set(FOGO.map(f=>f.fora)).size===4, arrumar([],700,900).lug.size]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
-    assert json.loads(r.stdout or "null") == [1, 6, ["c3"], True, True, True, 0], r.stderr
+    assert json.loads(r.stdout or "null") == [[["1", 6], ["3", 1]], True, True, True, [False, True], [True, True, 0], [1, 2, 3, 1], [["1", 7], ["2", 1]], True, 0], r.stderr

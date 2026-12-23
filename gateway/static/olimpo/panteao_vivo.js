@@ -17,13 +17,12 @@
     pan = d;
     const g = ((((window._gw || {})[GRAFO] || {}).d || {}).grafo?.nos || []).filter((n) => n.tipo === "agente" && !["guardiao", "semideus"].includes(n.categoria));
     const grupos = [
-      ["Guardiões", (d.agentes || []).map((a) => (window.temCena(a.id) ? nicho : cartao)(a.id, "guardiao", a.nome, a.epiteto, a.icone, a.nota_slos_pct == null ? "" : `<small>metas <span class="lapidado">${esc(a.nota_slos_pct)}%</span></small>`))],
-      ["Semideuses", (d.semideuses || []).map((s) => (window.temCena(s.app) ? nicho : cartao)(s.app, "semideus", s.nome, s.epiteto, s.icone))],
+      ["Guardiões", (d.agentes || []).map((a) => (window.temCena(a.id) ? nicho : cartao)(a.id, "guardiao", a.nome, a.epiteto, a.icone, a.nota_slos_pct == null ? "" : `<small>metas <span class="lapidado">${esc(String(a.nota_slos_pct).replace(".", ","))}%</span></small>`))],
       ["Autônomos e camadas", g.map((n) => cartao(n.id, n.categoria, n.nome, "", n.icone))],
     ];
-    const html = grupos.map(([t, l], i) => `<h2 class="gal-titulo">${t}</h2><div class="gal${i < 2 ? " nichos" : ""}">${l.join("") || `<p class="muted">${i === 2 && grafoOk === null ? "carregando…" : "sem dados ainda"}</p>`}</div>`).join("");
+    const html = grupos.map(([t, l], i) => `<h2 class="gal-titulo">${t}</h2><div class="gal${i < 1 ? " nichos" : ""}">${l.join("") || `<p class="muted">${i === 1 && grafoOk === null ? "carregando…" : "sem dados ainda"}</p>`}</div>`).join("");
     const rg = d.resumo_global || {}, n = (v, r) => `<div><dd class="lapidado${v == null ? " sem-dado" : ""}">${v == null ? "sem dados ainda" : esc(v)}</dd><dt>${r}</dt></div>`;
-    const topo = `<dl class="gal-num">${n(rg.ativos == null ? null : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos")}${n(rg.nota_slos_global_pct == null ? null : `${rg.nota_slos_global_pct}%`, "das metas")}${n(rg.delegacoes_pendentes, "esperando o N2")}</dl>`;
+    const topo = `<dl class="gal-num">${n(rg.ativos == null ? null : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos")}${n(rg.nota_slos_global_pct == null ? null : `${String(rg.nota_slos_global_pct).replace(".", ",")}%`, "das metas")}${n(rg.delegacoes_pendentes, "esperando o N2")}</dl>`;
     if (el.querySelector(".gal-num") && el.querySelector(".gal-num").outerHTML !== topo) el.querySelector(".gal-num").outerHTML = topo;
     if (el.dataset.html !== html) {      // o redesenho de 3 s não reinicia os anéis se nada mudou
       el.dataset.html = html; el.innerHTML = `<section class="palco-cheio galeria">${topo}${html}<canvas aria-hidden="true"></canvas>${window.botaoRegistros("Cartões e controles")}</section>`;
