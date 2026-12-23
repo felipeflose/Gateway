@@ -1,7 +1,7 @@
 // 🔗 Aba "Relações": clique num agente e veja de quem ele depende e quem depende dele. Fonte: gateway/relacoes.py.
 (function () {
   let escolhido = "investigador";
-  const NOMES = { cerbero: "Cérbero", hestia: "Héstia", egide: "Égide", nemesis: "Nêmesis", demeter: "Deméter", socrates: "Sócrates",
+  const NOMES = { asclepio: "Asclépio", cerbero: "Cérbero", hestia: "Héstia", egide: "Égide", nemesis: "Nêmesis", demeter: "Deméter", socrates: "Sócrates",
     iris: "Íris", hercules: "Hércules", investigador: "Perseu", falador: "Orfeu", pilulas: "Pégaso", "obsidian-graph": "Dédalo",
     gateway: "Quíron", "mac-mini": "Talos", temis: "Têmis", metis: "Métis", artemis: "Ártemis", persefone: "Perséfone", platao: "Platão" };
   const nome = (a) => NOMES[a] || a.charAt(0).toUpperCase() + a.slice(1);

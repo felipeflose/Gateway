@@ -148,7 +148,7 @@ def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
 
 
 # ---------- o paciente e as provas ----------
-def escolher_paciente(placar: dict | None = None, agora: float | None = None) -> str | None:
+def escolher_paciente(placar: dict | None = None, agora: float | None = None, fora: set | None = None) -> str | None:
     """O agente com mais pontos no placar do Zeus que tem manual e não foi tratado no último dia."""
     agora = agora or time.time()
     placar = zeus.placar() if placar is None else placar
@@ -158,7 +158,7 @@ def escolher_paciente(placar: dict | None = None, agora: float | None = None) ->
         "OR (status='recusada' AND criado_em>?)", (agora - INTERVALO_S, agora - 3 * INTERVALO_S))}
     for ag in sorted(placar, key=lambda a: -placar[a]["pontos"]):
         nome = "semideus" if ag == "semideuses" else ag
-        if nome in playbooks.AGENTES_PLAYBOOK and nome not in recentes:
+        if nome in playbooks.AGENTES_PLAYBOOK and nome not in recentes and nome not in (fora or ()):
             return nome
     return None
 
@@ -369,20 +369,35 @@ def conferir(agora: float | None = None, placar: dict | None = None) -> list[dic
     return out
 
 
+def _placar_de_todos() -> dict:
+    """O placar do Zeus com todo agente que tem manual, mesmo sem pontos: quem erra mais vai na frente."""
+    placar = dict(zeus.placar())
+    for ag in playbooks.AGENTES_PLAYBOOK:
+        placar.setdefault("semideuses" if ag == "semideus" else ag, {"pontos": 0})
+    return placar
+
+
 def rodada(agy: Callable = chamar_motor) -> dict:
+    """Confere as curas antigas e trata, um depois do outro, todo agente que está na vez."""
     _tabela()
     conferidas = conferir()
     ate = sem_cota_ate()
     if ate and (agy is chamar_agy or (agy is chamar_motor and not nvidia.disponivel())):
-        return {"conferidas": conferidas, "cura": None, "sem_cota_ate": ate}
-    ag = escolher_paciente()
-    c = tratar(ag, agy=agy) if ag else None
+        return {"conferidas": conferidas, "cura": None, "curas": [], "sem_cota_ate": ate}
+    placar, vistos, curas = _placar_de_todos(), set(), []
+    for _ in playbooks.AGENTES_PLAYBOOK:
+        ag = escolher_paciente(placar, fora=vistos)
+        if not ag or ag in vistos:
+            break
+        vistos.add(ag)
+        curas.append(tratar(ag, agy=agy))
+    c = curas[-1] if curas else None
     socorro = None
     if c and c["status"] == "erro" and agy is chamar_motor:      # sem esperar a vez do Iolau (22/12: levou 2 h)
         from . import iolau
         iolau._tabela()
         socorro = iolau.socorrer_asclepio()
-    return {"conferidas": conferidas, "cura": c, "socorro": socorro}
+    return {"conferidas": conferidas, "cura": c, "curas": curas, "socorro": socorro}
 
 
 def _json(v: Any) -> Any:

@@ -289,3 +289,19 @@ def test_botao_do_painel_roda_a_consulta_fora_do_gateway(tmp_path, monkeypatch):
     resposta[0] = (113, "Could not find service")
     r = cl.post("/v1/admin/cura/rodar", headers=hdr).json()
     assert r["ok"] is False and "Could not find service" in r["error"]
+
+
+def test_a_rodada_trata_todo_agente_com_manual(tmp_path, monkeypatch):
+    _preparar(tmp_path, monkeypatch)
+    monkeypatch.setattr(cura.nvidia, "disponivel", lambda: True)
+    monkeypatch.setattr(cura.zeus, "placar", lambda: {"prometeu": {"pontos": 900}})
+    tratados = []
+
+    def tratar(ag, **k):
+        tratados.append(ag)
+        return {"agente": ag, "status": "recusada"}
+
+    monkeypatch.setattr(cura, "tratar", tratar)
+    r = cura.rodada()
+    assert tratados[0] == "prometeu" and sorted(tratados) == sorted(playbooks.AGENTES_PLAYBOOK)
+    assert [c["agente"] for c in r["curas"]] == tratados
