@@ -7,8 +7,8 @@ memória e disco. Todas as apps dependem dele. Arquitetura e decisões: `GATEWAY
 
 Regra em `docs/LEI_AMBIENTES.md`. Dev é onde se testa (worktrees); QA (`~/Gateway-qa`, branch `qa`, porta 3060, banco
 `gateway_qa_db`) é idêntico à prod; prod é `~/Gateway`, branch `main`, porta 3050. Caminho: branch do card → `qa` →
-`main`. O Jano vai ser o único a escrever na `main`; enquanto ele não existe, não aplique nem reinicie a prod por conta
-própria fora da esteira. QA e promoção ainda estão em construção (specs `tres-ambientes-*` e `jano-*`).
+`main`, feito pelo Jano (`gateway/jano.py`): `python -m gateway.jano pedir <ramo>` (fila) ou `entregar <ramo>` (agora).
+Com o arquivo `data/jano/ativo`, a esteira e o Hércules entregam por ele. Não aplique nem reinicie a prod por fora.
 
 ## Como trabalhar (KAN-213/215: princípios do AGENTS.md do Karpathy)
 
