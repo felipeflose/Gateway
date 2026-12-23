@@ -86,6 +86,14 @@ def test_estimativa_de_download():
     assert disco.estimar_gb("phi4:14b") == 9.2
 
 
+def test_estimativa_de_embedding_sem_tamanho_na_etiqueta():
+    # 23/12: nomic-embed-text (0,27 GB) contava como 6 GB, a fila exigia 26,5 GB livres e virava erro crítico
+    assert disco.estimar_gb("nomic-embed-text:latest") <= 1
+    assert disco.estimar_gb("mxbai-embed-large") <= 1
+    assert disco.estimar_gb("qwen3-embedding:8b") == 5.5      # com tamanho na etiqueta, vale a etiqueta
+    assert disco.estimar_gb("sem-etiqueta") == 6.0
+
+
 def test_pasta_que_ja_mora_no_drive_nao_e_arquivada(monkeypatch, tmp_path):
     livre = {"gb": 10.0}
     drive = _liga(monkeypatch, tmp_path, livre)
