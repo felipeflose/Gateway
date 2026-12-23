@@ -14,7 +14,7 @@ EXPLICACOES_METRICAS: dict[str, dict[str, str]] = {
         "quem_age": "📐 Arquimedes mede ao vivo; 🗣️ Sócrates cobra o Olimpo quando cai abaixo de 80%.",
     },
     "nota_slos_global": {
-        "o_que_e": "Porcentagem de metas operacionais (SLOs) que estão no verde somando todos os 13 Guardiões.",
+        "o_que_e": "Porcentagem de metas operacionais (SLOs) que estão no verde somando todos os 14 Guardiões.",
         "por_que_importa": "Indica a saúde operacional real do dia a dia — quanto mais perto de 100%, menos intervenções manuais são necessárias.",
         "quem_age": "🗣️ Sócrates questiona cada SLO vermelho a cada 60s até tudo voltar ao verde.",
     },
@@ -613,7 +613,7 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
     _add_m("dora_mttr", "DORA (Esteira)", "Atlas", "🩹", "Tempo de Recuperação MTTR (DORA)", f"{mttr_v if mttr_v is not None else '-'} min", "<= 60 min",
            mttr_v is None or float(mttr_v or 0) <= 60, False, f"nível {mttr_n}", "esteira")
 
-    # Todos os SLOs de todos os 13 Guardiões
+    # Todos os SLOs de todos os 14 Guardiões
     for a in pan.get("agentes") or []:
         aid = str(a.get("id") or "")
         anome = str(a.get("nome") or aid)

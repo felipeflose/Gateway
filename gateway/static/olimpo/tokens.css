@@ -23,7 +23,7 @@
  --bg:#F8F5EE;--card:#FFFDF8;--fg:#2B2620;--muted:#665C4E;--line:#DED4C1;--accent:#80520F;--ok:#0F6B4F;--warn:#96470A;--bad:#A8123F;--chip:#F0E9DB;
  /* a cor de cada agente é a de gateway/panteao.py e gateway/semideuses.py (tests/test_olimpo_vivo.py confere) */
  --ag-cerbero:#f97316;--ag-odisseu:#38bdf8;--ag-atlas:#34d399;--ag-hestia:#f59e0b;--ag-egide:#a855f7;--ag-hermes:#06b6d4;
- --ag-prometeu:#ef4444;--ag-argos:#10b981;--ag-mnemosine:#8b5cf6;--ag-nemesis:#ec4899;--ag-arquimedes:#0ea5e9;--ag-demeter:#16a34a;--ag-socrates:#f43f5e;
+ --ag-prometeu:#ef4444;--ag-argos:#10b981;--ag-mnemosine:#8b5cf6;--ag-nemesis:#ec4899;--ag-arquimedes:#0ea5e9;--ag-demeter:#16a34a;--ag-socrates:#f43f5e;--ag-jano:#d97706;
  --ag-falador:#ec4899;--ag-investigador:#6366f1;--ag-pilulas:#f43f5e;--ag-obsidian-graph:#14b8a6;--ag-gateway:#eab308;--ag-mac-mini:#b45309}
 html{background-color:var(--pedra)}
 body{font-family:var(--corpo);font-size:var(--t14);background:var(--pedra) var(--fundo) center/cover fixed}

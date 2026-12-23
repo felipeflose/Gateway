@@ -13,7 +13,7 @@
   const nicho = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag nicho" data-id="${esc(id)}" data-cat="${esc(cat)}" title="${esc(epiteto || "")}" style="--cor:var(--ag-${esc(id)},var(--bronze))">
     <span class="nicho-arco">${["", "figura"].map((k) => `<img class="${k}" src="/static/olimpo/cena/${esc(id)}.jpg" alt="" style="object-position:${window.enquadre(id)} 50%">`).join("")}</span><b>${esc(curto(nome))}</b><span class="om-estado"></span>${extra}</button>`;
 
-  const FILEIRA = ["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates"];      // a ordem do servidor: ninguém troca de nicho quando ele responde
+  const FILEIRA = ["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano"];      // a ordem do servidor: ninguém troca de nicho quando ele responde
   /** Sem leitura nenhuma ainda: os treze guardiões nos nichos, sem número. */
   const semLeitura = () => ({ espera: true, agentes: Object.entries(window.NOMES_AGENTES || {}).filter(([id]) => !window.SEMIDEUSES_IDS.has(id)).map(([id, nome]) => ({ id, nome })).sort((a, b) => FILEIRA.indexOf(a.id) - FILEIRA.indexOf(b.id)) });
   window.renderGaleria = function (el, d) {

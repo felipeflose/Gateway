@@ -1240,7 +1240,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates, zeus_haiku
+    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, jano_guardiao, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates, zeus_haiku
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
     try:
         playbooks.sincronizar_enxoval_playbooks()
@@ -1258,6 +1258,7 @@ def _startup():
     nemesis.start_worker()          # agente Nêmesis: guardiã da auditoria e conformidade (N2: Dike)
     arquimedes.start_worker()       # agente Arquimedes: valida % dos 8 pilares da arquitetura e N2 offline (N2: Euclides)
     demeter.start_worker()          # agente Deméter: guardiã dos bancos PostgreSQL, FKs, diagramas e backups (N2: Perséfone)
+    jano_guardiao.start_worker()     # agente Jano: vigia a porta da prod (N2: Hécate)
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2

@@ -12,7 +12,7 @@ DIMENSOES_GATEWAY: tuple[dict[str, str], ...] = (
     {"id": "G01", "icone": "🐺", "nome": "Fila Única de IA & Proteção dos 16 GB"},
     {"id": "G02", "icone": "🔥", "nome": "Arsenal de Armas & Arena do Prometeu"},
     {"id": "G03", "icone": "🏛️", "nome": "Portão Jira (Odisseu), Esteira SDLC & DORA"},
-    {"id": "G04", "icone": "⚡", "nome": "Panteão (13 Guardiões) & Arquitetura"},
+    {"id": "G04", "icone": "⚡", "nome": "Panteão (14 Guardiões) & Arquitetura"},
     {"id": "G05", "icone": "🗣️", "nome": "Sócrates Ininterrupto, Olimpo & OpenBot"},
     {"id": "G06", "icone": "⚖️", "nome": "Conselho N2 Offline & Fila de Delegações"},
     {"id": "G07", "icone": "📱", "nome": "WhatsApp (Hermes) & Fila de Webhooks"},
@@ -187,7 +187,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     c.add("G03", "gw_g03_claude_sess", "Rastreabilidade de sessões N2 (`claude_sessoes`)", int((db.one("SELECT COUNT(*) AS n FROM claude_sessoes") or {}).get("n") or 0), ">= 1", int((db.one("SELECT COUNT(*) AS n FROM claude_sessoes") or {}).get("n") or 0) >= 1,
           "Histórico estruturado de conversas/sessões no PG.", "Preserva memória técnica entre sessões e worktrees.", "Manter sincronização de sessões sem quebrar FK.", 3)
 
-    # ---------------- G04: Panteão (13 Guardiões) & Arquitetura (10) ----------------
+    # ---------------- G04: Panteão (14 Guardiões) & Arquitetura (10) ----------------
     sc_arq = float(arq.get("score_arquitetura_pct") or 0.0)
     pil_verdes = int(arq.get("saudaveis") or 0)
     pil_tot = int(arq.get("total_pilares") or 8)
@@ -197,8 +197,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     n_mil = int((db.one("SELECT COUNT(*) AS n FROM semideuses_milagres") or {}).get("n") or 0)
     rede_ok = hasattr(arquimedes, "rede_agentes")
 
-    c.add("G04", "gw_g04_13_guardioes", "Todos os 13 Guardiões N1 ativos no Panteão", f"{len(panteao.ORDEM_PANTEAO)}/13" if panteao.ativo() else "inativo", "13/13", panteao.ativo() and len(panteao.ORDEM_PANTEAO) == 13,
-          "Verifica se a família completa de 13 Guardiões está registrada e rodando.", "Cada tela e subsistema crítico tem dono autônomo 24/7.", "Manter Panteão ativo no startup do `gateway/main.py`.", 1)
+    c.add("G04", "gw_g04_13_guardioes", "Todos os 14 Guardiões N1 ativos no Panteão", f"{len(panteao.ORDEM_PANTEAO)}/14" if panteao.ativo() else "inativo", "14/14", panteao.ativo() and len(panteao.ORDEM_PANTEAO) == 14,
+          "Verifica se a família completa de 14 Guardiões está registrada e rodando.", "Cada tela e subsistema crítico tem dono autônomo 24/7.", "Manter Panteão ativo no startup do `gateway/main.py`.", 1)
     c.add("G04", "gw_g04_arq_score", "Nota Global da Arquitetura (📐 Arquimedes)", f"{sc_arq}%", ">= 80%", sc_arq >= 80.0,
           "Média objetiva dos 8 pilares estruturais medida ao vivo.", "Resume a saúde arquitetural inteira do ecossistema.", "Atuar nos pilares amarelos/vermelhos da aba 🏛️ Arquitetura.", 3, warn=(sc_arq >= 65.0))
     c.add("G04", "gw_g04_pilares_verdes", "Pilares da arquitetura no verde (>= 80%)", f"{pil_verdes}/{pil_tot}", ">= 6/8", pil_verdes >= 6,

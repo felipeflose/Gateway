@@ -8,7 +8,7 @@
   const FILA_MS = 1000, LACUNA_MS = 10000, PESADO_MS = 120000, RONDA_MS = 1500;      // na ronda, o estado leve de um guardião por vez
   const PANTEAO = "/v1/admin/panteao", IRIS = "/v1/admin/iris", FILA = "/v1/ai/status", ERROS = "/v1/tartaro/erros?limit=60", DELEG = "/v1/atlas/delegacoes?limit=100", SEMI = "/v1/admin/semideuses", LOG = "/v1/audit?limit=40&ocultar_ruido=true", um = (id) => `/v1/panteao/${id}`;
   const CATEGORIA = { cura: "asclepio" };                    // id no Ômega -> categoria na fila, quando muda
-  const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide"];
+  const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide", "jano"];
 
   const cache = (rota) => ((window._gw || {})[rota] || {}).d || null;
   const curto = (n) => String(n.nome || n.id).replace(/\s*\([^)]*\)/, "");

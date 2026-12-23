@@ -3,7 +3,7 @@
   - ⚕️ Templo de Asclépio (`cura` — 3-em-1: Asclépio, Palamedes, Mentor) -> ASC-001..100 (AS01..AS10)
   - 🛡️ Iolau (`iolau` — parceiro de Hércules e Asclépio)                 -> IOL-001..100 (IO01..IO10)
   - ⚡ Zeus (`zeus` — árbitro de prioridade, triagem e Íris)              -> ZEU-001..100 (ZE01..ZE10)
-  - ⚡ Conselho N2 (`conselho_n2` — runner headless `agy` + 13 parceiros) -> CN2-001..100 (CN01..CN10)
+  - ⚡ Conselho N2 (`conselho_n2` — runner headless `agy` + 14 parceiros) -> CN2-001..100 (CN01..CN10)
   - 🏛️ Oráculo N3 (`oraculo_n3` — instância final `claude-code` via N2)  -> ON3-001..100 (OR01..OR10)
 """
 from __future__ import annotations
@@ -63,7 +63,7 @@ META_COMPLEMENTARES: dict[str, dict[str, Any]] = {
         "nome": "Conselho N2",
         "icone": "⚖️",
         "epiteto": "Engenharia Autônoma Headless via `agy`",
-        "dominio": "Delegações N1->N2, 13 Parceiros Mitológicos e Escala ao N3",
+        "dominio": "Delegações N1->N2, 14 Parceiros Mitológicos e Escala ao N3",
         "cor": "#a855f7",
         "prioridade": 2,
         "n2_nome": "🏛️ Oráculo N3",
@@ -868,7 +868,7 @@ def avaliar_zeus(
         _r("ze08_map_perseu", "Mapeamento de apelido mitológico `perseu -> investigador`", zeus.APELIDOS.get("perseu") == "investigador", "ativo", zeus.APELIDOS.get("perseu") == "investigador", "Conecta Perseu ao Investigador.", "Consistência no placar.", "Manter `perseu -> investigador`.", 2),
         _r("ze08_ordem_caller", "Prioridade na identificação: `caller > category > app`", "caller" in src and "category" in src, "correta", zeus.agente_de("falador", "cat", "atlas") == "atlas", "Identifica o chamador real mesmo quando `app` é diferente.", "Precisão na atribuição de erros.", "Manter precedência `caller -> category -> app`.", 2),
         _r("ze08_lowercase", "Sanitização lowercase/strip em `agente_de()`", zeus.agente_de("  GW  ", " SDLC ", None) == "atlas", "limpo", zeus.agente_de("  GW  ", " SDLC ", None) == "atlas", "Evita chaves duplicadas por caixa alta ou espaços.", "Robustez contra entradas variadas.", "Manter `.strip().lower()`.", 2),
-        _r("ze08_cobertura_guardioes", "Aceita todos os 13 Guardiões diretamente pelo `id`", all(zeus.agente_de("gateway", ag, ag) == ag for ag in panteao.ORDEM_PANTEAO), "13/13", all(zeus.agente_de("gateway", ag, ag) == ag for ag in panteao.ORDEM_PANTEAO), "Todo Guardião N1 pontua diretamente sem distorção.", "Cobertura total do Panteão.", "Manter compatibilidade com ids do Panteão.", 2),
+        _r("ze08_cobertura_guardioes", "Aceita todos os 14 Guardiões diretamente pelo `id`", all(zeus.agente_de("gateway", ag, ag) == ag for ag in panteao.ORDEM_PANTEAO), "14/14", all(zeus.agente_de("gateway", ag, ag) == ag for ag in panteao.ORDEM_PANTEAO), "Todo Guardião N1 pontua diretamente sem distorção.", "Cobertura total do Panteão.", "Manter compatibilidade com ids do Panteão.", 2),
         _r("ze08_zero_colisao_ag", "Nenhuma chave mapeia para string vazia em `APELIDOS`", all(bool(k and v) for k, v in zeus.APELIDOS.items()), "válidos", all(bool(k and v) for k, v in zeus.APELIDOS.items()), "Integridade do dicionário de normalização.", "Evita agrupar anônimos.", "Revisar `APELIDOS` ao adicionar novas sub-rotinas.", 2),
         _r("ze08_integracao_enxoval", "Alinhado ao vocabulário canônico de agentes do Enxoval/Ômega", "atlas" in zeus.APELIDOS.values() and "prometeu" in zeus.APELIDOS.values(), "sim", "atlas" in zeus.APELIDOS.values() and "prometeu" in zeus.APELIDOS.values(), "Nomes convergem para entidades reconhecidas pelo Ômega.", "Facilita leitura cruzada no grafo.", "Manter alinhamento de nomes.", 2),
     ])
@@ -905,14 +905,14 @@ def avaliar_zeus(
 
 
 # =====================================================================
-# 4. ⚖️ CONSELHO N2 (`conselho_n2` — agy headless + 13 parceiros) -> CN2-001..100
+# 4. ⚖️ CONSELHO N2 (`conselho_n2` — agy headless + 14 parceiros) -> CN2-001..100
 # =====================================================================
 DIMS_CONSELHO_N2 = _dims_tuple([
     ("CN01", "⚙️", "Runner `rodar_n2.sh` & Agenda `launchd` 08:00"),
     ("CN02", "🤖", "Executor `agy` & Controle de Cota"),
     ("CN03", "📋", "Saúde da Fila `atlas_delegacoes`"),
     ("CN04", "⏳", "Envelhecimento, SLA & Taxa de Conclusão"),
-    ("CN05", "🎭", "Cobertura dos 13 Parceiros Mitológicos N2"),
+    ("CN05", "🎭", "Cobertura dos 14 Parceiros Mitológicos N2"),
     ("CN06", "🔗", "Recepção Limpa da Camada N1 -> N2"),
     ("CN07", "🔺", "Disciplina de Escalonamento ao N3"),
     ("CN08", "📐", "Integração Arquimedes & Rotas HTTP"),
@@ -1007,8 +1007,8 @@ def avaliar_conselho_n2(
     parceiros_ok = sum(1 for a in panteao.ORDEM_PANTEAO if all(panteao.PANTEAO[a].get(k) for k in ("n2_id", "n2_nome", "n2_icone", "n2_epiteto", "relacao_n2")))
     parceiros_unicos = len({panteao.PANTEAO[a].get("n2_id") for a in panteao.ORDEM_PANTEAO})
     _add_grupo(c, "CN05", [
-        _r("cn05_13_parceiros", "Todos os 13 Guardiões possuem Parceiro N2 completo", f"{parceiros_ok}/13", "13/13", parceiros_ok == 13, "Cada Guardião N1 tem nome, ícone, epíteto e história N2.", "Cobertura mitológica e operacional integral.", "Completar metadados N2 em `panteao.PANTEAO`.", 1),
-        _r("cn05_unicos_n2", "Zero sobreposição entre os 13 Parceiros N2 (`n2_id` únicos)", f"{parceiros_unicos}/13", "13/13", parceiros_unicos == 13, "Cada domínio N1 possui seu respectivo especialista N2.", "Responsabilidades claras no Conselho N2.", "Preservar 13 `n2_id` únicos em `PANTEAO`.", 2),
+        _r("cn05_13_parceiros", "Todos os 14 Guardiões possuem Parceiro N2 completo", f"{parceiros_ok}/14", "14/14", parceiros_ok == 14, "Cada Guardião N1 tem nome, ícone, epíteto e história N2.", "Cobertura mitológica e operacional integral.", "Completar metadados N2 em `panteao.PANTEAO`.", 1),
+        _r("cn05_unicos_n2", "Zero sobreposição entre os 14 Parceiros N2 (`n2_id` únicos)", f"{parceiros_unicos}/14", "14/14", parceiros_unicos == 14, "Cada domínio N1 possui seu respectivo especialista N2.", "Responsabilidades claras no Conselho N2.", "Preservar 14 `n2_id` únicos em `PANTEAO`.", 2),
         _r("cn05_olimpo_n2", "Olimpo mapeado para `conselho_n2` no Enxoval", (enxoval.ficha_agente("olimpo") or {}).get("parceiro_n2_id") == "conselho_n2", "conselho_n2", (enxoval.ficha_agente("olimpo") or {}).get("parceiro_n2_id") == "conselho_n2", "Coordenação direta do orquestrador ao conselho.", "Fecha cadeia superior.", "Preservar vínculo em `enxoval.py`.", 2),
         _r("cn05_semideuses_n2", "Todos os 5 Semideuses vinculados ao Conselho N2", all(s.get("parceiro_n2_id") == "conselho_n2" for s in enxoval._SEMIDEUS_META), "5/5", all(s.get("parceiro_n2_id") == "conselho_n2" for s in enxoval._SEMIDEUS_META), "Apps locais também escalam só via Conselho N2.", "Padroniza governança de N2.", "Manter vínculo para todos os Semideuses.", 2),
         _r("cn05_func_mapa_n2", "Helper `_n2_parceiro_de(origem)` mapeia todo solicitante", callable(enxoval._n2_parceiro_de), "sim", callable(enxoval._n2_parceiro_de), "Resolve ícone e nome do parceiro ao escalar ao N3.", "Consistência nos logs de escalonamento.", "Manter `_n2_parceiro_de()`.", 2),
@@ -1022,7 +1022,7 @@ def avaliar_conselho_n2(
     _add_grupo(c, "CN06", [
         _r("cn06_aceita_n1", "Camada N2 declara recepção exclusiva de N1 (`['N1']`)", enxoval.CAMADAS_ESCALONAMENTO.get("N2", {}).get("recebe_de") == ["N1"], "['N1']", enxoval.CAMADAS_ESCALONAMENTO.get("N2", {}).get("recebe_de") == ["N1"], "Formaliza entrada N1 -> N2.", "Cadeia hierárquica respeitada.", "Manter `recebe_de=['N1']`.", 1),
         _r("cn06_todos_n1_n2", "Todos os N1 no Enxoval apontam `delegacao_destino='N2'`", all(a.get("delegacao_destino") == "N2" for a in enxoval.listar_enxoval() if a.get("nivel") == "N1"), "100%", all(a.get("delegacao_destino") == "N2" for a in enxoval.listar_enxoval() if a.get("nivel") == "N1"), "Nenhum N1 tenta escapar do crivo N2.", "Unidade do processo de escalação.", "Preservar `delegacao_destino='N2'`.", 2),
-        _r("cn06_destino_registrado", "Campo `destino` em `atlas_delegacoes` grava nome do parceiro", "destino" in _ler(raiz / "gateway" / "atlas.py"), "sim", "destino" in _ler(raiz / "gateway" / "atlas.py"), "Identifica qual dos 13 parceiros assumiu a tarefa.", "Permite estatísticas por parceiro N2.", "Manter preenchimento de `destino`.", 2),
+        _r("cn06_destino_registrado", "Campo `destino` em `atlas_delegacoes` grava nome do parceiro", "destino" in _ler(raiz / "gateway" / "atlas.py"), "sim", "destino" in _ler(raiz / "gateway" / "atlas.py"), "Identifica qual dos 14 parceiros assumiu a tarefa.", "Permite estatísticas por parceiro N2.", "Manter preenchimento de `destino`.", 2),
         _r("cn06_dedup_deleg", "Anti-duplicação ou rastreabilidade por `alvo` ativo", "alvo" in _ler(raiz / "gateway" / "atlas.py"), "sim", "alvo" in _ler(raiz / "gateway" / "atlas.py"), "Evita abrir dezenas de delegações idênticas.", "Mantém backlog limpo e acionável.", "Preservar agrupamento por alvo.", 2),
         _r("cn06_tentativa_n2_col", "Coluna `tentativa_n2` registra notas de progresso do `agy`", "tentativa_n2" in _ler(raiz / "gateway" / "db.py"), "sim", "tentativa_n2" in _ler(raiz / "gateway" / "db.py"), "Histórico do que foi tentado antes de resolver ou escalar.", "Auditável e útil se precisar escalar ao N3.", "Manter coluna `tentativa_n2`.", 2),
         _r("cn06_rede_arquimedes", "Nó `conselho_n2` conectado na Rede Viva do Arquimedes", '"conselho_n2"' in _ler(raiz / "gateway" / "arquimedes.py"), "sim", '"conselho_n2"' in _ler(raiz / "gateway" / "arquimedes.py"), "Aparece no grafo arquitetural vivo ligado a Atlas e Semideuses.", "Transparência visual do escalonamento.", "Manter nó `conselho_n2` em `rede_agentes`.", 2),
@@ -1069,7 +1069,7 @@ def avaliar_conselho_n2(
         _r("cn09_script_instrucoes", "`rodar_n2.sh` lê fila pendente e contexto atual do sistema", "panteao" in src_n2.lower() or "atlas" in src_n2.lower() or "3050" in src_n2, "sim", "3050" in src_n2, "Consulta Gateway antes de propor correções.", "Zero suposição desatualizada.", "Preservar leitura de `/v1/...` em `rodar_n2.sh`.", 2),
         _r("cn09_respeita_sujos_n2", "Disciplina de worktree/limpeza nas instruções N2", "rodar_n2.sh" in src_n2 or "git" in src_n2, "sim", len(src_n2) > 200, "Mantém segurança no checkout do Gateway.", "Protege sessões paralelas.", "Manter checklist de segurança em `rodar_n2.sh`.", 2),
         _r("cn09_hercules_dist", "Conselho N2 complementa Hércules sem duplicar papel", "conselho_n2" not in _ler(raiz / "gateway" / "hercules_metricas.py") and "conselho_n2" in src_enx, "complementar", "conselho_n2" in src_enx and "N2" in src_enx, "N2 trata delegações estratégicas; Hércules zera erros de infra 24/7.", "Divisão clara de responsabilidades.", "Manter foco complementar.", 2),
-        _r("cn09_doc_panteao", "Documentação `docs/PANTEAO.md` e `docs/ARQUITETURA_TECNICA.md` presentes", (raiz / "docs" / "PANTEAO.md").is_file() and (raiz / "docs" / "ARQUITETURA_TECNICA.md").is_file(), "sim", (raiz / "docs" / "PANTEAO.md").is_file() and (raiz / "docs" / "ARQUITETURA_TECNICA.md").is_file(), "Explica papel dos 13 parceiros N2.", "Facilita entendimento humano e onboarding.", "Manter docs sincronizados.", 2),
+        _r("cn09_doc_panteao", "Documentação `docs/PANTEAO.md` e `docs/ARQUITETURA_TECNICA.md` presentes", (raiz / "docs" / "PANTEAO.md").is_file() and (raiz / "docs" / "ARQUITETURA_TECNICA.md").is_file(), "sim", (raiz / "docs" / "PANTEAO.md").is_file() and (raiz / "docs" / "ARQUITETURA_TECNICA.md").is_file(), "Explica papel dos 14 parceiros N2.", "Facilita entendimento humano e onboarding.", "Manter docs sincronizados.", 2),
         _r("cn09_resumo_enx_n2", "`resumo_enxoval()` relata estado vivo do binário N2 `agy`", '"n2_agy_disponivel"' in src_enx, "sim", '"n2_agy_disponivel"' in src_enx, "Permite auditoria instantânea da camada N2.", "Alimenta painel e métricas.", "Preservar campo em `resumo_enxoval()`.", 2),
         _r("cn09_tartaro_t44", "Métrica `T44` do Tártaro valida prontidão do runner N2", "Runner N2 (agy)" in _ler(raiz / "gateway" / "tartaro_metricas.py"), "sim", "Runner N2 (agy)" in _ler(raiz / "gateway" / "tartaro_metricas.py"), "Interligação explícita com as 700 métricas.", "Coesão do ecossistema.", "Preservar ligação entre N2 e T44.", 2),
         _r("cn09_sem_bypasses", "Zero logs de bypass aberto N1->N3 sem bloqueio", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE categoria_erro='escalonamento_bloqueado' AND status='aberto'", (), 0) or 0) <= 5, "baixo", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE categoria_erro='escalonamento_bloqueado' AND status='aberto'", (), 0) or 0) <= 5, "Eventuais tentativas bloqueadas são monitoradas e sanadas.", "Comprova eficácia da contenção.", "Investigar se algum N1 insistir em pular N2.", 2),

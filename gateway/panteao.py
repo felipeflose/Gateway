@@ -1,4 +1,4 @@
-"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 13 Guardiões + 13 N2s.
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 14 Guardiões + 14 N2s.
 
 Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
 Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
@@ -205,6 +205,23 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Pergaminhos violeta ligados por fios de linhagem ao templo do OpenMetadata; o livro dourado de Clio abre quando há delegação N2.",
     },
+    "jano": {
+        "id": "jano",
+        "nome": "Jano",
+        "icone": "🚪",
+        "epiteto": "Deus das Portas e das Passagens",
+        "dominio": "Porteiro da prod: ramo → QA → main",
+        "prioridade": 1,
+        "cor": "#d97706",
+        "menu_item": "jano",
+        "n2_id": "hecate",
+        "n2_nome": "Hécate",
+        "n2_icone": "🗝️",
+        "n2_epiteto": "Senhora das Encruzilhadas",
+        "relacao_n2": "Jano olha para os dois lados da porta; quando uma entrega emperra, Hécate, que conhece toda encruzilhada, aponta o caminho.",
+        "historia": "Com uma face no QA e outra na prod, Jano só abre a porta para o que passou.",
+        "visual_animacao": "Duas faces cor de âmbar diante de um arco: a chave abre a porta do QA antes da porta da prod.",
+    },
     "nemesis": {
         "id": "nemesis",
         "nome": "Nêmesis",
@@ -294,7 +311,7 @@ PANTEAO: dict[str, dict[str, Any]] = {
     },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano")
 
 
 def ativo() -> bool:
@@ -703,8 +720,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 13 Guardiões N1 + 13 Parceiros N2 + Semideuses + Arsenal de Armas."""
-    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, mnemosine, nemesis, odisseu, prometeu, semideuses, socrates
+    """Snapshot unificado de TODOS os 14 Guardiões N1 + 14 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, jano_guardiao, mnemosine, nemesis, odisseu, prometeu, semideuses, socrates
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -717,12 +734,13 @@ def estado_completo_panteao() -> dict:
     mn_st = mnemosine.estado_completo()
     ne_st = nemesis.estado_completo()
     dm_st = demeter.estado_completo()
+    ja_st = jano_guardiao.estado_completo()
     semideuses_lista = semideuses.listar_semideuses()
     armas_inv = arsenal.inventario_arsenal()
     aq_st = arquimedes.estado_completo(estados={
         "cerbero": c_st, "odisseu": o_st, "atlas": a_st, "hestia": h_st, "egide": e_st,
         "hermes": hm_st, "prometeu": p_st, "argos": ar_st, "mnemosine": mn_st, "nemesis": ne_st,
-        "demeter": dm_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
+        "demeter": dm_st, "jano": ja_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
     })
     modelo_titular = atlas.modelo_preferido()
     armas_por_ag = {x["agente"]: x for x in ((p_st.get("matriz_agentes") or {}).get("agentes") or [])}
@@ -808,6 +826,7 @@ def estado_completo_panteao() -> dict:
     nem = ne_st["metricas"]
     aqm = aq_st["metricas"]
     dmm = dm_st["metricas"]
+    jam = ja_st["metricas"]
 
     agentes = [
         _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
@@ -846,6 +865,9 @@ def estado_completo_panteao() -> dict:
         _pack("demeter", dm_st, dmm["solucao_pct"], dmm["delegacao_n2_pct"], dmm["solucao_n2_pct"],
               dmm["n2_pendentes"], dmm["n2_total"], dmm["n2_concluidas"],
               f"{dm_st['saude'].get('total_bancos', 0)} bancos ({dm_st['saude'].get('total_mb', 0):.0f} MB) · saúde {dm_st['saude'].get('score_bancos_pct', 0)}%"),
+        _pack("jano", ja_st, jam["solucao_pct"], jam["delegacao_n2_pct"], jam["solucao_n2_pct"],
+              jam["n2_pendentes"], jam["n2_total"], jam["n2_concluidas"],
+              f"{'ligado' if ja_st['saude']['ligado'] else 'desligado'} · prod {ja_st['saude']['prod_commit']} · {ja_st['saude']['fila']} na fila"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)

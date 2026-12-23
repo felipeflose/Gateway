@@ -94,7 +94,7 @@ def test_olimpo_e_so_dos_13_guardioes_e_tem_a_imagem_aprovada():
     from gateway import semideuses
     figuras = CONSELHO.split("const FIGURAS = {", 1)[1].split("};", 1)[0]
     ids = re.findall(r'"?([\w-]+)"?: \["', figuras)
-    assert sorted(ids) == sorted(panteao.PANTEAO) and len(ids) == 13
+    assert sorted(ids) == sorted(panteao.PANTEAO) and len(ids) == 14
     casa = CONSELHO.split("const CASA = {", 1)[1].split("}", 1)[0]      # os nomes dos seis continuam valendo no resto do painel
     assert sorted(re.findall(r'"?([\w-]+)"?: "', casa)) == sorted(semideuses.SEMIDEUSES)
     assert "conselho/selfie.jpg" in CONSELHO and (D / "conselho/selfie.jpg").is_file()      # a imagem aprovada pelo Felipe

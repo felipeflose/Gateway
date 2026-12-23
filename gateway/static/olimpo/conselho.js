@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const FIGURAS = {
-    egide: ["Égide"], prometeu: ["Prometeu"], mnemosine: ["Mnemosine"], nemesis: ["Nêmesis"], arquimedes: ["Arquimedes"], atlas: ["Atlas"], demeter: ["Deméter"], socrates: ["Sócrates"], cerbero: ["Cérbero"], odisseu: ["Odisseu"], hestia: ["Héstia"], hermes: ["Hermes"], argos: ["Argos"],
+    egide: ["Égide"], jano: ["Jano"], prometeu: ["Prometeu"], mnemosine: ["Mnemosine"], nemesis: ["Nêmesis"], arquimedes: ["Arquimedes"], atlas: ["Atlas"], demeter: ["Deméter"], socrates: ["Sócrates"], cerbero: ["Cérbero"], odisseu: ["Odisseu"], hestia: ["Héstia"], hermes: ["Hermes"], argos: ["Argos"],
   };
   // o Olimpo é dos guardiões; os semideuses têm a casa deles (semideuses_casa.js)
   const CASA = { falador: "Orfeu", investigador: "Perseu", "obsidian-graph": "Dédalo", pilulas: "Pégaso", gateway: "Quíron", "mac-mini": "Talos" }, SEMIDEUSES = new Set(Object.keys(CASA));

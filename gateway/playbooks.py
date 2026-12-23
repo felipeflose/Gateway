@@ -33,6 +33,7 @@ AGENTES_PLAYBOOK = (
     "argos",
     "mnemosine",
     "nemesis",
+    "jano",
     "arquimedes",
     "demeter",
     "olimpo",
@@ -136,6 +137,13 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
             "Verifique se novas tabelas respeitam as FKs obrigatórias do banco.",
         ],
         "anti_n2": "NÃO delegue para Clio (N2) pendências de sincronização que um resync simples resolve.",
+    },
+    "jano": {
+        "titulo": "🚪 Jano — Manual de Combate (QA antes da prod)",
+        "missao": "Levar mudança do ramo para o QA e, só se passar, para a prod.",
+        "checklist": ["Nada vai para a prod sem passar no QA.", "Reprovou: diga o motivo e não promova.",
+                      "Prod falhou: volte a versão anterior e confira que voltou.", "Nunca pule a aprovação do dono para mudar o próprio porteiro."],
+        "anti_n2": "Só delegue à Hécate quando o mesmo motivo reprovar duas entregas seguidas.",
     },
     "nemesis": {
         "titulo": "⚖️ Nêmesis — Manual de Combate (Log Central, Auditoria & Conformidade)",

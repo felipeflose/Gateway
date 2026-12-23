@@ -7,7 +7,7 @@ import threading
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse, Response
 
-from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, audit, auth, catalog, cerbero, dba, demeter, egide, garimpo, hermes, hestia, maturidade_agentes, mnemosine, nemesis, odisseu, omega, panteao, playbooks, prometeu, socrates, tempo_real
+from . import ai_queue, arena_prometeu, argos, arquimedes, atlas, audit, auth, catalog, cerbero, dba, demeter, egide, garimpo, hermes, hestia, jano_guardiao, maturidade_agentes, mnemosine, nemesis, odisseu, omega, panteao, playbooks, prometeu, socrates, tempo_real
 
 router = APIRouter()
 
@@ -25,6 +25,7 @@ _MODULOS = {
     "arquimedes": arquimedes,
     "demeter": demeter,
     "socrates": socrates,
+    "jano": jano_guardiao,
 }
 
 

@@ -370,7 +370,7 @@ _PG_TO_OM_TYPE: dict[str, str] = {
 _GATEWAY_PIPELINES: tuple[dict[str, str], ...] = (
     {"name": "fila_ia_unica", "description": "Fila Única IA (Ollama 16 GB + NVIDIA fallback + mem_guard + Cérbero + Zeus)"},
     {"name": "esteira_sdlc", "description": "Esteira SDD (Jira -> Odisseu -> Atlas -> worktree -> pytest/Bandit -> main)"},
-    {"name": "panteao_autocura", "description": "13 Guardiões N1 -> Conselho N2 -> Oráculo N3 + Templo de Asclépio + Hércules/Iolau"},
+    {"name": "panteao_autocura", "description": "14 Guardiões N1 -> Conselho N2 -> Oráculo N3 + Templo de Asclépio + Hércules/Iolau"},
     {"name": "omega_maturidade", "description": "Métrica Superior Ω Ômega (0-100%), grafo ponderado de amarrações e auditoria Nêmesis"},
 )
 

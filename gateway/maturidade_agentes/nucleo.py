@@ -61,7 +61,7 @@ DIMS_OLIMPO = _dim([
     ("OL03", "💬", "Memória `olimpo_conversas`"),
     ("OL04", "🤖", "Integração OpenBot & Skill Global"),
     ("OL05", "🗣️", "Atendimento às Cobranças do Sócrates"),
-    ("OL06", "🏛️", "Visibilidade dos 13 Guardiões"),
+    ("OL06", "🏛️", "Visibilidade dos 14 Guardiões"),
     ("OL07", "⚔️", "Coordenação dos 5 Semideuses"),
     ("OL08", "⚖️", "Governança de Escalações & N2"),
     ("OL09", "🔥", "Arma Prometeu & Manual `olimpo.md`"),
@@ -170,7 +170,7 @@ def avaliar_olimpo(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, 
 
     # OL06 (10)
     arq_s = ctx["arq_s"] or {}
-    c.add("OL06", "oli_ver_13_guard", "Olimpo enxerga todos os 13 Guardiões do Panteão", "13/13" if len(panteao.ORDEM_PANTEAO) == 13 else "-", "13/13", len(panteao.ORDEM_PANTEAO) == 13 and ctx["panteao_ativo"], "Visão integral de Cérbero a Sócrates.", "Permite despachar ordens sem pontos cegos.", "Manter todos os 13 registrados em `panteao.ORDEM_PANTEAO`.", 1)
+    c.add("OL06", "oli_ver_13_guard", "Olimpo enxerga todos os 14 Guardiões do Panteão", "14/14" if len(panteao.ORDEM_PANTEAO) == 14 else "-", "14/14", len(panteao.ORDEM_PANTEAO) == 14 and ctx["panteao_ativo"], "Visão integral de Cérbero a Sócrates.", "Permite despachar ordens sem pontos cegos.", "Manter todos os 14 registrados em `panteao.ORDEM_PANTEAO`.", 1)
     pausados_n = sum(1 for a in panteao.ORDEM_PANTEAO if panteao.pausado(a))
     c.add("OL06", "oli_zero_pausados", "Zero Guardiões parados por pausa manual", pausados_n, "= 0", pausados_n == 0, "Garante toda a tropa N1 ativa agora.", "Guardião pausado abre brecha operacional.", "Retomar Guardiões pausados na aba ⚡ Panteão.", 2)
     sc_arq = float(arq_s.get("score_arquitetura_pct") or 0.0)

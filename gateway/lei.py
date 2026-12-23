@@ -6,7 +6,7 @@ from pathlib import Path
 DOCUMENTO = Path(__file__).resolve().parent.parent / "docs" / "LEI_AMBIENTES.md"
 # Só agentes: o coder da esteira (`sdlc`), as provas de modelo e as apps recebem o pedido como mandaram.
 AGENTES = {"atlas", "odisseu", "semideus", "cerbero", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine",
-           "nemesis", "arquimedes", "demeter", "socrates", "olimpo", "hercules", "iolau", "asclepio"}
+           "nemesis", "arquimedes", "demeter", "socrates", "jano", "olimpo", "hercules", "iolau", "asclepio"}
 
 
 def com_lei(categoria, payload: dict, texto: str | None = None) -> dict:

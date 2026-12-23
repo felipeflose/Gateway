@@ -86,7 +86,7 @@ def test_olimpo_master_roteamento_api_e_menu_pareado():
     r_st = cl.get("/v1/olimpo/status")
     assert r_st.status_code == 200
     assert "Panorama ao vivo do Olimpo" in r_st.json()["resumo_texto"]
-    assert len(r_st.json()["agentes"]) == 13
+    assert len(r_st.json()["agentes"]) == 14
 
     r_ar = cl.get("/v1/arsenal")
     assert r_ar.status_code == 200 and len(r_ar.json()["classes"]) >= 8
@@ -287,7 +287,7 @@ def test_prometeu_armas_por_agente_e_manuais_md(tmp_path, monkeypatch):
 
     monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "playbooks")
     criados = playbooks.garantir_playbooks()
-    assert len(criados) == 15
+    assert len(criados) == 16
     assert (tmp_path / "playbooks" / "cerbero.md").is_file()
 
     # 1. Escolha de arma por perfil: cerbero prefere modelo leve/rápido (3b) e atlas prefere código (14b) quando 7b não está instalado

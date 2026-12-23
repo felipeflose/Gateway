@@ -225,7 +225,7 @@ def coletar_todos_kpis(pan: dict[str, Any] | None = None) -> dict[str, Any]:
                 "veredito_obj": veredito,
             })
 
-    # Maturidade 0..5 (100 métricas) de cada Agente do Gateway (Olimpo + 13 Guardiões)
+    # Maturidade 0..5 (100 métricas) de cada Agente do Gateway (Olimpo + 14 Guardiões)
     try:
         from . import maturidade_agentes
         alvos_mat: list[tuple[str, str, str, Any]] = [
