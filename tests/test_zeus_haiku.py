@@ -207,3 +207,65 @@ def test_rota_pede_explica_e_barra(haiku):
     assert c.post("/v1/zeus/pedido", json={"agente": "hestia", "motivo": MOTIVO}, headers=h).json()["aprova"] is True
     d = c.get("/v1/zeus/pedido", headers=h).json()
     assert "quem depende disso" in d["como_pedir"] and d["decisoes"]["hestia"]["medidas"] == {"videos_esperando": 7}
+
+
+ADMIN = {"name": "admin", "admin": True, "manifest": {}}
+
+
+@pytest.fixture
+def fila_real(monkeypatch):
+    q = ai_queue.AIQueue(start_worker=False)
+    monkeypatch.setattr(q, "installed_models", lambda *a, **k: [])
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: q)
+    monkeypatch.setattr(zeus_metricas, "medir", lambda a, agora=None: {})
+    db.execute("INSERT INTO apps(name, manifest, status, created_at, updated_at) VALUES('falador', '{}', 'active', 0, 0)")
+
+    def por(app, caller, idade_s, prio=3):
+        t = q.submit({**ADMIN, "name": app}, kind="generate", model="m:1b", payload={"prompt": "x"}, category="general",
+                     caller=caller, title="escrever roteiro", priority=prio)
+        t.created_at -= idade_s
+        return t
+    return q, por
+
+
+def test_aprovado_adianta_a_tarefa_que_ja_esperava(fila_real, monkeypatch):
+    q, por = fila_real
+    _escada(monkeypatch, haiku={"aprova": True, "porque": "ok"})
+    outra, dela = por("falador", "agente_shorts", 0, 0), por("falador", "agente_roteirista", 900)
+    zeus_haiku.pedir("agente_roteirista", MOTIVO)
+    assert dela.priority == -1 and outra.priority == 0 and sorted(q._heap)[0] is dela
+    assert db.one("SELECT priority FROM ai_tasks WHERE task_id=?", (dela.task_id,))["priority"] == -1
+
+
+def test_vigia_pede_pela_app_parada_e_nao_repete(fila_real, monkeypatch):
+    import time
+    q, por = fila_real
+    chamados = _escada(monkeypatch, haiku={"aprova": False, "porque": "não"})
+    por("falador", "agente_roteirista", 900)
+    por("falador", "agente_shorts", 60)            # pouca espera
+    por("admin", "atlas", 5000)                    # do Gateway: pede sozinho
+    agora = time.time()
+    assert zeus_haiku.vigiar(agora) == ["agente_roteirista"] and chamados == ["haiku"]
+    assert "15 min" in db.kv_get(zeus_haiku.KV)["agente_roteirista"]["motivo"]
+    assert zeus_haiku.vigiar(agora + 60) == []
+    assert "agente_roteirista" in zeus_haiku.vigiar(agora + 1900)
+    q.paused = True
+    monkeypatch.setattr(q, "_held", lambda: True)
+    assert zeus_haiku.vigiar(agora + 9000) == []
+
+
+def test_atlas_e_odisseu_recebem_o_aviso(haiku, monkeypatch):
+    from gateway import atlas, odisseu
+    vistos = []
+
+    class Fila:
+        _worker = types.SimpleNamespace(is_alive=lambda: True)
+
+        def submit(self, app, **k):
+            vistos.append(k["payload"]["prompt"])
+            f = Future()
+            f.set_result({"response": '{"ok": true}'})
+            return types.SimpleNamespace(future=f, task_id="t", priority=0)
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: Fila())
+    assert atlas.pedir_llm("p", "t")["ok"] and odisseu.pedir_llm("p", "t")["ok"]
+    assert len(vistos) == 2 and all("pedido_zeus" in v for v in vistos)

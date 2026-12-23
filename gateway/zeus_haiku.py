@@ -26,6 +26,8 @@ ADMIN = {"name": "admin", "admin": True, "manifest": {}}
 KV = "zeus_respostas"
 IGUAL_S = 3 * 3600.0           # por quanto tempo o mesmo texto negado recebe a mesma resposta
 MOTIVO_MIN = 20
+DO_GATEWAY = ("admin", "gateway")       # estes pedem sozinhos; a vigia é pelas apps
+PARADA_S, VIGIA_DE_NOVO_S = 600.0, 1800.0
 COMO_PEDIR = ("Diga, em uma ou duas frases e com números: (1) o que está parado, (2) quem depende disso, "
               "(3) o que acontece se esperar. Só \"é urgente\" é negado.")
 MUDE = "Não precisa esperar: mude o pedido (dados novos, o que está parado, quem depende) e peça de novo."
@@ -148,6 +150,11 @@ def pedir(agente: str, motivo: str, *, de_novo: bool = False, agora: float | Non
             if not d["aprova"]:
                 resposta["como_corrigir"] = MUDE
             db.kv_set(KV, {**(db.kv_get(KV) or {}), agente: resposta})
+    if d["aprova"]:
+        try:
+            ai_queue.get_queue().adiantar(agente)          # a tarefa que já está parada também passa na frente
+        except Exception:
+            log.exception("Zeus: não adiantei as tarefas de %s que já esperavam", agente)
     audit.record("zeus", "pedido_prioridade", target=agente, kind=d["quem"], status="ok" if d["aprova"] else "negado",
                  error=None if d["aprova"] else d["porque"])
     return {**resposta, "guardada": False}
@@ -170,6 +177,39 @@ def pedir_sem_parar(agente: str, motivo: str) -> None:
         pedir(agente, motivo)
     except Exception:
         log.exception("Zeus: o pedido de %s falhou", agente)
+
+
+def vigiar(agora: float | None = None) -> list[str]:
+    """Pelas apps (Falador, Investigador...): tarefa parada há mais de 10 min vira pedido ao Zeus em nome do agente.
+    No máximo um pedido por agente a cada 30 min. Devolve os agentes que pediram."""
+    agora = time.time() if agora is None else agora
+    paradas: dict[str, list] = {}
+    for t in ai_queue.get_queue().esperando():
+        if t.app not in DO_GATEWAY and t.priority > zeus.PEDIDO:
+            paradas.setdefault(zeus.agente_de(t.app, t.category, t.meta.get("caller")), []).append(t)
+    guardadas = db.kv_get(KV) or {}
+    pediram = []
+    for agente, ts in paradas.items():
+        velha = min(ts, key=lambda t: t.created_at)
+        if agora - velha.created_at < PARADA_S or agora - (guardadas.get(agente) or {}).get("em", 0) < VIGIA_DE_NOVO_S:
+            continue
+        pediram.append(agente)
+        pedir_sem_parar(agente, f"{len(ts)} tarefa(s) de {agente}, da app {velha.app}, esperando; a mais antiga "
+                                f"('{velha.title}') há {round((agora - velha.created_at) / 60)} min. O trabalho da app está parado nela.")
+    return pediram
+
+
+def start() -> threading.Thread:
+    def laco():
+        while True:
+            time.sleep(60)
+            try:
+                vigiar()
+            except Exception:
+                log.exception("Zeus: a vigia das tarefas paradas falhou")
+    th = threading.Thread(target=laco, name="zeus-vigia", daemon=True)
+    th.start()
+    return th
 
 
 def ouvir(agente: str, resposta: str) -> None:

@@ -725,6 +725,24 @@ class AIQueue:
         audit.record("ai", "reprioritized", app=t.app, ref=task_id, kind=str(priority), direction="admin")
         return True
 
+    def adiantar(self, agente: str) -> int:
+        """O Zeus aprovou o agente: as tarefas dele que já esperam também passam na frente. Devolve quantas."""
+        with self._lock:
+            dele = [t for t in self._heap if t.status == "queued" and t.priority > zeus.PEDIDO
+                    and zeus.agente_de(t.app, t.category, t.meta.get("caller")) == agente]
+            for t in dele:
+                t.meta["zeus"] = {"agente": agente, "antes": t.priority, "depois": zeus.PEDIDO, "motivo": "pedido aprovado"}
+                t.priority = zeus.PEDIDO
+            heapq.heapify(self._heap)
+            self._cond.notify_all()
+        for t in dele:
+            db.execute("UPDATE ai_tasks SET priority=? WHERE task_id=?", (zeus.PEDIDO, t.task_id))
+        return len(dele)
+
+    def esperando(self) -> list[Task]:
+        with self._lock:
+            return [] if self._held() else [t for t in self._heap if t.status == "queued"]
+
     def set_category_priorities(self, prios: dict) -> dict:
         with self._lock:
             self.category_priorities.update({k: int(v) for k, v in prios.items()})

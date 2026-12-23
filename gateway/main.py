@@ -1233,7 +1233,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates
+    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates, zeus_haiku
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
     try:
         playbooks.sincronizar_enxoval_playbooks()
@@ -1254,6 +1254,7 @@ def _startup():
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
+    zeus_haiku.start()              # Zeus: tarefa de app parada há mais de 10 min vira pedido de prioridade
     resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()

@@ -264,6 +264,8 @@ def pedir_llm(
         m = modelo or modelo_preferido()
         prompt_final = prompt
         options = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
+    from . import zeus_haiku
+    prompt_final = zeus_haiku.aviso("atlas") + prompt_final
     # Garante que prompts muito longos (tracebacks/diffs/playbooks) não estourem TETO_GRANDE_MAX (8192)
     if len(prompt_final) > 17500:
         prompt_final = (
@@ -316,6 +318,7 @@ def pedir_llm(
                     "task_id": task.task_id,
                     "priority": task.priority,
                 }
+            zeus_haiku.ouvir("atlas", texto)
             return {
                 "ok": True,
                 "response": texto,

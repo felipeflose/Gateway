@@ -579,9 +579,12 @@ def pedir_llm(
         prompt_final, _ = playbooks.aplicar_playbook("odisseu", prompt)
     except Exception:
         prompt_final = prompt
+    from . import zeus_haiku
+    prompt_final = zeus_haiku.aviso("odisseu") + prompt_final
     if claude:
         r = _pedir_claude(prompt_final, f"Odisseu: {titulo[:80]}", claude)
         if r:
+            zeus_haiku.ouvir("odisseu", r["response"])
             return r
     m, options = _arma_odisseu(modelo)
     payload = {
@@ -636,6 +639,7 @@ def pedir_llm(
                     "task_id": task.task_id,
                     "priority": task.priority,
                 }
+            zeus_haiku.ouvir("odisseu", texto)
             return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority}
     except Exception as e:
         if task is not None:       # o pedido já entrou na fila: mandar de novo por HTTP só dobra o trabalho
