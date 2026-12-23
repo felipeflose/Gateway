@@ -33,13 +33,12 @@
   window.temPalco = () => ["omega", "olimpo", "semideuses", "tartaro", "panteao", "ai", "apps", "conversar"].includes(tab);
   window.trocarTela = async function () {
     const v = document.getElementById("view"), minha = ++troca; document.getElementById("app").classList.remove("registros"); scrollTo(0, 0);
-    window.vestirCenas(); window.limparRodape(); document.documentElement.dataset.tema = tab === "tartaro" ? "escuro" : "claro";
+    window.vestirCenas(); window.limparRodape(); window.pintarSelo(); document.documentElement.dataset.tema = tab === "tartaro" ? "escuro" : "claro";
     v.classList.remove("chega"); v.setAttribute("aria-busy", "true");
     v.querySelectorAll("*").forEach((e) => { if (e._desmontar) e._desmontar(); }); v.innerHTML = window.esqueleto();
-    await render(true);
-    if (minha !== troca) return;
-    v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega");
-    setTimeout(() => { if (minha === troca) v.classList.remove("chega"); }, 320);
+    const chegar = () => { if (minha !== troca || !v.hasAttribute("aria-busy")) return; v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega"); setTimeout(() => { if (minha === troca) v.classList.remove("chega"); }, 320); };
+    const pronto = render(true); if (!v.querySelector(".esqueleto")) chegar();      // a tela que já se desenhou entra agora; os dados pintam por cima
+    await pronto; if (minha !== troca) return; chegar();
     if (window._abrirDepois) { window._abrirDepois = false; window.abrirRegistros(); }
   };
 

@@ -50,7 +50,7 @@ def test_painel_carrega_a_fundacao_e_fixa_o_claro():
 
 def test_assets_citados_no_css_existem():
     for caminho in re.findall(r'url\("/static/([^"]+)"\)', CSS):
-        assert (RAIZ / "gateway/static" / caminho).is_file()
+        assert (RAIZ / "gateway/static" / caminho.split("?")[0]).is_file()
 
 
 def test_aba_lenta_nao_escreve_por_cima_da_aba_aberta():
@@ -69,7 +69,7 @@ OMEGA = (RAIZ / "gateway/static/omega_painel.js").read_text(encoding="utf-8")
 
 def test_omega_usa_a_cena_nova_e_continua_com_o_grafo_de_metricas():
     assert "/static/olimpo/omega_cena.js" in P
-    assert "renderCenaOmega(data, st" in OMEGA and "${renderFaixaOmega()}" in OMEGA and "renderSvgGrafoMetricas(gm" in OMEGA
+    assert "renderCenaOmega(data || window.omegaSemGrafo(" in OMEGA and "${renderFaixaOmega()}" in OMEGA and "renderSvgGrafoMetricas(gm" in OMEGA
     assert "#090d16" not in OMEGA.split("function renderSvgGrafoMetricas", 1)[1].split("window.omSetModoGrafo", 1)[0]
     assert "conselho/selfie.jpg" in CENA and "abrirEstela(" in CENA
 
@@ -231,7 +231,7 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
       seq, mesclar([e('1',{atualizado_em:9,ocorrencias:7}),e('2')],[e('1',{atualizado_em:5})],false).map(x=>[x.erro_id,x.ocorrencias]),
       [novidades(null,her.trabalhos).length,novidades(new Map([['2','trabalhando'],['3','vencido']]),her.trabalhos).map(x=>x.trabalho_id)],
       [dano({ocorr_antes:9,ocorr_depois:4}),dano({ocorr_antes:9,ocorr_depois:9}),dano({ocorr_antes:9,ocorr_depois:null})],
-      [escolher({...her,andamento:{familia:{categoria:'ram_oom'}}}).vivo, escolher(her), escolher(null), ultimaLuta(her).revendo, ultimaLuta({trabalhos:[]})],
+      [escolher({...her,andamento:{etapa:'trabalhando',desde:100,familia:{categoria:'ram_oom'}}},200).vivo, escolher(her), escolher(null), ultimaLuta(her).revendo, ultimaLuta({trabalhos:[]})],
       cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1]]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [
@@ -284,7 +284,7 @@ def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
 
 # ---- sistema de design único (fase 11)
 def test_menu_e_componentes_tem_uma_definicao_so():
-    assert CENAS.startswith('@import url("/static/olimpo/tokens.css");')
+    assert CENAS.startswith('@import url("/static/olimpo/tokens.css?v=')
     for so_nos_tokens in ("#nav", "#app>header", "#clock", ".menu-topo", "--bronze:", "--ouro:", "--raio:"):
         assert so_nos_tokens in TOKENS and so_nos_tokens not in CENAS, so_nos_tokens
     for valor in ("--menu:56px", "--submenu:40px", "--bronze:#b08d57", "--ouro:#ffd98a", "--raio:18px", "--e8:8px;--e16:16px;--e24:24px;--e40:40px", "blur(12px)", "font:600 13px/var(--menu) var(--lapide);letter-spacing:2px", "--tam:48px", "animation:tela .3s"):
@@ -346,3 +346,32 @@ def test_iris_e_personagem_na_conversa_e_so_voa_com_mensagem():
 def test_iris_aparece_uma_vez_no_omega():
     cena = (D / "omega_cena.js").read_text(encoding="utf-8")
     assert cena.count("pos.iris = {") == 1 and "om-ponte" in cena and 'data-campo="iris"' not in cena
+
+
+# ---- Fase 14: cabeçalho igual, Ômega que não espera e Hércules que obedece à etapa
+def test_hercules_so_luta_quando_a_etapa_mexe_no_codigo():
+    prova = """
+    global.window={};global.document={addEventListener(){}};global.window.NOMES_AGENTES={};require(process.argv[1]);
+    const {acaoDe,escolher}=window._tartaroTeste, h=3600, a=(etapa,idade)=>({etapa,desde:10*h-idade,familia:{categoria:'timeout'}});
+    const l=[['trabalhando',60],['aplicando',60],['testando_antes',60],['testando',60],['reiniciando',60],['reiniciando',2*h],['trabalhando',2*h],['aplicando',2*h],['outra',5]];
+    console.log(JSON.stringify([l.map(([e,i])=>acaoDe(a(e,i),10*h)),acaoDe(null),l.map(([e,i])=>+!!escolher({andamento:a(e,i)},10*h))]))"""
+    r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
+    assert json.loads(r.stdout or "null") == [["luta", "luta", "le", "le", "le", "le", "parado", "parado", "parado"], "guarda", [1, 1, 0, 0, 0, 0, 0, 0, 0]], r.stderr
+    # toda etapa que o backend grava tem regra na tela
+    py = (RAIZ / "gateway/hercules.py").read_text(encoding="utf-8")
+    for etapa in set(re.findall(r'_etapa\("(\w+)"', py)):
+        assert etapa in TARTARO.split("const LUTA =", 1)[1][:200], etapa
+
+
+def test_omega_desenha_antes_do_grafo():
+    om = (RAIZ / "gateway/static/omega_painel.js").read_text(encoding="utf-8").split("window.VIEW_OMEGA = async", 1)[1]
+    assert om.index("cenaOmega(v, guardado(ROTA))") < om.index("await")
+    assert "omegaSemGrafo" in (D / "omega_cena.js").read_text(encoding="utf-8")
+
+
+def test_faixa_do_submenu_fixa_e_arquivos_sem_cache_velho():
+    faixa = TOKENS.split("#app>header::after{", 1)[1].split("}", 1)[0]
+    assert "height:var(--submenu)" in faixa and "--submenu:40px" in TOKENS and ":has" not in faixa
+    # o servidor não manda Cache-Control nos estáticos: mudou um arquivo daqui, suba o número nos dois lugares
+    v = set(re.findall(r"/static/(?:olimpo/\w+|omega_painel)\.(?:js|css)(\?v=\d+)?\"", P)) | set(re.findall(r"/tokens\.css(\?v=\d+)?\"", CENAS))
+    assert len(v) == 1 and re.fullmatch(r"\?v=\d+", v.pop())

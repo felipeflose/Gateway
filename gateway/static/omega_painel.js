@@ -368,13 +368,30 @@
     </div>`;
   }
 
+  const ROTA = "/v1/admin/omega", ROTA_NEM = "/v1/admin/nemesis/auditoria-metricas", guardado = (r) => ((window._gw || {})[r] || {}).d || null, espera = '<span class="om-espera"></span>';
+  let semGrafo = false;      // a última leitura do grafo falhou: a placa diz isso, em vez de brilhar para sempre
+  function numeros(data, nem) {
+    window.hud("omega", !data ? ["nível", "métricas na meta", "pior pilar", "veracidade, por Nêmesis"].map((r) => [semGrafo ? null : espera, r]) : [[`${data.nivel_int}/5`, "nível"], [`${data.metricas_ok}/${data.total_metricas}`, "métricas na meta"], ...(data.pior_pilar ? [[`${data.pior_pilar.nota_pct}%`, `pior pilar: ${esc(data.pior_pilar.nome)}`]] : []), ...(nem ? [[`${nem.confiabilidade_pct}%`, "veracidade, por Nêmesis", "", `${nem.falsos_verdes} falso(s) verde(s) na auditoria da Nêmesis`]] : [])]);
+  }
+  /** A cena não espera o grafo, que demora: sai na hora com o que se sabe, e cada leitura pinta a parte dela. */
+  function cenaOmega(v, data) {
+    if (!v.querySelector("#omRegistros")) v.innerHTML = `<section class="palco-cheio omega-palco">${renderFaixaOmega()}<div class="om-rolo"></div></section><div id="omRegistros"><p class="muted">Registros: carregando…</p></div>`; else renderFaixaOmega();
+    const html = renderCenaOmega(data || window.omegaSemGrafo(semGrafo), window._om, { cor: TIPO_COR, nome: TIPO_LABEL }), rolo = v.querySelector(".om-rolo");
+    if (rolo._html !== html) { const x = rolo.scrollLeft; rolo._html = html; rolo.innerHTML = html; rolo.scrollLeft = x; }
+    numeros(data, guardado(ROTA_NEM));
+  }
+  let novaTentativa = 0;
   window.VIEW_OMEGA = async function (v) {
-    const st = window._om;
-    const [data, audNem, resultados] = await Promise.all([
-      api("/v1/admin/omega"),
-      api("/v1/admin/nemesis/auditoria-metricas").catch(() => null),
-      api("/v1/admin/resultados").catch(() => null),
-    ]);
+    const st = window._om, minha = (window.VIEW_OMEGA.vez = (window.VIEW_OMEGA.vez || 0) + 1), saiu = () => tab !== "omega" || minha !== window.VIEW_OMEGA.vez;
+    clearTimeout(novaTentativa); cenaOmega(v, guardado(ROTA));
+    const pedidos = [api(ROTA_NEM).catch(() => null), api("/v1/admin/resultados").catch(() => null)];
+    let data;
+    try { data = await api(ROTA); } catch (e) {      // sem grafo a cena continua de pé, com o que as leituras leves trazem
+      if (saiu()) return; semGrafo = true; cenaOmega(v, guardado(ROTA)); if (!guardado(ROTA)) v.querySelector("#omRegistros").innerHTML = `<div class="alert">Maturidade e ligações: ${esc(e.message)}. Nova tentativa em 10 s.</div>`;
+      novaTentativa = setTimeout(() => { if (tab === "omega") render(true); }, 10000); return;
+    }
+    if (saiu()) return; semGrafo = false; cenaOmega(v, data);
+    const [audNem, resultados] = await Promise.all(pedidos); if (saiu()) return; numeros(data, audNem);
     if (st.sel && !st.detalhes[st.sel] && (data.ranking || []).some((r) => r.id === st.sel)) {
       try {
         st.detalhes[st.sel] = await api(`/v1/admin/omega/agente/${encodeURIComponent(st.sel)}`);
@@ -426,10 +443,8 @@
       ? `<svg viewBox="0 0 180 34" width="180" height="34" style="vertical-align:middle"><polyline fill="none" stroke="${esc(nv.cor || "#38bdf8")}" stroke-width="2" points="${hist.map((h, i) => `${(i * 180 / (hist.length - 1)).toFixed(1)},${(32 - 30 * (Number(h.nota_pct || 0) / 100)).toFixed(1)}`).join(" ")}"/></svg>`
       : "";
 
-    window.hud("omega", [[`${data.nivel_int}/5`, "nível"], [`${data.metricas_ok}/${data.total_metricas}`, "métricas na meta"], ...(data.pior_pilar ? [[`${data.pior_pilar.nota_pct}%`, `pior pilar: ${esc(data.pior_pilar.nome)}`]] : []), ...(audNem ? [[`${audNem.confiabilidade_pct}%`, "veracidade, por Nêmesis", "", `${audNem.falsos_verdes} falso(s) verde(s) na auditoria da Nêmesis`]] : [])]);
-    v.innerHTML = `
-      <section class="palco-cheio omega-palco">${renderFaixaOmega()}
-        <div class="om-rolo">${renderCenaOmega(data, st, { cor: TIPO_COR, nome: TIPO_LABEL })}</div></section>
+    if (saiu()) return;
+    v.querySelector("#omRegistros").innerHTML = `
       <div class="card" style="margin-bottom:12px">
         <div class="om-topo">
           <div><div class="muted small">Ω Ômega, maturidade do sistema</div><div class="lapidado om-nota">${data.omega_pct}%</div></div>

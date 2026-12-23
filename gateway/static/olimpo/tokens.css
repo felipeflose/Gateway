@@ -11,12 +11,13 @@
  --t32:32px;--t24:24px;--t18:18px;--t14:14px;--t12:12px;--t10:10px;
  --lapide:"Cinzel","Trajan Pro",Georgia,serif;--corpo:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
  --bom:#0F6B4F;--medio:#8A4206;--ruim:#A8123F;--barra-vazia:#E4D7BC;
+ --bronze-fio:rgba(176,141,87,.5);--faixa:rgba(226,211,176,.34);
  --menu:56px;--submenu:40px;--topo:96px;--rodape:64px}
 :root[data-tema=escuro]{
  --pedra:#1a1210;--pedra-alta:#2A1C16;--pedra-vidro:rgba(26,18,16,.78);--pedra-img:none;--fundo:none;--destaque:#ffd98a;
  --texto:#F6EBDD;--texto-claro:#E6CFA6;--numero:#ffd98a;
  --sombra-pedra:0 1px 0 rgba(255,217,138,.18) inset,0 8px 22px rgba(0,0,0,.6);--sombra-numero:0 1px 0 #6e5128,0 2px 0 #3a2a16,0 4px 8px #000;
- --bom:#8fe0b0;--medio:#ffc27a;--ruim:#ff8a72;--barra-vazia:#1a1210}
+ --bom:#8fe0b0;--medio:#ffc27a;--ruim:#ff8a72;--barra-vazia:#1a1210;--faixa:rgba(176,141,87,.1)}
 /* nomes que o panel.html já usa e a cor de cada agente */
 :root,:root[data-theme=light]{
  --bg:#F8F5EE;--card:#FFFDF8;--fg:#2B2620;--muted:#665C4E;--line:#DED4C1;--accent:#80520F;--ok:#0F6B4F;--warn:#96470A;--bad:#A8123F;--chip:#F0E9DB;
@@ -32,7 +33,8 @@ body{font-family:var(--corpo);font-size:var(--t14);background:var(--pedra) var(-
 #app>header{position:fixed;inset:0 0 auto;z-index:6;height:var(--topo);box-sizing:border-box;display:flex;flex-wrap:nowrap;align-items:flex-start;gap:var(--e24);padding:0 var(--e24);border:0;box-shadow:none;background:none;color:var(--texto)}
 #app>header::before,#rodape::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--pedra-vidro),var(--pedra-vidro)),var(--pedra-img) center/cover;opacity:.94;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #app>header::before{border-bottom:1px solid var(--bronze);box-shadow:var(--sombra-pedra)}
-#app>header::after{content:"";position:absolute;left:0;right:0;top:var(--menu);height:1px;background:var(--bronze);opacity:.45}
+/* a faixa existe por si, com ou sem submenu dentro: mesma altura, mesmo fundo, mesma linha em todas as telas */
+#app>header::after{content:"";position:absolute;z-index:-1;inset:var(--menu) 0 0;box-sizing:border-box;height:var(--submenu);border-top:1px solid var(--bronze-fio);background:var(--faixa)}
 #app>header>b,#nav .menu-topo,#nav .menu-conversar{font:600 13px/var(--menu) var(--lapide);letter-spacing:2px;white-space:nowrap}
 #app>header>b{font-weight:700}
 #app>header>span[style],#app>header>.app-links{display:none}

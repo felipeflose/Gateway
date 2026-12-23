@@ -32,7 +32,8 @@
     // o N2 de cada guardião fica atrás dele, no anel de fora
     const n2 = {}; for (const n of ags) if (n.categoria === "guardiao") { const p = pos[n.id], a = Math.atan2((p.y - CY) / RY, (p.x - CX) / RX); let x = CX + RX2 * Math.cos(a); if (p.y > CY + RY * 0.9) x = p.x + Math.sign(p.x - CX) * 100;      // embaixo, a placa abre para o lado e deixa o nome livre
       n2[n.id] = { x, y: CY + Math.sign(Math.sin(a)) * RY2 * Math.sqrt(Math.max(0, 1 - ((x - CX) / RX2) ** 2)) }; }
-    const semis = ags.filter((n) => n.categoria === "semideus"); semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 140, r: 24 }; });
+    const casa = Object.keys(window.NOMES_AGENTES || {}), semis = ags.filter((n) => n.categoria === "semideus").sort((a, b) => casa.indexOf(a.id) - casa.indexOf(b.id));      // ordem fixa: ninguém troca de lugar quando o grafo chega
+     semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 140, r: 24 }; });
     // Íris é a mensageira, entre Felipe e os guardiões; Talos é o semideus do Mac mini: cada um aparece uma vez só
     if (ags.some((n) => n.id === "iris")) pos.iris = { x: CX + 150 + (RX - 150) * 0.33, y: CY - 4, r: 46 };
     const resto = ags.filter((n) => !["guardiao", "semideus"].includes(n.categoria) && !["iris", "talos"].includes(n.id)), largo = resto.map((n) => 34 + (ags.some((o) => o !== n && curto(o) === curto(n)) ? n.nome : curto(n)).length * 7.6), folga = Math.max(8, Math.min(26, (L - 480 - largo.reduce((a, b) => a + b, 0)) / Math.max(1, resto.length - 1)));
@@ -114,6 +115,8 @@
     const p = pos.iris; if (!p) return "";
     return `<g class="om-ponte">${window.Iris.ARCO.map((k, i) => { const d = (i - 3) * 3.2; return `<path d="M${CX + 78},${(CY - 4 + d).toFixed(1)}Q${((CX + 78 + p.x) / 2).toFixed(1)},${(CY - 62 + d).toFixed(1)} ${p.x.toFixed(1)},${(p.y - 6 + d).toFixed(1)}T${(CX + RX * 0.995).toFixed(1)},${(CY + 26 + d).toFixed(1)}" stroke="${k}"/>`; }).join("")}</g>`;
   }
+  /** A cena antes do grafo: quem mora no Ômega é conhecido; nota, peso e ligação só existem quando o servidor disser. */
+  window.omegaSemGrafo = (falhou) => ({ omega_pct: null, falhou, grafo: { arestas: [], nos: [...Object.entries(window.NOMES_AGENTES).map(([id, nome]) => ({ id, nome, categoria: window.SEMIDEUSES_IDS.has(id) ? "semideus" : "guardiao" })), { id: "iris", nome: "Íris", categoria: "autonomo" }, { id: "tartaro", nome: "Tártaro", categoria: "tartaro" }].map((n) => ({ tipo: "agente", ...n })) } });
   window.renderCenaOmega = function (data, st, tipos) {
     const grafo = data.grafo || {};
     if (!(grafo.nos || []).length) return '<p class="muted">Ligações entre agentes: sem dados ainda.</p>';
@@ -122,14 +125,14 @@
     const medalhoes = l.ags.map((n, i) => {
       const p = l.pos[n.id], apagado = st.pilarFiltro && n.pilar !== st.pilarFiltro, rosto = p.base ? "" : n.id === "iris" ? `<span class="om-anel">${window.Iris.figura()}</span>` : `<span class="om-anel">${medalhao(n.id, { icone: curto(n)[0], cor: cor(n.id) })}</span>`;
       return `<button type="button" class="om-ag ${esc(n.categoria)}${p.base ? " base" : ""}${n.id === st.sel ? " sel" : ""}${apagado ? " apagado" : ""}" data-id="${esc(n.id)}" data-cat="${esc(n.categoria)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,this.querySelector('b').textContent,()=>omSelecionar(this.dataset.id).then(()=>abrirRegistros('#omGrafoCard')))"
-        style="left:${u(p.x)};top:${u(p.y - p.r)};--r:${p.r};--cor:${cor(n.id)};--fase:${(-7 * fase(i)).toFixed(2)}s;--lado:${Math.abs(p.x - CX) < 8 ? 0 : Math.sign(CX - p.x)}" title="${esc(n.nome)}: maturidade ${n.nota_pct}%, peso ${n.peso_global_pct}% em Ω">
+        style="left:${u(p.x)};top:${u(p.y - p.r)};--r:${p.r};--cor:${cor(n.id)};--fase:${(-7 * fase(i)).toFixed(2)}s;--lado:${Math.abs(p.x - CX) < 8 ? 0 : Math.sign(CX - p.x)}" title="${esc(n.nome)}${n.nota_pct == null ? "" : `: maturidade ${n.nota_pct}%, peso ${n.peso_global_pct}% em Ω`}">
         ${rosto}<b>${esc(repetidos.includes(curto(n)) && n.categoria !== "semideus" ? n.nome : curto(n))}</b><i class="om-epiteto"></i><span class="om-estado" data-estado="vazio"></span></button>`;
     }).join("");
     return `<div class="om-cena" id="omCena" style="height:${u(l.alt)};width:${u(L)}">
       <svg viewBox="0 0 ${L} ${l.alt}" aria-hidden="true"><defs><marker id="omSeta" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#7A6A50"/></marker><marker id="omSetaN2" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="17" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B21B6"/></marker></defs>
         <g class="om-astro">${astrolabio(l)}</g>${ponte(l)}<g class="om-fios">${fios}</g><g>${fios}</g><g id="omFluxo"></g></svg>
       <canvas id="omLuz" aria-hidden="true"></canvas>
-      <div class="om-felipe" style="left:${u(CX)};top:${u(CY)}"><span class="om-foto"><img src="/static/olimpo/conselho/selfie.jpg" alt="Felipe, no centro da constelação"></span><span class="om-placa"><span class="lapidado">Ω ${data.omega_pct}%</span></span></div>
+      <div class="om-felipe" style="left:${u(CX)};top:${u(CY)}"><span class="om-foto"><img src="/static/olimpo/conselho/selfie.jpg" alt="Felipe, no centro da constelação"></span><span class="om-placa"><span class="lapidado">Ω ${data.omega_pct == null ? (data.falhou ? '<small>sem dados ainda</small>' : '<span class="om-espera"></span>') : `${data.omega_pct}%`}</span></span></div>
       <span class="om-rotulo" style="left:${u(CX + l.RX * 0.955)};top:${u(CY + l.RY * 0.29)}">N1 interno</span><span class="om-rotulo" style="left:${u(CX + l.RX2 * 0.988)};top:${u(CY + l.RY2 * 0.15)}">N2 externo</span>
       ${Object.entries(l.n2).map(([id, p]) => `<span class="om-n2" data-de="${esc(id)}" style="left:${u(p.x)};top:${u(p.y)};--cor:${cor(id)}" hidden></span>`).join("")}
       <dl class="om-legenda" style="top:${u(l.alt - 176)}"><div><dt class="feixe"></dt><dd>feixe até o centro: usando a IA agora</dd></div><div><dt class="aberta"></dt><dd>pulso na seta: passou o caso ao N2</dd></div><div><dt class="cone"></dt><dd>cone girando: vigiando; sem cor: ocioso</dd></div><div><dt class="orbita"></dt><dd>luz em órbita: tarefa esperando na fila</dd></div><div><dt class="brasa"></dt><dd>tremor e brasa: erro novo no Tártaro</dd></div></dl>
