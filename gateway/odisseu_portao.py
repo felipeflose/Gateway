@@ -33,7 +33,8 @@ def troca_indevida(pasta: Path, desc_original: str, desc_nova: str) -> str:
 
 _ESTADO = r"(?:persist\w+|estado|contador\w*|hist[óo]rico)"
 _JSON = r"(?:arquivos? json|json por \w+|[\w/<>{}-]+\.json\b)"
-_ESTADO_JSON_RE = re.compile(rf"{_ESTADO}[^.;\n]{{0,80}}{_JSON}|{_JSON}[^.;\n]{{0,40}}{_ESTADO}", re.I)
+_ESTADO_JSON_RE = re.compile(rf"{_ESTADO}[^.;\n]{{0,80}}{_JSON}|{_JSON}[^.;\n]{{0,40}}{_ESTADO}"
+                             r"|\brecarreg\w+ o json|\bjson corrompido|\bcaminho_estado\b", re.I)   # sobras de remendo
 _NEGADO_RE = re.compile(r"\b(?:não|nunca|sem|nada de|em vez de)\b", re.I)
 
 

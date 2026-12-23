@@ -169,7 +169,8 @@ _BARE_INSTAGRAM_RE = re.compile(
     r"(?<!://)(?<!\w)(?:www\.)?(?:instagram\.com|instagr\.am)/[^\s<>\"'|\[\])]+",
     re.I,
 )
-_TEXTO_VAZADO_PROMPT = "texto completo do card contendo obrigatoriamente:"
+# o modelo local copia essa linha do prompt com variações ("text completo do card...")
+_TEXTO_VAZADO_PROMPT = re.compile(r"[^\n]*completo do card contendo obrigatoriamente:?[ \t]*\n*", re.I)
 _STOPWORDS_TITULO = {
     "com", "para", "que", "uma", "dos", "das", "nao", "não", "por", "como",
     "este", "esta", "card", "spec", "teste", "testes", "sobre", "pelo", "pela",
@@ -466,7 +467,7 @@ def auditar_card(issue: dict) -> dict:
                 problemas.append(f"sintaxe inválida no comando 'Aceite:' ({exc})")
 
     # 5. Especificação clara (20 pts)
-    if _TEXTO_VAZADO_PROMPT in desc.lower():
+    if _TEXTO_VAZADO_PROMPT.search(desc):
         problemas.append("descrição contém texto vazado do prompt do Odisseu")
     if em_json := odisseu_portao.estado_em_json(desc):
         problemas.append(em_json)
@@ -1283,7 +1284,7 @@ def processar_card(
         dados_raw = atlas._extrair_json(resp.get("response", ""))
         dados = dados_raw if isinstance(dados_raw, dict) else {}
         conseguiu = bool(dados.get("conseguiu"))
-        desc_nova = str(dados.get("descricao_nova") or "").strip()
+        desc_nova = _TEXTO_VAZADO_PROMPT.sub("", str(dados.get("descricao_nova") or "")).strip()
         resumo_llm = str(dados.get("resumo") or "Card padronizado no molde SDD.").strip()
         motivo_del = str(dados.get("motivo_delegacao") or "").strip()
 
