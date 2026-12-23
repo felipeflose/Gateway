@@ -9,7 +9,7 @@ Regra acima de todas: **quem joga é o log**. Sem evento no log não há dano, c
 
 ### Fontes
 
-`GET /v1/tartaro/erros` (a cada 2 s os 60 últimos, a cada 10 s os 500), `GET /v1/admin/tartaro`, `GET /v1/tartaro/metricas` (taxa) e `GET /v1/admin/hercules` (a cada 4 s, com a sessão do painel). Nenhum campo novo. Com mais de 500 erros, os abertos são completados por categoria uma vez por minuto. Campo que não veio não anima.
+`GET /v1/tartaro/erros` (a cada 1 s, sem cache, os 60 últimos, a cada 10 s os 500), `GET /v1/admin/tartaro`, `GET /v1/tartaro/metricas` (taxa) e `GET /v1/admin/hercules` (a cada 1 s, com a sessão do painel). Nenhum campo novo. Com mais de 500 erros, os abertos são completados por categoria uma vez por minuto. Campo que não veio não anima.
 
 ### O que cada dado vira
 
@@ -37,7 +37,7 @@ Regra acima de todas: **quem joga é o log**. Sem evento no log não há dano, c
 | `aplicado`, `parcial` | Cai, ou recua, e volta acorrentado. |
 | `reprovado`, `erro`, `sem_mudanca`, `sem_efeito`, `revertido` | Hércules erra o golpe e recua; o vilão ri, fica solto mais 4,5 s e volta furioso. |
 | `ocorr_depois` menor que `ocorr_antes` | `-N` dourado. Sem queda no log, golpe sem número. |
-| Sem `andamento` | Revê, uma por vez, as lutas do histórico: golpes conforme `tentativas`, desfecho gravado, e sempre escrito "revendo a luta de" com a data. Entre elas, guarda. |
+| Sem `andamento` | Revê, uma por vez, as lutas do histórico: golpes conforme `tentativas`, desfecho gravado, e sempre com o selo REPLAY e a data; trabalho de verdade tira o replay de cena na hora. Entre elas, guarda. |
 | Últimos 12 `trabalhos` | Doze selos: ouro venceu, bronze aplicado ou parcial, vermelho falhou, branco em curso, vazio não houve. |
 
 A cada golpe a barra do topo cede e volta: o valor parado é sempre o do log. Só a queda real de ocorrências a esvazia de vez.
@@ -49,8 +49,8 @@ A cada golpe a barra do topo cede e volta: o valor parado é sempre o do log. S�
 | Menu | 56 px, pedra escura translúcida, desfoque 12 px, Cinzel 13 px, espaço 2 px (menor abaixo de 1420 px de largura, para caber ao lado dos números) |
 | Números | 4, Cinzel 28 px, rótulo 10 px, sem caixa |
 | Barra do topo | 46vw por 14 px, 10 gomos, moldura de bronze 2 px, nome Cinzel 18 px; esvazia da direita para a esquerda |
-| Nichos | 9vw por 22vh, em duas fileiras: 9 em cima, 3 e 3 embaixo, para o centro ficar livre. Vilão: 60% do nicho vezes 0,7 a 1,6. Nome 12 px, barra 6 px, medalhão 24 px |
-| Luta | Vilão 34vh, Hércules 30vh, 18vw entre eles, sombra elíptica, contorno de 2 px |
+| Nichos | 9vw por 22vh, em duas fileiras: 9 em cima, 3 e 3 embaixo, para o centro ficar livre. Vilão: 8vh + 14vh × log10(1+ocorrências) / log10(1+maior). Nome 12 px, categoria em Cinzel 10 px, porcentagem ao lado da barra, barra 6 px, medalhão 24 px |
+| Luta | Vilão 34vh, Hércules 30vh, 10vw entre eles, recuo de 18 px, arco de 120 graus, sombra elíptica, contorno de 2 px |
 | Lava | 18vh, `#3a0d02` a `#ff6a00`, onda de 6 px a cada 4 s, 120 brasas |
 | Petrificados | 12vh, `#8a8a8a`, nas laterais do piso, nome e data |
 | Preso | Balanço de 3 px a 0,8 Hz; puxão a cada 2,5 a 4 s: 14 px em 180 ms, faísca na argola, tremor de 2 px, volta em 300 ms |
@@ -78,5 +78,6 @@ Tela própria em tela cheia: seis painéis altos entre colunas (Orfeu, Perseu, D
 ## 5. Aceite
 - Testes: contrato dos eventos (nasce, repete, resolve, some, vida, combo), lugares dentro da arena em 5 larguras, um corpo por categoria, 13 deuses no Olimpo, 6 na casa deles, menu.
 - Vídeo do jogo com os três eventos e capturas de cada tela.
+- O servidor não tem SSE: a leitura é de 1 em 1 s. `latenciaTartaro()` no console mostra o tempo do log até a tela (de 0,2 a 1,0 s no ambiente de teste).
 - Medida no Mac Mini, pela Íris; não trava a entrega.
 - Comparação lado a lado com o Stitch. O projeto exige conta Google: sem os exports das telas, este item fica aberto e ninguém declara 99%.

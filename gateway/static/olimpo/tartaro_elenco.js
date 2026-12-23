@@ -15,7 +15,7 @@
     modelo_incompativel_400: { pele: "#b88660", pano: "#8c2323", cabelo: "#2a1c16", g: 1.08, elmo: 1, armadura: 1, arma: "escudo" },
     auth_permissao: { pele: "#5f8a5a", pano: "#2f4a3a", cabelo: "#3f7a3c", g: 0.92, asas: "#2f5038", cobras: 1, cauda: "ferrao", saia: 0.2, tunica: 1, arma: "chicote" },
     escalonamento_bloqueado: { pele: "#9a7350", pano: "#54452c", cabelo: "#4a3018", g: 1.36, cabecas: 2, arma: "clava", barba: 0.04 },
-    contexto_estouro: { pele: "#8fa9b8", pano: "#3d6a86", cabelo: "#22384a", g: 0.8, longo: 1, saia: 0.38, tunica: 1, arma: "jarro" },
+    contexto_estouro: { pele: "#8fa9b8", pano: "#3d6a86", cabelo: "#22384a", g: 1.05, longo: 1, saia: 0.38, tunica: 1, arma: "jarro" },
     json_invalido: { pele: "#b5803c", pano: "#5a3416", cabelo: "#7a3d14", g: 1.24, juba: 1, chifres: 1, focinho: 1, cauda: "cobra", garras: 1 },
     git_worktree: { pele: "#3f8a72", pano: "#1f4a40", cabelo: "#2f6a58", g: 1.28, cabecas: 5, cauda: "lisa", garras: 1, escamas: 1 },
     codigo_teste: { pele: "#a06a78", pano: "#4a1830", cabelo: "#b0202c", g: 0.8, asas: "#4a1428", cobras: 1, saia: 0.3, tunica: 1, arma: "tocha" },
@@ -126,7 +126,7 @@
     const peca = (n, x0, y0, x1, y1, f) => pecaCrua(n, x0, y0, x1, y1, (c) => { f(c); if (String(idade)[0] === "#") { c.globalCompositeOperation = "source-atop"; c.shadowBlur = 0; c.fillStyle = idade; c.fillRect(-2, -2, 4, 4); }      // silhueta de uma cor: vira o contorno luminoso
     else if (idade === "pedra") {      // petrificado: sem cor nenhuma, em volta de #8a8a8a, com rachaduras
       const k = c.canvas, d = c.getImageData(0, 0, k.width, k.height), a = d.data; for (let i = 0; i < a.length; i += 4) if (a[i + 3]) { const l = (a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11) / 255; a[i] = a[i + 1] = a[i + 2] = Math.min(214, 138 * (0.38 + 1.15 * l)); } c.putImageData(d, 0, 0);
-      c.globalCompositeOperation = "source-atop"; c.shadowBlur = 0; risco(c, "M-.12,-.36 L-.05,-.24 L-.09,-.14 L.0,-.03 L-.03,.08 L.03,.2 M.1,-.3 L.05,-.2 L.1,-.1 M-.05,-.24 L.02,-.2", "rgba(38,34,32,.75)", 0.011);
+      c.globalCompositeOperation = "source-atop"; c.shadowBlur = 0; risco(c, "M-.12,-.36 L-.05,-.24 L-.09,-.14 L.0,-.03 L-.03,.08 L.03,.2 M.1,-.3 L.05,-.2 L.1,-.1 M-.05,-.24 L.02,-.2", "#2a2624", 0.014);
     } else if (idade) { c.globalCompositeOperation = "source-atop"; c.shadowBlur = 0; c.fillStyle = `rgba(16,3,6,${idade * 0.1})`; c.fillRect(-2, -2, 4, 4); } });      // erro velho escurece
     b.cab = peca(k, -0.3, -0.46, 0.3, 0.3, (c) => cabeca(c, F)); b.tro = peca(k, -0.26, -0.4, 0.26, 0.07, (c) => tronco(c, F)); b.sai = peca(k, -0.27, -0.03, 0.27, 0.48, (c) => saia(c, F));
     const manga = F.tunica && !F.caveira ? F.pano : F.pele, garras = (c, y) => { for (const x of [-0.03, 0, 0.03]) pinta(c, P(`M${x - 0.012},${y} L${x + 0.012},${y} L${x + 0.004},${y + 0.045}Z`), "#efe2c0", 0.007); };
