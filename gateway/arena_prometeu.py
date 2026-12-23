@@ -103,7 +103,10 @@ _estado: dict[str, Any] = {"rodando": False, "modelo_atual": None, "funcao_atual
 TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = arena_provas.TAREFAS_FUNCAO
 
 ESPERA_VEZ_S = 3600         # a prova é P5: pode esperar a vez por até 1 h sem que isso conte contra o modelo
-ERRO_LENTO = "modelo lento"  # único erro de chamada que é culpa do modelo: rodou e passou do limite
+ERRO_LENTO = "modelo lento"  # rodou e passou do limite: culpa do modelo
+# Erros de chamada que são do modelo e contam como resposta errada. O resto (fila, SSD, reinício) deixa a prova inconclusiva.
+# Sem o laço de repetição aqui, a prova era adiada e repetida sem fim: o modelo nunca fechava as 6 (23/12/2026).
+ERROS_DO_MODELO = (ERRO_LENTO, "token repeat limit")
 
 
 def prova_atual(funcao: str, detalhes: str | None) -> bool:
@@ -258,7 +261,7 @@ def _avaliar(model: str, funcoes: list[str] | None,
         for tar in tarefas:
             resp, seg, err = fn_call(model, tar["prompt"], fid)
             tempos.append(seg)
-            if err and not err.startswith(ERRO_LENTO):
+            if err and not any(e in err for e in ERROS_DO_MODELO):
                 audit.record("prometeu", "arena_inconclusiva", target=model, kind=fid, status="adiada", error=err)
                 with _lock:
                     _estado["ultimo_erro"] = f"{model}: {err}"[:200]
