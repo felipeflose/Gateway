@@ -60,6 +60,7 @@ export const IRIS = "/v1/admin/iris";
 export const TALOS = "/v1/talos";
 /** O log de um guardião: ações, passos, metas e estado. O do Arquimedes e o do Sócrates passam de 1 min: usam o Panteão. */
 export const logDe = (id: string) => `/v1/panteao/${id}`;
+export const APPS = "/v1/overview";                  // leve: diz quais apps estão de pé agora
 /** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
 export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates", iris: "Íris" };
 export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota === TARTARO || rota === CURA || rota === HERCULES || rota === IRIS || rota === TALOS || rota.startsWith("/v1/panteao/");
@@ -77,9 +78,15 @@ export function rotasDaCena(c: Cena | null): string[] {
   if (c.tipo === "guardiao" && c.id === "socrates") return [PANTEAO, INTERROGATORIOS];
   if (c.tipo === "guardiao" && c.id === "prometeu") return [PANTEAO, ARENA, logDe("prometeu")];
   if (c.tipo === "guardiao" && c.id === "atlas") return [logDe("atlas"), SDLC];
+  if (c.tipo === "guardiao" && c.id === "argos") return [APPS, logDe("argos"), SEMIDEUSES];
   if (c.tipo === "guardiao") return [logDe(c.id), SEMIDEUSES];
   if (c.tipo === "semideuses") return [SEMIDEUSES];
   return [PANTEAO];
+}
+
+/** App → de pé (true), parada (false) ou sem processo declarado (null), como o Gateway responde agora. */
+export function rodandoDe(geral: unknown): Record<string, boolean | null> {
+  return Object.fromEntries(arr(obj(geral).apps).map(obj).filter((a) => str(a.name)).map((a) => [str(a.name), typeof a.running === "boolean" ? a.running : null]));
 }
 
 /** Os 8 pilares da arquitetura (para o templo do Arquimedes). */

@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { FPS, H, W } from "./Palco";
-import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, ARENA, ARQUITETURA, CURA, HERCULES, INTERROGATORIOS, IRIS, NOMES, PANTEAO, SDLC, SEMIDEUSES, TALOS, TARTARO, TARTARO_ERROS } from "./dados";
+import { cenaDaAba, ehLog, guardiaoDe, guardiaoDoLog, logDe, olimpoDe, pilaresDe, redeDe, rotasDaCena, semideusesDe, rodandoDe, APPS, ARENA, ARQUITETURA, CURA, HERCULES, INTERROGATORIOS, IRIS, NOMES, PANTEAO, SDLC, SEMIDEUSES, TALOS, TARTARO, TARTARO_ERROS } from "./dados";
 import { CenaOficio } from "./oficios/CenaOficio";
 import { GERAIS, nomeDoEvento, OFICIOS } from "./oficios/gerais";
-import { eventosDaEsteira, eventosDaObra, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, intercala, type Evento } from "./oficios/logs";
+import { eventosDaEsteira, eventosDasApps, eventosDaObra, eventosDoAgente, eventosDoFeed, eventosDosSemideuses, intercala, type Evento } from "./oficios/logs";
 import { CenaRede } from "./rede";
 import { CenaSocrates } from "./socrates/CenaSocrates";
 import { quadroDe } from "./socrates/dados";
@@ -36,7 +36,7 @@ type PropsRaiz = { aba: string; dados: Dados; carregando: boolean };
 
 const abaDoHash = () => (location.hash || "#overview").slice(1).split("?")[0];
 const CACHE_MS = 120000;
-const LOG_MS = 20000;                               // log rápido: relê a cada 20 s (ou 10x o tempo que a rota levou)
+const LOG_MS = 4000, APPS_MS = 2000;                // log rápido: relê a cada 4 s (ou 10x o tempo que a rota levou)
 const cacheGw = () => ((window as unknown as { _gw?: Record<string, { t: number; d: unknown }> })._gw) || {};
 
 /** A composição: escolhe a cena da aba e monta as props a partir dos dados das rotas dela. */
@@ -50,7 +50,9 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   const pilares = useMemo(() => pilaresDe(arq), [arq]);
   const sdlc = dados[SDLC] ?? null, rede = useMemo(() => redeDe(arq).rede, [arq]);
   const daObra = useMemo(() => eventosDaObra(rede?.nos ?? [], rede?.ligacoes ?? []), [rede]);
-  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" || cena.tipo === "tartaro" ? [] : cena.tipo === "guardiao" ? intercala(id === "atlas" ? eventosDaEsteira(sdlc) : id === "arquimedes" ? daObra : [], eventosDoAgente(id, log, pan)) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi, sdlc, daObra]);
+  // só muda de objeto quando alguma app muda de estado: senão a cena recomeçaria a cada leitura
+  const vivas = JSON.stringify(rodandoDe(dados[APPS] ?? null)), rodando = useMemo(() => JSON.parse(vivas) as Record<string, boolean | null>, [vivas]);
+  const eventos = useMemo(() => (cena === null || cena.tipo === "rede" || cena.tipo === "tartaro" ? [] : cena.tipo === "guardiao" ? intercala(id === "atlas" ? eventosDaEsteira(sdlc) : id === "arquimedes" ? daObra : [], id === "argos" ? [...eventosDasApps(rodando), ...eventosDoAgente(id, log, pan)] : eventosDoAgente(id, log, pan)) : cena.tipo === "semideuses" ? eventosDosSemideuses(semi ?? pan) : eventosDoFeed(pan)), [cena, id, log, pan, semi, sdlc, daObra, rodando]);
   const casos = dados[INTERROGATORIOS] ?? null, quadro = useMemo(() => quadroDe(casos), [casos]);
   const lutas = dados[ARENA] ?? null, arena = useMemo(() => arenaDe(lutas), [lutas]), armas = useMemo(() => arsenalDe(lutas, log), [lutas, log]);
   const resumo = dados[TARTARO] ?? null, erros = dados[TARTARO_ERROS] ?? null, abismo = useMemo(() => abismoDe(resumo, erros, Date.now() / 1000), [resumo, erros]);
@@ -70,7 +72,7 @@ export const Raiz: React.FC<PropsRaiz> = ({ aba, dados }) => {
   if (id === "prometeu") return <PalcoPrometeu g={g} arena={arena} armas={armas} eventos={eventos} />;
   if (id === "socrates") return <CenaSocrates g={g} quadro={quadro} />;
   // key: cada cena tem o seu roteiro; trocar de aba começa do zero
-  if (cena.tipo === "guardiao") return <CenaOficio key={id} o={OFICIOS[id]} g={g} eventos={eventos} apps={apps} nome={g?.nome ?? NOMES[id]} bruto={id === "arquimedes" ? { pilares, nos: rede?.nos, ligacoes: rede?.ligacoes } : id === "atlas" ? { sdlc } : log} />;
+  if (cena.tipo === "guardiao") return <CenaOficio key={id} o={OFICIOS[id]} g={g} eventos={eventos} apps={apps} nome={g?.nome ?? NOMES[id]} bruto={id === "arquimedes" ? { pilares, nos: rede?.nos, ligacoes: rede?.ligacoes } : id === "atlas" ? { sdlc } : id === "argos" ? { ...(log as object | null), rodando } : log} />;
   if (cena.tipo === "semideuses") return <CenaOficio key="semideuses" o={GERAIS.semideuses} g={null} eventos={eventos} apps={apps} nome="Semideuses" bruto={{ lista }} nomeDe={(e) => (e.app ? `${lista.find((s) => s.app === e.app)?.nome ?? "Herói"}, de ${e.app}` : "Os heróis")} corDe={(e) => lista.find((s) => s.app === e.app)?.cor ?? "#b45309"} />;
   const gs = ol.guardioes, corDe = (e: Evento) => gs.find((x) => x.id === e.agente)?.cor ?? "#b45309";
   return <CenaOficio key={cena.tipo} o={GERAIS[cena.tipo]} g={null} eventos={eventos} apps={apps} nome={cena.tipo === "olimpo" ? "Zeus no Olimpo" : "Panteão"} bruto={ol} nomeDe={nomeDoEvento(gs)} corDe={corDe} />;
@@ -103,13 +105,13 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
     const tick = () => {
       const cache = cacheGw();
       const novos: Dados = {};
-      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA || rota === TARTARO_ERROS || rota === CURA || rota === HERCULES || ehLog(rota))) { visto[rota] = c.t; novos[rota] = c.d; }
+      for (const [rota, c] of Object.entries(cache)) if (c && c.t !== visto[rota] && (rota === PANTEAO || rota === ARQUITETURA || rota === INTERROGATORIOS || rota === ARENA || rota === TARTARO_ERROS || rota === CURA || rota === HERCULES || rota === APPS || ehLog(rota))) { visto[rota] = c.t; novos[rota] = c.d; }
       if (Object.keys(novos).length) { setDados((d) => ({ ...d, ...novos })); setCarregando(false); }
       if (document.hidden) return;
       for (const rota of rotasDaCena(cenaDaAba(abaDoHash()))) {
-        const c = cache[rota], espera = ehLog(rota) ? Math.min(CACHE_MS, Math.max(LOG_MS, 10 * (demora[rota] ?? 0))) : CACHE_MS;
+        const c = cache[rota], espera = ehLog(rota) || rota === APPS ? Math.min(CACHE_MS, Math.max(rota === APPS ? APPS_MS : LOG_MS, 10 * (demora[rota] ?? 0))) : CACHE_MS;
         const velho = !c || Date.now() - c.t > espera;
-        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? (ehLog(rota) || rota === TARTARO_ERROS ? 0 : largada)) > espera) {
+        if (velho && !pedindo[rota] && Date.now() - (ultimo[rota] ?? (ehLog(rota) || rota === APPS || rota === TARTARO_ERROS ? 0 : largada)) > espera) {
           const ini = Date.now();
           pedindo[rota] = true; ultimo[rota] = ini;
           api(rota).catch(() => null).finally(() => { pedindo[rota] = false; demora[rota] = Date.now() - ini; if (vivo) setCarregando(false); });
@@ -117,7 +119,7 @@ const Widget: React.FC<{ api: Api; caixa: HTMLElement }> = ({ api, caixa }) => {
       }
     };
     tick();
-    const id = window.setInterval(tick, 2000);
+    const id = window.setInterval(tick, 1000);
     return () => { vivo = false; window.clearInterval(id); };
   }, [api]);
 

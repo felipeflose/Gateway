@@ -11,7 +11,9 @@
   const temCanal = (id) => id === "olimpo" || Boolean(semi(id));
   const catDe = (id) => (id === "olimpo" ? "master" : window.SEMIDEUSES_IDS.has(id) || semi(id) ? "semideus" : "guardiao");
   const nome = (id) => (id === "olimpo" ? "Olimpo" : (semi(id) || {}).nome || nomes()[id] || id);
-  const rosto = (id, tam) => medalhao(id, { icone: id === "olimpo" ? "👑" : (semi(id) || {}).icone || "", tam, cor: `var(--ag-${id},var(--ouro))` });
+  // o Olimpo é o conselho inteiro: o rosto dele são os rostos dos agentes
+  const CONSELHO = ["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates"];
+  const rosto = (id, tam) => id === "olimpo" ? `<span class="medalhao mosaico" style="--cor:var(--ouro);--tam:${tam}px">${["atlas", "mnemosine", "odisseu", "demeter"].map((x) => `<img src="/static/olimpo/rosto/${x}.jpg" alt="">`).join("")}</span>` : medalhao(id, { icone: String(nome(id))[0] || "", tam, cor: `var(--ag-${id},var(--ouro))` });
   const item = (id) => `<button type="button" class="conv-ag${id === window._conversa ? " on" : ""}" data-id="${esc(id)}" data-cat="${catDe(id)}" style="--cor:var(--ag-${esc(id)},var(--ouro))"${id === window._conversa ? ' aria-current="true"' : ""}>${rosto(id, 54)}<span><b>${esc(nome(id))}</b><span class="om-estado"></span></span></button>`;
 
   window.VIEW_CONVERSAR = async function (v) {
@@ -30,14 +32,16 @@
     abrirTela().then(() => { if (innerWidth < 760) document.querySelector(".conv-tela").scrollIntoView({ block: "start" }); });
   }
 
-  const fmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  const fmt = (t) => esc(window.semEmoji(t)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`\n]+)`/g, "<code>$1</code>");
   const fala = (id, m) => `<div class="fala${m.papel === "user" ? " eu" : ""}"><small>${m.papel === "user" ? "Você" : esc(nome(id))}${m.criado_em ? ` · há ${ago(m.criado_em)}` : ""}${m.destino && m.acao_executada ? ` · acionou ${esc(m.destino)}` : ""}</small><div>${fmt(m.conteudo || "")}</div>${m.rascunho ? `<button type="button" class="small conv-rascunho">Revisar o rascunho de card: ${esc(m.rascunho.titulo || "")}</button>` : ""}</div>`;
 
   async function abrirTela() {
     const id = window._conversa, minha = ++vez, tela = document.querySelector(".conv-tela");
     if (!tela) return;
-    const fundo = document.querySelector(".conv-cena"), foto = document.createElement("img");      // o personagem toma a cena; a anterior some por baixo
-    foto.alt = ""; foto.src = id === "olimpo" || !window.temCena(id) ? "/static/olimpo/conselho/selfie.jpg" : `/static/olimpo/cena/${id}.jpg`; foto.className = id === "olimpo" ? "grupo" : ""; fundo.append(foto); while (fundo.children.length > 2) fundo.firstChild.remove();
+    const fundo = document.querySelector(".conv-cena"), foto = document.createElement("div");      // cada um na cena dele; o Olimpo é a sala do conselho
+    if (window.temCena(id)) { foto.className = "conv-figura"; foto.dataset.id = id; foto.dataset.cat = catDe(id); foto.innerHTML = `<img src="/static/olimpo/cena/${id}.jpg" alt=""><img class="figura" src="/static/olimpo/cena/${id}.jpg" alt="" style="--fx:${window.focoDe(id)}"><span class="om-estado" hidden></span>`; }
+    else { foto.className = "conv-sala"; foto.innerHTML = CONSELHO.map((x) => `<span class="conv-nicho" data-id="${x}" data-cat="guardiao" style="--cor:var(--ag-${x},var(--ouro))"><span class="om-anel"><img class="figura" src="/static/olimpo/rosto/${x}.jpg" alt=""><u class="pulso"></u></span><b>${esc(nome(x))}</b><span class="om-estado"></span></span>`).join(""); }
+    fundo.append(foto); while (fundo.children.length > 1) fundo.firstChild.remove();
     const s = semi(id), epi = id === "olimpo" ? "Entende o pedido e aciona o agente certo" : (s || {}).epiteto || (vivoAgora ? vivoAgora.epiteto(id) : "");
     const topo = `<header data-id="${esc(id)}" data-cat="${catDe(id)}" class="om-ag" style="--cor:var(--ag-${esc(id)},var(--ouro))"><span class="om-anel">${rosto(id, 96)}</span><span><b>${esc(nome(id))}</b><i>${esc(epi)}</i><span class="om-estado"></span></span><canvas aria-hidden="true"></canvas></header>`;
     if (!temCanal(id)) {
@@ -45,7 +49,7 @@
       tela.querySelector(".conv-olimpo").onclick = () => { texto.olimpo = `${nome(id)}: `; escolher("olimpo"); };
       return estados(tela);
     }
-    tela.innerHTML = `${topo}<div class="falas" role="log" aria-live="polite"><p class="muted">carregando a conversa…</p></div>
+    tela.innerHTML = `${topo}<div class="falas" role="log" aria-live="polite"><div class="esq-falas" role="status" aria-label="Carregando a conversa"><span></span><span></span><span></span></div></div>
       <form><textarea rows="2" aria-label="Mensagem para ${esc(nome(id))}" placeholder="Escreva para ${esc(nome(id))}. Enter envia, Shift+Enter quebra a linha."></textarea><button class="selo" aria-label="Enviar">Enviar</button></form>
       <p class="small muted conv-status" role="status"></p>`;
     const campo = tela.querySelector("textarea"), form = tela.querySelector("form");
@@ -70,6 +74,7 @@
     // editar e criar o card continua na aba dos semideuses, que já tem o formulário
     caixa.querySelectorAll(".conv-rascunho").forEach((b) => { b.onclick = () => { window._semiApp = id; go("semideuses"); }; });
     caixa.scrollTop = caixa.scrollHeight;
+    const ult = [...hist].reverse().find((m) => m.papel !== "user") || {}; document.querySelectorAll(".conv-nicho").forEach((n) => n.classList.toggle("aceso", Boolean(ult.acao_executada) && n.dataset.id === ult.destino));      // quem o Olimpo acionou por último
   }
   function travar(id, erro = "") {
     const tela = document.querySelector(".conv-tela");

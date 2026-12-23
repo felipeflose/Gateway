@@ -482,7 +482,7 @@ export const FilaAoVivo: React.FC<PropsFila> = (props) => {
         })()}
         {/* Prometeu no começo do caminho: entrega a arma antes da fila do Cérbero */}
         {(() => { const c = props.cartoes.filter(naForja).sort((a, b) => a.tForja! - b.tForja!).slice(-1)[0];
-          return <Forja f={frame} piso={PISO} v={c ? desde(c.tForja!) : -1} filtro={PELE} />; })()}
+          return <Forja f={frame} piso={PISO} v={c ? desde(c.tForja!) : -1} filtro={PELE} fora={props.cartoes.some((k) => k.agente === "prometeu" && k.fase !== "cai")} />; })()}
         {/* cartões (fila, máquina, saída, caindo); na fila, o mais longe primeiro: encavalados, a cabeça de cada um aparece */}
         {props.cartoes.map((c, i) => [c, i] as const).filter(([c]) => c.fase !== "maquina").sort(([a], [b]) => (b.fase === "fila" ? b.slot : -1) - (a.fase === "fila" ? a.slot : -1)).map(([c, i]) => desenhaCartao(c, i))}
         {props.cartoes.filter(naForja).map((c) => <Entrega key={`e${c.id}`} f={frame} piso={PISO} v={desde(c.tForja!)} model={c.model} mapa={props.armas} />)}

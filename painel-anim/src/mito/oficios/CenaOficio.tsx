@@ -84,7 +84,7 @@ export const CenaOficio: React.FC<{ o: Oficio; g: Guardiao | null; eventos: Even
   const m: Momento = { ve, arma: suave(fase(t, T.age, T.solta)), b: ronda ? -1 : t - T.bate, pos, sai, ok, mal: ve * (ok ? 1 - pos : 1) * (1 - sai), varre: ronda && !dorme && !obra ? fase(t, 50, 370) : 0 };
   const p: Props = { f, t, e, g, m, bruto, apps }, heroi = o.heroiDe ? o.heroiDe(e) : o.heroi ?? null;
   const A = o.alvo(p), z = o.zoom ?? 1.55, para = { x: entre(770, A.x, 0.75), y: Math.min(224, Math.max(120, A.y)) };
-  const tomadas: Tomada[] = !e ? [{ t: 0, ...GERAL }]
+  const tomadas: Tomada[] = !e || o.zoom === 1 ? [{ t: 0, ...GERAL }]
     : obra ? [{ t: 0, ...GERAL }, { t: 70, x: 742, y: 158, z: 1.03 }, { t: T.recuo, x: 742, y: 158, z: 1.05 }, { t: T.fim - 8, ...GERAL }]
     : ronda ? [{ t: 0, ...GERAL }, { t: 50, ...GERAL }, { t: 90, x: 640, y: 190, z: 1.28 }, { t: 350, x: 920, y: 190, z: 1.28 }, { t: T.fim - 14, ...GERAL }]
     : [{ t: 0, ...GERAL }, { t: T.chega + 8, ...GERAL }, { t: T.close, ...para, z }, { t: T.age, ...para, z: z * 1.06 }, { t: T.solta, x: entre(770, para.x, 0.5), y: 180, z: 1.22 }, { t: T.bate, ...para, z: z * 0.95 }, { t: T.selo + 12, ...para, z: z * 1.08 },
@@ -142,7 +142,7 @@ export const CenaOficio: React.FC<{ o: Oficio; g: Guardiao | null; eventos: Even
         <text x={12} y={30} fontFamily={SANS} fontSize={11} fontWeight={600} fill="#3b2412">{g && g.nota !== null ? `${o.placa} · nota ${Math.round(g.nota)}%` : o.placa}</text>
         {(g?.slos ?? []).slice(0, 6).map((q, k, a) => <circle key={q.id} cx={203 - (a.length - 1 - k) * 10} cy={12} r={4} fill={SEV[q.sev]} stroke={LINHA} strokeWidth={2} opacity={q.sev === "bad" ? 0.6 + 0.4 * Math.sin(f / 5) : 1} />)}
       </g>
-      {r.current.novo && e && estala(fase(t, 0, 10)) > 0 ? <g transform="translate(1136 14)"><rect width={130} height={26} rx={6} fill="#dc2626" stroke={LINHA} strokeWidth={3} /><circle cx={15} cy={13} r={5} fill="#fff" opacity={0.5 + 0.5 * Math.sin(f / 6)} /><text x={72} y={18} textAnchor="middle" fontFamily={SANS} fontWeight={900} fontSize={12} fill="#fff">ACABOU DE CAIR</text></g> : null}
+      {r.current.novo && e && estala(fase(t, 0, 10)) > 0 ? <g transform="translate(236 17)"><rect width={130} height={26} rx={6} fill="#dc2626" stroke={LINHA} strokeWidth={3} /><circle cx={15} cy={13} r={5} fill="#fff" opacity={0.5 + 0.5 * Math.sin(f / 6)} /><text x={72} y={18} textAnchor="middle" fontFamily={SANS} fontWeight={900} fontSize={12} fill="#fff">ACABOU DE CAIR</text></g> : null}
     </svg>
   );
 };

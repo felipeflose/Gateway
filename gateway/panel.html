@@ -50,7 +50,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 </div>
 <div id="app" style="display:none">
 <header>
-  <b>🛰️ Gateway</b>
+  <b>Gateway</b>
   <nav id="nav"></nav>
   <span style="flex:1"></span>
   <span id="clock" class="muted small"></span>
@@ -66,7 +66,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/iris_painel.js"></script>
 <script src="/static/talos_painel.js"></script>
 <script src="/static/omega_painel.js"></script>
-<script src="/static/olimpo/olimpo_vivo.js"></script>
+<script src="/static/olimpo/olimpo_vivo.js"></script><script src="/static/olimpo/vida.js"></script>
 <script src="/static/olimpo/palco_vivo.js"></script>
 <script src="/static/olimpo/assinaturas.js"></script>
 <script src="/static/olimpo/omega_cena.js"></script>
@@ -98,7 +98,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  go(tab);montarMito($("#mito-anim"))}
 function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
- try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR");
+ try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}pintarSelo();
  if(tab!==pedida)return render(true)}   // aba lenta que terminou depois da troca: redesenha a aba aberta
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
@@ -496,19 +496,19 @@ async procs(v){const s=await api("/v1/procs");const f=(window._pf||"");
   <td class="cmd" title="${esc(p.command)}">${esc(p.command)}</td><td><button class="danger" onclick="act('Encerrar ${p.pid}',()=>post('/v1/procs/kill/${p.pid}'),'Encerrar o processo ${p.pid}?\\n${esc(p.command.slice(0,120))}')">✕</button></td></tr>`).join("")}</table></div>`},
 async ai(v){const [s,m,md]=await Promise.all([api("/v1/ai/status"),api("/v1/ai/models"),api("/v1/ai/metrics")]);
  if(!v.querySelector("#ai-rest")){v.innerHTML='<div id="fila-anim" style="margin-bottom:12px"></div><div id="ai-rest"></div>';montarFila(v.querySelector("#fila-anim"))}
- v.querySelector("#ai-rest").innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Ollama</div><div class="v">${dot(s.ollama_online)}${s.ollama_online?"online":"fora do ar"}</div></div>
- <div class="card kpi"><div class="muted small">Estado</div><div class="v">${s.paused?"⏸ pausada":s.vram_frozen?"🧊 VRAM congelada":"▶ rodando"}${s.stuck?" · 🐢 travada":""}</div></div>
- <div class="card kpi"><div class="muted small">Na fila</div><div class="v">${s.waiting}</div></div></div>
- <div class="row" style="margin-bottom:10px">${s.paused?`<button class="primary" onclick="act('Retomar',()=>post('/v1/ai/admin/resume'))">▶ Retomar</button>`:`<button onclick="act('Pausar',()=>post('/v1/ai/admin/pause'))">⏸ Pausar</button><button onclick="act('Pausar e fechar Ollama',()=>post('/v1/ai/admin/pause',{close_ollama:true}),'Pausar a fila e fechar o Ollama quando a tarefa atual terminar?')">⏸ Pausar e liberar RAM</button>`}
- ${s.vram_frozen?`<button onclick="act('Descongelar',()=>post('/v1/ai/admin/unfreeze'))">Descongelar VRAM</button>`:`<button onclick="act('Congelar VRAM',()=>post('/v1/ai/admin/freeze'))">🧊 Congelar VRAM</button>`}
- <button act-cerb onclick="go('cerbero')" class="primary">🐺 Cérbero</button><button onclick="act('Cérbero limpar zumbis',()=>post('/v1/admin/cerbero/limpar-zumbis'))">🧹 Destravar &amp; limpar zumbis</button><button onclick="act('Ejetar modelos',()=>post('/v1/ai/admin/evict'))">Ejetar modelos</button><button class="danger" onclick="act('Limpar fila',()=>post('/v1/ai/admin/clear'),'Cancelar todas as tarefas em espera?')">Limpar fila</button></div>
- <div class="card"><h3>Executando</h3>${s.active?taskRow(s.active,false):'<span class="muted">nada</span>'}</div>
+ const regAberto=v.querySelector("#ai-registros")?.open;v.querySelector("#ai-rest").innerHTML=`<div class="kpis fila-num"><div class="kpi"><div class="muted small">Ollama</div><div class="v">${dot(s.ollama_online)}${s.ollama_online?"online":"fora do ar"}</div></div>
+ <div class="kpi"><div class="muted small">Estado</div><div class="v">${s.paused?"pausada":s.vram_frozen?"VRAM congelada":"rodando"}${s.stuck?", travada":""}</div></div>
+ <div class="kpi"><div class="muted small">Na fila</div><div class="v">${s.waiting}</div></div><div class="kpi"><div class="muted small">Chamadas em 24 h</div><div class="v">${md.by_app.reduce((a,r)=>a+Number(r.n||0),0).toLocaleString("pt-BR")}</div></div></div>
+ <div class="row" style="margin-bottom:10px">${s.paused?`<button class="primary" onclick="act('Retomar',()=>post('/v1/ai/admin/resume'))">Retomar</button>`:`<button onclick="act('Pausar',()=>post('/v1/ai/admin/pause'))">Pausar</button><button onclick="act('Pausar e fechar Ollama',()=>post('/v1/ai/admin/pause',{close_ollama:true}),'Pausar a fila e fechar o Ollama quando a tarefa atual terminar?')">Pausar e liberar RAM</button>`}
+ ${s.vram_frozen?`<button onclick="act('Descongelar',()=>post('/v1/ai/admin/unfreeze'))">Descongelar VRAM</button>`:`<button onclick="act('Congelar VRAM',()=>post('/v1/ai/admin/freeze'))">Congelar VRAM</button>`}
+ <button act-cerb onclick="go('cerbero')" class="primary">Cérbero</button><button onclick="act('Cérbero limpar zumbis',()=>post('/v1/admin/cerbero/limpar-zumbis'))">Destravar &amp; limpar zumbis</button><button onclick="act('Ejetar modelos',()=>post('/v1/ai/admin/evict'))">Ejetar modelos</button><button class="danger" onclick="act('Limpar fila',()=>post('/v1/ai/admin/clear'),'Cancelar todas as tarefas em espera?')">Limpar fila</button></div>
+ <details id="ai-registros"${regAberto?" open":""}><summary>Registros</summary><div class="card"><h3>Executando</h3>${s.active?taskRow(s.active,false):'<span class="muted">nada</span>'}</div>
  ${(s.expressas||[]).length?`<div class="card" style="border-left:4px solid #ea580c"><h3>⚡ Pista expressa (NVIDIA)</h3><div class="muted small">Hércules, Asclépio e as provas do Prometeu: passam na frente e rodam já, na nuvem, com o mesmo registro, auditoria e Tártaro.</div>${s.expressas.map(t=>taskRow(t,false)).join("")}</div>`:""}
  <div class="card" style="margin-top:10px"><h3>Esperando (${s.waiting})</h3>${s.queue.map(t=>taskRow(t,true)).join("")||'<span class="muted">fila vazia</span>'}</div>
  <div class="grid" style="margin-top:10px"><div class="card"><h3>Últimas 24 h por app</h3><table><tr><th>App</th><th>Chamadas</th><th>OK</th><th>Tempo ocupado</th></tr>${md.by_app.map(r=>`<tr><td>${esc(r.app)}</td><td>${r.n}</td><td>${r.ok}</td><td>${r.busy_s??0}s</td></tr>`).join("")}</table>
  ${md.external.length?`<h3 style="margin-top:10px">Provedores externos</h3><table><tr><th>App</th><th>Modelo</th><th>Chamadas</th><th>Tokens</th><th>US$</th></tr>${md.external.map(r=>`<tr><td>${esc(r.app)}</td><td>${esc(r.provider)}:${esc(r.model)}</td><td>${r.n}</td><td>${(r.in_tok||0)+(r.out_tok||0)}</td><td>${r.cost??0}</td></tr>`).join("")}</table>`:""}</div>
  <div class="card"><h3>Modelos instalados</h3><table><tr><th>Modelo</th><th>GB</th><th></th></tr>${m.installed.map(x=>{const pin=m.pins.find(p=>p.model===x.name||p.model===x.name.split(":")[0]);const ld=m.loaded.find(l=>l.name===x.name);
-  return `<tr><td>${esc(x.name)} ${ld?'<span class="chip">na memória</span>':""} ${pin?`<span class="chip" title="${esc(pin.reason||"")}">📌 ${esc(pin.app)}</span>`:""}</td><td>${x.size_gb}</td><td>${pin?"":`<button class="danger small" onclick="act('Apagar ${esc(x.name)}',()=>post('/v1/ai/admin/delete-model',{model:'${esc(x.name)}'}),'Apagar ${esc(x.name)} do disco?')">apagar</button>`}</td></tr>`}).join("")}</table></div></div>`},
+  return `<tr><td>${esc(x.name)} ${ld?'<span class="chip">na memória</span>':""} ${pin?`<span class="chip" title="${esc(pin.reason||"")}">📌 ${esc(pin.app)}</span>`:""}</td><td>${x.size_gb}</td><td>${pin?"":`<button class="danger small" onclick="act('Apagar ${esc(x.name)}',()=>post('/v1/ai/admin/delete-model',{model:'${esc(x.name)}'}),'Apagar ${esc(x.name)} do disco?')">apagar</button>`}</td></tr>`}).join("")}</table></div></div></details>`},
 async modelos(v){const d=await api("/v1/ai/fichas");const pct=x=>x==null?"-":Math.round(x*100)+"%";const n=x=>x==null?"-":x;
  const med=d.medindo||[];
  v.innerHTML=`<div class="kpis"><div class="card kpi"><div class="muted small">Liberados</div><div class="v">${d.fichas.filter(f=>f.aptidao==="liberado").length}</div></div>

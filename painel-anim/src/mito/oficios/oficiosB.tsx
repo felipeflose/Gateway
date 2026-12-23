@@ -15,15 +15,16 @@ const Olho: React.FC<{ f: number }> = ({ f }) => <g {...L}><ellipse rx={26} ry={
 const argos: Oficio = {
   placa: "vigia de cem olhos", ocioso: "Os cem olhos estão abertos. Esperando o pulso das apps.", feixe: "#6ee7b7",
   heroi: TRAJES.argos, mao: ({ f }) => <g transform="translate(0 -24)"><Olho f={f} /></g>, voa: ({ f }) => <Olho f={f} />,
+  zoom: 1,      // todos os faróis e a contagem de apps ficam sempre no quadro
   alvo: (p) => ({ x: lado(daApp(p), apps6(p).length, 380, 1180), y: 150 }),
   Fundo: ({ f }) => <g><Ceu id="arg-c" f={f} cores={["#050b1f", "#0f2f4f", "#2f6f7f"]} estrelas={46} /><circle cx={720} cy={60} r={30} fill="#fef3c7" /></g>,
   Mundo: (p) => {
-    const { f, m, e, bruto } = p, l = apps6(p), x = (k: number) => lado(k, l.length, 380, 1180), i = daApp(p), par = obj(obj(bruto).saude).apps_paradas, paradas = Array.isArray(par) ? par.map(String) : [], procs = p.g ? meta(p.g, "procs_saudaveis") : null;
+    const { f, m, e, bruto } = p, l = apps6(p), x = (k: number) => lado(k, l.length, 380, 1180), i = daApp(p), estado = (a: string) => obj(obj(bruto).rodando)[a], vivas = Object.values(obj(obj(bruto).rodando)), sabidas = vivas.filter((v) => v !== null), par = obj(obj(bruto).saude).apps_paradas, paradas = Array.isArray(par) ? par.map(String) : [], procs = p.g ? meta(p.g, "procs_saudaveis") : null;
     return (
       <g>
         <rect x={-200} y={232} width={1900} height={300} fill="#0c3a52" />{Array.from({ length: 30 }, (_, k) => <path key={k} d={`M${((k * 97 + f * 0.5) % 1500) - 60},${246 + (k % 6) * 15} q12,-7 24,0 q12,7 24,0`} stroke="#2f7f99" strokeWidth={3} fill="none" opacity={0.8} />)}
         {l.map((a, k) => {
-          const eu = evento(p) && k === i, apagado = eu ? m.mal > 0.4 || (m.b < 0 && m.ve > 0.5) : a !== "" && paradas.includes(a), luz = apagado ? 0 : eu && m.b > 0 ? 1.25 : 1, b = ilumina(p, x(k)), gx = Math.sin(f / 26 + k * 1.3) * 60;
+          const eu = evento(p) && k === i, caiu = a !== "" && (estado(a) === false || (estado(a) === undefined && paradas.includes(a))), apagado = estado(a) === true ? false : caiu || (eu && (m.mal > 0.4 || (m.b < 0 && m.ve > 0.5))), luz = apagado ? 0 : estado(a) === null ? 0.45 : eu && m.b > 0 ? 1.25 : 1, b = ilumina(p, x(k)), gx = Math.sin(f / 26 + k * 1.3) * 60;
           return (
             <g key={k}>
               {luz > 0 ? <polygon points={`${x(k)},128 ${x(k) + gx - 46},${-30} ${x(k) + gx + 46},${-30}`} fill="#fef08a" opacity={0.2 * luz} /> : null}
@@ -32,11 +33,11 @@ const argos: Oficio = {
               {luz > 0 ? <circle cx={x(k)} cy={128} r={26 + Math.sin(f / 7 + k) * 4} fill="#fef08a" opacity={0.35 * luz} /> : <path d={`M${x(k)},90 q10,-12 0,-24 q-10,-12 2,-24`} stroke="#94a3b8" strokeWidth={5} fill="none" opacity={0.7} />}
               {b > 0.3 ? <g transform={`translate(${x(k)} 70) scale(${b})`}><Olho f={f} /></g> : null}
               {apagado ? <Interroga p={{ x: x(k) + 36, y: 120 }} f={f} /> : null}
-              <Rotulo x={x(k)} y={CHAO + 2} texto={a || "app"} tam={12} />
+              <Rotulo x={x(k)} y={CHAO - 14} texto={a || "app"} tam={12} />
             </g>
           );
         })}
-        {procs !== null ? <Rotulo x={1180} y={40} texto={`processos de pé: ${Math.round(procs)}%`} tam={12} /> : null}
+        {sabidas.length || procs !== null ? <Rotulo x={1180} y={40} texto={sabidas.length ? `apps de pé: ${sabidas.filter((v) => v === true).length} de ${sabidas.length}` : `processos de pé: ${Math.round(procs!)}%`} tam={12} /> : null}
       </g>
     );
   },

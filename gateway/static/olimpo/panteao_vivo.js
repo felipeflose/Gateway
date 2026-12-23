@@ -7,11 +7,11 @@
 
   const curto = (n) => String(n || "").replace(/\s*\([^)]*\)/, (m) => (/performance/i.test(m) ? m : ""));
   const cartao = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag${window._panteaoSel === id ? " sel" : ""}" data-id="${esc(id)}" data-cat="${esc(cat)}" style="--cor:var(--ag-${esc(id)},var(--ouro))">
-    <span class="om-anel">${medalhao(id, { icone, tam: 84, cor: `var(--ag-${id},var(--ouro))` })}</span><b>${esc(curto(nome))}</b><i>${esc(epiteto || "")}</i><span class="om-estado"></span>${extra}</button>`;
+    <b>${esc(curto(nome))}</b><span class="om-estado"></span>${extra}</button>`;
 
-  // guardião e semideus têm estátua no nicho; quem não tem retrato fica no medalhão, com o ícone do sistema
-  const nicho = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag nicho" data-id="${esc(id)}" data-cat="${esc(cat)}" style="--cor:var(--ag-${esc(id)},var(--ouro))">
-    <span class="nicho-arco"><img src="/static/olimpo/cena/${esc(id)}.jpg" alt="" loading="lazy" style="object-position:${window.enquadre(id)} 50%"></span><span class="om-anel">${medalhao(id, { nome, icone, tam: 66, cor: `var(--ag-${id},var(--ouro))` })}</span><b>${esc(curto(nome))}</b><i>${esc(epiteto || "")}</i><span class="om-estado"></span>${extra}</button>`;
+  // guardião tem estátua no nicho, uma vez só; quem não tem retrato fica com o nome na pedra
+  const nicho = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag nicho" data-id="${esc(id)}" data-cat="${esc(cat)}" title="${esc(epiteto || "")}" style="--cor:var(--ag-${esc(id)},var(--ouro))">
+    <span class="nicho-arco">${["", "figura"].map((k) => `<img class="${k}" src="/static/olimpo/cena/${esc(id)}.jpg" alt="" style="object-position:${window.enquadre(id)} 50%">`).join("")}<u class="pulso" aria-hidden="true"></u></span><b>${esc(curto(nome))}</b><span class="om-estado"></span>${extra}</button>`;
 
   window.renderGaleria = function (el, d) {
     pan = d;
@@ -63,7 +63,7 @@
     const medir = () => { x.ags = [...raiz.querySelectorAll(".om-anel")].map((an) => { const b = an.closest("[data-id]"), r = an.offsetWidth / 2; let ox = 0, oy = 0;
       for (let e = an; e && e !== cv.offsetParent; e = e.offsetParent) { ox += e.offsetLeft; oy += e.offsetTop; }      // offset ignora a animação de entrada
       if (!x.chegada.has(b)) x.chegada.set(b, b.classList.contains("entra") ? performance.now() + 640 + 42 * Number(b.style.getPropertyValue("--i")) : 0);
-      return { id: b.dataset.id, estado: b.dataset.pensa ? "trabalhando" : b.dataset.estado, n: x.vivo.tarefas(b.dataset.id, b.dataset.cat), x: ox + r, y: oy + r, r, apos: x.chegada.get(b) }; }); };
+      return { id: b.dataset.id, estado: b.dataset.pensa ? "trabalhando" : b.dataset.estado, n: x.vivo.tarefas(b.dataset.id, b.dataset.cat), x: ox + r - cv.offsetLeft, y: oy + r - cv.offsetTop, r, apos: x.chegada.get(b) }; }); };
     x.vivo = vivo; medir(); x.t0 = 0; x.cena.acorda();
   };
   function pintar(vivo) { const g = document.querySelector(".galeria"); if (g) { window.pintarEstados(g, vivo); window.acenderMedalhoes("Panteão", g, vivo); } }

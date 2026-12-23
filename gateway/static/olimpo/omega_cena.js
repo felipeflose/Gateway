@@ -5,8 +5,8 @@
 (function () {
   "use strict";
   let L = 1200, CX = 600, CY = 420;      // a constelação se mede pela janela
-  const FILA_MS = 5000, PESADO_MS = 120000;
-  const PANTEAO = "/v1/admin/panteao", IRIS = "/v1/admin/iris", FILA = "/v1/ai/status", ERROS = "/v1/tartaro/erros?limit=60";
+  const FILA_MS = 2000, PESADO_MS = 120000, RONDA_MS = 1500;      // na ronda, o estado leve de um guardião por vez
+  const PANTEAO = "/v1/admin/panteao", IRIS = "/v1/admin/iris", FILA = "/v1/ai/status", ERROS = "/v1/tartaro/erros?limit=60", SEMI = "/v1/admin/semideuses", LOG = "/v1/audit?limit=40&ocultar_ruido=true", um = (id) => `/v1/panteao/${id}`;
   const CATEGORIA = { cura: "asclepio" };                    // id no Ômega -> categoria na fila, quando muda
   const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide"];
 
@@ -17,9 +17,8 @@
 
   /** Onde cada agente fica. Guardião ou semideus novo entra sozinho no anel dele. */
   function lugares(nos) {
-    const topo = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topo")) || 110, alt = Math.max(780, innerHeight);
-    L = Math.max(1000, document.documentElement.clientWidth); CX = L / 2; CY = (topo + 78 + alt - 172) / 2;
-    const RX = Math.min(L / 2 - 105, 860), RY = CY - topo - 112;
+    const lido = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topo")) || 110, topo = innerWidth < 900 ? Math.max(lido, 180) + 62 : lido, alt = Math.max(780, innerHeight, topo + 690);      // no celular a faixa de cima tem duas linhas
+    L = Math.max(1200, document.documentElement.clientWidth); CX = L / 2; const RY2 = (alt - 212 - topo - 78) / 2, RX2 = Math.min(L / 2 - 96, 860), RX = RX2 * 0.69, RY = RY2 * 0.66; CY = topo + 58 + RY2;
     const ags = nos.filter((n) => n.tipo === "agente"), pos = { omega: { x: CX, y: CY, r: 92 } };
     // passos iguais no contorno da elipse, não no ângulo: nas pontas ninguém se amontoa
     const angulos = (rx, ry, n, giro) => { const N = 720, s = [0]; for (let i = 1; i <= N; i++) { const a = (i * 2 * Math.PI) / N; s.push(s[i - 1] + Math.hypot(rx * Math.sin(a), ry * Math.cos(a))); } return Array.from({ length: n }, (_, i) => { const alvo = ((i / n + 0.75 + giro) % 1) * s[N]; return (s.findIndex((x) => x >= alvo) * 2 * Math.PI) / N; }); };
@@ -29,13 +28,18 @@
     }); };
     const ord = (n) => { const i = ORDEM.indexOf(n.id); return i < 0 ? 99 : i; };
     // o tamanho segue o peso em Ω, como o raio que o endpoint manda
-    anel(ags.filter((n) => n.categoria === "guardiao").sort((a, b) => ord(a) - ord(b)), RX, RY, (n) => Math.max(34, Math.min(46, n.raio + 4)), 0);
-    anel(ags.filter((n) => n.categoria === "semideus"), RX * 0.56, RY * 0.56, (n) => Math.max(28, Math.min(36, n.raio - 3)), 1 / 12);
-    const resto = ags.filter((n) => n.categoria !== "guardiao" && n.categoria !== "semideus"), porLinha = Math.max(11, resto.length), passo = Math.min(108, (L - 470) / porLinha);
+    anel(ags.filter((n) => n.categoria === "guardiao").sort((a, b) => ord(a) - ord(b)), RX, RY, (n) => Math.max(28, Math.min(33, n.raio - 3)), 0);
+    // o N2 de cada guardião fica atrás dele, no anel de fora
+    const n2 = {}; for (const n of ags) if (n.categoria === "guardiao") { const p = pos[n.id], a = Math.atan2((p.y - CY) / RY, (p.x - CX) / RX); let x = CX + RX2 * Math.cos(a); if (p.y > CY + RY * 0.9) x = p.x + Math.sign(p.x - CX) * 100;      // embaixo, a placa abre para o lado e deixa o nome livre
+      n2[n.id] = { x, y: CY + Math.sign(Math.sin(a)) * RY2 * Math.sqrt(Math.max(0, 1 - ((x - CX) / RX2) ** 2)) }; }
+    const semis = ags.filter((n) => n.categoria === "semideus"); semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 146, r: 27 }; });
+    // Íris já está na faixa de cima e Talos é o semideus do Mac mini: cada um aparece uma vez só
+    const resto = ags.filter((n) => !["guardiao", "semideus"].includes(n.categoria) && !["iris", "talos"].includes(n.id)), largo = resto.map((n) => 34 + (ags.some((o) => o !== n && curto(o) === curto(n)) ? n.nome : curto(n)).length * 7.6), folga = Math.max(8, Math.min(26, (L - 480 - largo.reduce((a, b) => a + b, 0)) / Math.max(1, resto.length - 1)));
+    let xb = CX - (largo.reduce((a, b) => a + b, 0) + folga * (resto.length - 1)) / 2;
     resto.forEach((n, i) => {
-      const k = i - (resto.length - 1) / 2; pos[n.id] = { x: CX + k * passo, y: alt - 84 - k * k * 1.5, r: 24, base: true };      // o arco de baixo, como degrau de anfiteatro
+      pos[n.id] = { x: xb + largo[i] / 2, y: alt - 30, r: 13, base: true };      xb += largo[i] + folga;      // sem retrato: só o nome talhado na pedra
     });
-    return { ags, pos, alt, RX, RY, topo };
+    return { ags: ags.filter((n) => pos[n.id]), pos, n2, alt, RX, RY, RX2, RY2, topo };
   }
 
   /** A tarefa da fila é deste agente? Tarefa de guardião roda com app "gateway": não conta como do Quíron. */
@@ -50,18 +54,20 @@
       const n = (fila.queue || []).filter(meu).length;
       if (n) return { tipo: "fila", texto: n > 1 ? `na fila (${n})` : "na fila" };
     }
-    const semi = categoria === "semideus" && pan && (pan.semideuses || []).find((s) => s.app === id);
+    const semi = categoria === "semideus" && ((cache(SEMI) || pan || {}).semideuses || []).find((s) => s.app === id);
     if (semi) {
       const e = Number((semi.saude || {}).erros_ativos || 0);
       return e ? { tipo: "alerta", texto: `${e} erro${e > 1 ? "s" : ""} ativo${e > 1 ? "s" : ""}` } : { tipo: "vigiando", texto: "sem erro ativo" };
     }
-    const g = id === "iris" ? iris && { ...iris.estado } : pan && (pan.agentes || []).find((a) => a.id === id);
+    const base = id === "iris" ? iris && { ...iris.estado } : pan && (pan.agentes || []).find((a) => a.id === id), ronda = (window._gw || {})[um(id)], novo = ronda && ronda.d.estado && ronda.t > (((window._gw || {})[PANTEAO] || {}).t || 0);
+    const g = novo ? { ...base, atualizado_em: null, ...ronda.d.estado } : base;
     if (!g) return { tipo: "vazio", texto: categoria === "guardiao" || categoria === "semideus" || id === "iris" ? "sem dados ainda" : "" };
     if (g.pausado) return { tipo: "pausado", texto: "pausado" };
     const etapa = String(g.etapa || ""), quando = ha(g.atualizado_em);
     if (!etapa) return { tipo: "vazio", texto: "sem dados ainda" };
     if (/^(interrogando|cobrando|questionando)/.test(etapa)) return { tipo: "questionando", texto: "questionando" + quando };
-    if (/^(vigiando|ocioso|em_paz)/.test(etapa)) return { tipo: "vigiando", texto: etapa.replace(/_/g, " ") + quando };
+    if (/^(ocioso|em_paz)/.test(etapa)) return { tipo: "ocioso", texto: etapa.replace(/_/g, " ") + quando };
+    if (/^vigiando/.test(etapa)) return { tipo: "vigiando", texto: etapa.replace(/_/g, " ") + quando };
     if (/erro|derrubado/.test(etapa)) return { tipo: "alerta", texto: etapa.replace(/_/g, " ") + quando };
     return { tipo: "trabalhando", texto: etapa.replace(/_/g, " ") + quando };
   }
@@ -92,11 +98,10 @@
 
   let L_ATUAL = null;
   /** Anéis gravados em ouro no mármore: as órbitas onde os agentes moram. */
-  function astrolabio({ RX, RY, alt }) {
+  function astrolabio({ RX, RY, RX2, RY2 }) {
     const el = (rx, ry, w, o, d = "") => `<ellipse cx="${CX}" cy="${CY}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="none" stroke="#B8862F" stroke-width="${w}" stroke-opacity="${o}"${d ? ` stroke-dasharray="${d}"` : ""}/>`;
     const raios = Array.from({ length: 72 }, (_, i) => { const a = (i * Math.PI) / 36, k = i % 6 ? 1.035 : 1.075, x = Math.cos(a), y = Math.sin(a); return `M${(CX + x * RX * 1.02).toFixed(1)},${(CY + y * RY * 1.02).toFixed(1)}L${(CX + x * RX * k).toFixed(1)},${(CY + y * RY * k).toFixed(1)}`; }).join("");
-    return el(RX, RY, 1.6, 0.6) + el(RX * 1.02, RY * 1.02, 0.8, 0.5) + el(RX * 0.56, RY * 0.56, 1.4, 0.55) + el(RX * 0.58, RY * 0.585, 0.7, 0.45, "2 7") + el(RX * 0.78, RY * 0.83, 0.7, 0.3, "1 9") + `<path d="${raios}" stroke="#B8862F" stroke-opacity=".5"/>` +
-      [1.5, 1.62, 1.66].map((k) => `<ellipse cx="${CX}" cy="${alt + 90}" rx="${(L * 0.36 * k).toFixed(0)}" ry="${(150 * k).toFixed(0)}" fill="none" stroke="#B8862F" stroke-opacity=".3"/>`).join("");
+    return el(RX, RY, 2, 0.7) + el(RX * 1.02, RY * 1.02, 0.8, 0.5) + el(RX2, RY2, 2, 0.7) + el(RX2 * 1.015, RY2 * 1.02, 0.8, 0.5, "2 7") + `<path d="${raios}" stroke="#B8862F" stroke-opacity=".4"/>`;
   }
   window.renderCenaOmega = function (data, st, tipos) {
     const grafo = data.grafo || {};
@@ -104,24 +109,27 @@
     const l = L_ATUAL = lugares(grafo.nos), u = (v) => `${v.toFixed(1)}px`;
     const fios = ligacoes(data, l, st, tipos), repetidos = l.ags.map(curto).filter((x, i, t) => t.indexOf(x) !== i);
     const medalhoes = l.ags.map((n) => {
-      const p = l.pos[n.id], apagado = st.pilarFiltro && n.pilar !== st.pilarFiltro, rosto = medalhao(n.id, { icone: n.icone, cor: cor(n.id) });
+      const p = l.pos[n.id], apagado = st.pilarFiltro && n.pilar !== st.pilarFiltro, rosto = p.base ? "" : `<span class="om-anel">${medalhao(n.id, { icone: curto(n)[0], cor: cor(n.id) })}</span>`;
       return `<button type="button" class="om-ag ${esc(n.categoria)}${p.base ? " base" : ""}${n.id === st.sel ? " sel" : ""}${apagado ? " apagado" : ""}" data-id="${esc(n.id)}" data-cat="${esc(n.categoria)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,this.querySelector('b').textContent,()=>omSelecionar(this.dataset.id).then(()=>abrirRegistros('#omGrafoCard')))"
         style="left:${u(p.x)};top:${u(p.y - p.r)};--r:${p.r};--cor:${cor(n.id)}" title="${esc(n.nome)}: maturidade ${n.nota_pct}%, peso ${n.peso_global_pct}% em Ω">
-        <span class="om-anel">${rosto}</span><b>${esc(repetidos.includes(curto(n)) && n.categoria !== "semideus" ? n.nome : curto(n))}</b><i class="om-epiteto"></i><span class="om-estado" data-estado="vazio"></span></button>`;
+        ${rosto}<b>${esc(repetidos.includes(curto(n)) && n.categoria !== "semideus" ? n.nome : curto(n))}</b><i class="om-epiteto"></i><span class="om-estado" data-estado="vazio"></span></button>`;
     }).join("");
     return `<div class="om-cena" id="omCena" style="height:${u(l.alt)};width:${u(L)}">
-      <svg viewBox="0 0 ${L} ${l.alt}" aria-hidden="true"><defs><marker id="omSeta" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#7A6A50"/></marker></defs>
+      <svg viewBox="0 0 ${L} ${l.alt}" aria-hidden="true"><defs><marker id="omSeta" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#7A6A50"/></marker><marker id="omSetaN2" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="17" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B21B6"/></marker></defs>
         <g class="om-astro">${astrolabio(l)}</g><g class="om-fios">${fios}</g><g>${fios}</g><g id="omFluxo"></g></svg>
       <canvas id="omLuz" aria-hidden="true"></canvas>
       <div class="om-felipe" style="left:${u(CX)};top:${u(CY)}"><span class="om-foto"><img src="/static/olimpo/conselho/selfie.jpg" alt="Felipe, no centro da constelação"></span><span class="om-placa"><span class="lapidado">Ω ${data.omega_pct}%</span></span></div>
+      <span class="om-rotulo" style="left:${u(CX + l.RX * 0.955)};top:${u(CY + l.RY * 0.29)}">N1 interno</span><span class="om-rotulo" style="left:${u(CX + l.RX2 * 0.988)};top:${u(CY + l.RY2 * 0.15)}">N2 externo</span>
+      ${Object.entries(l.n2).map(([id, p]) => `<span class="om-n2" data-de="${esc(id)}" style="left:${u(p.x)};top:${u(p.y)};--cor:${cor(id)}" hidden></span>`).join("")}
+      <dl class="om-legenda" style="top:${u(l.alt - 288)}"><div><dt class="parceria"></dt><dd>o guardião (N1) e o seu N2</dd></div><div><dt class="aberta"></dt><dd>caso aberto no N2</dd></div><div><dt class="andando"></dt><dd>N2 trabalhando: pulso rápido</dd></div></dl>
       ${medalhoes}</div>`;
   };
 
   /** Faixa Íris e Gateway: por onde o pedido entra e quem está usando a fila agora. */
   window.renderFaixaOmega = () => (agendar(), `<div class="om-faixa" id="omFaixa">
-      <button type="button" onclick="go('iris')">${medalhao("iris", { icone: "🌈", cor: "#b8862f", tam: 44 })}<span><b>Íris</b><span class="small" data-campo="iris">carregando…</span></span></button>
+      <button type="button" onclick="go('iris')"><span><b>Íris</b><span class="small" data-campo="iris">carregando…</span></span></button>
       <span class="om-fio" aria-hidden="true"></span>
-      <button type="button" onclick="go('ai')">${medalhao("portao", { icone: "🛰️", cor: "#b8862f", tam: 44 })}<span><b>Gateway</b><span class="small" data-campo="fila">carregando…</span></span></button></div>`);
+      <button type="button" onclick="go('ai')"><span><b>Fila de IA</b><span class="small" data-campo="fila">carregando…</span></span></button></div>`);
 
   /** Estado com o que já chegou: a fila responde antes do Panteão; até ele vir, o resto está "carregando…". */
   function estadoAgora(id, cat) {
@@ -151,18 +159,17 @@
       const curtinho = f.texto.split(" · ")[0]; if (el.textContent !== curtinho) el.textContent = curtinho; b.dataset.texto = f.texto;
       b.querySelector(".om-epiteto").textContent = epitetoDe(id);
     });
-    // delegação real para o N2: linha com a contagem; corre só quando está em andamento
-    const n2 = cena.querySelector('[data-id="conselho_n2"]'), g = document.getElementById("omFluxo");
-    if (!g) return;
-    const ponto = (b) => L_ATUAL.pos[b.dataset.id];
-    const andando = new Set(((pan || {}).delegacoes || []).filter((d) => d.status === "em_andamento").map((d) => d.origem));
-    const vias = [];
-    g.innerHTML = !n2 ? "" : ((pan || {}).agentes || []).filter((a) => Number((a.metricas || {}).n2_pendentes) > 0).map((a) => {
-      const b = cena.querySelector(`[data-id="${CSS.escape(a.id)}"]`);
-      if (!b) return "";
-      const p = ponto(b), q = ponto(n2), n = Number(a.metricas.n2_pendentes), x = p.x + (p.x < CX ? -1 : 1) * 40;
-      vias.push({ id: a.id, n, anda: andando.has(a.id), p: [p.x, p.y + p.r, x, q.y - 60, q.x, q.y - q.r - 6] });
-      return `<path class="om-deleg${andando.has(a.id) ? " anda" : ""}" d="M${p.x},${p.y + p.r} Q${x},${q.y - 60} ${q.x},${q.y - q.r - 6}" marker-end="url(#omSeta)"><title>${esc(a.nome)}: ${n} delegação(ões) aberta(s) no Conselho N2</title></path>`;
+    // cada guardião e o N2 dele. Caso aberto: linha cheia, seta e a quantidade; em andamento, o pulso corre
+    const g = document.getElementById("omFluxo"); if (!g || !L_ATUAL) return;
+    const dele = ((pan || {}).delegacoes || []).filter((d) => d.status === "em_andamento").map((d) => d.origem), vias = [];
+    g.innerHTML = ((pan || {}).agentes || []).map((a) => {
+      const p = L_ATUAL.pos[a.id], q = L_ATUAL.n2[a.id], placa = cena.querySelector(`.om-n2[data-de="${CSS.escape(a.id)}"]`); if (!p || !q || !placa || !a.n2_nome) return "";
+      const leve = cache(um(a.id)) || {}, n = Number((leve.metricas || leve.resumo || {}).n2_pendentes ?? (leve.resumo || {}).delegacoes_pendentes ?? (a.metricas || {}).n2_pendentes ?? 0), anda = dele.includes(a.id);
+      placa.hidden = false; placa.classList.toggle("aberta", n > 0); const html = `<b>${esc(a.n2_nome)}</b><small>${n ? `${n} ${n > 1 ? "casos" : "caso"} de ${esc(a.nome)}` : `N2 de ${esc(a.nome)}`}</small>`; if (placa.innerHTML !== html) placa.innerHTML = html;
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, sai = dy > 0 ? p.r + 6 + 34 * (dy / d) : p.r + 6, chega = Math.min(d - sai - 12, Math.abs(dx / d) > 0.8 ? 62 : 26);
+      const v = [p.x + (dx / d) * sai, p.y + (dy / d) * sai, 0, 0, q.x - (dx / d) * chega, q.y - (dy / d) * chega]; v[2] = (v[0] + v[4]) / 2; v[3] = (v[1] + v[5]) / 2;
+      if (n) vias.push({ id: a.id, n, anda, p: v });
+      return `<path class="om-parceria${n ? " aberta" : ""}" d="M${v[0].toFixed(1)},${v[1].toFixed(1)} L${v[4].toFixed(1)},${v[5].toFixed(1)}"${n ? ' marker-end="url(#omSetaN2)"' : ""}><title>${esc(a.nome)} passa para ${esc(a.n2_nome)} o que não resolve sozinho${n ? `: ${n} em aberto` : ""}</title></path>`;
     }).join("");
     acender(cena, vias, fila);
   }
@@ -172,7 +179,7 @@
   const donoDaTarefa = (t) => { const b = V.agentes.find((a) => ehDe(t, a.id, a.cat)); return b ? b.id : null; };
   function acender(cena, vias, fila) {
     const P = window.Palco, cv = document.getElementById("omLuz"); if (!cv || !L_ATUAL) return;
-    V.vias = vias; V.agentes = [...cena.querySelectorAll(".om-ag")].filter((b) => L_ATUAL.pos[b.dataset.id]).map((b) => ({ id: b.dataset.id, cat: b.dataset.cat, estado: b.dataset.estado, b, ...L_ATUAL.pos[b.dataset.id] }));
+    V.vias = vias; V.agentes = [...cena.querySelectorAll(".om-ag:not(.base)")].filter((b) => L_ATUAL.pos[b.dataset.id]).map((b) => ({ id: b.dataset.id, cat: b.dataset.cat, estado: b.dataset.estado, b, ...L_ATUAL.pos[b.dataset.id] }));
     V.tarefas = ((fila || {}).queue || []).map((t) => ({ dono: donoDaTarefa(t) })); V.espera = Number((fila || {}).waiting || 0);
     for (const a of V.agentes) a.n = V.tarefas.filter((t) => t.dono === a.id).length;
     V.ativo = fila && fila.active ? donoDaTarefa(fila.active) || "?" : null;
@@ -198,10 +205,8 @@
       window.marcaDoAgente(c, { id: a.id, x: a.x, y: a.y, r: a.r + 2, t, estado: a.estado, n: a.n });
       if (a.id === V.ativo) for (let i = 0; i < 4; i++) { const d = Math.hypot(a.x - CX, a.y - CY) || 1, ux = (a.x - CX) / d, uy = (a.y - CY) / d; cometa(c, [CX + ux * 100, CY + uy * 100, (a.x + CX) / 2 - uy * 40, (a.y + CY) / 2 + ux * 40, a.x - ux * a.r, a.y - uy * a.r], (t * 0.55 + i / 4) % 1, cor(a.id), 12); }      // a IA trabalhando para ele agora
     }
-    // delegação aberta: pulso de luz do guardião ao Conselho N2; em andamento, mais rápido e mais forte
-    let chega = 0;
-    for (const v of V.vias) { const q = Math.min(3, v.n); for (let i = 0; i < q; i++) { const k = (t * (v.anda ? 0.5 : 0.22) + i / q + v.p[0] * 0.0013) % 1; cometa(c, v.p, k, cor(v.id), v.anda ? 18 : 13); if (k > 0.94) chega = Math.max(chega, (k - 0.94) / 0.06); } }
-    if (V.vias.length) { const [, , , , x, y] = V.vias[0].p; P.aura(c, x, y + 30, 48 + chega * 26, "#8b5cf6", 0.45 + chega * 0.5); }
+    // caso aberto no N2: o pulso sai do guardião e a ponta da seta diz para onde vai
+    for (const v of V.vias) { const k = (t * (v.anda ? 0.75 : 0.3) + v.p[0] * 0.0013) % 1, a = Math.atan2(v.p[5] - v.p[1], v.p[4] - v.p[0]); cometa(c, v.p, k, "#7c3aed", v.anda ? 13 : 9); const [x, y] = bez(v.p, k); c.save(); c.translate(x, y); c.rotate(a); c.globalAlpha = 1; c.fillStyle = "#5b21b6"; c.beginPath(); c.moveTo(9, 0); c.lineTo(-6, -7); c.lineTo(-2, 0); c.lineTo(-6, 7); c.fill(); c.restore(); }
     // erro novo: brasa vermelha do responsável até o Tártaro
     V.quedas = V.quedas.filter((q) => { q.t += dt; const k = q.t / 1.6; if (k >= 1) { for (let i = 0; i < 16; i++) V.p.nasce({ x: q.p[4], y: q.p[5], vx: (Math.random() - 0.5) * 160, vy: -Math.random() * 150, g: 260, r: 2 + Math.random() * 2, dur: 0.9, cor: "#ff5a1c" }); return false; }
       const o = Math.min(1, q.t / 0.7); c.globalAlpha = 1 - o; c.strokeStyle = "#d11f1f"; c.lineWidth = 7 * (1 - o) + 1; c.beginPath(); c.arc(q.a.x, q.a.y, q.a.r + 4 + o * 46, 0, 7); c.stroke(); P.aura(c, q.a.x, q.a.y, q.a.r * 2, "#e02a2a", 1 - k); if (k > 0.2) cometa(c, q.p, (k - 0.2) / 0.8, "#ff3b1c", 16); return true; });
@@ -228,21 +233,29 @@
   // ---- dados ao vivo: só com o Ômega ou o Olimpo aberto e a aba do navegador à vista
   const falhou = {}, pedido = {}, voando = {}, telas = { omega: pintar };
   const telaAberta = () => telas[location.hash.slice(1).split("?")[0]];
-  const pintarTela = () => { const f = telaAberta(); if (f && f !== telas.conversar) lerLog(); if (f) f(window._olimpoVivo = { tarefas: (id, cat) => ((cache(FILA) || {}).queue || []).filter((t) => ehDe(t, id, cat)).length,  estado: estadoAgora, epiteto: epitetoDe, panteao: () => cache(PANTEAO) }); };
-  let relogio = null;
+  const pintarTela = () => { const f = telaAberta(); if (f && f !== telas.conversar) lerLog(); if (f) f(window._olimpoVivo = { tarefas: (id, cat) => ((cache(FILA) || {}).queue || []).filter((t) => ehDe(t, id, cat)).length,  estado: estadoAgora, epiteto: epitetoDe, panteao: () => cache(PANTEAO), semideuses: () => (cache(SEMI) || {}).semideuses || [], log: () => (cache(LOG) || {}).events || [], nome: (id) => (window.NOMES_AGENTES || {})[id] || id }); };
+  let relogio = null, passo = null;
   function buscar(rota, cada) {
     if (voando[rota] || Date.now() - Math.max(pedido[rota] || 0, ((window._gw || {})[rota] || {}).t || 0) < cada) return;
     voando[rota] = true; pedido[rota] = Date.now();
     api(rota).then(() => { falhou[rota] = false; }, () => { falhou[rota] = true; }).finally(() => { voando[rota] = false; pintarTela(); });
   }
   function tique() {
-    if (!telaAberta()) { clearInterval(relogio); relogio = null; return; }
+    if (!telaAberta()) { clearInterval(relogio); clearInterval(passo); relogio = null; return; }
     if (document.hidden) return;
-    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar || telaAberta() === telas.olimpo) buscar(ERROS, 9800); if (telaAberta() === pintar || telaAberta() === telas.panteao) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
+    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar || telaAberta() === telas.olimpo) buscar(ERROS, 2800); if (telaAberta() === pintar || telaAberta() === telas.panteao) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
+    if (telaAberta() !== pintar) buscar(SEMI, 4800); if (telaAberta() === telas.olimpo || telaAberta() === telas.semideuses) buscar(LOG, FILA_MS - 200);
+  }
+  /** Um guardião por vez, do mais desatualizado: a volta inteira leva uns 20 s sem pesar no servidor. A primeira é mais rápida. */
+  let rondando = false, proxima = 0;
+  function rondar() {
+    if (rondando || document.hidden || !telaAberta() || telaAberta() === telas.semideuses || Date.now() < proxima) return;
+    const t = (id) => pedido[um(id)] || 0, id = ORDEM.reduce((a, b) => (t(b) < t(a) ? b : a)), primeira = !t(id), ini = Date.now(); rondando = true; pedido[um(id)] = ini;
+    api(um(id)).catch(() => {}).finally(() => { rondando = false; proxima = Date.now() + Math.max(primeira ? 200 : RONDA_MS, 4 * (Date.now() - ini)); pintarTela(); });
   }
   function agendar() {
     setTimeout(() => { pintarTela(); tique(); }, 0);
-    if (!relogio) relogio = setInterval(tique, FILA_MS);
+    if (!relogio) { relogio = setInterval(tique, FILA_MS); clearInterval(passo); passo = setInterval(rondar, 200); }
   }
   document.addEventListener("pointerover", (ev) => {
     const cena = document.getElementById("omCena");

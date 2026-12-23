@@ -248,3 +248,33 @@ def test_estados_de_hercules_no_front_sao_os_do_backend():
     for estado in re.findall(r"(\w+): \"", TARTARO.split("const FALHOU = {", 1)[1].split("const vetor", 1)[0].replace("const VENCEU = {", "").replace("const ETAPA = {", "")):
         assert f'"{estado}"' in fonte or f"'{estado}'" in fonte, estado
     assert '"/v1/admin/hercules"' in TARTARO
+
+
+# ---- Fase 10: selo AO VIVO, estado que move o personagem, N1 e N2, Apps e Fila
+
+def test_selo_ao_vivo_usa_a_hora_da_resposta_e_a_troca_nao_mostra_a_tela_anterior():
+    vida = (D / "vida.js").read_text(encoding="utf-8")
+    assert "x.t > t" in vida and "Sem resposta" in vida
+    assert "saindo" not in (D / "olimpo_vivo.js").read_text(encoding="utf-8") and "v.innerHTML = window.esqueleto()" in (D / "olimpo_vivo.js").read_text(encoding="utf-8")
+
+
+def test_cada_estado_move_o_personagem():
+    for estado, gesto in {"ocioso": "v-respira", "vigiando": "v-olha", "trabalhando": "v-gesto", "alerta": "v-treme"}.items():
+        assert re.search(rf"\[data-estado={estado}\] \.figura[^{{]*\{{animation:{gesto}", CSS), estado
+
+
+def test_omega_nao_repete_agente_e_rotula_os_aneis():
+    CENA_OMEGA = (D / "omega_cena.js").read_text(encoding="utf-8")
+    assert '!["iris", "talos"].includes(n.id)' in CENA_OMEGA
+    assert "N1 interno" in CENA_OMEGA and "N2 externo" in CENA_OMEGA and "omSetaN2" in CENA_OMEGA
+
+
+def test_sem_emoji_e_sem_selfie_na_conversa():
+    js = (D / "conversa.js").read_text(encoding="utf-8")
+    assert "👑" not in js and "selfie.jpg" not in js and "window.semEmoji(t)" in js
+
+
+def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
+    m = RAIZ / "painel-anim" / "src"
+    assert "estado(a) === false" in (m / "mito/oficios/oficiosB.tsx").read_text(encoding="utf-8")
+    assert 'k.agente === "prometeu"' in (m / "FilaAoVivo.tsx").read_text(encoding="utf-8")

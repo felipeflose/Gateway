@@ -114,7 +114,8 @@ export function quebra(texto: string, porLinha: number, max = 3): string[] {
 
 /** Legenda de filme na base: quem fala e a frase, que se escreve sozinha. As linhas já nascem quebradas (nada pula). */
 export const Legenda: React.FC<{ quem: string; cor: string; texto: string; t: number; x?: number; largura?: number }> = ({ quem, cor, texto, t, x = 300, largura = 950 }) => {
-  const linhas = quebra(texto, Math.floor(largura / 10), 2);
+  // frase longa não é cortada: a letra diminui e ganha a terceira linha
+  const cabe = quebra(texto, Math.floor(largura / 10), 99).length <= 2, tam = cabe ? 19 : 15.5, linhas = quebra(texto, Math.floor(largura / (cabe ? 10 : 8.1)), cabe ? 2 : 3);
   let resta = Math.floor(t * 1.8);
   const wq = quem.length * 11 + 26;
   return (
@@ -127,7 +128,7 @@ export const Legenda: React.FC<{ quem: string; cor: string; texto: string; t: nu
       </g>
       {linhas.map((l, k) => {
         const v = l.slice(0, Math.max(0, resta)); resta -= l.length;
-        return <text key={k} x={x} y={357 + k * 25} fontFamily={SANS} fontSize={19} fontWeight={500} fill="#f8fafc">{v}</text>;
+        return <text key={k} x={x} y={cabe ? 357 + k * 25 : 351 + k * 19.5} fontFamily={SANS} fontSize={tam} fontWeight={500} fill="#f8fafc">{v}</text>;
       })}
     </g>
   );
