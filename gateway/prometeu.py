@@ -624,6 +624,22 @@ _SO_DO_MODELO = ("tools", "template", "raw", "suffix")      # pedido amarrado a 
 _PEDIDOS: dict[tuple, tuple[float, str]] = {}
 
 
+def melhor_no_geral(permitidos: tuple = ()) -> str:
+    """Instalada com as 6 provas e maior média; a até 5 pontos da primeira, vale a menor. Vazio = nenhuma serve."""
+    from . import arena_prometeu, tartaro
+    banidas = {m["model"] for m in tartaro.modelos_no_tartaro()}
+    cands = []
+    for p in arena_prometeu._placar_unificado():
+        notas = [float(f.get("nota_pct") or 0) for f in (p.get("funcoes") or {}).values()]
+        if (p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado"
+                and len(notas) >= len(arena_prometeu.FUNCOES) and (not permitidos or p["model"] in permitidos)):
+            cands.append((sum(notas) / len(notas), float(p.get("size_gb") or 99), p["model"]))
+    if not cands:
+        return ""
+    topo = max(c[0] for c in cands)
+    return min((c for c in cands if c[0] >= topo - 5), key=lambda c: (c[1], -c[0]))[2]
+
+
 def llm_para_fila(app: dict, kind: str, modelo: str, payload: dict, category: str, caller: str | None) -> str:
     """Modelo que a fila deve rodar. Sem resposta do Prometeu vale o pedido: a fila nunca para."""
     if os.environ.get("PROMETEU_REGRA", "1") != "1" or kind not in ("generate", "chat"):
@@ -635,6 +651,8 @@ def llm_para_fila(app: dict, kind: str, modelo: str, payload: dict, category: st
         return modelo
     imagens = bool(payload.get("images")) or any(m.get("images") for m in payload.get("messages") or [])
     permitidos = tuple(((app.get("manifest") or {}).get("ai") or {}).get("models") or ())
+    if "*" in permitidos:
+        permitidos = ()                             # "*" é "qualquer modelo", não o nome de um
     agente = quem or category
     chave = (agente, category, imagens, permitidos)
     try:
@@ -642,10 +660,12 @@ def llm_para_fila(app: dict, kind: str, modelo: str, payload: dict, category: st
         if time.time() >= ate:
             if agente in PERFIS_ARMAS_AGENTE and not imagens and not permitidos:
                 escolhido = preparar_combate(agente, "")[0]
-            else:       # agente de app: categoria que o Prometeu não conhece é texto, não código
+            elif imagens or agente in PERFIS_ARMAS_AGENTE:
                 escolhido = escolher_arma_para_tarefa(
-                    "analise" if agente not in PERFIS_ARMAS_AGENTE else PERFIS_ARMAS_AGENTE[agente]["funcao"],
-                    categoria=category, tem_imagens=imagens, modelos_permitidos=list(permitidos) or None)["model"]
+                    PERFIS_ARMAS_AGENTE.get(agente, {}).get("funcao"), categoria=category, tem_imagens=imagens,
+                    modelos_permitidos=list(permitidos) or None)["model"]
+            else:       # agente de app, sem prova própria: a melhor LLM no conjunto das provas
+                escolhido = melhor_no_geral(permitidos)
             _PEDIDOS[chave] = (time.time() + 120.0, escolhido)
         if not escolhido or (permitidos and escolhido not in permitidos):
             return modelo

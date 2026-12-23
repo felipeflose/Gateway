@@ -11,6 +11,7 @@ def regra(monkeypatch):
     monkeypatch.setenv("PROMETEU_REGRA", "1")
     monkeypatch.setattr(prometeu, "preparar_combate", lambda ag, p: (f"do-{ag}", p, {}, {}))
     monkeypatch.setattr(prometeu, "escolher_arma_para_tarefa", lambda funcao, **k: {"model": f"para-{funcao}"})
+    monkeypatch.setattr(prometeu, "melhor_no_geral", lambda permitidos=(): "melhor-geral")
     prometeu._PEDIDOS.clear()
 
 
@@ -22,9 +23,9 @@ def test_agente_do_panteao_recebe_o_modelo_dele():
     assert _pede() == "do-atlas"
 
 
-def test_agente_de_app_recebe_escolha_de_texto():
+def test_agente_de_app_recebe_a_melhor_no_conjunto_das_provas():
     falador = {"name": "falador", "manifest": {}}
-    assert _pede(falador, category="general", caller="agente_news_watcher") == "para-analise"
+    assert _pede(falador, category="general", caller="agente_news_watcher") == "melhor-geral"
 
 
 def test_fora_da_regra_mantem_o_pedido():
@@ -45,3 +46,13 @@ def test_falha_do_prometeu_nao_para_a_fila(monkeypatch):
         raise RuntimeError("sem arsenal")
     monkeypatch.setattr(prometeu, "preparar_combate", quebra)
     assert _pede() == "pedido:7b"
+
+
+def test_asterisco_e_qualquer_modelo_e_nunca_nome_de_modelo():
+    app = {"name": "falador", "manifest": {"ai": {"models": ["*"]}}}
+    assert _pede(app, category="general", caller="agente_x") == "melhor-geral"
+
+
+def test_sem_llm_que_sirva_vale_o_pedido(monkeypatch):
+    monkeypatch.setattr(prometeu, "melhor_no_geral", lambda permitidos=(): "")
+    assert _pede(category="general", caller="agente_x") == "pedido:7b"
