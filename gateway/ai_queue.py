@@ -598,6 +598,10 @@ class AIQueue:
             raise QueueDenied("modelo obrigatório")
         if nvidia_api.eh_remoto(model) or claude_fila.eh_claude(model):
             return self._submit_expresso(app, kind=kind, model=model, payload=payload, title=title, caller=caller)
+        from . import prometeu                # todo agente pede a LLM ao Prometeu ao chegar na fila
+        pedido_de = model
+        model = prometeu.llm_para_fila(app, kind, model, payload,
+                                       (category or app["manifest"].get("ai", {}).get("category") or app["name"]).lower(), caller)
         self._check(app, model, provider="whisper" if kind == "transcribe" else "ollama")
         if kind != "transcribe" and is_heavy(model):
             audit.record("ai", "denied_heavy_model", app=app["name"], target=model, status="denied")
@@ -612,6 +616,8 @@ class AIQueue:
         category = (category or app["manifest"].get("ai", {}).get("category") or app["name"]).lower()
         prio = self._priority_for(app, category, priority)
         meta: dict = {"caller": caller} if caller else {}
+        if model != pedido_de:
+            meta["prometeu"] = {"pedido": pedido_de, "entregue": model}
         prio, decisao = zeus.ajustar(app["name"], category, caller, prio)   # quem dá a prioridade é o Zeus
         if decisao:
             meta["zeus"] = decisao

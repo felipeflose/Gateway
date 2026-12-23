@@ -615,6 +615,46 @@ def escolher_arma_para_tarefa(
     }
 
 
+# Regra do Felipe (23/12/2026): todo agente que chega na Fila de IA pede a LLM ao Prometeu.
+_FORA_DA_REGRA = frozenset({
+    "prometeu_arena", "prova_codigo", "provas_codigo", "ficha_tecnica", "model_cards",   # prova: roda o modelo testado
+    "sdlc", "zeus",                                                                      # já pedem ao Prometeu antes
+})
+_SO_DO_MODELO = ("tools", "template", "raw", "suffix")      # pedido amarrado a um modelo: trocar quebraria
+_PEDIDOS: dict[tuple, tuple[float, str]] = {}
+
+
+def llm_para_fila(app: dict, kind: str, modelo: str, payload: dict, category: str, caller: str | None) -> str:
+    """Modelo que a fila deve rodar. Sem resposta do Prometeu vale o pedido: a fila nunca para."""
+    if os.environ.get("PROMETEU_REGRA", "1") != "1" or kind not in ("generate", "chat"):
+        return modelo
+    quem = (caller or "").strip().lower()
+    if not quem and category == app.get("name") == "admin":
+        return modelo                               # pedido manual do operador, não é agente
+    if {quem, category} & _FORA_DA_REGRA or any(payload.get(k) for k in _SO_DO_MODELO):
+        return modelo
+    imagens = bool(payload.get("images")) or any(m.get("images") for m in payload.get("messages") or [])
+    permitidos = tuple(((app.get("manifest") or {}).get("ai") or {}).get("models") or ())
+    agente = quem or category
+    chave = (agente, category, imagens, permitidos)
+    try:
+        ate, escolhido = _PEDIDOS.get(chave, (0.0, ""))
+        if time.time() >= ate:
+            if agente in PERFIS_ARMAS_AGENTE and not imagens and not permitidos:
+                escolhido = preparar_combate(agente, "")[0]
+            else:       # agente de app: categoria que o Prometeu não conhece é texto, não código
+                escolhido = escolher_arma_para_tarefa(
+                    "analise" if agente not in PERFIS_ARMAS_AGENTE else PERFIS_ARMAS_AGENTE[agente]["funcao"],
+                    categoria=category, tem_imagens=imagens, modelos_permitidos=list(permitidos) or None)["model"]
+            _PEDIDOS[chave] = (time.time() + 120.0, escolhido)
+        if not escolhido or (permitidos and escolhido not in permitidos):
+            return modelo
+        return escolhido
+    except Exception:
+        log.exception("Prometeu: não escolhi LLM para %s; segue %s", agente, modelo)
+        return modelo
+
+
 def preparar_combate(agente: str, prompt: str, *, modelo_override: str | None = None) -> tuple[str, str, dict, dict]:
     """Prepara uma chamada de IA de qualquer agente: escolhe sua Arma no Prometeu + injeta o Manual `.md` + options ideais."""
     ag = (agente or "").strip().lower()
