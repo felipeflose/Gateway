@@ -77,8 +77,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/olimpo/semideuses_casa.js?v=15"></script>
 <script src="/static/olimpo/conversa.js?v=15"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
-const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
+const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["jano","🚪 Jano"],["conversar","Conversar com os agentes"]];
+const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis","jano"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"],["sdlc","🏛️ SDLC (esteira)","/#esteira","Atlas · código em github.com/felipeflose/sdlc"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -1091,6 +1091,7 @@ async hestia(v){await renderGuardiao(v,"hestia")},
 async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
+async jano(v){await renderGuardiao(v,"jano")},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
 async demeter(v){await renderGuardiao(v,"demeter")},
 async socrates(v){await renderGuardiao(v,"socrates")},
@@ -1197,7 +1198,8 @@ async arquitetura(v){const d=await api("/v1/admin/arquitetura");const pilares=d.
   argos:{x:470,y:348,w:138,h:74},
   hermes:{x:620,y:348,w:138,h:74},
   mnemosine:{x:770,y:348,w:138,h:74},
-  arquimedes:{x:920,y:348,w:145,h:74}
+  arquimedes:{x:920,y:348,w:145,h:74},
+  jano:{x:910,y:270,w:155,h:66}
  };
  const mapaAg=Object.fromEntries((rede.nos||[]).map(n=>[n.id,n]));
  const selAgId=(window._arqAgSel&&mapaAg[window._arqAgSel])?window._arqAgSel:"socrates";

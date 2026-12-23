@@ -15,7 +15,7 @@ const R = 28;
 const POS: Record<string, [number, number]> = {
   socrates: [110, 118], olimpo: [300, 118], semideuses: [500, 118], odisseu: [700, 118], atlas: [900, 118], conselho_n2: [1160, 118],
   prometeu: [760, 236], cerbero: [940, 236], hestia: [1110, 236],
-  egide: [110, 334], nemesis: [290, 334], demeter: [470, 334], argos: [650, 334], hermes: [830, 334], mnemosine: [1000, 334], arquimedes: [1170, 334],
+  egide: [110, 334], nemesis: [290, 334], demeter: [470, 334], argos: [650, 334], hermes: [830, 334], mnemosine: [1000, 334], jano: [1160, 236], arquimedes: [1170, 334],
 };
 const TRILHA: Record<string, string> = { cobranca: "#f59e0b", esteira: "#38bdf8", armas: "#f97316", n2: "#a855f7", sentinela: "#22c55e" };
 const corStatus = (s: string, n: number | null) => (s === "critico" || (n !== null && n < 50) ? "#ef4444" : s === "atencao" || (n !== null && n < 80) ? "#f59e0b" : "#22c55e");

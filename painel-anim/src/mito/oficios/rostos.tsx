@@ -11,6 +11,7 @@ export const TRAJES: Record<string, Traje> = {
   egide: { manto: "#7e22ce", cabelo: "#1d1d2b", estilo: "longo", cabeca: "elmo", tunica: "#e9d5ff" },
   hermes: { manto: "#0891b2", cabelo: "#a16207", cabeca: "petaso", tunica: "#f8fafc" },
   argos: { manto: "#047857", cabelo: "#1d1d2b", cemOlhos: true, cabeca: "diadema", tunica: "#d1fae5" },
+  jano: { manto: "#b45309", cabelo: "#5a3210", estilo: "curto", cabeca: "louro", tunica: "#fef3c7" },
   mnemosine: { manto: "#6d28d9", cabelo: "#2a1646", estilo: "longo", cabeca: "estrelas", tunica: "#ede9fe" },
   nemesis: { manto: "#be185d", cabelo: "#1d1d2b", estilo: "longo", cabeca: "louro", tunica: "#fce7f3" },
   arquimedes: { manto: "#0284c7", cabelo: "#cbd5e1", barba: true, cabeca: "diadema", tunica: "#f0f9ff" },

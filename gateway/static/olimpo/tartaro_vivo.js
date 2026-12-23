@@ -18,7 +18,7 @@
   const catDe = (e) => (VILOES[e.categoria_erro] ? e.categoria_erro : "desconhecido");
   const causaDe = (e) => e.fingerprint || e.erro_id;      // erro_id muda a cada hora para a mesma causa
   /** Quem causou de verdade: guardião ou semideus com nome. "admin", "semideus" e afins não são autores; aí vale o semideus dono do app. */
-  const REAIS = new Set([...Object.values(SEMI), "egide", "prometeu", "mnemosine", "nemesis", "arquimedes", "atlas", "demeter", "socrates", "cerbero", "odisseu", "hestia", "hermes", "argos", "hercules", "iolau"]);
+  const REAIS = new Set([...Object.values(SEMI), "egide", "jano", "prometeu", "mnemosine", "nemesis", "arquimedes", "atlas", "demeter", "socrates", "cerbero", "odisseu", "hestia", "hermes", "argos", "hercules", "iolau"]);
   const donoDe = (e) => { const a = String(e.agente || "").toLowerCase(), id = SEMI[a] || a, app = String(e.app || "").toLowerCase(); return REAIS.has(id) && id !== "gateway" ? id : a === "quiron" ? "gateway" : REAIS.has(app) && app !== "gateway" ? app : NINGUEM; };
   const nomeDe = (id) => (id === NINGUEM ? "autor não registrado" : (window.NOMES_AGENTES || {})[id] || { hercules: "Hércules", iolau: "Iolau" }[id] || id);
   const milhar = (n) => Number(n || 0).toLocaleString("pt-BR");

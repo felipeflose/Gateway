@@ -11,6 +11,7 @@ export const VISUAL: Record<string, Visual> = {
   prometeu: { atributo: "tocha", toga: "#ef4444", barba: true, cabelo: "#5a3210" },
   argos: { atributo: "nenhum", toga: "#10b981", cabelo: "#1d1d2b", cemOlhos: true, pose: "apontando" },
   mnemosine: { atributo: "pergaminho", toga: "#8b5cf6", cabelo: "#2a1646", coroa: "estrelas" },
+  jano: { atributo: "nenhum", toga: "#d97706", barba: true, cabelo: "#5a3210", coroa: "louro", pose: "apontando" },
   nemesis: { atributo: "balanca", toga: "#ec4899", cabelo: "#1d1d2b", coroa: "louro" },
   arquimedes: { atributo: "compasso", toga: "#0ea5e9", barba: true, cabelo: "#cbd5e1", pose: "apontando" },
   demeter: { atributo: "trigo", toga: "#16a34a", cabelo: "#a16207", coroa: "louro" },

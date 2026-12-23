@@ -219,9 +219,9 @@ def test_tartaro_substitui_quarentena_com_compatibilidade():
 def test_enxoval_completo_e_bloqueio_n1_para_n3():
     """Enxoval cobre os 14 agentes + 6 semideuses + N2(agy) + N3(claude-code); só N2(agy) escala para N3."""
     res = enxoval.resumo_enxoval()
-    assert res["total_agentes"] == 22
+    assert res["total_agentes"] == 23
     n1s = [a for a in res["agentes"] if a["nivel"] == "N1"]
-    assert len(n1s) == 20  # 1 master + 13 guardiões + 6 semideuses
+    assert len(n1s) == 21  # 1 master + 14 guardiões + 6 semideuses
     assert all(a["executor_n2"] == "agy" and a["pode_escalar_n3"] is False for a in n1s)
     assert enxoval.ficha_agente("conselho_n2")["pode_escalar_n3"] is True
     assert enxoval.ficha_agente("oraculo_n3")["executor"] == "claude-code"
@@ -286,7 +286,7 @@ def test_rotas_http_tartaro_enxoval_n3(monkeypatch):
 
     r_enx = c.get("/v1/enxoval")
     assert r_enx.status_code == 200
-    assert r_enx.json()["total_agentes"] == 22
+    assert r_enx.json()["total_agentes"] == 23
 
     d = atlas.criar_delegacao(alvo="cerbero:http_n3", titulo="Erro HTTP N3", acao_pedida="Tratar em N2", origem="cerbero")
     # Tentativa N1 -> HTTP 403

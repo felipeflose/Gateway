@@ -1,7 +1,7 @@
 """Enxoval Oficial dos Agentes & Cadeia Estrita de Escalonamento: N1 -> N2 (agy) -> N3 (claude-code).
 
 Regras inegociáveis:
-1. Todo agente N1 (Olimpo, 13 Guardiões e 5 Semideuses) executa localmente via Fila de IA (Ollama) com
+1. Todo agente N1 (Olimpo, 14 Guardiões e 5 Semideuses) executa localmente via Fila de IA (Ollama) com
    seu Manual `.md` e o Dossiê Vivo do Tártaro (LLMs e o que elas erram).
 2. Quando um agente N1 esgota suas tentativas de autocura, ele delega EXCLUSIVAMENTE para o seu parceiro N2
    na fila `atlas_delegacoes`, executada pelo `agy` (`scripts/rodar_n2.sh`).
@@ -166,7 +166,7 @@ def _construir_enxoval() -> list[dict[str, Any]]:
         "contexto_tartaro_ativo": True,
     })
 
-    # 2. Os 13 Guardiões (N1 -> Parceiro N2 via agy)
+    # 2. Os 14 Guardiões (N1 -> Parceiro N2 via agy)
     for ag_id in panteao.ORDEM_PANTEAO:
         meta = panteao.PANTEAO[ag_id]
         perf = prometeu.PERFIS_ARMAS_AGENTE.get(ag_id, {})
@@ -225,7 +225,7 @@ def _construir_enxoval() -> list[dict[str, Any]]:
         "app": "gateway",
         "nivel": "N2",
         "executor": "agy",
-        "papel": "Engenharia Autônoma N2 (13 Parceiros Mitológicos via agy headless)",
+        "papel": "Engenharia Autônoma N2 (14 Parceiros Mitológicos via agy headless)",
         "delegacao_destino": "N3",
         "executor_n2": "agy",
         "parceiro_n2_id": "oraculo_n3",

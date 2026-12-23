@@ -19,7 +19,7 @@ export type Agente = { id: string; nome: string; guardiao: boolean };
 export const MISSAO: Record<string, string> = {
   cerbero: "guarda a fila", odisseu: "refina os cards", atlas: "sustenta a esteira", hestia: "cuida do SSD",
   egide: "defende o código", hermes: "leva as mensagens", prometeu: "entrega as LLMs", argos: "vigia as apps",
-  mnemosine: "guarda o catálogo", nemesis: "audita tudo", arquimedes: "desenha a arquitetura",
+  mnemosine: "guarda o catálogo", nemesis: "audita tudo", jano: "guarda a porta da prod", arquimedes: "desenha a arquitetura",
   demeter: "cuida dos bancos", socrates: "cobra os KPIs", olimpo: "decide no Olimpo", semideuses: "ajuda as apps",
   "app:falador": "faz os vídeos", "app:investigador": "investiga os vídeos",
 };

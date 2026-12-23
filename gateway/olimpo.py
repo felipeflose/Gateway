@@ -30,6 +30,7 @@ from . import (
     hermes,
     hestia,
     iris,
+    jano_guardiao,
     mnemosine,
     nemesis,
     odisseu,
@@ -58,6 +59,7 @@ _GUARDIOES_MOD = {
     "argos": argos,
     "mnemosine": mnemosine,
     "nemesis": nemesis,
+    "jano": jano_guardiao,
     "arquimedes": arquimedes,
     "demeter": demeter,
     "socrates": socrates,
@@ -91,7 +93,7 @@ def resumo_executivo() -> dict[str, Any]:
 
     n2_off = pan.get("n2_offline") or {}
     linhas = [
-        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 13)} guardiões ativos)",
+        f"👑 **Panorama ao vivo do Olimpo** (Metas globais: **{rg.get('nota_slos_global_pct', 0)}%** · Arquitetura: **{rg.get('score_arquitetura_pct', 0)}%** · {rg.get('ativos', 0)}/{rg.get('total_agentes', 14)} guardiões ativos)",
         f"🧠 **Memória & Fila de IA:** RAM livre {mem.get('livre_gb', 0):.1f}/{mem.get('total_gb', 16):.0f} GB · Swap {mem.get('swap_gb', 0):.1f} GB · Fila: {'1 rodando (' + str((fila.get('ativa') or {}).get('model', '')) + ')' if fila.get('ativa') else 'livre'} · {fila.get('na_fila', 0)} esperando",
     ]
     tit = armas.get("titular")
@@ -210,7 +212,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
             return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
 
-    # 3. Comandos diretos para os 13 Guardiões
+    # 3. Comandos diretos para os 14 Guardiões
     regras_guardioes = (
         ("iris", ("íris", "iris", "muse", "prioridade-total", "prioridade total", "kan-2397")),
         ("socrates", ("sócrates", "socrates", "platão", "platao", "interrogar", "cobrar métricas", "cobrar metricas", "cobrar kpis", "moscardo")),
@@ -224,6 +226,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         ("hermes", ("hermes", "whatsapp", "outbox", "webhook")),
         ("argos", ("argos", "apps paradas", "status das apps", "checar apps", "pulso das apps")),
         ("mnemosine", ("mnemosine", "catálogo", "catalogo", "openmetadata", "sincronizar", "metadados")),
+        ("jano", ("jano", "porteiro", "promover", "qa antes")),
         ("nemesis", ("nêmesis", "nemesis", "auditoria", "expurgar", "acessos negados")),
         ("arquimedes", ("arquimedes", "euclides", "arquitetura", "pilares", "validar arquitetura", "nota da arquitetura")),
     )
@@ -253,6 +256,7 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- hermes (WhatsApp outbox, webhooks)\n"
         "- argos (disponibilidade e pulso das apps)\n"
         "- mnemosine (catálogo OpenMetadata, FKs)\n"
+        "- jano (porteiro da prod: QA antes da main)\n"
         "- nemesis (auditoria, erros 24h, retenção)\n"
         "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n"
         "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n"
@@ -405,6 +409,7 @@ _ARQUIVO_GUARDIAO = {
     "argos": "gateway/argos.py, gateway/procs.py",
     "mnemosine": "gateway/mnemosine.py, gateway/catalog.py",
     "nemesis": "gateway/nemesis.py, gateway/audit.py",
+    "jano": "gateway/jano_guardiao.py",
     "arquimedes": "gateway/arquimedes.py",
     "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
     "iris": "gateway/iris.py, gateway/iris_metricas.py",
@@ -429,6 +434,7 @@ _TESTE_FOCADO_GUARDIAO = {
     "demeter": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "egide": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "nemesis": ".venv/bin/python -m pytest -q tests/test_panteao.py",
+    "jano": ".venv/bin/python -m pytest -q tests/test_jano_guardiao.py",
     "hermes": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "argos": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "mnemosine": ".venv/bin/python -m pytest -q tests/test_panteao.py",

@@ -62,7 +62,7 @@ export const TALOS = "/v1/talos";
 export const logDe = (id: string) => `/v1/panteao/${id}`;
 export const APPS = "/v1/overview";                  // leve: diz quais apps estão de pé agora
 /** Rotas rápidas, que podem ser relidas de poucos em poucos segundos para a cena seguir o log. */
-export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates", iris: "Íris" };
+export const NOMES: Record<string, string> = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", jano: "Jano", arquimedes: "Arquimedes", demeter: "Deméter", prometeu: "Prometeu", socrates: "Sócrates", iris: "Íris" };
 export const ehLog = (rota: string) => rota === SEMIDEUSES || rota === SDLC || rota === TARTARO || rota === CURA || rota === HERCULES || rota === IRIS || rota === TALOS || rota.startsWith("/v1/panteao/");
 /** As rotas da API que a cena usa (o widget lê do cache do painel e só pede o que faltar). */
 export function rotasDaCena(c: Cena | null): string[] {
