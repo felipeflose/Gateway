@@ -137,6 +137,16 @@ def reiniciar_prod() -> int:
     return subprocess.run([str(PY), "-c", cmd], cwd=str(PROD), env=_env_limpo(), timeout=7800).returncode
 
 
+def _desfazer(candidato: str, anterior: str) -> bool:
+    """Sem nada por cima, volta a `main`; com commits de outros por cima, reverte só o merge e preserva os deles."""
+    if _head(PROD) == candidato:
+        return _git(PROD, "reset", "--keep", anterior).returncode == 0
+    if _git(PROD, "revert", "--no-edit", "-m", "1", candidato).returncode == 0:
+        return True
+    _git(PROD, "revert", "--abort")
+    return False
+
+
 def _anotar(registro: dict) -> None:
     with open(_pasta() / "historico.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps({"quando": time.time(), **registro}, ensure_ascii=False) + "\n")
@@ -180,9 +190,10 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
             if p.returncode:
                 motivo.append("a prod não avançou: " + (p.stderr or p.stdout).strip()[-200:])
                 return False
-        elif _head(PROD) != candidato:
-            return _head(PROD) == sha or _git(PROD, "merge-base", "--is-ancestor", sha, "HEAD").returncode == 0
-        elif _git(PROD, "reset", "--keep", sha).returncode:
+        elif _git(PROD, "merge-base", "--is-ancestor", candidato, "HEAD").returncode:
+            return True                              # o candidato nunca entrou na prod: nada a desfazer
+        elif not _desfazer(candidato, sha):
+            motivo.append("NÃO consegui desfazer: o código novo continua na main")
             return False
         rc = reiniciar_prod()
         if rc:
