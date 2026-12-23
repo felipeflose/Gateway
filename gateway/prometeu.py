@@ -1016,6 +1016,8 @@ def rodar_ciclo(*, agora: float | None = None, instalados_override: list[str] | 
         #    (via 🐺 Cérbero → 🏺 Héstia → Fila de IA, 1 por vez) e avalia armas novas na Arena!
         if instalados_override is None:
             try:
+                from . import ai_queue as _aiq
+                aposentar_ex_campeas(_aiq.get_queue())
                 r_auto = garantir_arsenal_autonomo()
                 if r_auto.get("acao"):
                     acoes.append(r_auto["acao"])
@@ -1056,6 +1058,44 @@ def fechar_delegacoes_resolvidas(saude: dict) -> list[str]:
             atlas.atualizar_delegacao(d["delegacao_id"], status="concluida", resolucao=f"Prometeu conferiu: {motivo}.")
             fechadas.append(alvo)
     return fechadas
+
+
+def nao_baixar(modelo: str, instalados: list[str]) -> str | None:
+    """Motivo para o Prometeu não baixar este modelo agora, ou None. Já provado: só se ainda é o melhor em algo. Sem as
+    6 provas: só quando dá para testar já (com a Arena ocupada a Héstia o apagava e ele era baixado de novo)."""
+    from . import arena_prometeu, garimpo
+    if arena_prometeu.tem_todas_as_provas(modelo):
+        return None if garimpo.vale_manter(modelo) else "já fez as 6 provas e não é o melhor em nada"
+    if arena_prometeu.provando_agora() or any(
+            "embed" not in m.lower() and not arena_prometeu.tem_todas_as_provas(m) for m in instalados):
+        return "há modelo no SSD para testar antes"
+    return None
+
+
+def aposentar_ex_campeas(q) -> list[str]:
+    """Felipe, 22/12/2026: quem tira do SSD o modelo que deixou de ser o melhor é o Prometeu. Sai quem tem as 6 provas,
+    não é campeão geral e tem, no próprio SSD, alguém melhor em todas as funções. As notas ficam. Pin, base, tarefa na
+    fila, reserva e uso recente de quem o Zeus adianta seguram."""
+    from . import arena_prometeu, disco, garimpo, zeus
+    if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
+        return []
+    nomes = [m.get("name") or "" for m in q.installed_models()]
+    parados = {m.get("name") for m in q.loaded_models()} | disco.fazendo_prova() | disco.reservados()
+    melhores = {(c.get("campeao_instalado") or {}).get("model")
+                for c in arena_prometeu.campeoes_por_funcao(instalados=nomes).values()}
+    saiu = []
+    for nome in nomes:
+        if (nome in parados or nome in melhores or not arena_prometeu.tem_todas_as_provas(nome)
+                or garimpo.vale_manter(nome) or zeus.segura_no_ssd(nome)):
+            continue
+        ok, _why = q.delete_model(nome)
+        if ok:
+            saiu.append(nome)
+            panteao.registrar_acao(
+                agente=AGENTE, tipo="ex_campea_aposentada", alvo=nome, severidade="baixa",
+                detalhe=f"{nome} tem as 6 provas e há modelo melhor no SSD em todas as funções",
+                acao_tomada="Saiu do SSD; as notas ficam guardadas", modelo=nome, status="autocura")
+    return saiu
 
 
 def garantir_arsenal_autonomo(
@@ -1122,13 +1162,10 @@ def garantir_arsenal_autonomo(
     #    Sem as 6 provas, só baixa quando dá para testar já (22/12/2026: com a Arena ocupada, a Héstia apagava a arma
     #    nova e o Prometeu a baixava de novo a cada ronda).
     fn_inst = instalar_fn or cerbero.preparar_e_instalar_arma
-    arena_ocupada = bool(arena_prometeu.provando_agora()) or any(
-        "embed" not in m.lower() and not arena_prometeu.tem_todas_as_provas(m) for m in instalados)
     for mod, fid, tam_gb in desejadas:
         if mod in instalados:
             continue
-        sem_provas = not arena_prometeu.tem_todas_as_provas(mod)
-        if sem_provas and arena_ocupada:
+        if nao_baixar(mod, instalados):
             continue
         r_inst = fn_inst(mod, solicitante=f"prometeu:autonomo:{fid}", tamanho_gb=tam_gb, sincrono=False)
         st = str(r_inst.get("status") or "")
@@ -1136,7 +1173,7 @@ def garantir_arsenal_autonomo(
             continue
         if st == "bloqueado_resultado":
             break       # o Talos segurou todo download: segue para a Arena, que só usa o que já está instalado
-        if sem_provas and r_inst.get("ok"):
+        if r_inst.get("ok") and not arena_prometeu.tem_todas_as_provas(mod):
             arena_prometeu._marcar_em_prova(mod, True)      # é a próxima a ser testada: a Héstia não apaga
         ac = panteao.registrar_acao(
             agente=AGENTE,
@@ -1305,7 +1342,9 @@ def responder_socrates_modelo(
         st = "em_ajuste"
     else:  # modelo_nao_arma
         fn_inst = instalar_fn or cerbero.preparar_e_instalar_arma
-        r_inst = fn_inst(mod, solicitante=f"prometeu:socrates:{fn or 'catalogo'}", sincrono=False)
+        motivo = nao_baixar(mod, atlas._modelos_instalados_fila())
+        r_inst = ({"ok": False, "status": f"não baixou: {motivo}"} if motivo else
+                  fn_inst(mod, solicitante=f"prometeu:socrates:{fn or 'catalogo'}", sincrono=False))
         acao = f"🔥 Prometeu acionou 🐺 Cérbero → 🏺 Héstia para equipar `{mod}` ({r_inst.get('status')})."
         st = "resolvido_n1" if r_inst.get("ok") else "em_ajuste"
 

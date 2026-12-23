@@ -604,8 +604,7 @@ def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
     from tests.test_hestia_honesta import _prova
 
     # Arma nova só é baixada quando as instaladas já têm as 6 provas (22/12/2026)
-    for m in ("phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b"):
-        _prova(m, list(arena_prometeu.FUNCOES))
+    _prova("phi4:14b", list(arena_prometeu.FUNCOES))
 
     # 1. Quando falta arma essencial (começando pela menor: 0.5B para Sócrates!), Prometeu instala sozinho via Cérbero→Héstia→Fila
     pedidos = []
@@ -626,6 +625,8 @@ def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
     assert r2["status"] == "download_em_andamento"
 
     # 3. Com 0.5b, 1.5b e 14b instalados, pede sozinho a Espada 7B (qwen2.5-coder:7b)
+    for m in ("qwen2.5:0.5b", "qwen2.5-coder:1.5b"):
+        _prova(m, list(arena_prometeu.FUNCOES))
     pedidos3 = []
     r3 = prometeu.garantir_arsenal_autonomo(
         instalados_override=["phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b"],
