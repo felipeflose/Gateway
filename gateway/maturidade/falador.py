@@ -118,7 +118,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         n_pip_st = pg.count("pipeline_stage_state")
         n_pip_ev = pg.count("pipeline_events")
         lr_tot = pg.count("llm_requests")
-        lr_ok = pg.count("llm_requests", "LOWER(COALESCE(status,'')) IN ('completed','ok','success')")
+        lr_ok = pg.count("llm_requests", "LOWER(COALESCE(status,'')) IN ('completed','ok','success','done','approved')")
         lr_lat_med = round(float(pg.scalar("SELECT AVG(actual_seconds) FROM llm_requests WHERE actual_seconds IS NOT NULL", default=0) or 0), 1) if pg.table_exists("llm_requests") else 0.0
         n_agents_db = pg.count("llm_agents")
         n_access_reg = pg.count("agent_model_access_registry")

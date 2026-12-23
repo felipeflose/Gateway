@@ -167,7 +167,7 @@ def coletar_contexto_global(
         n2_st = arquimedes.status_n2_offline() or {}
     except Exception:
         n2_st = {}
-    arq_s = db.kv_get("arquimedes_ultima_avaliacao") or {}
+    arq_s = db.kv_get("arquimedes_ultima_avaliacao") or arquimedes.mapa_arquitetura() or {}
     if snap_jobs is not None:
         jobs_list = list(snap_jobs)
     else:
@@ -178,7 +178,8 @@ def coletar_contexto_global(
     jobs_map = {str(j["label"]): j for j in jobs_list if isinstance(j, dict) and j.get("label")}
 
     try:
-        pbs_map = {str(p["agente"]): p for p in (playbooks.listar_playbooks() or []) if p.get("agente")}
+        # listar_playbooks() não traz o `conteudo`, e é ele que os medidores conferem
+        pbs_map = {str(p["agente"]): playbooks.ler_playbook(p["agente"]) for p in (playbooks.listar_playbooks() or []) if p.get("agente")}
     except Exception:
         pbs_map = {}
 

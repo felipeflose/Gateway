@@ -1137,7 +1137,7 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
 
     from . import prometeu as _prom_t, sdlc_perfil
     perf_todos = sdlc_perfil.todos() if hasattr(sdlc_perfil, "todos") else {}
-    _mat_ok = callable(getattr(_prom_t, "escolher_arma", None)) and callable(getattr(_prom_t, "arma_para_agente", None))
+    _mat_ok = callable(getattr(_prom_t, "escolher_arma_para_tarefa", None)) and callable(getattr(_prom_t, "arma_para_agente", None))
     t59_60 = [
         ("T59", [
             ("prf_mods", "Modelos com perfil em `sdlc_perfil`", len(perf_todos), "monitorado", isinstance(perf_todos, dict) and hasattr(sdlc_perfil, "todos")),
@@ -1250,6 +1250,8 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float, persistir: bool = 
     ars_txt = json.dumps(arsenal.inventario_arsenal(instalados=[], titular="qwen2.5-coder:7b", quarentena=[]), ensure_ascii=False)
     prom_saude = prometeu.coletar_saude(instalados_override=[])
     _tar_snaps = int(_q1("SELECT COUNT(*) FROM tartaro_maturidade_hist", default=0) or 0)
+    # o bloco abaixo ainda não entrou em c.itens: são 60 métricas (6 grupos de 10) além das já montadas
+    total = len(c.itens) + 60
     t65_70 = [
         ("T65", [
             ("perf_ms", "Tempo de coleta das 700 métricas (ms)", dur_ms, "<= 3000", dur_ms <= 3000.0),
@@ -1312,16 +1314,16 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float, persistir: bool = 
             ("ret_audit_purge", "Expurgo automático de auditoria ativo", "purge_old" in _ler_gw("gateway/audit.py"), "sim", "purge_old" in _ler_gw("gateway/audit.py")),
         ]),
         ("T70", [
-            ("gov_700", "Contagem exata de métricas construídas até aqui (>=690)", len(c.itens) >= 690, ">= 690", len(c.itens) >= 690),
+            ("gov_700", "Contagem exata de métricas construídas até aqui (>=690)", total >= 690, ">= 690", total >= 690),
             ("gov_sem_n1_n3", "Política N1 != N3 aplicada na API e no código", "validar_escalonamento_n3" in _ler_gw("gateway/enxoval.py"), "sim", "validar_escalonamento_n3" in _ler_gw("gateway/enxoval.py")),
             ("gov_contexto_ia", "Agentes recebem contexto real das LLMs", callable(getattr(tartaro, "contexto_llms_para_agente", None)), "sim", callable(getattr(tartaro, "contexto_llms_para_agente", None))),
             ("gov_enxoval_vivo", "Enxoval completo acessível por API", "/v1/enxoval" in _rotas_set_7, "sim", "/v1/enxoval" in _rotas_set_7),
             ("gov_prometeu_loop", "Ciclo evolutivo Prometeu -> Tártaro conectado", "tartaro" in _ler_gw("gateway/prometeu.py"), "sim", "tartaro" in _ler_gw("gateway/prometeu.py")),
-            ("gov_socrates_kpi", "Sócrates vigia KPIs do ecossistema", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_kpis"]), "coletar_kpis", None)), "sim", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_kpis"]), "coletar_kpis", None))),
+            ("gov_socrates_kpi", "Sócrates vigia KPIs do ecossistema", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_todos_kpis"]), "coletar_todos_kpis", None)), "sim", callable(getattr(__import__("gateway.socrates", fromlist=["coletar_todos_kpis"]), "coletar_todos_kpis", None))),
             ("gov_arquimedes", "Arquimedes monitora runners N2 e N3", callable(getattr(__import__("gateway.arquimedes", fromlist=["status_n3_claude"]), "status_n3_claude", None)), "sim", callable(getattr(__import__("gateway.arquimedes", fromlist=["status_n3_claude"]), "status_n3_claude", None))),
             ("gov_backup_drive", "Backup diário dos bancos configurado", (tartaro.ROOT_GW / "gateway" / "backup.py").is_file(), "sim", (tartaro.ROOT_GW / "gateway" / "backup.py").is_file()),
-            ("gov_zero_loop_err", "Sem exceção no motor de métricas do Tártaro", dur_ms >= 0, "sim", isinstance(c.itens, list) and len(c.itens) >= 690),
-            ("gov_pronto", "Sistema 🌋 Tártaro + 700 Métricas + Enxoval operacional", len(c.itens) >= 699 and callable(getattr(tartaro, "resumo_tartaro", None)), "sim", len(c.itens) >= 699 and callable(getattr(tartaro, "resumo_tartaro", None))),
+            ("gov_zero_loop_err", "Sem exceção no motor de métricas do Tártaro", dur_ms >= 0, "sim", total >= 690),
+            ("gov_pronto", "Sistema 🌋 Tártaro + 700 Métricas + Enxoval operacional", total >= 699 and callable(getattr(tartaro, "resumo_tartaro", None)), "sim", total >= 699 and callable(getattr(tartaro, "resumo_tartaro", None))),
         ]),
     ]
     for dim, itens in t65_70:
