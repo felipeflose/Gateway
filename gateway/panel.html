@@ -65,6 +65,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/hercules_painel.js"></script>
 <script src="/static/iris_painel.js"></script>
 <script src="/static/talos_painel.js"></script>
+<script src="/static/relacoes_painel.js"></script>
 <script src="/static/omega_painel.js?v=15"></script>
 <script src="/static/olimpo/olimpo_vivo.js?v=15"></script><script src="/static/olimpo/vida.js?v=15"></script><script src="/static/olimpo/cenas.js?v=15"></script>
 <script src="/static/olimpo/palco_vivo.js?v=15"></script>
@@ -77,7 +78,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/olimpo/semideuses_casa.js?v=15"></script>
 <script src="/static/olimpo/conversa.js?v=15"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
+const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["relacoes","🔗 Relações"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["conversar","Conversar com os agentes"]];
 const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"],["sdlc","🏛️ SDLC (esteira)","/#esteira","Atlas · código em github.com/felipeflose/sdlc"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
@@ -103,6 +104,7 @@ async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHT
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+relacoes:v=>window.VIEW_RELACOES(v),   // 🔗 /static/relacoes_painel.js
 omega:v=>window.VIEW_OMEGA(v),
 iris:v=>window.VIEW_IRIS(v),
 conversar:v=>window.VIEW_CONVERSAR(v),   // /static/olimpo/conversa.js
