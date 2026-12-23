@@ -13,21 +13,20 @@
 
   window.abrirAgente = (id) => (SEMIDEUSES.has(id) ? abrirConversa(id) : go(id));
 
-  const num = (rotulo, valor, cor) => `<div><dd class="lapidado${valor === "sem dados ainda" ? " sem-dado" : ""}"${cor ? ` style="color:${cor}"` : ""}>${valor}</dd><dt>${rotulo}</dt></div>`;
+  const num = (rotulo, valor, cor) => [valor === "sem dados ainda" ? null : valor, rotulo, cor];
   const pct = (x) => (x == null ? "sem dados ainda" : `${esc(String(x).replace(".", ","))}%`);
-  const ALTAR = 188, RX = 0.62;      // altura do altar no meio e raio do arco, em larguras de tela
+  const ALTAR = 136, RX = 0.62;      // altura do altar no meio e raio do arco, em larguras de tela
   const queda = (x) => ALTAR * (1 - Math.sqrt(1 - (((x - 0.5) / RX) ** 2)));
 
   window.renderConselho = function (st) {
-    const rg = st.resumo_global || {}, fila = st.fila || {}, cor = (x, bom, med) => (x == null ? "" : x >= bom ? "var(--ok)" : x >= med ? "var(--warn)" : "var(--bad)"), ids = Object.keys(FIGURAS);
+    const rg = st.resumo_global || {}, fila = st.fila || {}, cor = (x, bom, med) => (x == null ? "" : x >= bom ? "bom" : x >= med ? "" : "ruim"), ids = Object.keys(FIGURAS);
     window.olimpoAoVivo("olimpo", pintar);
+    window.hud("olimpo", [num("metas dos guardiões", pct(rg.nota_slos_global_pct), cor(rg.nota_slos_global_pct, 80, 55)), num("arquitetura", pct(rg.score_arquitetura_pct), cor(rg.score_arquitetura_pct, 80, 50)), num("guardiões ativos", rg.ativos == null ? "sem dados ainda" : `${rg.ativos}/${rg.total_agentes}`), num("na fila de IA", fila.na_fila ?? "sem dados ainda"), num("esperando o N2", rg.delegacoes_pendentes ?? "sem dados ainda")]);
     return `<section class="palco-cheio conselho" style="--altar:${ALTAR}px">
       <div class="cons-foto"><img src="/static/olimpo/conselho/selfie.jpg" width="2000" height="1116" alt="Felipe com o conselho dos seus agentes no Olimpo"></div>
       <div class="cons-altar" aria-hidden="true"></div><canvas aria-hidden="true"></canvas>
-      <div class="conselho-cena">${ids.map((id, i) => { const x = (i + 0.5) / ids.length; return `<button type="button" class="cons-ag" data-id="${id}" data-cat="${catDe(id)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,'${FIGURAS[id][0]}')" style="left:${(x * 100).toFixed(2)}%;top:${queda(x).toFixed(1)}px;--i:${Math.round(Math.abs(i - 6) * 2.2)};--cor:var(--ag-${id},var(--ouro))"><span class="om-anel">${medalhao(id, { nome: "", tam: 76, cor: `var(--ag-${id},var(--ouro))` })}</span><b>${FIGURAS[id][0]}</b><span class="om-estado"></span></button>`; }).join("")}</div>
-      <div class="cons-inscricao"><dl>${num("metas dos guardiões", pct(rg.nota_slos_global_pct), cor(rg.nota_slos_global_pct, 80, 55))}${num("arquitetura", pct(rg.score_arquitetura_pct), cor(rg.score_arquitetura_pct, 80, 50))}
-          ${num("guardiões ativos", rg.ativos == null ? "sem dados ainda" : `${rg.ativos}/${rg.total_agentes}`)}${num("na fila de IA", fila.na_fila ?? "sem dados ainda")}${num("esperando o N2", rg.delegacoes_pendentes ?? "sem dados ainda")}</dl>
-        <p class="cons-ultimo" id="consUltimo"></p></div>${window.botaoRegistros("Ordens e registros")}</section>`;
+      <div class="conselho-cena">${ids.map((id, i) => { const x = (i + 0.5) / ids.length; return `<button type="button" class="cons-ag" data-id="${id}" data-cat="${catDe(id)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,'${FIGURAS[id][0]}')" style="left:${(x * 100).toFixed(2)}%;top:${queda(x).toFixed(1)}px;--i:${Math.round(Math.abs(i - 6) * 2.2)};--cor:var(--ag-${id},var(--bronze))"><span class="om-anel">${medalhao(id, { nome: "", cor: `var(--ag-${id},var(--bronze))` })}</span><b>${FIGURAS[id][0]}</b><span class="om-estado"></span></button>`; }).join("")}</div>
+      <p class="cons-ultimo" id="consUltimo"></p></section>`;
   };
 
   // ---- a luz por cima da cena, sem tocar em ninguém: sol que respira, fogo na tocha que a imagem já tem, ouro subindo

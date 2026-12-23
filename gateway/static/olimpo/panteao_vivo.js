@@ -6,26 +6,25 @@
   let pan = {}, grafoT = 0, grafoOk = null;      // null: ainda carregando
 
   const curto = (n) => String(n || "").replace(/\s*\([^)]*\)/, (m) => (/performance/i.test(m) ? m : ""));
-  const cartao = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag${window._panteaoSel === id ? " sel" : ""}" data-id="${esc(id)}" data-cat="${esc(cat)}" style="--cor:var(--ag-${esc(id)},var(--ouro))">
+  const cartao = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag${window._panteaoSel === id ? " sel" : ""}" data-id="${esc(id)}" data-cat="${esc(cat)}" style="--cor:var(--ag-${esc(id)},var(--bronze))">
     <b>${esc(curto(nome))}</b><span class="om-estado"></span>${extra}</button>`;
 
   // guardião tem estátua no nicho, uma vez só; quem não tem retrato fica com o nome na pedra
-  const nicho = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag nicho" data-id="${esc(id)}" data-cat="${esc(cat)}" title="${esc(epiteto || "")}" style="--cor:var(--ag-${esc(id)},var(--ouro))">
+  const nicho = (id, cat, nome, epiteto, icone, extra = "") => `<button type="button" class="om-ag gal-ag nicho" data-id="${esc(id)}" data-cat="${esc(cat)}" title="${esc(epiteto || "")}" style="--cor:var(--ag-${esc(id)},var(--bronze))">
     <span class="nicho-arco">${["", "figura"].map((k) => `<img class="${k}" src="/static/olimpo/cena/${esc(id)}.jpg" alt="" style="object-position:${window.enquadre(id)} 50%">`).join("")}<u class="pulso" aria-hidden="true"></u></span><b>${esc(curto(nome))}</b><span class="om-estado"></span>${extra}</button>`;
 
   window.renderGaleria = function (el, d) {
     pan = d;
     const g = ((((window._gw || {})[GRAFO] || {}).d || {}).grafo?.nos || []).filter((n) => n.tipo === "agente" && !["guardiao", "semideus"].includes(n.categoria));
     const grupos = [
-      ["Guardiões", (d.agentes || []).map((a) => (window.temCena(a.id) ? nicho : cartao)(a.id, "guardiao", a.nome, a.epiteto, a.icone, a.nota_slos_pct == null ? "" : `<small>metas <span class="lapidado">${esc(String(a.nota_slos_pct).replace(".", ","))}%</span></small>`))],
+      ["Guardiões", (d.agentes || []).map((a) => (window.temCena(a.id) ? nicho : cartao)(a.id, "guardiao", a.nome, a.epiteto, a.icone, a.nota_slos_pct == null ? "" : `<small>metas ${esc(String(a.nota_slos_pct).replace(".", ","))}%</small>${window.barra(a.nota_slos_pct / 100, a.nota_slos_pct < 55 ? "var(--ruim)" : a.nota_slos_pct < 80 ? "var(--medio)" : "")}`))],
       ["Autônomos e camadas", g.map((n) => cartao(n.id, n.categoria, n.nome, "", n.icone))],
     ];
     const html = grupos.map(([t, l], i) => `<h2 class="gal-titulo">${t}</h2><div class="gal${i < 1 ? " nichos" : ""}">${l.join("") || `<p class="muted">${i === 1 && grafoOk === null ? "carregando…" : "sem dados ainda"}</p>`}</div>`).join("");
-    const rg = d.resumo_global || {}, n = (v, r) => `<div><dd class="lapidado${v == null ? " sem-dado" : ""}">${v == null ? "sem dados ainda" : esc(v)}</dd><dt>${r}</dt></div>`;
-    const topo = `<dl class="gal-num">${n(rg.ativos == null ? null : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos")}${n(rg.nota_slos_global_pct == null ? null : `${String(rg.nota_slos_global_pct).replace(".", ",")}%`, "das metas")}${n(rg.delegacoes_pendentes, "esperando o N2")}</dl>`;
-    if (el.querySelector(".gal-num") && el.querySelector(".gal-num").outerHTML !== topo) el.querySelector(".gal-num").outerHTML = topo;
+    const rg = d.resumo_global || {}, pct = (v) => (v == null ? null : `${String(v).replace(".", ",")}%`);
+    window.hud("panteao", [[rg.ativos == null ? null : `${rg.ativos}/${rg.total_agentes}`, "guardiões ativos"], [pct(rg.nota_slos_global_pct), "metas dos guardiões"], [rg.delegacoes_pendentes, "esperando o N2"]]);
     if (el.dataset.html !== html) {      // o redesenho de 3 s não reinicia os anéis se nada mudou
-      el.dataset.html = html; el.innerHTML = `<section class="palco-cheio galeria">${topo}${html}<canvas aria-hidden="true"></canvas>${window.botaoRegistros("Cartões e controles")}</section>`;
+      el.dataset.html = html; el.innerHTML = `<section class="palco-cheio galeria">${html}<canvas aria-hidden="true"></canvas></section>`;
       const jaVistos = el._vistos = el._vistos || new Set(); let ordem = 0;      // cascata: só entra em cena quem ainda não estava nela
       el.querySelectorAll(".gal-ag").forEach((b) => { if (!jaVistos.has(b.dataset.id)) { jaVistos.add(b.dataset.id); b.classList.add("entra"); b.style.setProperty("--i", ordem++); } b.onclick = () => window.abrirEstela(b.dataset.id, b.dataset.cat, b.querySelector("b").textContent, () => abrir(b.dataset.id, b.dataset.cat)); });
     }

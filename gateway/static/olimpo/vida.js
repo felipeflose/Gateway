@@ -9,10 +9,10 @@
   /** O selo não é o relógio da máquina: é a hora em que o servidor respondeu pela última vez. */
   function selo() {
     const el = document.getElementById("clock"); if (!el) return;
-    let t = 0; for (const x of Object.values(window._gw || {})) if (x && x.t > t) t = x.t;
-    const s = t ? (Date.now() - t) / 1000 : Infinity, vivo = s < LIMITE;
+    let t = 0; const log = tab === "tartaro" ? window._leituraDoLog : null; if (log != null) t = log; else for (const x of Object.values(window._gw || {})) if (x && x.t > t) t = x.t;
+    const s = t ? (Date.now() - t) / 1000 : Infinity, vivo = s < (log != null ? 5 : LIMITE);      // no Tártaro vale a leitura do log, de 1 em 1 s
     el.classList.toggle("caiu", !vivo);
-    el.innerHTML = t ? `<b>${vivo ? "Ao vivo" : "Sem resposta"}</b> <span>${new Date(t).toLocaleTimeString("pt-BR")}</span>` : "<b>Conectando</b>";
+    el.innerHTML = t ? `<b>${vivo ? "Ao vivo" : "Sem resposta"}</b> <span>${new Date(t).toLocaleTimeString("pt-BR")}</span><span class="ha">há ${window.idadeDe(s)}</span>` : "<b>Conectando</b>";
     el.title = t ? `Última resposta do servidor há ${window.idadeDe(s)}` : "";
     document.querySelectorAll("[data-ha]").forEach((e) => { const x = `há ${window.idadeDe(Date.now() / 1000 - Number(e.dataset.ha))}`; if (e.textContent !== x) e.textContent = x; });
   }

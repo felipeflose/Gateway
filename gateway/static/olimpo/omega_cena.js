@@ -12,14 +12,14 @@
 
   const cache = (rota) => ((window._gw || {})[rota] || {}).d || null;
   const curto = (n) => String(n.nome || n.id).replace(/\s*\([^)]*\)/, "");
-  const cor = (id) => `var(--ag-${id},var(--ouro))`;
+  const cor = (id) => `var(--ag-${id},var(--bronze))`;
   const ha = (t) => (t ? ` · há ${ago(t)}` : "");
 
   /** Onde cada agente fica. Guardião ou semideus novo entra sozinho no anel dele. */
   function lugares(nos) {
-    const lido = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topo")) || 110, topo = innerWidth < 900 ? Math.max(lido, 180) + 62 : lido, alt = Math.max(780, innerHeight, topo + 690);      // no celular a faixa de cima tem duas linhas
-    L = Math.max(1200, document.documentElement.clientWidth); CX = L / 2; const RY2 = (alt - 212 - topo - 78) / 2, RX2 = Math.min(L / 2 - 96, 860), RX = RX2 * 0.69, RY = RY2 * 0.66; CY = topo + 58 + RY2;
-    const ags = nos.filter((n) => n.tipo === "agente"), pos = { omega: { x: CX, y: CY, r: 92 } };
+    const lido = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topo")) || 110, topo = innerWidth < 900 ? lido + 62 : lido, alt = Math.max(716, innerHeight - 64, topo + 640);      // no celular a faixa de cima tem duas linhas
+    L = Math.max(1200, document.documentElement.clientWidth); CX = L / 2; const RY2 = (alt - 196 - topo - 40) / 2, RX2 = Math.min(L / 2 - 96, 860), RX = RX2 * 0.69, RY = RY2 * 0.66; CY = topo + 34 + RY2;
+    const ags = nos.filter((n) => n.tipo === "agente"), pos = { omega: { x: CX, y: CY, r: 78 } };
     // passos iguais no contorno da elipse, não no ângulo: nas pontas ninguém se amontoa
     const angulos = (rx, ry, n, giro) => { const N = 720, s = [0]; for (let i = 1; i <= N; i++) { const a = (i * 2 * Math.PI) / N; s.push(s[i - 1] + Math.hypot(rx * Math.sin(a), ry * Math.cos(a))); } return Array.from({ length: n }, (_, i) => { const alvo = ((i / n + 0.75 + giro) % 1) * s[N]; return (s.findIndex((x) => x >= alvo) * 2 * Math.PI) / N; }); };
     const anel = (lista, rx, ry, r, giro) => { const as = angulos(rx, ry, lista.length, giro); lista.forEach((n, i) => {
@@ -27,12 +27,12 @@
       pos[n.id] = { x: CX + rx * Math.cos(a), y: CY + ry * Math.sin(a), r: r(n) };
     }); };
     const ord = (n) => { const i = ORDEM.indexOf(n.id); return i < 0 ? 99 : i; };
-    // o tamanho segue o peso em Ω, como o raio que o endpoint manda
-    anel(ags.filter((n) => n.categoria === "guardiao").sort((a, b) => ord(a) - ord(b)), RX, RY, (n) => Math.max(28, Math.min(33, n.raio - 3)), 0);
+    // medalhão único de 48 px em todas as telas (tokens.css)
+    anel(ags.filter((n) => n.categoria === "guardiao").sort((a, b) => ord(a) - ord(b)), RX, RY, () => 24, 0);
     // o N2 de cada guardião fica atrás dele, no anel de fora
     const n2 = {}; for (const n of ags) if (n.categoria === "guardiao") { const p = pos[n.id], a = Math.atan2((p.y - CY) / RY, (p.x - CX) / RX); let x = CX + RX2 * Math.cos(a); if (p.y > CY + RY * 0.9) x = p.x + Math.sign(p.x - CX) * 100;      // embaixo, a placa abre para o lado e deixa o nome livre
       n2[n.id] = { x, y: CY + Math.sign(Math.sin(a)) * RY2 * Math.sqrt(Math.max(0, 1 - ((x - CX) / RX2) ** 2)) }; }
-    const semis = ags.filter((n) => n.categoria === "semideus"); semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 146, r: 27 }; });
+    const semis = ags.filter((n) => n.categoria === "semideus"); semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 140, r: 24 }; });
     // Íris já está na faixa de cima e Talos é o semideus do Mac mini: cada um aparece uma vez só
     const resto = ags.filter((n) => !["guardiao", "semideus"].includes(n.categoria) && !["iris", "talos"].includes(n.id)), largo = resto.map((n) => 34 + (ags.some((o) => o !== n && curto(o) === curto(n)) ? n.nome : curto(n)).length * 7.6), folga = Math.max(8, Math.min(26, (L - 480 - largo.reduce((a, b) => a + b, 0)) / Math.max(1, resto.length - 1)));
     let xb = CX - (largo.reduce((a, b) => a + b, 0) + folga * (resto.length - 1)) / 2;
@@ -233,7 +233,7 @@
   // ---- dados ao vivo: só com o Ômega ou o Olimpo aberto e a aba do navegador à vista
   const falhou = {}, pedido = {}, voando = {}, telas = { omega: pintar };
   const telaAberta = () => telas[location.hash.slice(1).split("?")[0]];
-  const pintarTela = () => { const f = telaAberta(); if (f && f !== telas.conversar) lerLog(); if (f) f(window._olimpoVivo = { tarefas: (id, cat) => ((cache(FILA) || {}).queue || []).filter((t) => ehDe(t, id, cat)).length,  estado: estadoAgora, epiteto: epitetoDe, panteao: () => cache(PANTEAO), semideuses: () => (cache(SEMI) || {}).semideuses || [], log: () => (cache(LOG) || {}).events || [], nome: (id) => (window.NOMES_AGENTES || {})[id] || id }); };
+  const pintarTela = () => { const f = telaAberta(); if (f && f !== telas.conversar) lerLog(); if (f) f(window._olimpoVivo = { tarefas: (id, cat) => ((cache(FILA) || {}).queue || []).filter((t) => ehDe(t, id, cat)).length,  estado: estadoAgora, epiteto: epitetoDe, panteao: () => cache(PANTEAO), fila: () => cache(FILA), semideuses: () => (cache(SEMI) || {}).semideuses || [], log: () => (cache(LOG) || {}).events || [], nome: (id) => (window.NOMES_AGENTES || {})[id] || id }); };
   let relogio = null, passo = null;
   function buscar(rota, cada) {
     if (voando[rota] || Date.now() - Math.max(pedido[rota] || 0, ((window._gw || {})[rota] || {}).t || 0) < cada) return;

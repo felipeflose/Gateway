@@ -99,9 +99,9 @@
       const nichos = new Map(cats.map((c, i) => [c, { x: 10 + (i % 3) * (l + 10), y: y0 + Math.floor(i / 3) * (a + 56), l, a }]));
       return { cel: 1, nichos, chao, lava: y0 + Math.ceil(cats.length / 3) * (a + 56) + 16, altura: y0 + Math.ceil(cats.length / 3) * (a + 56) + 164, solto: 205, heroi: 181, vao: W * 0.27, pedra: 62, pedraY: chao + 114, lados: [[14, W - 14]] };
     }
-    const l = W * NICHO.l, a = H * NICHO.a, vao = (W - 9 * l) / 10, y0 = Math.max(topo, H * 0.135), y1 = y0 + a + 50, col = [0, 1, 2, 6, 7, 8], chao = H * 0.8;
+    const l = W * NICHO.l, a = H * NICHO.a, vao = (W - 9 * l) / 10, y0 = Math.max(topo, H * 0.135), y1 = y0 + a + 50, col = [0, 1, 2, 6, 7, 8], chao = H * 0.84;
     const nichos = new Map(ORDEM.map((c, i) => { const k = i < 9 ? i : col[i - 9]; return [c, { x: vao + k * (l + vao), y: i < 9 ? y0 : y1, l, a }]; })), fim = 3 * (l + vao);
-    return { cel: 0, nichos, chao, lava: H * 0.82, altura: H, solto: H * 0.34, heroi: H * 0.3, vao: Math.max(W * 0.1, H * 0.15), pedra: Math.min(H * 0.12, chao - y1 - a - 40), pedraY: chao, lados: [[8, fim], [W - fim, W - 8]] };
+    return { cel: 0, nichos, chao, lava: H * 0.86, altura: H, solto: H * 0.34, heroi: H * 0.3, vao: Math.max(W * 0.1, H * 0.15), pedra: Math.min(H * 0.12, chao - y1 - a - 40), pedraY: chao, lados: [[8, fim], [W - fim, W - 8]] };
   }
   /** Altura no nicho: 8vh + 14vh * log10(1+ocorrências) / log10(1+maior). Aqui 1vh é 1/22 do nicho; a largura acompanha a altura. */
   const corpo = (oc, max, n) => (n.a / 22) * (8 + (14 * Math.log10(1 + oc)) / Math.log10(1 + Math.max(max, oc, 1)));
@@ -133,7 +133,7 @@
   const C = { antes: null, lido: 0, erros: [], tar: {}, grupos: [], vil: new Map(), fila: [], conta: new Map(), lat: [], pendente: [], ok: 0, taxaEm: 0, voos: [], elos: [], textos: [], ondas: [], avisos: [], fora: [], trofeus: [], pedras: new Map(), extra: [], extraT: 0, combo: { n: 0, t: -99 }, taxa: null, meta: 50, taxaT: 0, lava: 0, abalo: 0, abaloT: 0, cam: 0, vitoria: false, no: null, cena: null, p: null, W: 0, H: 0, bolha: 0, t: 0,
     her: null, herAntes: null, etapa: null, novos: [], vez: 0, espera: 1.2, luta: null };
   const HE = { x: 0, y: 0, dx: 0, fase: "guarda", tf: 0.6, gira: 1, f: 1, pose: null, rastro: [], bateu: 0 };
-  const parado = () => window.Palco.parado(), corVar = (id) => `var(--ag-${id},var(--ouro))`, corReal = (id) => window.Palco.corDe(id);
+  const parado = () => window.Palco.parado(), corVar = (id) => `var(--ag-${id},var(--bronze))`, corReal = (id) => window.Palco.corDe(id);
   const sorte = (a, b) => a + Math.random() * (b - a), entre = (x, a, b) => Math.max(a, Math.min(b, x)), suave = (k) => k * k * (3 - 2 * k), solta = (k) => 1 - (1 - k) ** 3;
   const FOGO = [{ dentro: "#e39a48", fora: "#c98436" }, { dentro: "#ffd070", fora: "#ffab2e" }, { dentro: "#ffa63c", fora: "#ff6a00" }, { dentro: "#ff9a50", fora: "#ff2a1c" }];      // uma cor por gravidade: chama e contorno
   const VARIOS = new Set(ORDEM.filter((c) => /as$/.test(VILOES[c][0]) || c === "contexto_estouro"));
@@ -186,12 +186,12 @@
     el.innerHTML = `<section class="palco-cheio tartaro-vivo"><div class="tar-palco">
       <video src="/static/olimpo/fundo/tartaro-lava.mp4" poster="/static/olimpo/fundo/tartaro-lava.jpg" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
       <canvas aria-hidden="true"></canvas></div>
-      <dl class="tar-num"></dl><button type="button" class="tar-chefe" hidden></button><p class="tar-vivo"></p><div class="tar-celas"></div><button type="button" class="tar-heroi" aria-label="Hércules: abrir os trabalhos"></button>
-      <p class="tar-vazio" hidden></p><section class="tar-trabalho" aria-label="Os doze trabalhos"></section>
-      <div class="tar-pe"><button type="button" class="tar-causas"></button><button type="button" class="tar-pedras"></button>${window.botaoRegistros("Registros e filtros")}</div></section>`;
+      <button type="button" class="tar-chefe" hidden></button><div class="tar-celas"></div><button type="button" class="tar-heroi" aria-label="Hércules: abrir os trabalhos"></button>
+      <p class="tar-vazio" hidden></p><section class="tar-trabalho" aria-label="Os doze trabalhos"></section></section>`;
+    const extra = document.getElementById("rodapeExtra"); extra.innerHTML = '<button type="button" class="tar-causas"></button><button type="button" class="tar-pedras"></button>'; C.botoes = extra;
     C.no = el.querySelector(".tartaro-vivo"); C.p = window.Palco.particulas(300); C.fundo = null; C.vista = ""; const acha = (s) => C.no.querySelector(s);
     acha(".tar-chefe").onclick = () => abrirCadeia(acha(".tar-chefe").dataset.cat); acha(".tar-heroi").onclick = () => go("hercules");
-    acha(".tar-causas").onclick = () => abrirCadeia(null); acha(".tar-pedras").onclick = abrirTrofeus;
+    extra.children[0].onclick = () => abrirCadeia(null); extra.children[1].onclick = abrirTrofeus;
     C.cena = window.Palco.cena({ nome: "Tártaro", canvas: acha("canvas"), video: acha("video"), quadro, fps: () => { if (C.cena && C.cena.q < 0.9) C.lento = 1; return C.luta && !C.lento ? 60 : 30; } });
     if (window.ResizeObserver) new ResizeObserver(() => { if (!C.no.isConnected || (C.no.clientWidth === C.W && C.no.clientHeight === C.H)) return; medir(); lugares(); C.cena.acorda(); }).observe(C.no);
     lerHeroi(); clearInterval(C.relogio); let lendo = false, lendoH = false;      // o servidor não tem SSE: a cada 1 s, sem cache, só com a tela à vista
@@ -205,19 +205,18 @@
   const idade = (s) => (s < 60 ? `${Math.floor(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`);
   /** AO VIVO é a leitura do log, com a hora dela. Passou de 5 s sem resposta, o selo cai. */
   function relogio() {
-    const el = C.no.querySelector(".tar-vivo"), s = C.ok ? (Date.now() - C.ok) / 1000 : Infinity, vivo = s < 5; el.classList.toggle("caiu", !vivo);
-    el.innerHTML = C.ok ? `<b>${vivo ? "Ao vivo" : "Sem resposta"}</b> log lido às ${new Date(C.ok).toLocaleTimeString("pt-BR")}, há ${idade(s)}` : "<b>Lendo o log</b>"; const t = C.no.querySelector(".tar-taxa"); if (t) t.textContent = rotuloTaxa();
+    window._leituraDoLog = C.ok || 0; window.pintarSelo(); const t = document.querySelector(".tar-taxa"); if (t) t.textContent = rotuloTaxa();
   }
   const rotuloTaxa = () => `em 24 h, meta ${C.meta}${C.taxaEm ? `, de há ${idade(Math.max(0, Date.now() / 1000 - C.taxaEm))}` : ""}`;
   /** Número que muda anda até o valor novo, passando pelos do meio. */
   function conta(k, alvo) { const x = C.conta.get(k); if (!x || parado()) C.conta.set(k, { v: alvo, alvo }); else x.alvo = alvo; return `<span data-conta="${k}">${milhar(Math.round(C.conta.get(k).v))}</span>`; }
-  function contar(dt) { for (const [k, x] of C.conta) if (x.v !== x.alvo) { const d = x.alvo - x.v, p = Math.max(Math.abs(d) * 5 * dt, 12 * dt); x.v = Math.abs(d) <= p ? x.alvo : x.v + Math.sign(d) * p; const s = milhar(Math.round(x.v)); C.no.querySelectorAll(`[data-conta="${k}"]`).forEach((e) => { if (e.textContent !== s) e.textContent = s; }); } }
+  function contar(dt) { for (const [k, x] of C.conta) if (x.v !== x.alvo) { const d = x.alvo - x.v, p = Math.max(Math.abs(d) * 5 * dt, 12 * dt); x.v = Math.abs(d) <= p ? x.alvo : x.v + Math.sign(d) * p; const s = milhar(Math.round(x.v)); document.querySelectorAll(`[data-conta="${k}"]`).forEach((e) => { if (e.textContent !== s) e.textContent = s; }); } }
   /** Prova no console: do registro no log até o quadro pintado. latenciaTartaro() */
   function medirLatencia() { const p = performance.now(), prontos = C.pendente.filter((x) => x.pintado); C.pendente = C.pendente.filter((x) => !x.pintado); C.pendente.forEach((x) => { x.pintado = 1; });      // conta no quadro seguinte ao desenho
     for (const x of prontos) C.lat.push({ evento: x.ev.tipo, vilao: (VILOES[x.ev.cat] || [""])[0], rede_ms: Math.round(C.rede || 0), leitura_ate_tela_ms: Math.round(p - x.t0), log_ate_tela_ms: x.ev.em ? Math.round(x.quando - x.ev.em * 1000 + p - x.t0) : null }); if (C.lat.length > 200) C.lat.splice(0, C.lat.length - 200); }
   window.latenciaTartaro = () => { console.table(C.lat); return C.lat; };
   function medir() {
-    const W = C.no.clientWidth, b = C.no.querySelector(".tar-chefe"), vivos = C.grupos.map((g) => g.cat), topo = b.offsetTop + 46;
+    const W = C.no.clientWidth, vivos = C.grupos.map((g) => g.cat), topo = (parseFloat(getComputedStyle(C.no).getPropertyValue("--topo")) || 96) + 56;      // menu e barra do chefe, visível ou não
     C.no.style.height = W < 900 ? `${medidas(W, 0, topo, vivos).altura}px` : ""; C.W = W; C.H = C.no.clientHeight; C.M = medidas(W, C.H, topo, vivos);
     const chave = `${W}x${C.H}:${[...C.M.nichos.keys()].join()}`; if (chave !== C.chave) { C.chave = chave; C.fundo = null; } HE.y = C.M.chao; HE.alt = C.M.heroi; if (!HE.x) HE.x = W / 2;
   }
@@ -227,7 +226,7 @@
     const caixa = C.no.querySelector(".tar-celas"), n = C.M.nichos.get(cat); let b = caixa.querySelector(`[data-cat="${cat}"]`); if (!n) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "cela"; b.dataset.cat = cat; b.onclick = () => abrirCadeia(cat); caixa.append(b); }
     const v = C.vil.get(cat), [nome, erro] = VILOES[cat], o = v ? autores(v, 2) : [], solto = v && v.modo !== "preso" && C.luta && C.luta.cat === cat, lib = v ? v.lib : 0;
-    const html = `${o[0] ? `<i class="cela-dono">${medalhao(o[0].d, { nome: nomeDe(o[0].d), icone: String(nomeDe(o[0].d))[0].toUpperCase(), tam: 24, cor: semCor(o[0].d) })}</i>` : ""}<span><b>${nome}${v ? ` <em>${conta(cat, v.oc)}</em>` : ""}</b><i>${erro}${solto ? (C.luta.revendo ? ", replay" : ", solto") : ""}</i>${v ? `<span class="liberdade"><u style="--vida:${lib.toFixed(3)}"${lib < 0.34 ? ' class="contido"' : ""}></u><q>${Math.round(lib * 100)}%</q></span>` : ""}</span><small>${v ? o.map((x) => `<span>${esc(nomeDe(x.d))} ${x.p}%</span>`).join(" · ") || "autor não registrado" : C.alem ? "nenhum lido" : "zero erros"}</small>`;
+    const html = `${o[0] ? `<i class="cela-dono">${medalhao(o[0].d, { nome: nomeDe(o[0].d), icone: String(nomeDe(o[0].d))[0].toUpperCase(), cor: semCor(o[0].d) })}</i>` : ""}<span><b>${nome}${v ? ` <em>${conta(cat, v.oc)}</em>` : ""}</b><i>${erro}${solto ? (C.luta.revendo ? ", replay" : ", solto") : ""}</i>${v ? `<span class="liberdade">${window.barra(lib, lib < 0.34 ? "#3fa66a" : "#e33")}<q>${Math.round(lib * 100)}%</q></span>` : ""}</span><small>${v ? o.map((x) => `<span>${esc(nomeDe(x.d))} ${x.p}%</span>`).join(" · ") || "autor não registrado" : C.alem ? "nenhum lido" : "zero erros"}</small>`;
     const fixo = html.replace(/<span data-conta.*?<\/span>/, ""); if (b.dataset.html !== fixo) { b.dataset.html = fixo; b.innerHTML = html; }
     const st = `left:${n.x.toFixed(1)}px;top:${n.y.toFixed(1)}px;width:${n.l.toFixed(1)}px;height:${n.a.toFixed(1)}px`; if (b.dataset.st !== st) { b.dataset.st = st; b.style.cssText = st; }
     b.classList.toggle("vazio", !v);
@@ -236,13 +235,14 @@
   /** A barra do topo é de quem está solto; sem luta, do que está mais perto de escapar. */
   function pintarChefe() {
     const v = C.luta && C.vil.get(C.luta.cat) ? C.vil.get(C.luta.cat) : [...C.vil.values()].sort((a, b) => b.oc - a.oc)[0], b = C.no.querySelector(".tar-chefe"); b.hidden = !v; if (!v) return;
-    const [nome, erro] = VILOES[v.cat], solto = C.luta && C.luta.cat === v.cat, html = `<b>${nome}</b><small>${erro}, ${solto ? (C.luta.revendo ? "solto só no replay" : "solto agora") : "o mais perto de escapar"}. ${autores(v, 2).map((x) => `${medalhao(x.d, { nome: nomeDe(x.d), icone: String(nomeDe(x.d))[0].toUpperCase(), tam: 18, cor: semCor(x.d) })} ${esc(nomeDe(x.d))} ${x.p}%`).join(" ")}</small><em data-chefe></em><span><i></i></span>`;
-    b.dataset.cat = v.cat; if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; } b.querySelector("em").innerHTML = conta(v.cat, v.oc); b.style.setProperty("--vida", v.lib.toFixed(3)); b.title = `Barra de liberdade de ${nome}: ${Math.round(v.lib * 100)}%. Muitos erros, mais solto.`;
+    const [nome, erro] = VILOES[v.cat], solto = C.luta && C.luta.cat === v.cat, html = `<b>${nome}</b><small>${erro}, ${solto ? (C.luta.revendo ? "solto só no replay" : "solto agora") : "o mais perto de escapar"}. ${autores(v, 2).map((x) => `${esc(nomeDe(x.d))} ${x.p}%`).join(" ")}</small><em data-chefe></em><span class="barra"><i style="--cor-barra:#e33"></i></span>`;
+    b.dataset.cat = v.cat; if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; } b.querySelector("em").innerHTML = conta(v.cat, v.oc); b.style.setProperty("--v", v.lib.toFixed(3)); b.title = `Barra de liberdade de ${nome}: ${Math.round(v.lib * 100)}%. Muitos erros, mais solto.`;
   }
   function pintarNumeros() {
     const vistos = C.erros.filter((e) => e.status !== "resolvido"), abertos = vistos.length + (C.alem || 0), graves = vistos.filter((e) => (SEV[e.severidade] ?? 1) > 1).length, n = (r, x, c = "", dica = "") => `<div${dica ? ` title="${dica}"` : ""}><dd${c ? ` class="${c}"` : ""}>${x}</dd><dt>${r}</dt></div>`;
-    C.no.querySelector(".tar-num").innerHTML = n("abertos", conta("abertos", abertos)) + n("graves", conta("graves", graves), "", C.alem ? `entre os ${milhar(vistos.length)} abertos lidos` : "") + n(`<span class="tar-taxa">${rotuloTaxa()}</span>`, C.taxa == null ? (C.taxaT ? "sem dados ainda" : "…") : conta("taxa", C.taxa), C.taxa == null ? "sem-dado" : C.taxa <= C.meta ? "bom" : "ruim") + n("no histórico", conta("total", Number(C.tar.total_ocorrencias || 0)));
-    const c = C.no.querySelector(".tar-causas"), p = C.no.querySelector(".tar-pedras"); c.hidden = !C.fora.length; c.textContent = C.fora.length === 1 ? "1 causa aberta" : `${milhar(C.fora.length)} causas abertas`; p.hidden = !C.trofeus.length; p.textContent = C.trofeus.length === 1 ? "1 em pedra" : `${C.trofeus.length} em pedra`;
+    window.hud("tartaro", [[conta("abertos", abertos), "abertos"], [conta("graves", graves), "graves", "", C.alem ? `entre os ${milhar(vistos.length)} abertos lidos` : ""],
+      [C.taxa == null ? (C.taxaT ? null : "…") : conta("taxa", C.taxa), `<span class="tar-taxa">${rotuloTaxa()}</span>`, C.taxa == null ? "" : C.taxa <= C.meta ? "bom" : "ruim"], [conta("total", Number(C.tar.total_ocorrencias || 0)), "no histórico"]]);
+    const c = C.botoes.querySelector(".tar-causas"), p = C.botoes.querySelector(".tar-pedras"); if (!c) return; c.hidden = !C.fora.length; c.textContent = C.fora.length === 1 ? "1 causa aberta" : `${milhar(C.fora.length)} causas abertas`; p.hidden = !C.trofeus.length; p.textContent = C.trofeus.length === 1 ? "1 em pedra" : `${C.trofeus.length} em pedra`;
     const vazio = C.no.querySelector(".tar-vazio"); vazio.hidden = C.vil.size > 0; vazio.textContent = abertos ? "Nenhum erro aberto entre os últimos do log." : "Todos presos: nenhum erro aberto.";
   }
   /** Os doze trabalhos: o de agora, a etapa, o placar e um selo para cada um dos doze últimos. */
@@ -329,7 +329,7 @@
   /** O golpe acerta: 24 faíscas em roda, clarão, pausa de 60 ms, 4 px de tremor por 120 ms, recuo de 18 px. A barra cede e volta ao valor do log. */
   function acerta(v, forte) {
     const x = v.x - v.alt * 0.14, y = v.y - v.alt * 0.6, d = danoDoGolpe(v); faisca(x, y, "#ffe9a0", 24, forte ? 1.9 : 1.5); C.ondas.push({ x, y, r: forte ? 40 : 28, cor: "#fff3c0", t: 0, dur: 0.3 }, { x, y, r: v.alt * (forte ? 0.42 : 0.32), cor: "#fff6d8", t: 0, dur: 0.24, raios: 1 }); C.luta.para = 0.06; texto(d ? `−${milhar(d)}` : "0", x + 26, y - 26, "#ffd98a"); tremer(4); v.luz = 1; v.apanha = 0.35; gritar(x);
-    const b = C.no.querySelector(".tar-chefe"); b.style.setProperty("--vida", Math.max(0, v.lib - 0.14).toFixed(3)); clearTimeout(C.volta); C.volta = setTimeout(pintarChefe, 260);
+    const b = C.no.querySelector(".tar-chefe"); b.style.setProperty("--v", Math.max(0, v.lib - 0.14).toFixed(3)); clearTimeout(C.volta); C.volta = setTimeout(pintarChefe, 260);
   }
   function lutar(dt, t) {
     const L = C.luta, m = centro(), chao = C.M.chao; HE.y = chao; HE.alt = C.M.heroi; HE.tf -= dt;
@@ -553,7 +553,7 @@
   function abrirCadeia(cat) {
     const causas = new Map(); C.erros.filter((e) => e.status !== "resolvido" && (!cat || catDe(e) === cat)).forEach((e) => { const k = causaDe(e), n = Number(e.ocorrencias || 1), x = causas.get(k); if (!x) causas.set(k, { e, oc: n, desde: Number(e.criado_em) }); else { x.oc += n; x.desde = Math.min(x.desde, Number(e.criado_em)); if (e.atualizado_em > x.e.atualizado_em) x.e = e; } });
     const l = [...causas.values()].sort((a, b) => b.oc - a.oc), g = cat && C.grupos.find((x) => x.cat === cat), o = C.trofeus.find((x) => x.cat === cat);
-    const origem = g ? `<ul class="origens">${pct(g).slice(0, 8).map((x) => `<li>${medalhao(x.d, { nome: nomeDe(x.d), icone: String(nomeDe(x.d))[0].toUpperCase(), tam: 44, cor: semCor(x.d) })}<b>${x.p}%</b><span>${esc(nomeDe(x.d))}<small>${milhar(x.n)} ocorrência(s)</small></span></li>`).join("")}</ul>` : "";
+    const origem = g ? `<ul class="origens">${pct(g).slice(0, 8).map((x) => `<li>${medalhao(x.d, { nome: nomeDe(x.d), icone: String(nomeDe(x.d))[0].toUpperCase(), cor: semCor(x.d) })}<b>${x.p}%</b><span>${esc(nomeDe(x.d))}<small>${milhar(x.n)} ocorrência(s)</small></span></li>`).join("")}</ul>` : "";
     caixa(cat ? `${VILOES[cat][0]}: ${VILOES[cat][1]}` : "Causas abertas", (g ? `<p class="porque">Causado por</p>${origem}` : "") + (l.slice(0, 40).map(({ e, oc, desde }) => `<button type="button" class="causa" data-id="${esc(e.erro_id)}" onclick="tarVerErro(this.dataset.id)"><span class="lapidado">${milhar(oc)}</span><span><b>${esc(e.motivo || e.erro_bruto || "sem mensagem")}</b><ol class="cadeia">${cadeia(e).map(([r, x]) => `<li><small>${r}</small>${esc(x)}</li>`).join("")}</ol><small>desde há ${ago(desde)}</small></span></button>`).join("") || `<p>Zero erros abertos${o && o.quando ? ` desde ${dia(o.quando)}${o.heroi ? ", vencido por Hércules" : ""}` : ""}.</p>`) + (l.length > 40 ? `<p class="muted small">Mais ${l.length - 40} causas em Registros e filtros.</p>` : ""));
   }
   function abrirTrofeus() { caixa("Petrificados", C.trofeus.map((o) => `<p><b>${VILOES[o.cat][0]}</b>, ${VILOES[o.cat][1]}: ${o.quando ? `zero erros desde ${dia(o.quando)}` : "sem data"}${o.heroi ? ", vencido por Hércules" : ""}.</p>`).join("")); }

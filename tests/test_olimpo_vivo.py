@@ -12,7 +12,9 @@ from gateway import panteao, semideuses
 RAIZ = Path(__file__).resolve().parent.parent
 P = (RAIZ / "gateway/panel.html").read_text(encoding="utf-8")
 D = RAIZ / "gateway/static/olimpo"
-CSS = (D / "olimpo_vivo.css").read_text(encoding="utf-8")
+TOKENS = (D / "tokens.css").read_text(encoding="utf-8")
+CENAS = (D / "olimpo_vivo.css").read_text(encoding="utf-8")
+CSS = TOKENS + CENAS
 JS = (D / "olimpo_vivo.js").read_text(encoding="utf-8")
 
 
@@ -233,7 +235,7 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
       cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1]]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [
-        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.82], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
+        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.86], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
         [["ram_oom", 70], 14], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, 1, None, None],
         ["falador", "gerar roteiro", "cerbero", "tempo esgotado, severidade média"], "não registrado no log"], r.stderr
 
@@ -278,3 +280,36 @@ def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
     m = RAIZ / "painel-anim" / "src"
     assert "estado(a) === false" in (m / "mito/oficios/oficiosB.tsx").read_text(encoding="utf-8")
     assert 'k.agente === "prometeu"' in (m / "FilaAoVivo.tsx").read_text(encoding="utf-8")
+
+
+# ---- sistema de design único (fase 11)
+def test_menu_e_componentes_tem_uma_definicao_so():
+    assert CENAS.startswith('@import url("/static/olimpo/tokens.css");')
+    for so_nos_tokens in ("#nav", "#app>header", "#clock", ".menu-topo", "--bronze:", "--ouro:", "--raio:"):
+        assert so_nos_tokens in TOKENS and so_nos_tokens not in CENAS, so_nos_tokens
+    for valor in ("--menu:56px", "--submenu:40px", "--bronze:#b08d57", "--ouro:#ffd98a", "--raio:18px", "--e8:8px;--e16:16px;--e24:24px;--e40:40px", "blur(12px)", "font:600 13px/var(--menu) var(--lapide);letter-spacing:2px", "--tam:48px", "animation:tela .3s"):
+        assert valor in TOKENS, valor
+
+
+def test_tema_escuro_so_troca_valores():
+    escuro = re.search(r":root\[data-tema=escuro\]\{(.*?)\}", TOKENS, re.S).group(1)
+    claro = re.search(r":root\{(.*?)\n :?.*?--menu", TOKENS, re.S).group(0)
+    assert TOKENS.count("data-tema=escuro]{") == 1 and "data-tema" not in CENAS
+    nomes = re.findall(r"(?:^|;)\s*([\w-]+):", escuro)
+    assert nomes and all(n.startswith("--") and f"{n}:" in claro for n in nomes)
+    assert not {"--menu", "--submenu", "--rodape", "--raio", "--t32"} & set(nomes)
+
+
+def test_letra_so_na_escala():
+    escala = {32, 24, 18, 14, 12, 10}
+    soltos = {float(x) for x in re.findall(r"font-size:([\d.]+)px", CSS)} | {float(x) for x in re.findall(r"font:[^;}]*?([\d.]+)px/", CSS)}
+    assert soltos <= escala | {13}      # 13 px é o item do menu, pedido à parte
+
+
+def test_toda_cena_usa_o_mesmo_rodape():
+    cenas = (D / "cenas.js").read_text(encoding="utf-8")
+    assert cenas.count(">Registros</button>") == 1 and 'window.vestirCenas()' in JS
+    telas = {"omega": RAIZ / "gateway/static/omega_painel.js", "olimpo": D / "conselho.js", "semideuses": D / "semideuses_casa.js", "tartaro": D / "tartaro_vivo.js", "panteao": D / "panteao_vivo.js", "conversar": D / "conversa.js", "ai": D / "cenas.js", "apps": D / "cenas.js"}
+    for aba, arquivo in telas.items():
+        texto = arquivo.read_text(encoding="utf-8")
+        assert f'window.hud("{aba}"' in texto and "botaoRegistros" not in texto, aba
