@@ -111,15 +111,12 @@ def coletar_saude() -> dict:
 
 
 def tirar_sem_provas(q) -> list[dict]:
-    """Felipe, 22/12/2026: "não pode manter uma IA que não está 100% testada; se o Prometeu pedir uma LLM nova, deixa ele
-    testar e só". Sai do SSD, mesmo base ou com pin, o modelo sem nota válida nas 6 funções. "Enquanto estiver com o
-    status de fazendo prova, não deleta": em prova agora, com a bateria começada e não terminada (isto sobrevive ao
-    reinício do Gateway) ou baixado pelo garimpo para a prova. Também fica até 1 h depois do último pedido de quem
-    o Zeus adianta. A fila ainda recusa o que tem tarefa."""
-    from . import arena_prometeu, zeus
+    """Felipe, 22/12/2026: "você tem o foco de deletar todo modelo que não tem 100% em tudo". Quem fica sem isso é escolha
+    do Prometeu (fazendo prova) com o Zeus (até 1 h depois do último pedido de quem ele adianta): disco.motivo_para_ficar.
+    Não há modelo base nem pin que segure; a fila ainda recusa o que tem tarefa. As notas ficam guardadas."""
+    from . import arena_prometeu
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []
-    fazendo_prova = disco.fazendo_prova()
     reservados = disco.reservados()
     carregados = {m.get("name") for m in q.loaded_models()}
     acoes = []
@@ -127,15 +124,15 @@ def tirar_sem_provas(q) -> list[dict]:
         nome = m.get("name") or ""
         if any(k in nome.lower() for k in ("embed", "whisper")):
             continue       # não faz as provas de texto: outra régua
-        if nome in fazendo_prova or nome in carregados or nome.split(":latest")[0] in reservados:
+        if nome in carregados or nome.split(":latest")[0] in reservados:
             continue
-        if arena_prometeu.tem_todas_as_provas(nome) or zeus.segura_no_ssd(nome):
-            continue       # 6 provas feitas, ou quem tem prioridade do Zeus usou há menos de 1 h
+        if disco.motivo_para_ficar(nome):
+            continue
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             acoes.append(panteao.registrar_acao(
                 agente=AGENTE, tipo="modelo_sem_provas", alvo=nome, severidade="media",
-                detalhe=f"{nome} sem as {len(arena_prometeu.FUNCOES)} provas válidas ({m.get('size_gb')} GB)",
+                detalhe=f"{nome} não tem 100% nas {len(arena_prometeu.FUNCOES)} provas ({m.get('size_gb')} GB)",
                 acao_tomada="Apagado do SSD; volta só para ser testado ou se uma app pedir",
                 modelo=nome, status="autocura"))
     return acoes

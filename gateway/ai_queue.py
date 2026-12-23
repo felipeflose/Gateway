@@ -53,7 +53,7 @@ DISALLOWED_HEAVY_MODELS = {
     "deepseek-r1:32b", "deepseek-r1:70b", "deepseek-v3", "deepseek-v3:latest", "command-r-plus",
     "command-r-plus:latest", "mixtral:8x22b", "mixtral:8x7b", "athene-v2", "dbrx",
 }
-PROTECTED_CORE_MODELS = {"phi4:14b", "qwen2.5-coder:14b"}  # 13/12/2026: só phi4 e qwen2.5-coder:14b ficam no SSD (pinos das apps protegem o resto)
+PROTECTED_CORE_MODELS = {"phi4:14b", "qwen2.5-coder:14b"}  # só para a RAM; no SSD não há mais modelo base (22/12/2026): ver disco.motivo_para_ficar
 RESULT_TTL_S = 3600
 
 # Memória: LRU de modelos ociosos e bloqueio de tarefas
@@ -856,10 +856,6 @@ class AIQueue:
         return False
 
     def is_protected(self, model: str, exclude_task: Optional[str] = None) -> tuple[bool, str]:
-        if model in PROTECTED_CORE_MODELS or model.split(":latest")[0] in PROTECTED_CORE_MODELS:
-            from . import arena_prometeu
-            if arena_prometeu.tem_todas_as_provas(model):   # 22/12/2026 (Felipe): sem as 6 provas, nem o base fica
-                return True, "modelo base protegido"
         for p in self.pins():
             if self._mesmo_modelo(p["model"], model):
                 return True, f"pin de '{p['app']}' ({p['reason'] or 'sem motivo'})"

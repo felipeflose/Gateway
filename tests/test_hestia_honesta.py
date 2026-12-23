@@ -109,27 +109,29 @@ def _prova(model, funcoes, horas=48, detalhes=None):
 def test_modelo_sem_as_seis_provas_sai_do_ssd(monkeypatch):
     todas = list(arena_prometeu.FUNCOES)
     _prova("completo:7b", todas)
+    db.execute("UPDATE prometeu_provas SET nota_pct=100 WHERE model='completo:7b'")
+    _prova("quase:7b", todas)                                      # 6 provas feitas, mas sem 100% em tudo
     _prova("parcial:7b", todas[:3])                                # começou e não terminou: fazendo prova
     db.garantir_modelo("garimpo:3b")
     db.execute("INSERT INTO garimpo(model, status) VALUES('garimpo:3b', 'baixado')")
     _prova("velha:7b", todas, detalhes='[{"id": "bateria-antiga"}]')   # nota de bateria antiga não vale
     monkeypatch.setattr(arena_prometeu, "em_prova", lambda: {"agora:7b"})
-    q = _Fila([(n, 72) for n in ("completo:7b", "parcial:7b", "garimpo:3b", "velha:7b", "phi4:14b", "agora:7b",
+    q = _Fila([(n, 72) for n in ("completo:7b", "parcial:7b", "garimpo:3b", "velha:7b", "quase:7b", "phi4:14b", "agora:7b",
                                 "ocupado:7b", "carregado:7b", "nomic-embed-text:latest")] + [("novo:3b", 2)],
               carregados=["carregado:7b"], na_fila=["ocupado:7b"])
     acoes = hestia.tirar_sem_provas(q)
-    assert q.apagados == ["velha:7b", "phi4:14b", "novo:3b"]          # recém-baixado sem estar em prova também sai
-    assert {a["tipo"] for a in acoes} == {"modelo_sem_provas"} and len(acoes) == 3
+    assert q.apagados == ["velha:7b", "quase:7b", "phi4:14b", "novo:3b"]          # recém-baixado sem estar em prova também sai
+    assert {a["tipo"] for a in acoes} == {"modelo_sem_provas"} and len(acoes) == 4
     q._baixando = {"model": "x"}
     assert hestia.tirar_sem_provas(q) == []                        # apagar durante download cancela o download
 
 
-def test_modelo_base_so_e_protegido_com_as_seis_provas():
+def test_nao_ha_modelo_base_so_a_tarefa_na_fila_protege():
     q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
     q._lock, q._active, q._heap = threading.RLock(), None, []
     q.pins = lambda: []
     assert q.is_protected("phi4:14b")[0] is False
     _prova("phi4:14b", list(arena_prometeu.FUNCOES))
-    assert q.is_protected("phi4:14b") == (True, "modelo base protegido")
+    assert q.is_protected("phi4:14b")[0] is False
     q._active = type("T", (), {"task_id": "t", "status": "running", "model": "qwen2.5-coder:14b"})()
     assert q.is_protected("qwen2.5-coder:14b")[0] is True          # sem provas, mas rodando: a fila protege

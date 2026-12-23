@@ -878,13 +878,11 @@ def test_download_que_cai_por_rede_tenta_de_novo(monkeypatch):
     assert len(chamadas) == 1                                       # erro de verdade não insiste
 
 
-def test_qwen_coder_fica_no_ssd(monkeypatch):
-    """09/12/2026 (Felipe): o qwen2.5-coder:7b fica sempre no SSD para a esteira de código não esperar download."""
-    from gateway import arena_prometeu
-    monkeypatch.setattr(arena_prometeu, "tem_todas_as_provas", lambda m: True)   # base testado
+def test_nao_ha_mais_modelo_base_fixo_no_ssd():
+    """22/12/2026 (Felipe): quem fica é escolha do Prometeu com o Zeus (disco.motivo_para_ficar), não uma lista."""
     q = make_queue(FakeOllama())
-    assert q.is_protected("qwen2.5-coder:7b")[0] is False        # 13/12: só phi4 e coder 14b ficam fixos
-    assert q.is_protected("qwen2.5-coder:14b") == (True, "modelo base protegido")   # 10/12 (Felipe): "Fixa só o coder 14b"
+    assert q.is_protected("qwen2.5-coder:7b")[0] is False
+    assert q.is_protected("qwen2.5-coder:14b")[0] is False
     assert q.is_protected("qwen2.5-coder:32b")[0] is False      # os outros tamanhos seguem a regra normal
 
 

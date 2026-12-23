@@ -93,13 +93,16 @@ def test_fila_nao_apaga_entre_uma_pergunta_e_outra_da_prova(placar, monkeypatch)
     assert disco.apagar_modelos_ociosos(q) == ["parado:1b"]
 
 
-def test_app_ter_escolhido_o_modelo_nao_basta(placar, monkeypatch):
-    """22/12/2026: "os agentes precisam te convencer e Zeus precisa deixar"."""
-    from gateway import garimpo
+def test_so_100_em_tudo_ou_o_zeus_segura(placar, monkeypatch):
+    """22/12/2026: "os agentes precisam te convencer e Zeus precisa deixar"; app ter escolhido não basta."""
     monkeypatch.setattr(disco, "guardar_modelos", lambda: False)
-    monkeypatch.setattr(disco, "producao", lambda q=None: {"melhor:7b": ["app"], "comum:7b": ["app"]})
-    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo" if m == "melhor:7b" else None)
-    q = _Fila([("melhor:7b", 48), ("comum:7b", 48)])
-    assert disco.pode_apagar_depois_de_usar("melhor:7b", q) is False
-    assert disco.pode_apagar_depois_de_usar("comum:7b", q) is True
+    monkeypatch.setattr(disco, "producao", lambda q=None: {"comum:7b": ["app"]})
+    monkeypatch.setattr(zeus, "segura_no_ssd", lambda m: m == "zeus:7b")
+    for m in ("cheio:7b", "comum:7b", "zeus:7b"):
+        _prova(m, list(arena_prometeu.FUNCOES))
+    db.execute("UPDATE prometeu_provas SET nota_pct=100 WHERE model='cheio:7b'")
+    q = _Fila([(m, 48) for m in ("cheio:7b", "comum:7b", "zeus:7b")])
+    assert [disco.pode_apagar_depois_de_usar(m, q) for m in ("cheio:7b", "comum:7b", "zeus:7b")] == [False, True, False]
     assert disco.apagar_modelos_ociosos(q) == ["comum:7b"]
+    db.execute("UPDATE prometeu_provas SET nota_pct=99 WHERE model='cheio:7b' AND funcao='juiz_kpi'")
+    assert disco.nota_cheia("cheio:7b") is False

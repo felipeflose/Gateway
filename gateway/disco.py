@@ -224,7 +224,6 @@ def plano_modelos(q) -> list[dict]:
     com_pin: dict[str, list[str]] = {}
     for p in pins:
         com_pin.setdefault(p["model"].split(":latest")[0], []).append(p.get("app") or "?")
-    core = getattr(q, "PROTECTED_CORE_MODELS", None) or _core()
     em_fila: set[str] = set()
     if hasattr(q, "_lock") and hasattr(q, "_heap"):
         try:
@@ -252,25 +251,19 @@ def plano_modelos(q) -> list[dict]:
             d["protegido"] = "em uso na fila"
         elif base in res:
             d["protegido"] = "reservado por app"
-        elif nome in core or base in core:
-            d["protegido"] = "modelo base (core)"
         elif agora - ultimo < RECENTE_H * 3600:
             d["protegido"] = f"usado por app há {int((agora - ultimo) / 60)} min"
         elif agora - baixado < RECENTE_H * 3600:   # 03/12: um download apagava o que o outro tinha acabado de trazer
             d["protegido"] = f"baixado há {int((agora - baixado) / 60)} min"
         else:
-            if grande_de_app(nome, q):
-                d["fica"] = f"grande de app (> {PEQUENO_GB:g} GB) e o melhor em algo: fica; sai só se faltar espaço"
+            motivo = motivo_para_ficar(nome)
+            if motivo:
+                d["fica"] = f"{motivo}: fica; sai só se faltar espaço"
             cand.append(((base in com_pin, base in de_app, ultimo), d))
         out.append(d)
     for i, (_, d) in enumerate(sorted(cand, key=lambda x: x[0]), 1):
         d["ordem"] = i
     return sorted(out, key=lambda d: (d.get("ordem") or 999, d["model"]))
-
-
-def _core() -> set:
-    from .ai_queue import PROTECTED_CORE_MODELS
-    return set(PROTECTED_CORE_MODELS)
 
 
 def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
@@ -704,12 +697,26 @@ def _tamanho_gb(model: str, q) -> float:
     return estimar_gb(model)
 
 
-def grande_de_app(model: str, q=None) -> bool:
-    """22/12/2026 (Felipe: "os agentes precisam te convencer e Zeus precisa deixar"): a app ter escolhido não basta mais;
-    o modelo fica se for o melhor em alguma função. Sem isso, só a prioridade do Zeus segura (zeus.segura_no_ssd)."""
-    from . import garimpo
+def nota_cheia(model: str) -> bool:
+    """100% em tudo: as 6 provas válidas do Prometeu, todas com nota 100."""
+    from . import arena_prometeu
     base = model.split(":latest")[0]
-    return base in producao(q) and _tamanho_gb(model, q) > PEQUENO_GB and bool(garimpo.vale_manter(base))
+    notas = {r["funcao"]: float(r["nota_pct"] or 0) for r in arena_prometeu.provas_validas()
+             if r["model"].split(":latest")[0] == base}
+    return all(notas.get(f, 0) >= 100 for f in arena_prometeu.FUNCOES)
+
+
+def motivo_para_ficar(model: str) -> Optional[str]:
+    """Felipe, 22/12/2026: a Héstia apaga todo modelo que não tem 100% em tudo; quem fica sem isso é escolha do Prometeu
+    (testando agora) com o Zeus (prioridade a quem usa). Não há mais modelo base fixo, nem pin que segure."""
+    from . import zeus
+    if nota_cheia(model):
+        return "100% em todas as provas"
+    if model in fazendo_prova():
+        return "fazendo prova"
+    if zeus.segura_no_ssd(model):
+        return "Zeus deu prioridade a quem usa"
+    return None
 
 
 def fazendo_prova() -> set[str]:
@@ -725,16 +732,11 @@ def fazendo_prova() -> set[str]:
 
 def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
     base = model.split(":latest")[0]
-    core = getattr(q, "PROTECTED_CORE_MODELS", None) or _core()
-    if model in core or base in core:
-        return False
     if q is not None and hasattr(q, "is_protected"):
         prot, why = q.is_protected(model)
         if prot and not str(why).startswith("pin de"):
             return False
-    from . import zeus
-    return (not guardar_modelos() and base not in reservados() and not grande_de_app(model, q)
-            and not zeus.segura_no_ssd(model) and model not in fazendo_prova())
+    return not guardar_modelos() and base not in reservados() and not motivo_para_ficar(model)
 
 
 def apagar_modelos_ociosos(q) -> list[str]:
@@ -744,9 +746,8 @@ def apagar_modelos_ociosos(q) -> list[str]:
         return []
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
         return []      # 03/12/2026: apagar durante um download cancelava o download ("context canceled")
-    from . import zeus
     carregados = {m.get("name") for m in q.loaded_models()}
-    res, em_teste = reservados(), fazendo_prova()
+    res = reservados()
     apagados = []
     for m in q.installed_models():
         nome = m.get("name", "")
@@ -756,14 +757,11 @@ def apagar_modelos_ociosos(q) -> list[str]:
             continue   # baixou agora e ainda não foi usado: quem apaga depois do uso é a fila
         if nome.split(":latest")[0] in res:
             continue   # reservado por app num laço de trabalho (até 15 min): fica
-        if grande_de_app(nome, q):
-            continue   # grande de app que é o melhor em algo fica (baixar de novo é caro); só a emergência tira
-        if nome in em_teste or zeus.segura_no_ssd(nome):
-            continue   # 22/12/2026: fazendo prova, ou quem tem prioridade do Zeus usou há menos de 1 h
-        # 13/12/2026: não tenta apagar modelos core protegidos (tech lead da esteira SDLC) — evita audit "denied"
-        prot, _why_prot = q.is_protected(nome) if hasattr(q, "is_protected") else (False, "")
-        if prot:
+        if motivo_para_ficar(nome):
             continue
+        prot, why = q.is_protected(nome) if hasattr(q, "is_protected") else (False, "")
+        if prot and not str(why).startswith("pin de"):
+            continue   # com tarefa na fila: nem tenta (evita audit "denied")
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             apagados.append(nome)

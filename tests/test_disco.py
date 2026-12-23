@@ -127,8 +127,7 @@ def test_ultimo_recurso_apaga_qualquer_modelo_do_menos_usado_para_o_mais_usado()
 
 
 def test_delete_forcado_ignora_pin_mas_nao_o_que_esta_na_fila(monkeypatch):
-    from gateway import ai_queue, arena_prometeu
-    monkeypatch.setattr(arena_prometeu, "tem_todas_as_provas", lambda m: True)   # base testado
+    from gateway import ai_queue
     q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
     import threading
     q._lock, q._active, q._heap = threading.RLock(), None, []
@@ -141,7 +140,8 @@ def test_delete_forcado_ignora_pin_mas_nao_o_que_esta_na_fila(monkeypatch):
     q.ollama_url = "http://x"
     assert q.delete_model("mistral:7b")[0] is False                   # sem forçar: o pin protege
     assert q.delete_model("mistral:7b", forcar=True)[0] is True       # forçado (faxina): apaga
-    assert q.delete_model("phi4:14b", forcar=True)[0] is False        # core (PROTECTED_CORE_MODELS): nunca
+    q._active = type("T", (), {"task_id": "t", "status": "running", "model": "phi4:14b"})()
+    assert q.delete_model("phi4:14b", forcar=True)[0] is False        # com tarefa rodando: nunca
 
 
 
@@ -203,12 +203,11 @@ def test_plano_diz_por_que_cada_modelo_fica_ou_em_que_ordem_sai(monkeypatch):
                                    ("usado:7b", "2026-01-01T00:00:00Z"), ("novo:7b", novo),
                                    ("phi4:14b", "2026-01-01T00:00:00Z")]]
     p = {d["model"]: d for d in disco.plano_modelos(q)}
-    assert p["lixo:7b"]["ordem"] == 1
-    assert p["mistral:7b"]["ordem"] == 2                          # 04/12/2026: o da app sai depois do lixo, mas sai
+    assert {p["lixo:7b"]["ordem"], p["phi4:14b"]["ordem"]} == {1, 2}   # 22/12/2026: não há mais modelo base fixo
+    assert p["mistral:7b"]["ordem"] == 3                          # 04/12/2026: o da app sai depois do lixo, mas sai
     assert p["mistral:7b"]["apps"] == ["falador"]
     assert "usado por app" in p["usado:7b"]["protegido"]
     assert "baixado há" in p["novo:7b"]["protegido"]
-    assert p["phi4:14b"]["protegido"] == "modelo base (core)"
 
 
 def test_sobras_do_ollama_sao_blobs_sem_modelo(tmp_path, monkeypatch):
@@ -347,8 +346,6 @@ def test_agente_nao_apaga_durante_download_nem_o_recem_baixado(monkeypatch):
 def test_producao_tambem_sai_so_a_reserva_segura(monkeypatch):
     """Felipe, 04/12/2026: "eu falo sobre não manter modelos e você mantém". Sem 150 GB livres, nenhum modelo fica
     no disco depois de usado, nem o de produção; só a reserva de um laço de trabalho (até 15 min) segura."""
-    from gateway import garimpo
-    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo")     # 22/12: só a escolha da app não basta
     monkeypatch.setattr(disco, "MANTER_MODELOS_GB", 150.0)
     monkeypatch.setattr(disco, "livre_gb", lambda: 46.0)
     monkeypatch.setattr(disco.registry, "all_apps",
@@ -357,13 +354,13 @@ def test_producao_tambem_sai_so_a_reserva_segura(monkeypatch):
     pais(apps=["investigador", "falador"])
     q = FilaForcada([("qwen2.5-coder:7b", 4.4), ("phi4:14b", 8.4), ("garimpado:7b", 4.0), ("teste:3b", 2.0)])
     q._pins = [{"app": "falador", "model": "phi4:14b"}]
-    assert disco.pode_apagar_depois_de_usar("qwen2.5-coder:7b", q) is False      # 08/12: grande de app fica
-    assert disco.pode_apagar_depois_de_usar("phi4:14b", q) is False              # 08/12: grande com pin fica
+    assert disco.pode_apagar_depois_de_usar("qwen2.5-coder:7b", q) is True       # 22/12: app escolher não basta
+    assert disco.pode_apagar_depois_de_usar("phi4:14b", q) is True               # 22/12: nem com pin
     assert disco.pode_apagar_depois_de_usar("garimpado:7b", q) is True
     r = disco.reservar_modelo("investigador", "teste:3b", ttl_s=5000, motivo="laço")
     assert r["ttl_s"] == 900                                                     # prazo máximo de 15 min
     assert disco.pode_apagar_depois_de_usar("teste:3b", q) is False
-    assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b"]
+    assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b", "phi4:14b", "qwen2.5-coder:7b"]
     assert disco.liberar_reserva(r["id"], "outra-app") is False                  # só a dona libera
     assert disco.liberar_reserva(r["id"], "investigador") is True
     assert disco.pode_apagar_depois_de_usar("teste:3b", q) is True
@@ -405,20 +402,18 @@ def test_oportunidades_acha_e_so_apaga_o_que_esta_na_lista(tmp_path, monkeypatch
     assert all("Google Drive" not in x["caminho"] for x in itens.values())
 
 
-def test_grande_de_app_fica_pequeno_e_garimpo_saem(monkeypatch):
-    """Felipe, 08/12/2026: o grandão de 8 GB fica (baixar de novo é ruim); até 1 GB baixa toda hora."""
-    from gateway import garimpo
-    monkeypatch.setattr(garimpo, "vale_manter", lambda m: "melhor em algo")     # 22/12: só a escolha da app não basta
+def test_nem_o_grande_de_app_fica_sem_motivo(monkeypatch):
+    """Felipe, 22/12/2026: sai todo modelo sem 100% em tudo (troca a regra de 08/12, em que o grande de app ficava)."""
     monkeypatch.setattr(disco, "MANTER_MODELOS_GB", 150.0)
     monkeypatch.setattr(disco, "livre_gb", lambda: 30.0)
     monkeypatch.setattr(disco.registry, "all_apps",
                         lambda: [{"name": "falador", "manifest": {"ai": {"models": ["mistral:7b", "smollm2:135m"]}}}])
     pais(apps=["falador"])
     q = FilaForcada([("mistral:7b", 8.4), ("smollm2:135m", 0.27), ("garimpado:7b", 4.0)])
-    assert disco.pode_apagar_depois_de_usar("mistral:7b", q) is False          # grande de app fica
+    assert disco.pode_apagar_depois_de_usar("mistral:7b", q) is True
     assert disco.pode_apagar_depois_de_usar("smollm2:135m", q) is True         # pequeno baixa toda hora
     assert disco.pode_apagar_depois_de_usar("garimpado:7b", q) is True         # grande sem app (garimpo) sai
-    assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b", "smollm2:135m"]
+    assert sorted(disco.apagar_modelos_ociosos(q)) == ["garimpado:7b", "mistral:7b", "smollm2:135m"]
     n, nomes = disco._modelos_reserva(FilaForcada([("mistral:7b", 8.4)]), int(5 * 2**30))
     assert nomes == ["mistral:7b"]                                             # faltando espaço, até ele sai
 

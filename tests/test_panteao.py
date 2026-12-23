@@ -373,6 +373,9 @@ def test_prometeu_nao_tenta_instalar_modelo_no_tartaro_ou_nao_rodam_e_classifica
     assert "qwen2.5:3b" not in pedidos and "gemma4:e4b" not in pedidos
 
     # Bloqueio sem_espaco_ssd ao buscar arma/substituta registra 'tratado', nunca 'erro'
+    from gateway import arena_prometeu
+    from tests.test_hestia_honesta import _prova
+    _prova("qwen2.5-coder:7b", list(arena_prometeu.FUNCOES))        # só busca outra com a instalada já testada
     tartaro.banir_modelo("phi4:14b", motivo="limpar")
     r_ssd = prometeu.garantir_arsenal_autonomo(
         instalados_override=["qwen2.5-coder:7b"],
