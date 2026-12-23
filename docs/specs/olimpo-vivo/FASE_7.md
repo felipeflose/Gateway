@@ -1,5 +1,7 @@
 # Fase 7: animações de verdade
 
+> O Tártaro desta fase foi substituído pela [Fase 9](FASE_9.md).
+
 Só front-end. Tudo o que se move sai de dado lido dos endpoints que já existiam; sem dado, a cena fica parada ou diz "sem dados ainda".
 
 | Tela | O que o dado move | Fonte |
