@@ -1,4 +1,4 @@
-@import url("/static/olimpo/tokens.css?v=15");
+@import url("/static/olimpo/tokens.css?v=16");
 /* Cenas do Olimpo. Valores, menu, moldura, medalhão, selo, barra e HUD vêm do tokens.css: aqui só o que é de cada cena. */
 
 
@@ -58,10 +58,10 @@ button.cons-ag{position:absolute;transform:translate(-50%,-26px);display:grid;ju
 .om-foto{position:relative;overflow:hidden;width:100%;aspect-ratio:1;border-radius:50%;border:4px solid var(--bronze);box-shadow:0 0 0 4px #FFFDF4,0 0 0 6px rgba(184,134,47,.6),0 14px 40px rgba(74,58,34,.45)}
 .om-foto img{position:absolute;width:290%;left:-69%;top:-52%}
 .om-placa{position:absolute;bottom:-26px;padding:3px 22px 1px;border-radius:999px;background:linear-gradient(#FFFDF6,#EFE3C8);box-shadow:0 0 0 1px #fff inset,0 0 0 2px var(--bronze),0 8px 18px rgba(74,58,34,.4);white-space:nowrap}.om-placa .lapidado{font-size:var(--t32)}
-.om-cena button.om-ag{position:absolute;transform:translateX(-50%);width:150px}.om-cena .om-ag.base{width:auto;padding:4px 10px;background:#FBF4E2;border:1px solid #CDB27A}
+.om-cena button.om-ag{position:absolute;transform:translateX(-50%);width:150px}
 .om-ag b,.om-ag .om-estado{text-shadow:0 0 5px #FFFCF2,0 0 5px #FFFCF2,0 0 9px #FFFCF2}
-.om-cena .om-ag b{font-size:var(--t14);margin-top:6px}.om-cena .om-ag.semideus b{font-size:var(--t14)}.om-cena .om-ag.base b{font-size:var(--t12);margin:0;white-space:nowrap}
-.om-cena .om-ag .om-estado{font-size:var(--t12)}.om-cena .om-ag.base .om-estado{display:none}
+.om-cena .om-ag b{font-size:var(--t14);margin-top:6px}.om-cena .om-ag.semideus b{font-size:var(--t14)}
+.om-cena .om-ag .om-estado{font-size:var(--t12)}
 .om-cena .om-ag i{display:none}.om-cena .om-ag:hover{z-index:4}.om-cena .om-ag:hover i:not(:empty){display:block;font-size:var(--t12);padding:2px 8px;background:rgba(255,253,246,.94)}
 .om-ag.apagado{opacity:.25}.om-ag.sel .medalhao{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--destaque)}
 .om-faixa{position:absolute;z-index:3;top:calc(var(--topo) + 12px);left:26px;right:26px;display:flex;align-items:center;gap:14px;pointer-events:none}
@@ -182,8 +182,13 @@ time[data-ha]{font-weight:700;color:var(--destaque);font-variant-numeric:tabular
 .semi-ultima{margin:10px 0 0;padding-top:8px;border-top:1px solid #DECBA0;font-size:var(--t12);line-height:1.35;min-height:41px;color:#3B2F1C;overflow-wrap:anywhere}.semi-ultima em,.cons-ultimo em{font-style:normal;color:var(--bad)}
 /* Ômega: N1 por dentro, N2 por fora */
 .om-rotulo{position:absolute;transform:translate(-50%,-50%);padding:3px 12px;font:700 var(--t14)/1.2 var(--lapide);color:#3B2C14;background:#FBF4E2;border:1px solid var(--bronze);white-space:nowrap;z-index:1}
-.om-n2{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;min-width:96px;padding:5px 12px 6px;background:#FBF4E2;border:1px solid #CDB27A;border-top:3px solid var(--cor);box-shadow:0 5px 14px rgba(74,58,34,.2);z-index:1}.om-n2[hidden]{display:none}.om-n2 b{font:700 var(--t14)/1.15 var(--lapide);color:#33260F}.om-n2 small{font-size:var(--t12);color:#5A4726;white-space:nowrap}
-.om-n2.aberta{background:#5B21B6;border-color:#4C1D95;box-shadow:0 0 0 3px rgba(124,58,237,.3),0 8px 18px rgba(76,29,149,.4)}.om-n2.aberta b,.om-n2.aberta small{color:#fff}
+button.om-n2{position:absolute;z-index:2;transform:translate(-50%,-24px);display:grid;justify-items:center;gap:6px;padding:0;border:0;background:none;line-height:1.15}button.om-n2[hidden]{display:none}
+.om-n2 .medalhao{border-color:#5B21B6;box-shadow:0 0 0 2px #FFFDF4,0 0 0 4px #5B21B6,0 6px 14px rgba(74,58,34,.35)}.om-n2 em{position:absolute;right:-10px;top:-8px;padding:1px 5px;border-radius:999px;background:#5B21B6;color:#fff;font:700 var(--t10)/1.3 var(--corpo)}
+.om-dizer{display:grid;justify-items:center;padding:0 8px 2px;border-radius:8px}.om-n2 b{font:700 var(--t14)/1.15 var(--lapide);color:#33260F}.om-n2 small{font-size:var(--t12);color:#5A4726;white-space:nowrap}.om-n2 b,.om-n2 small{text-shadow:0 0 5px #FFFCF2,0 0 9px #FFFCF2}
+.om-n2.dir,.om-n2.esq{grid-auto-flow:column;align-items:center}.om-n2.dir{transform:translate(-24px,-24px)}.om-n2.esq{transform:translate(calc(-100% + 24px),-24px)}.om-n2.esq .om-anel{order:2}.om-n2 .om-estado,.om-n2 i{display:none}.om-n2[data-ia="1"] .om-estado{display:block}
+.om-n2:not(.aberta):not([data-ia="1"]) .medalhao img{filter:saturate(.7)}.om-n2.aberta .om-dizer{background:#5B21B6}.om-n2.aberta b,.om-n2.aberta small{color:#fff;text-shadow:none}
+.om-ag.portal .om-anel{height:88px;border-radius:42px 42px 4px 4px;box-shadow:0 0 0 2px #FFFDF4,0 0 0 4px var(--bronze),0 10px 20px rgba(74,58,34,.4)}.om-ag.portal .medalhao{width:100%;height:100%;border:0;border-radius:inherit;box-shadow:none;filter:none}.om-ag.portal::before{content:"";position:absolute;top:88px;width:96px;height:6px;background:linear-gradient(#FFFDF4,#d9c79c);box-shadow:0 0 0 1px var(--bronze)}.om-cena .om-ag.portal b{margin-top:12px}
+.om-cena .om-ag.autonomo:not(.iris) b{max-width:92px}.om-cena .om-ag[data-id=hercules_perf] b{font-size:var(--t12)}.om-cena .om-ag.semideus .om-estado{padding-left:5px;padding-right:5px}
 .om-parceria{stroke:#A97F35;stroke-width:1.6;stroke-dasharray:3 5;fill:none}.om-parceria.aberta{stroke:#5B21B6;stroke-width:4;stroke-dasharray:none}
 .om-legenda{position:absolute;left:30px;margin:0;display:grid;gap:5px;font-size:var(--t12);color:#3B2F1C}.om-legenda div{display:flex;align-items:center;gap:9px}.om-legenda dd{margin:0}.om-legenda dt{width:34px;height:0;border-top:2px dashed #A97F35}.om-legenda .aberta{border-top:4px solid #5B21B6}.om-legenda .andando{height:11px;border:0;background:#5B21B6;clip-path:polygon(45% 0,100% 50%,45% 100%,58% 50%);animation:v-corre 1.3s linear infinite}@keyframes v-corre{from{translate:-9px 0;opacity:.2}60%{opacity:1}to{translate:7px 0;opacity:.2}}
 
@@ -244,13 +249,11 @@ button.apps-argos{position:absolute;z-index:2;left:40px;bottom:24px;width:220px;
 .om-cena [data-estado=trabalhando] .om-anel,.om-cena [data-estado=questionando] .om-anel{rotate:calc(var(--lado,0)*4deg)}
 .om-cena [data-estado=ocioso] .medalhao{filter:saturate(.6)}.om-cena [data-estado=alerta] .medalhao img{animation:none}
 .om-cena .om-ag[data-ia="1"]{z-index:3}.om-cena .om-ag[data-ia="1"] .om-estado{background:#2B2620;border-color:var(--cor);color:#ffd98a!important;font-variant-numeric:tabular-nums}
-.om-n2.andando{animation:n2-anda 2s ease-in-out infinite}@keyframes n2-anda{50%{box-shadow:0 0 0 5px rgba(124,58,237,.45),0 0 26px 6px rgba(124,58,237,.6)}}
 .om-recado{position:absolute;left:0;top:0;z-index:5;pointer-events:none;max-width:210px;padding:5px 10px;background:#FFFDF6;border:1px solid var(--cor);border-left:4px solid var(--cor);border-radius:6px;box-shadow:0 6px 16px rgba(74,58,34,.3);font:600 12px/1.3 var(--corpo);color:#2B2620;width:max-content}
 .om-cena .om-legenda{left:24px;gap:6px}.om-legenda dt{position:relative;flex:none}
 .om-legenda .feixe{height:6px;border:0;border-radius:3px;background:linear-gradient(#34d399,#fff,#34d399)}.om-legenda .cone{width:0;height:0;margin:0 9px;border:8px solid transparent;border-top-width:7px;border-bottom-width:7px;border-left:0;border-right:16px solid rgba(15,107,79,.55)}
 .om-legenda .orbita{width:16px;height:16px;margin:0 9px;box-sizing:border-box;border:1.5px dashed #b8862f;border-radius:50%}.om-legenda .orbita::after{content:"";position:absolute;right:-4px;top:2px;width:8px;height:8px;border-radius:50%;background:#ef4444}
 .om-legenda .brasa{width:12px;height:12px;margin:0 11px;border:0;border-radius:50%;background:radial-gradient(#fff,#ff5a1c 45%,transparent 72%)}
-@media (prefers-reduced-motion:reduce){.om-n2.andando{animation:none}}
 .tar-trabalho .tar-rever{margin-left:18px;padding:3px 12px;border:1px solid #b08d57;border-radius:var(--raio);background:#2A1C16;color:#ffd98a;font:600 12px/1.4 var(--lapide);pointer-events:auto}.tar-trabalho .tar-rever:hover{background:#4a3018}.tar-trabalho .tar-rever:disabled{opacity:.6;color:#E6CFA6;background:#1a1210}
 
 /* ---- Íris: arco, asas e corpo em camadas; todo movimento é transform */
@@ -297,7 +300,7 @@ button.conv-ag:hover,button.conv-ag.on{translate:0 4px}button.conv-ag.on .medalh
 
 /* ---- Ômega antes dos dados: medalhões em mármore até o estado de cada um chegar */
 .om-espera{display:inline-block;width:2.4em;height:.7em;border-radius:3px;background:linear-gradient(100deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.9) 50%,rgba(255,255,255,0) 70%) 200% 0/200% 100% no-repeat,#DECBA0;animation:brilho 1.5s linear infinite}
-.om-cena .om-ag:not(.base) .medalhao{transition:filter .5s}.om-cena .om-ag:not([data-estado]) .medalhao,.om-cena [data-estado=vazio] .medalhao{filter:grayscale(1) contrast(.8) brightness(1.22)}
+.om-cena .om-ag .medalhao{transition:filter .5s}.om-cena .om-ag:not([data-estado]) .medalhao,.om-cena [data-estado=vazio] .medalhao{filter:grayscale(1) contrast(.8) brightness(1.22)}
 .om-placa small{font:600 var(--t14)/1 var(--corpo)}
 @media (prefers-reduced-motion:reduce){.om-espera{animation:none}}
 
