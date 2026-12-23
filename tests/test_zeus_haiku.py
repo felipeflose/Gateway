@@ -132,6 +132,18 @@ def test_pedido_incompleto_explica_como_pedir(haiku, motivo):
     assert haiku.pedidos == []
 
 
+def test_nvidia_usa_a_que_mais_concluiu_em_24_horas():
+    """22/12/2026: a primeira da lista (Kimi) travou 45 s; o Qwen respondeu em 3,5 s."""
+    import time
+    from gateway import forja_nvidia
+    assert zeus_haiku._arma_nvidia() == forja_nvidia.armas("json", "zeus")[0]
+    qwen = "nvidia/qwen/qwen4-35b-a3b"
+    db.garantir_modelo(qwen)
+    db.execute("INSERT INTO ai_tasks(task_id,app,category,title,model,kind,priority,status,created_at) "
+               "VALUES('n1','gateway','hercules','x',?,'chat',0,'completed',?)", (qwen, time.time() - 60))
+    assert zeus_haiku._arma_nvidia() == qwen
+
+
 def test_ouvir_pega_o_campo_do_json_do_agente(haiku):
     zeus_haiku.ouvir("hestia", '{"status": "ok", "pedido_zeus": "%s"}' % MOTIVO)
     [t.join(5) for t in threading.enumerate() if t.name == "zeus-pedido-hestia"]

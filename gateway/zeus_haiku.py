@@ -67,9 +67,18 @@ def _agy(texto: str, agente: str) -> dict:
     return cura.chamar_agy(texto, SCHEMA, timeout_s=60)      # tenta mesmo com cota anotada: a anotação já errou
 
 
+def _arma_nvidia() -> str:
+    """Da lista do Prometeu, a que mais concluiu tarefas em 24 h: o Zeus tem pressa e só tenta uma."""
+    from . import forja_nvidia
+    feitas = {r["model"]: int(r["n"]) for r in db.query(
+        "SELECT model, COUNT(*) AS n FROM ai_tasks WHERE model LIKE ? AND status='completed' AND created_at>? GROUP BY model",
+        ("nvidia/%", time.time() - 86400))}
+    return max(forja_nvidia.armas("json", "zeus"), key=lambda m: feitas.get(m, 0))
+
+
 def _nvidia(texto: str, agente: str) -> dict:
     from . import forja_nvidia, nvidia
-    modelo, t0 = forja_nvidia.armas("json", "zeus")[0], time.time()     # a primeira da lista do Prometeu
+    modelo, t0 = _arma_nvidia(), time.time()
     try:
         out = nvidia.pedir_json(texto, SCHEMA, timeout_s=ESPERA_NVIDIA_S, modelo=modelo, quem="zeus")
     except Exception as e:
