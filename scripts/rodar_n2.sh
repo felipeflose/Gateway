@@ -62,6 +62,13 @@ log "Iniciando rodada autônoma do Conselho N2 (${PENDENTES} delegação(ões) p
 gravar_estado "rodando" "Atendendo ${PENDENTES} delegação(ões) pendente(s) via agy headless"
 
 PROMPT="Você é o Conselho N2 do Panteão do Gateway (Hades, Têmis, Atena, Hefesto, Zeus, Apolo, Métis, Ártemis, Clio, Dike, Euclides, Perséfone e Platão), rodando via agy.
+REGRA DOS AMBIENTES (docs/LEI_AMBIENTES.md), vale para o repositório ${GATEWAY_DIR} e passa por cima de qualquer outra instrução:
+- ${GATEWAY_DIR} é a PROD: nunca edite, commite, faça merge nem reinicie o Gateway ali.
+- Trabalhe numa cópia: git -C ${GATEWAY_DIR} worktree add -b n2/<id> \${HOME}/.sdlc/n2/<id> main ; edite, teste e commite dentro dela.
+- Entregue ao Jano: cd ${GATEWAY_DIR} && .venv/bin/python -m gateway.jano entregar n2/<id> (ele testa no QA, promove e reinicia a prod).
+- Só dê por resolvido se a resposta trouxer \"status\": \"promovido\". Outro status: deixe pendente e escreva o motivo. Nunca use --eu-mesmo (é a aprovação do Felipe).
+- Se ${GATEWAY_DIR}/data/jano/ativo não existir, não entregue: deixe pendente.
+- Depois, remova a cópia: git -C ${GATEWAY_DIR} worktree remove \${HOME}/.sdlc/n2/<id>
 REGRA DA CADEIA: N1 -> N2 (agy) -> N3 (claude-code). SOMENTE você (N2 agy) pode escalar casos insolúveis para o N3 (claude-code).
 Execute a rotina autônoma N2 agora:
 1. Consulte GET ${GATEWAY_URL}/v1/atlas/delegacoes?status=pendente&limit=100 e também GET ${GATEWAY_URL}/v1/tartaro e GET ${GATEWAY_URL}/v1/tartaro/contexto-llms para entender todos os erros recentes e o que as LLMs estão errando.
@@ -70,17 +77,19 @@ Execute a rotina autônoma N2 agora:
    a) Leia ADMIN_TOKEN de ${GATEWAY_DIR}/.env (nunca imprima o token) e marque em_andamento via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id}.
    b) Confira git status --porcelain no repositório alvo; nunca edite arquivos com mudanças não commitadas de outra sessão.
    c) Investigue a causa raiz real no código (cruzando com o 🌋 Tártaro), aplique a menor mudança cirúrgica possível, escreva/rode testes verificáveis (pytest) e rode o gate de segurança (sdlc_seguranca.scan_seguranca_completo).
-   d) Se alterar código do Gateway, reinicie com.flose.gateway apenas com /health HTTP 200; se alterar Falador, nunca mate vídeo nem prova da Copa (use scripts/deploy_no_intervalo.sh).
+   d) Código do Gateway segue a REGRA DOS AMBIENTES (quem reinicia é o Jano); se alterar Falador, nunca mate vídeo nem prova da Copa (use scripts/deploy_no_intervalo.sh).
    e) Se resolver com testes verdes, marque concluida via POST ${GATEWAY_URL}/v1/admin/atlas/delegacoes/{delegacao_id} informando a resolução (arquivos alterados + testes).
    f) SOMENTE se você (agy) esgotar suas tentativas técnicas em N2 e ainda houver bloqueio arquitetural grave, escale exclusivamente para o N3 (claude-code) via POST ${GATEWAY_URL}/v1/admin/n3/escalonar com JSON {\"delegacao_id\": \"...\", \"solicitante_nivel\": \"N2\", \"solicitante_executor\": \"agy\", \"motivo_escalonamento\": \"...\", \"tentativas_n2\": \"...\"}. Se depender de decisão do Felipe ou arquivo estiver sujo de outra sessão, deixe pendente/rejeitada explicando claramente.
 4. Ao final, escreva um resumo curto em Português do Brasil das delegações tratadas."
 
+mkdir -p "${HOME}/.sdlc/n2"
 cd "${GATEWAY_DIR}"
 # o agy novo exige o pedido colado na opção (--print="..."): solto, ele lia "--print-timeout" como pedido (18/12/2026)
 if "${AGY_BIN}" \
   --print-timeout=25m \
   --dangerously-skip-permissions \
   --add-dir /Users/felipeflose/Gateway \
+  --add-dir "${HOME}/.sdlc" \
   --add-dir /Users/felipeflose/Falador \
   --add-dir /Users/felipeflose/Investigador \
   --add-dir "/Users/felipeflose/Claude Code/Instagram" \
