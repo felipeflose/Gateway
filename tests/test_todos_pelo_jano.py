@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 def test_conselho_e_oraculo_entregam_pelo_jano(quem):
     arq = SCRIPTS / f"rodar_{quem}.sh"
     s = arq.read_text(encoding="utf-8")
-    assert f"gateway.jano entregar {quem}/<id>" in s and "worktree add" in s and "é a PROD" in s
+    assert f"gateway.jano entregar {quem}/<id>" in s and f"gateway.jano_ramo abrir {quem}/<id>" in s and "é a PROD" in s
     assert "reinicie com.flose.gateway" not in s
     assert subprocess.run(["bash", "-n", str(arq)]).returncode == 0
 
