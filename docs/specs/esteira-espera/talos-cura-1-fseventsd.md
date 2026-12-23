@@ -11,7 +11,7 @@ Peça o MENOR código que passa no Aceite.
 ### T1 — `talos_cura`
 **Arquivos:** gateway/talos_cura.py (novo), tests/test_talos_cura.py (novo, vem do git; não escreva)
 **Aceite:** `/Users/felipeflose/Gateway/.venv/bin/python -c "import subprocess,sys; open('tests/test_talos_cura.py','wb').write(subprocess.run(['git','cat-file','-p','refs/sdlc/talos-cura-teste'],capture_output=True,check=True).stdout); sys.exit(subprocess.run([sys.executable,'-m','pytest','-q','tests/test_talos_cura.py']).returncode or (subprocess.run(['git','hash-object','tests/test_talos_cura.py'],capture_output=True,text=True).stdout.strip()!='d92c4722a18504e2236710a5e136d966bd456c75'))"`
-**Nível:** pleno
+**Nível:** junior
 **O QUE:** Quando o swap passa de 4 GB e o `fseventsd` ocupa 4 GB ou mais, reiniciá-lo, registrar e avisar.
 **ASSINATURA:** `curar(agora, mem, avisar, rodar=None)` → `str` ou `None`. `rodar(cmd)` devolve um objeto com `returncode` e `stdout`.
 **EXEMPLOS:**
