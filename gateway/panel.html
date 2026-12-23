@@ -1093,7 +1093,7 @@ async hestia(v){await renderGuardiao(v,"hestia")},
 async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
-async jano(v){await renderGuardiao(v,"jano")},
+async jano(v){await renderGuardiao(v,"jano");await quadroRamos(v)},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
 async demeter(v){await renderGuardiao(v,"demeter")},
 async socrates(v){await renderGuardiao(v,"socrates")},
@@ -1425,6 +1425,18 @@ async function olimpoEnviar(){
  try{const r=await post("/v1/admin/olimpo/comando",{mensagem:txt,canal:"painel"});
   toast("👑 Olimpo: "+r.acao+" → "+r.destino);await render(true);
  }catch(e){toast("Olimpo: "+e.message);if(btn)btn.disabled=false;if(inp)inp.disabled=false;if(st)st.textContent="Erro: "+e.message}}
+async function quadroRamos(v){
+ const r=(await api("/v1/admin/panteao/jano")).ramos; if(!r)return;
+ const n=x=>Number(x).toLocaleString("pt-BR"),dia=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+ const num=(t,x,s)=>`<div class="card"><div class="muted small">${t}</div><h2 style="margin:4px 0">${x}</h2><div class="muted small">${s}</div></div>`;
+ const tab=(cab,ls)=>`<div style="overflow-x:auto"><table><tr>${cab.map(c=>`<th>${c}</th>`).join("")}</tr>${ls.join("")||`<tr><td colspan="${cab.length}" class="muted">nada</td></tr>`}</table></div>`;
+ v.insertAdjacentHTML("afterbegin",`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px">
+  ${num("Ramos",n(r.ramos_total),`${r.ramos_fora.length} ainda fora da main`)}
+  ${num("Linhas no QA",n(r.qa_linhas),`${n(r.qa_linhas_py)} de Python · +${n(r.qa_a_mais)} −${n(r.qa_a_menos)} à frente da prod`)}
+  ${num("Aprovadas no QA",n(r.aprovadas),`${n(r.reprovadas)} recusadas · não há PR no GitHub`)}</div>
+  <div class="card" style="margin-bottom:12px"><h3>Aprovações (entregas pelo QA)</h3>${tab(["quando","ramo","resultado","motivo"],r.entregas.map(e=>`<tr><td>${dia(e.quando)}</td><td>${esc(e.ramo)}</td><td>${e.status==="promovido"?"✅ aprovada":"❌ "+esc(e.status)}</td><td>${esc(e.motivo||"")}</td></tr>`))}</div>
+  <div class="card" style="margin-bottom:12px"><h3>Ramos fora da main</h3>${tab(["ramo","último commit","commits","linhas"],r.ramos_fora.map(b=>`<tr><td>${esc(b.ramo)}</td><td>${dia(b.quando)}</td><td>${b.commits}</td><td>+${n(b.somadas)} −${n(b.tiradas)}</td></tr>`))}</div>`);
+}
 async function renderGuardiao(v,id){
  const [dt,pan]=await Promise.all([api("/v1/admin/panteao/"+encodeURIComponent(id)),api("/v1/admin/panteao")]);
  const meta=(pan.agentes||[]).find(a=>a.id===id)||dt.meta||{};
