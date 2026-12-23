@@ -3,6 +3,13 @@
 O Gateway é o hub do Mac do Felipe: fila de IA (Ollama), WhatsApp, catálogo (OpenMetadata), Jira, processos,
 memória e disco. Todas as apps dependem dele. Arquitetura e decisões: `GATEWAY.md`.
 
+## Ambientes: dev → QA → prod (Felipe, 23/12/2026)
+
+Regra em `docs/LEI_AMBIENTES.md`. Dev é onde se testa (worktrees); QA (`~/Gateway-qa`, branch `qa`, porta 3060, banco
+`gateway_qa_db`) é idêntico à prod; prod é `~/Gateway`, branch `main`, porta 3050. Caminho: branch do card → `qa` →
+`main`. O Jano vai ser o único a escrever na `main`; enquanto ele não existe, não aplique nem reinicie a prod por conta
+própria fora da esteira. QA e promoção ainda estão em construção (specs `tres-ambientes-*` e `jano-*`).
+
 ## Como trabalhar (KAN-213/215: princípios do AGENTS.md do Karpathy)
 
 1. **Pense antes.** Leia o código que já existe e procure antes de criar: adotar, estender ou só então construir.
