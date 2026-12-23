@@ -211,7 +211,7 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
     const {mudancas,foto,juntar,agrupar,trofeus,vidas,combo,mesclar,medidas,corpo,corrente,pct,novidades,dano,escolher,cadeia}=window._tartaroTeste;
     const e=(id,o={})=>({erro_id:id,fingerprint:id,categoria_erro:'timeout',agente:'atlas',ocorrencias:1,status:'aberto',criado_em:1000,...o});
     const evs=juntar(mudancas(foto([e('1'),e('2',{fingerprint:'1'}),e('3')]),[e('1',{ocorrencias:5}),e('2',{fingerprint:'1',ocorrencias:3}),e('3',{ocorrencias:2})],1000));
-    const g=agrupar([e('1',{ocorrencias:80,agente:'prometeu',app:'sdlc'}),e('2',{ocorrencias:20,agente:'cerbero'}),e('3',{categoria_erro:'ssd_disco',ocorrencias:5})]);
+    const g=agrupar([e('1',{ocorrencias:80,agente:'prometeu',app:'sdlc'}),e('2',{ocorrencias:20,agente:'cerbero'}),e('3',{categoria_erro:'ssd_disco',ocorrencias:5,agente:'semideus',app:'admin'})]);
     const cabe=([W,H])=>{const m=medidas(W,H,120),n=[...m.nichos.values()];return n.length===15&&n.every((a,i)=>a.x>=0&&a.x+a.l<=W&&a.y+a.a<m.chao&&n.every((b,j)=>i>=j||a.x+a.l<=b.x||b.x+b.l<=a.x||a.y+a.a<=b.y||b.y+b.a<=a.y))&&n.slice(9).every(a=>a.x+a.l<=W/2-m.vao/2-m.heroi*.2||a.x>=W/2+m.vao/2)};
     const m=medidas(1440,900,120), n=[...m.nichos.values()][0], c=[0,.25,.5,1].map(corrente), cel=medidas(390,0,200,['timeout','ram_oom']);
     const v=vidas([e('a',{ocorrencias:1000}),e('b',{categoria_erro:'ram_oom',ocorrencias:5}),e('c',{categoria_erro:'ssd_disco',status:'resolvido'})]);
@@ -219,13 +219,13 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
     const t=(id,status,o={})=>({trabalho_id:id,categoria:'timeout',status,...o}), her={andamento:null,trabalhos:[t('1','trabalhando'),t('2','reprovado'),t('3','vencido',{categoria:'ssd_disco'})]};
     console.log(JSON.stringify([
       evs.map(x=>[x.cat,x.n]),
-      [g.length,g[0].cat,g[0].oc,pct(g[0]).map(x=>[x.d,x.p])],                       // um vilão por categoria, com a origem em %
+      [g.length,g[0].cat,g[0].oc,pct(g[0]).map(x=>[x.d,x.p]),pct(g[1])[0].d],                       // um vilão por categoria, com a origem em %
       [[1440,900],[1024,820],[1280,820],[1920,1080]].every(cabe),
       [n.l/1440,n.a/900,m.solto/900,m.heroi/900,m.vao/1440,m.lava/900].map(x=>+x.toFixed(3)), Math.abs(m.pedra-108)<3,
-      [corpo(0,n)/n.a,corpo(1,n)/n.a].map(x=>+x.toFixed(2)),
+      [corpo(0,500,n)*22/n.a,corpo(500,500,n)*22/n.a,corpo(21,500,n)*22/n.a].map(x=>+x.toFixed(2)),
       c.every((x,i)=>!i||(x.grossa<c[i-1].grossa&&x.voltas<=c[i-1].voltas)),        // mais solto, menos corrente
       [cel.nichos.size,cel.altura>cel.lava], [v.get('timeout')===1,v.get('ram_oom')>0&&v.get('ram_oom')<.5,v.get('ssd_disco')],
-      trofeus([e('1',{status:'resolvido',resolvido_em:50}),e('2',{categoria_erro:'ram_oom',status:'resolvido',resolvido_em:70})],new Set(['timeout']),[]).map(x=>[x.cat,x.quando]),
+      trofeus([e('1',{status:'resolvido',resolvido_em:50}),e('2',{categoria_erro:'ram_oom',status:'resolvido',resolvido_em:70})],new Set(['timeout']),[]).map(x=>[x.cat,x.quando]).filter((x,i,l)=>x[1]||i===l.length-1&&l.length===14).map(x=>x[1]?x:14),
       seq, mesclar([e('1',{atualizado_em:9,ocorrencias:7}),e('2')],[e('1',{atualizado_em:5})],false).map(x=>[x.erro_id,x.ocorrencias]),
       [novidades(null,her.trabalhos).length,novidades(new Map([['2','trabalhando'],['3','vencido']]),her.trabalhos).map(x=>x.trabalho_id)],
       [dano({ocorr_antes:9,ocorr_depois:4}),dano({ocorr_antes:9,ocorr_depois:9}),dano({ocorr_antes:9,ocorr_depois:null})],
@@ -233,9 +233,14 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
       cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1]]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [
-        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]]], True, [0.09, 0.22, 0.34, 0.3, 0.18, 0.82], True, [0.42, 0.96], True, [2, True], [True, True, 0],
-        [["ram_oom", 70]], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, 1, None, None],
+        [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.82], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
+        [["ram_oom", 70], 14], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, 1, None, None],
         ["falador", "gerar roteiro", "cerbero", "tempo esgotado, severidade média"], "não registrado no log"], r.stderr
+
+
+def test_tartaro_le_o_log_a_cada_segundo_sem_cache():
+    assert 'cache: "no-store"' in TARTARO and "}, 1000);" in TARTARO and "C.extraT < 15000" in TARTARO and "document.hidden) return" in TARTARO
+    assert "latenciaTartaro" in TARTARO and '"Replay" : "Ao vivo"' in TARTARO
 
 
 def test_estados_de_hercules_no_front_sao_os_do_backend():
@@ -243,3 +248,33 @@ def test_estados_de_hercules_no_front_sao_os_do_backend():
     for estado in re.findall(r"(\w+): \"", TARTARO.split("const FALHOU = {", 1)[1].split("const vetor", 1)[0].replace("const VENCEU = {", "").replace("const ETAPA = {", "")):
         assert f'"{estado}"' in fonte or f"'{estado}'" in fonte, estado
     assert '"/v1/admin/hercules"' in TARTARO
+
+
+# ---- Fase 10: selo AO VIVO, estado que move o personagem, N1 e N2, Apps e Fila
+
+def test_selo_ao_vivo_usa_a_hora_da_resposta_e_a_troca_nao_mostra_a_tela_anterior():
+    vida = (D / "vida.js").read_text(encoding="utf-8")
+    assert "x.t > t" in vida and "Sem resposta" in vida
+    assert "saindo" not in (D / "olimpo_vivo.js").read_text(encoding="utf-8") and "v.innerHTML = window.esqueleto()" in (D / "olimpo_vivo.js").read_text(encoding="utf-8")
+
+
+def test_cada_estado_move_o_personagem():
+    for estado, gesto in {"ocioso": "v-respira", "vigiando": "v-olha", "trabalhando": "v-gesto", "alerta": "v-treme"}.items():
+        assert re.search(rf"\[data-estado={estado}\] \.figura[^{{]*\{{animation:{gesto}", CSS), estado
+
+
+def test_omega_nao_repete_agente_e_rotula_os_aneis():
+    CENA_OMEGA = (D / "omega_cena.js").read_text(encoding="utf-8")
+    assert '!["iris", "talos"].includes(n.id)' in CENA_OMEGA
+    assert "N1 interno" in CENA_OMEGA and "N2 externo" in CENA_OMEGA and "omSetaN2" in CENA_OMEGA
+
+
+def test_sem_emoji_e_sem_selfie_na_conversa():
+    js = (D / "conversa.js").read_text(encoding="utf-8")
+    assert "👑" not in js and "selfie.jpg" not in js and "window.semEmoji(t)" in js
+
+
+def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
+    m = RAIZ / "painel-anim" / "src"
+    assert "estado(a) === false" in (m / "mito/oficios/oficiosB.tsx").read_text(encoding="utf-8")
+    assert 'k.agente === "prometeu"' in (m / "FilaAoVivo.tsx").read_text(encoding="utf-8")

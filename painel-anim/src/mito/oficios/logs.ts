@@ -121,6 +121,10 @@ export function eventosDosSemideuses(raw: unknown): Evento[] {
   return [...geral, ...achados, ...milagres.filter((e): e is Evento => e !== null)].slice(0, 12);
 }
 
+/** App com processo declarado que o Gateway vê parada agora. Caiu com a tela aberta: entra na frente. */
+export const eventosDasApps = (rodando: Record<string, boolean | null>): Evento[] => Object.entries(rodando).filter(([, v]) => v === false).map(([a]) => ({
+  id: `parada:${a}`, agente: "argos", tipo: "app_parada", alvo: a, app: a, quando: 0, vezes: 1, desfecho: "tarefa" as const, grave: true, extra: { status: "parada" }, fato: `A app ${a} está parada agora. O farol dela apagou.`, acao: "Continua parada na última leitura." }));
+
 /** Execuções da esteira SDLC (/v1/sdlc): até onde cada card chegou. Estações: card, código, testes, revisão, aplicado. */
 export const ESTACOES = ["card", "código", "testes", "revisão", "aplicado"];
 export function eventosDaEsteira(raw: unknown, max = 4): Evento[] {

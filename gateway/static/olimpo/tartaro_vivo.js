@@ -12,13 +12,15 @@
     gateway_reinicio: ["Tício", "tarefa interrompida"], desconhecido: ["Nix", "erro sem nome"],
   };
   const SEV = { baixa: 0, media: 1, alta: 2, critica: 3 }, SEV_NOME = ["baixa", "média", "alta", "crítica"];
-  const SEMI = { orfeu: "falador", perseu: "investigador", pegaso: "pilulas", dedalo: "obsidian-graph", quiron: "gateway" };
-  const TAXA_ROTA = "/v1/tartaro/metricas?incluir_metricas=true", RAPIDA = "/v1/tartaro/erros?limit=60";
+  const SEMI = { orfeu: "falador", perseu: "investigador", pegaso: "pilulas", dedalo: "obsidian-graph", quiron: "gateway", talos: "mac-mini" }, NINGUEM = "desconhecido";
+  const TAXA_ROTA = "/v1/tartaro/metricas?incluir_metricas=true", RAPIDA = "/v1/tartaro/erros?limit=60", FRESCO = { cache: "no-store" };
 
   const catDe = (e) => (VILOES[e.categoria_erro] ? e.categoria_erro : "desconhecido");
   const causaDe = (e) => e.fingerprint || e.erro_id;      // erro_id muda a cada hora para a mesma causa
-  const donoDe = (e) => { const a = String(e.agente || ""); return SEMI[a] || (a && a !== "semideus" ? a : e.app || "desconhecido"); };
-  const nomeDe = (id) => (window.NOMES_AGENTES || {})[id] || id;
+  /** Quem causou de verdade: guardião ou semideus com nome. "admin", "semideus" e afins não são autores; aí vale o semideus dono do app. */
+  const REAIS = new Set([...Object.values(SEMI), "egide", "prometeu", "mnemosine", "nemesis", "arquimedes", "atlas", "demeter", "socrates", "cerbero", "odisseu", "hestia", "hermes", "argos", "hercules", "iolau"]);
+  const donoDe = (e) => { const a = String(e.agente || "").toLowerCase(), id = SEMI[a] || a, app = String(e.app || "").toLowerCase(); return REAIS.has(id) && id !== "gateway" ? id : a === "quiron" ? "gateway" : REAIS.has(app) && app !== "gateway" ? app : NINGUEM; };
+  const nomeDe = (id) => (id === NINGUEM ? "autor não registrado" : (window.NOMES_AGENTES || {})[id] || { hercules: "Hércules", iolau: "Iolau" }[id] || id);
   const milhar = (n) => Number(n || 0).toLocaleString("pt-BR");
 
   /** O que mudou no log entre duas leituras. Quem saiu de uma lista cortada pelo limite não vira "resolvido"; de uma leitura `inteira`, sim. */
@@ -26,7 +28,7 @@
     if (!antes) return [];
     const abertas = new Set([...antes.values()].filter((a) => a.aberto).map((a) => a.causa)), out = [], vistas = new Set();
     for (const e of erros) {
-      const a = antes.get(e.erro_id), aberto = e.status !== "resolvido", causa = causaDe(e), oc = Number(e.ocorrencias || 1), ev = { cat: catDe(e), causa, dono: donoDe(e), erro_id: e.erro_id, n: a && aberto ? oc - a.oc : oc };
+      const a = antes.get(e.erro_id), aberto = e.status !== "resolvido", causa = causaDe(e), oc = Number(e.ocorrencias || 1), ev = { cat: catDe(e), causa, dono: donoDe(e), erro_id: e.erro_id, em: Number(e.atualizado_em || 0), n: a && aberto ? oc - a.oc : oc };
       if (aberto && !a) {
         const novo = !abertas.has(causa) && !vistas.has(causa) && agora - Number(e.criado_em || 0) < Math.max(600, agora - lido + 60);
         out.push({ tipo: novo ? "nasceu" : "repetiu", ...ev });
@@ -54,10 +56,11 @@
     const m = new Map(); for (const e of erros) if (e.status !== "resolvido") { const id = causaDe(e), x = m.get(id) || { id, oc: 0, sev: 0 }; x.oc += Number(e.ocorrencias || 1); x.sev = Math.max(x.sev, SEV[e.severidade] ?? 1); m.set(id, x); }
     return [...m.values()].sort((a, b) => b.oc - a.oc);
   }
-  /** Estátuas: categoria que já teve erro e não tem nenhum aberto. Data da última resolução; `heroi` se um trabalho de Hércules a venceu. */
+  /** Estátuas: toda categoria com zero erros abertos. Data da última resolução, ou nenhuma se o log não guarda; `heroi` se um trabalho de Hércules a venceu. */
   function trofeus(erros, vivos, trabalhos = []) {
     const m = new Map(); for (const e of erros) { const c = catDe(e), q = Number(e.resolvido_em || e.atualizado_em || 0); if (e.status === "resolvido" && !vivos.has(c) && q > (m.get(c)?.quando || -1)) m.set(c, { cat: c, quando: q, oc: Number(e.ocorrencias || 1) }); }
     for (const t of trabalhos) if (t.status === "vencido" && VILOES[t.categoria] && !vivos.has(t.categoria)) { const x = m.get(t.categoria) || { cat: t.categoria, quando: 0 }; x.heroi = 1; x.quando = Math.max(x.quando, Number(t.avaliado_em || 0)); m.set(t.categoria, x); }
+    for (const c of Object.keys(VILOES)) if (!vivos.has(c) && !m.has(c)) m.set(c, { cat: c, quando: 0 });
     return [...m.values()].sort((a, b) => b.quando - a.quando);
   }
   /** Lava: 0 a 1, em escala log, contra a meta. 23 vezes a meta (1.159 contra 50) já é fosso cheio. */
@@ -86,24 +89,28 @@
   }
 
   // ---- medidas (docs/specs/olimpo-vivo/FASE_9.md, "Medidas"): tudo em fração da tela, conferível
-  const ORDEM = Object.keys(VILOES), NICHO = { l: 0.09, a: 0.22, corpo: 0.6, min: 0.7, max: 1.6 };
+  const ORDEM = Object.keys(VILOES), NICHO = { l: 0.09, a: 0.22 };
   /** 15 nichos em duas fileiras: 9 em cima e 6 embaixo, 3 de cada lado, para o centro ficar livre para a luta.
    *  No celular a luta vem primeiro e os nichos descem em três colunas, só os que têm erro aberto. */
   function medidas(W, H, topo, vivos = ORDEM) {
+    const mortos = ORDEM.length - vivos.length;
     if (W < 900) {
-      const l = (W - 40) / 3, a = 150, chao = topo + 330, y0 = chao + 176, cats = ORDEM.filter((c) => vivos.includes(c));
-      const nichos = new Map(cats.map((c, i) => [c, { x: 10 + (i % 3) * (l + 10), y: y0 + Math.floor(i / 3) * (a + 50), l, a }]));
-      return { cel: 1, nichos, chao, lava: y0 + Math.ceil(cats.length / 3) * (a + 50) + 16, altura: y0 + Math.ceil(cats.length / 3) * (a + 50) + 150, solto: 205, heroi: 181, vao: W * 0.36, pedra: 62, pedraY: chao + 116, lados: [[14, W - 14]] };
+      const l = (W - 40) / 3, a = 150, chao = topo + 330, y0 = chao + 68 + 112 * Math.max(1, Math.ceil(mortos / 5)), cats = ORDEM.filter((c) => vivos.includes(c));
+      const nichos = new Map(cats.map((c, i) => [c, { x: 10 + (i % 3) * (l + 10), y: y0 + Math.floor(i / 3) * (a + 56), l, a }]));
+      return { cel: 1, nichos, chao, lava: y0 + Math.ceil(cats.length / 3) * (a + 56) + 16, altura: y0 + Math.ceil(cats.length / 3) * (a + 56) + 164, solto: 205, heroi: 181, vao: W * 0.27, pedra: 62, pedraY: chao + 114, lados: [[14, W - 14]] };
     }
-    const l = W * NICHO.l, a = H * NICHO.a, vao = (W - 9 * l) / 10, y0 = Math.max(topo, H * 0.137), y1 = y0 + a + 42, col = [0, 1, 2, 6, 7, 8], chao = H * 0.785;
+    const l = W * NICHO.l, a = H * NICHO.a, vao = (W - 9 * l) / 10, y0 = Math.max(topo, H * 0.135), y1 = y0 + a + 50, col = [0, 1, 2, 6, 7, 8], chao = H * 0.8;
     const nichos = new Map(ORDEM.map((c, i) => { const k = i < 9 ? i : col[i - 9]; return [c, { x: vao + k * (l + vao), y: i < 9 ? y0 : y1, l, a }]; })), fim = 3 * (l + vao);
-    return { cel: 0, nichos, chao, lava: H * 0.82, altura: H, solto: H * 0.34, heroi: H * 0.3, vao: W * 0.18, pedra: Math.min(H * 0.12, chao - y1 - a - 36), pedraY: chao, lados: [[8, fim], [W - fim, W - 8]] };
+    return { cel: 0, nichos, chao, lava: H * 0.82, altura: H, solto: H * 0.34, heroi: H * 0.3, vao: Math.max(W * 0.1, H * 0.15), pedra: Math.min(H * 0.12, chao - y1 - a - 40), pedraY: chao, lados: [[8, fim], [W - fim, W - 8]] };
   }
-  /** Tamanho no nicho: 60% da altura dele, vezes 0,7 (quase nada solto) a 1,6 (quase escapando). */
-  const corpo = (lib, n) => n.a * NICHO.corpo * (NICHO.min + (NICHO.max - NICHO.min) * lib);
+  /** Altura no nicho: 8vh + 14vh * log10(1+ocorrências) / log10(1+maior). Aqui 1vh é 1/22 do nicho; a largura acompanha a altura. */
+  const corpo = (oc, max, n) => (n.a / 22) * (8 + (14 * Math.log10(1 + oc)) / Math.log10(1 + Math.max(max, oc, 1)));
   /** Corrente ao contrário da liberdade: pouco erro, grossa e muita; muito erro, fina, pouca e em brasa. */
   const corrente = (lib) => ({ grossa: 15 - 9 * lib, voltas: Math.round(5 - 4 * lib), quente: lib > 0.72 });
-  const pct = (g) => { const tot = [...g.donos.values()].reduce((a, b) => a + b, 0) || 1; return [...g.donos].sort((a, b) => b[1] - a[1]).map(([d, n]) => ({ d, n, p: Math.round((100 * n) / tot) })); };
+  /** Quem causou, do maior para o menor, em % de todas as ocorrências. O que o log não atribui a ninguém fica por último. */
+  const pct = (g) => { const tot = [...g.donos.values()].reduce((a, b) => a + b, 0) || 1; return [...g.donos].sort((a, b) => (a[0] === NINGUEM) - (b[0] === NINGUEM) || b[1] - a[1]).map(([d, n]) => ({ d, n, p: Math.round((100 * n) / tot) })); };
+
+  const autores = (g, n) => pct(g).filter((x) => x.d !== NINGUEM).slice(0, n);
 
   // ---- Hércules: o que GET /v1/admin/hercules diz
   const FALHOU = { reprovado: "o conserto não passou nos testes", erro: "a tentativa deu erro", sem_mudanca: "nenhuma mudança saiu", sem_efeito: "o erro continuou igual", revertido: "o conserto foi desfeito" };
@@ -123,7 +130,7 @@
   }
 
   // ---- estado do jogo: sobrevive ao redesenho da aba
-  const C = { antes: null, lido: 0, erros: [], tar: {}, grupos: [], vil: new Map(), fila: [], prox: 0, voos: [], elos: [], textos: [], ondas: [], avisos: [], fora: [], trofeus: [], pedras: new Map(), extra: [], extraT: 0, combo: { n: 0, t: -99 }, taxa: null, meta: 50, taxaT: 0, lava: 0, abalo: 0, abaloT: 0, cam: 0, vitoria: false, no: null, cena: null, p: null, W: 0, H: 0, bolha: 0, t: 0,
+  const C = { antes: null, lido: 0, erros: [], tar: {}, grupos: [], vil: new Map(), fila: [], conta: new Map(), lat: [], pendente: [], ok: 0, taxaEm: 0, voos: [], elos: [], textos: [], ondas: [], avisos: [], fora: [], trofeus: [], pedras: new Map(), extra: [], extraT: 0, combo: { n: 0, t: -99 }, taxa: null, meta: 50, taxaT: 0, lava: 0, abalo: 0, abaloT: 0, cam: 0, vitoria: false, no: null, cena: null, p: null, W: 0, H: 0, bolha: 0, t: 0,
     her: null, herAntes: null, etapa: null, novos: [], vez: 0, espera: 1.2, luta: null };
   const HE = { x: 0, y: 0, dx: 0, fase: "guarda", tf: 0.6, gira: 1, f: 1, pose: null, rastro: [], bateu: 0 };
   const parado = () => window.Palco.parado(), corVar = (id) => `var(--ag-${id},var(--ouro))`, corReal = (id) => window.Palco.corDe(id);
@@ -140,28 +147,35 @@
   function ler(novos, completa, mudo = false) {
     const agora = Date.now() / 1000, erros = mesclar(C.erros, novos, completa), primeira = !C.antes, evs = mudo ? [] : juntar(mudancas(C.antes, erros, agora, C.lido, completa && novos.length < 500));
     C.antes = foto(erros); C.erros = erros; C.lido = agora; C.grupos = agrupar(erros); C.vidas = vidas(erros); C.fora = causasAbertas(erros);
-    if (!parado()) C.fila.push(...evs); contarTrofeus();
+    if (!parado()) C.fila.push(...evs); C.ok = Date.now();
     if (completa) C.alem = Math.max(0, Number(C.tar.erros_abertos ?? 0) - C.erros.filter((e) => e.status !== "resolvido").length);      // abertos que não couberam na leitura
-    medir(); lugares(primeira); C.vitoria = !C.grupos.length && !C.alem; pintarNumeros(); C.cena.acorda();
+    contarTrofeus(); medir(); lugares(primeira); for (const ev of evs) C.pendente.push({ quando: Date.now(), ev, t0: performance.now() }); while (C.fila.length) jogar(C.fila.shift());      // o que mudou joga já, no quadro seguinte à leitura
+    C.vitoria = !C.grupos.length && !C.alem; pintarNumeros(); C.cena.acorda();
   }
-  const contarTrofeus = () => { C.trofeus = trofeus(C.erros, new Set(C.grupos.map((g) => g.cat)), vetor(C.her && C.her.trabalhos)); };
-  /** O log traz os 500 últimos. Se há mais abertos, completa por categoria; de quem não tem aberto, busca a última vitória. Uma vez por minuto. */
+  const contarTrofeus = () => { C.trofeus = trofeus(C.erros, new Set(C.grupos.map((g) => g.cat)), vetor(C.her && C.her.trabalhos)); if (C.alem > 0) C.trofeus = C.trofeus.filter((o) => o.quando); };      // log cortado: só vira estátua quem tem vitória registrada
+  /** O log traz os 500 últimos. Se há mais abertos, completa por categoria; de quem não tem aberto, busca a última vitória. A cada 15 s. */
   function completar() {
-    if (Date.now() - C.extraT < 60000) return; C.extraT = Date.now(); const vivos = new Set(C.grupos.map((g) => g.cat)), cats = vetor(C.tar.por_categoria).map((x) => x.categoria_erro).filter((c) => VILOES[c]);
-    const pedidos = cats.filter((c) => C.alem > 0 || !vivos.has(c)).flatMap((c) => [`/v1/tartaro/erros?categoria=${c}&status=aberto&limit=500`, `/v1/tartaro/erros?categoria=${c}&status=resolvido&limit=1`]);
-    Promise.all(pedidos.map((r) => api(r).then((d) => d.erros || [], () => []))).then((l) => { C.extra = l.flat(); if (C.no.isConnected && C.extra.length) { ler(C.extra, false, true); C.alem = Math.max(0, Number(C.tar.erros_abertos ?? 0) - C.erros.filter((e) => e.status !== "resolvido").length); pintarNumeros(); } });
+    if (Date.now() - C.extraT < 15000) return; C.extraT = Date.now(); const vivos = new Set(C.grupos.map((g) => g.cat)), cats = vetor(C.tar.por_categoria).map((x) => x.categoria_erro).filter((c) => VILOES[c]);
+    const pedidos = cats.filter((c) => C.alem > 0 || !vivos.has(c)).flatMap((c) => [`/v1/tartaro/erros?categoria=${c}&status=aberto&limit=500`, ...(C.alem > 0 ? [`/v1/tartaro/erros?categoria=${c}&status=escalado_n3&limit=500`] : []), `/v1/tartaro/erros?categoria=${c}&status=resolvido&limit=1`]);
+    Promise.all(pedidos.map((r) => api(r, FRESCO).then((d) => d.erros || [], () => []))).then((l) => { C.extra = l.flat(); if (C.no.isConnected && C.extra.length) { ler(C.extra, false, true); C.alem = Math.max(0, Number(C.tar.erros_abertos ?? 0) - C.erros.filter((e) => e.status !== "resolvido").length); contarTrofeus(); pintarNumeros(); } });
   }
   function lerHeroi() {
-    return api("/v1/admin/hercules").then((d) => {
+    return api("/v1/admin/hercules", FRESCO).then((d) => {
       if (!C.no.isConnected) return; const l = vetor(d.trabalhos), a = d.andamento, k = a ? `${a.trabalho_id}:${a.etapa}` : "";
       C.novos.push(...novidades(C.herAntes, l).slice(0, 3).reverse()); C.herAntes = new Map(l.map((t) => [t.trabalho_id, t.status]));
-      if (C.etapa != null && a && k !== C.etapa && C.luta && C.luta.vivo) C.luta.forte = 1; C.etapa = k; C.her = d;      // etapa nova: golpe novo
-      contarTrofeus(); pintarTrabalho(); C.cena.acorda();
+      const nova = C.etapa != null && a && k !== C.etapa; C.etapa = k; C.her = d; if (nova) C.pendente.push({ quando: Date.now(), ev: { tipo: "etapa", cat: a.familia && a.familia.categoria, em: 0 }, t0: performance.now() });
+      if (!parado()) aoVivo(nova); contarTrofeus(); pintarTrabalho(); C.cena.acorda();
     }, () => { pintarTrabalho(); });
   }
-  function buscarTaxa() {      // a métrica tem até 1 h de atraso no servidor: 5 min aqui bastam
+  /** Trabalho de verdade entra na hora: tira a memória de cena, solta o alvo; etapa nova é golpe já. */
+  function aoVivo(nova) {
+    const cat = temTrabalho(), L = C.luta; if (!cat || !C.W) return; if (L && !L.vivo && L.revendo) fechar(L.v); if (!C.luta) comecar({ cat, vivo: 1 });
+    if (nova && C.luta && C.luta.vivo && C.luta.fase === "luta") { C.luta.para = 0; C.luta.forte = 0; HE.forte = 1; HE.fase = "golpe"; HE.tf = 0.22; HE.rastro.length = 0; anunciar("Golpe novo de Hércules", ETAPA[C.her.andamento.etapa] || String(C.her.andamento.etapa || ""), "#ffd98a"); }
+  }
+  function buscarTaxa() {      // o servidor recalcula a métrica de hora em hora: a tela diz a idade dela
     if (Date.now() - C.taxaT < 300000) return; C.taxaT = Date.now();
-    api(TAXA_ROTA).then((d) => {
+    api(TAXA_ROTA, FRESCO).then((d) => {
+      C.taxaEm = Number(d.calculado_em || 0);
       const m = (d.metricas || []).find((x) => x.id === "tar_d01_vol_24h"), v = m && Number(m.valor), meta = m && Number(String(m.meta).replace(/[^\d.]/g, ""));
       C.taxa = m && Number.isFinite(v) ? v : null; if (meta) C.meta = meta;
     }, () => { C.taxa = null; }).finally(() => { if (C.no.isConnected) { pintarNumeros(); C.cena.acorda(); } });
@@ -172,7 +186,7 @@
     el.innerHTML = `<section class="palco-cheio tartaro-vivo"><div class="tar-palco">
       <video src="/static/olimpo/fundo/tartaro-lava.mp4" poster="/static/olimpo/fundo/tartaro-lava.jpg" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
       <canvas aria-hidden="true"></canvas></div>
-      <dl class="tar-num"></dl><button type="button" class="tar-chefe" hidden></button><div class="tar-nichos"></div><button type="button" class="tar-heroi" aria-label="Hércules: abrir os trabalhos"></button>
+      <dl class="tar-num"></dl><button type="button" class="tar-chefe" hidden></button><p class="tar-vivo"></p><div class="tar-celas"></div><button type="button" class="tar-heroi" aria-label="Hércules: abrir os trabalhos"></button>
       <p class="tar-vazio" hidden></p><section class="tar-trabalho" aria-label="Os doze trabalhos"></section>
       <div class="tar-pe"><button type="button" class="tar-causas"></button><button type="button" class="tar-pedras"></button>${window.botaoRegistros("Registros e filtros")}</div></section>`;
     C.no = el.querySelector(".tartaro-vivo"); C.p = window.Palco.particulas(300); C.fundo = null; C.vista = ""; const acha = (s) => C.no.querySelector(s);
@@ -180,55 +194,70 @@
     acha(".tar-causas").onclick = () => abrirCadeia(null); acha(".tar-pedras").onclick = abrirTrofeus;
     C.cena = window.Palco.cena({ nome: "Tártaro", canvas: acha("canvas"), video: acha("video"), quadro, fps: () => { if (C.cena && C.cena.q < 0.9) C.lento = 1; return C.luta && !C.lento ? 60 : 30; } });
     if (window.ResizeObserver) new ResizeObserver(() => { if (!C.no.isConnected || (C.no.clientWidth === C.W && C.no.clientHeight === C.H)) return; medir(); lugares(); C.cena.acorda(); }).observe(C.no);
-    lerHeroi(); clearInterval(C.relogio); let lendo = false, volta = 0;      // leitura rápida: o que muda no log vira golpe em até 2 s
+    lerHeroi(); clearInterval(C.relogio); let lendo = false, lendoH = false;      // o servidor não tem SSE: a cada 1 s, sem cache, só com a tela à vista
     C.relogio = setInterval(() => {
       if (!C.no.isConnected) return clearInterval(C.relogio);
-      if (document.hidden || lendo) return; lendo = true; if (++volta % 2) lerHeroi();
-      api(RAPIDA).then((d) => { if (C.no.isConnected) ler(d.erros || [], false); }, () => {}).finally(() => { lendo = false; });
-    }, 2000);
+      if (document.hidden) return; relogio(); if (!lendoH) { lendoH = true; lerHeroi().finally(() => { lendoH = false; }); }
+      if (lendo) return; lendo = true; const t0 = performance.now(); completar(); buscarTaxa();
+      api(RAPIDA, FRESCO).then((d) => { C.rede = performance.now() - t0; if (C.no.isConnected) { ler(d.erros || [], false); relogio(); } }, () => {}).finally(() => { lendo = false; });
+    }, 1000);
   }
+  const idade = (s) => (s < 60 ? `${Math.floor(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`);
+  /** AO VIVO é a leitura do log, com a hora dela. Passou de 5 s sem resposta, o selo cai. */
+  function relogio() {
+    const el = C.no.querySelector(".tar-vivo"), s = C.ok ? (Date.now() - C.ok) / 1000 : Infinity, vivo = s < 5; el.classList.toggle("caiu", !vivo);
+    el.innerHTML = C.ok ? `<b>${vivo ? "Ao vivo" : "Sem resposta"}</b> log lido às ${new Date(C.ok).toLocaleTimeString("pt-BR")}, há ${idade(s)}` : "<b>Lendo o log</b>"; const t = C.no.querySelector(".tar-taxa"); if (t) t.textContent = rotuloTaxa();
+  }
+  const rotuloTaxa = () => `em 24 h, meta ${C.meta}${C.taxaEm ? `, de há ${idade(Math.max(0, Date.now() / 1000 - C.taxaEm))}` : ""}`;
+  /** Número que muda anda até o valor novo, passando pelos do meio. */
+  function conta(k, alvo) { const x = C.conta.get(k); if (!x || parado()) C.conta.set(k, { v: alvo, alvo }); else x.alvo = alvo; return `<span data-conta="${k}">${milhar(Math.round(C.conta.get(k).v))}</span>`; }
+  function contar(dt) { for (const [k, x] of C.conta) if (x.v !== x.alvo) { const d = x.alvo - x.v, p = Math.max(Math.abs(d) * 5 * dt, 12 * dt); x.v = Math.abs(d) <= p ? x.alvo : x.v + Math.sign(d) * p; const s = milhar(Math.round(x.v)); C.no.querySelectorAll(`[data-conta="${k}"]`).forEach((e) => { if (e.textContent !== s) e.textContent = s; }); } }
+  /** Prova no console: do registro no log até o quadro pintado. latenciaTartaro() */
+  function medirLatencia() { const p = performance.now(), prontos = C.pendente.filter((x) => x.pintado); C.pendente = C.pendente.filter((x) => !x.pintado); C.pendente.forEach((x) => { x.pintado = 1; });      // conta no quadro seguinte ao desenho
+    for (const x of prontos) C.lat.push({ evento: x.ev.tipo, vilao: (VILOES[x.ev.cat] || [""])[0], rede_ms: Math.round(C.rede || 0), leitura_ate_tela_ms: Math.round(p - x.t0), log_ate_tela_ms: x.ev.em ? Math.round(x.quando - x.ev.em * 1000 + p - x.t0) : null }); if (C.lat.length > 200) C.lat.splice(0, C.lat.length - 200); }
+  window.latenciaTartaro = () => { console.table(C.lat); return C.lat; };
   function medir() {
-    const W = C.no.clientWidth, b = C.no.querySelector(".tar-chefe"), vivos = C.grupos.map((g) => g.cat), topo = b.offsetTop + 48;
+    const W = C.no.clientWidth, b = C.no.querySelector(".tar-chefe"), vivos = C.grupos.map((g) => g.cat), topo = b.offsetTop + 46;
     C.no.style.height = W < 900 ? `${medidas(W, 0, topo, vivos).altura}px` : ""; C.W = W; C.H = C.no.clientHeight; C.M = medidas(W, C.H, topo, vivos);
     const chave = `${W}x${C.H}:${[...C.M.nichos.keys()].join()}`; if (chave !== C.chave) { C.chave = chave; C.fundo = null; } HE.y = C.M.chao; HE.alt = C.M.heroi; if (!HE.x) HE.x = W / 2;
   }
   const semCor = (id) => (/^[\w-]+$/.test(id) ? corVar(id) : "");
   /** Um botão por nicho. Nicho sem erro aberto fica vazio, com o zero escrito. */
   function pintarNicho(cat) {
-    const caixa = C.no.querySelector(".tar-nichos"), n = C.M.nichos.get(cat); let b = caixa.querySelector(`[data-cat="${cat}"]`); if (!n) { if (b) b.remove(); return; }
-    if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "nicho"; b.dataset.cat = cat; b.onclick = () => abrirCadeia(cat); caixa.append(b); }
-    const v = C.vil.get(cat), [nome, erro] = VILOES[cat], o = v ? pct(v) : [], app = v && [...v.apps].sort((x, y) => y[1] - x[1])[0], solto = v && v.modo !== "preso" && C.luta && C.luta.cat === cat, lib = v ? v.lib : 0;
-    const html = `${o[0] ? `<i class="nicho-dono">${medalhao(o[0].d, { nome: nomeDe(o[0].d), icone: String(nomeDe(o[0].d))[0].toUpperCase(), tam: 24, cor: semCor(o[0].d) })}</i>` : ""}<span><b>${nome}${v ? ` <em>${milhar(v.oc)}</em>` : ""}</b><u style="--vida:${lib.toFixed(3)}"${lib < 0.34 ? ' class="contido"' : ""}></u></span><small>${solto ? "solto na arena" : v ? `${esc(nomeDe(o[0].d))}${o.length > 1 ? ` ${o[0].p}%` : ""}${app && app[0] !== o[0].d && n.l > 118 ? `, ${esc(nomeDe(app[0]))}` : ""}` : "zero erros"}</small>`;
-    if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; }
+    const caixa = C.no.querySelector(".tar-celas"), n = C.M.nichos.get(cat); let b = caixa.querySelector(`[data-cat="${cat}"]`); if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "cela"; b.dataset.cat = cat; b.onclick = () => abrirCadeia(cat); caixa.append(b); }
+    const v = C.vil.get(cat), [nome, erro] = VILOES[cat], o = v ? autores(v, 2) : [], solto = v && v.modo !== "preso" && C.luta && C.luta.cat === cat, lib = v ? v.lib : 0;
+    const html = `${o[0] ? `<i class="cela-dono">${medalhao(o[0].d, { nome: nomeDe(o[0].d), icone: String(nomeDe(o[0].d))[0].toUpperCase(), tam: 24, cor: semCor(o[0].d) })}</i>` : ""}<span><b>${nome}${v ? ` <em>${conta(cat, v.oc)}</em>` : ""}</b><i>${erro}${solto ? (C.luta.revendo ? ", replay" : ", solto") : ""}</i>${v ? `<span class="liberdade"><u style="--vida:${lib.toFixed(3)}"${lib < 0.34 ? ' class="contido"' : ""}></u><q>${Math.round(lib * 100)}%</q></span>` : ""}</span><small>${v ? o.map((x) => `<span>${esc(nomeDe(x.d))} ${x.p}%</span>`).join(" · ") || "autor não registrado" : C.alem ? "nenhum lido" : "zero erros"}</small>`;
+    const fixo = html.replace(/<span data-conta.*?<\/span>/, ""); if (b.dataset.html !== fixo) { b.dataset.html = fixo; b.innerHTML = html; }
     const st = `left:${n.x.toFixed(1)}px;top:${n.y.toFixed(1)}px;width:${n.l.toFixed(1)}px;height:${n.a.toFixed(1)}px`; if (b.dataset.st !== st) { b.dataset.st = st; b.style.cssText = st; }
     b.classList.toggle("vazio", !v);
-    b.title = v ? `${nome}, ${erro}: ${milhar(v.oc)} ocorrência(s) em ${milhar(v.causas.size)} causa(s), ${Math.round(lib * 100)}% solto, severidade ${SEV_NOME[v.sev]}. Causado por ${o.slice(0, 4).map((x) => `${nomeDe(x.d)} ${x.p}%`).join(", ")}.` : `${nome}, ${erro}: zero erros abertos.`; b.setAttribute("aria-label", b.title);
+    b.title = v ? `${nome}, ${erro}: ${milhar(v.oc)} ocorrência(s) em ${milhar(v.causas.size)} causa(s), ${Math.round(lib * 100)}% solto, severidade ${SEV_NOME[v.sev]}. Causado por ${o.map((x) => `${nomeDe(x.d)} ${x.p}%`).join(", ") || "autor não registrado no log"}.` : `${nome}, ${erro}: zero erros abertos.`; b.setAttribute("aria-label", b.title);
   }
   /** A barra do topo é de quem está solto; sem luta, do que está mais perto de escapar. */
   function pintarChefe() {
     const v = C.luta && C.vil.get(C.luta.cat) ? C.vil.get(C.luta.cat) : [...C.vil.values()].sort((a, b) => b.oc - a.oc)[0], b = C.no.querySelector(".tar-chefe"); b.hidden = !v; if (!v) return;
-    const [nome, erro] = VILOES[v.cat], solto = C.luta && C.luta.cat === v.cat, html = `<b>${nome}</b><small>${erro}, ${solto ? (C.luta.revendo ? "solto na luta revista" : "solto") : "o mais perto de escapar"}. ${pct(v).slice(0, 3).map((x) => `${medalhao(x.d, { nome: nomeDe(x.d), icone: String(nomeDe(x.d))[0].toUpperCase(), tam: 18, cor: semCor(x.d) })} ${esc(nomeDe(x.d))} ${x.p}%`).join(" ")}</small><em>${milhar(v.oc)}</em><span><i></i></span>`;
-    b.dataset.cat = v.cat; if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; } b.style.setProperty("--vida", v.lib.toFixed(3)); b.title = `Barra de liberdade de ${nome}: ${Math.round(v.lib * 100)}%. Muitos erros, mais solto.`;
+    const [nome, erro] = VILOES[v.cat], solto = C.luta && C.luta.cat === v.cat, html = `<b>${nome}</b><small>${erro}, ${solto ? (C.luta.revendo ? "solto só no replay" : "solto agora") : "o mais perto de escapar"}. ${autores(v, 2).map((x) => `${medalhao(x.d, { nome: nomeDe(x.d), icone: String(nomeDe(x.d))[0].toUpperCase(), tam: 18, cor: semCor(x.d) })} ${esc(nomeDe(x.d))} ${x.p}%`).join(" ")}</small><em data-chefe></em><span><i></i></span>`;
+    b.dataset.cat = v.cat; if (b.dataset.html !== html) { b.dataset.html = html; b.innerHTML = html; } b.querySelector("em").innerHTML = conta(v.cat, v.oc); b.style.setProperty("--vida", v.lib.toFixed(3)); b.title = `Barra de liberdade de ${nome}: ${Math.round(v.lib * 100)}%. Muitos erros, mais solto.`;
   }
   function pintarNumeros() {
     const vistos = C.erros.filter((e) => e.status !== "resolvido"), abertos = vistos.length + (C.alem || 0), graves = vistos.filter((e) => (SEV[e.severidade] ?? 1) > 1).length, n = (r, x, c = "", dica = "") => `<div${dica ? ` title="${dica}"` : ""}><dd${c ? ` class="${c}"` : ""}>${x}</dd><dt>${r}</dt></div>`;
-    C.no.querySelector(".tar-num").innerHTML = n("abertos", milhar(abertos)) + n("graves", milhar(graves), "", C.alem ? `entre os ${milhar(vistos.length)} abertos lidos` : "") + n(`em 24 h, meta ${C.meta}`, C.taxa == null ? (C.taxaT ? "sem dados ainda" : "…") : milhar(C.taxa), C.taxa == null ? "sem-dado" : C.taxa <= C.meta ? "bom" : "ruim") + n("no histórico", milhar(C.tar.total_ocorrencias));
+    C.no.querySelector(".tar-num").innerHTML = n("abertos", conta("abertos", abertos)) + n("graves", conta("graves", graves), "", C.alem ? `entre os ${milhar(vistos.length)} abertos lidos` : "") + n(`<span class="tar-taxa">${rotuloTaxa()}</span>`, C.taxa == null ? (C.taxaT ? "sem dados ainda" : "…") : conta("taxa", C.taxa), C.taxa == null ? "sem-dado" : C.taxa <= C.meta ? "bom" : "ruim") + n("no histórico", conta("total", Number(C.tar.total_ocorrencias || 0)));
     const c = C.no.querySelector(".tar-causas"), p = C.no.querySelector(".tar-pedras"); c.hidden = !C.fora.length; c.textContent = C.fora.length === 1 ? "1 causa aberta" : `${milhar(C.fora.length)} causas abertas`; p.hidden = !C.trofeus.length; p.textContent = C.trofeus.length === 1 ? "1 em pedra" : `${C.trofeus.length} em pedra`;
     const vazio = C.no.querySelector(".tar-vazio"); vazio.hidden = C.vil.size > 0; vazio.textContent = abertos ? "Nenhum erro aberto entre os últimos do log." : "Todos presos: nenhum erro aberto.";
   }
   /** Os doze trabalhos: o de agora, a etapa, o placar e um selo para cada um dos doze últimos. */
   function pintarTrabalho() {
-    const el = C.no && C.no.querySelector(".tar-trabalho"); if (!el) return; const d = C.her, a = d && d.andamento, cat = a && a.familia && a.familia.categoria, l = vetor(d && d.trabalhos), p = d && d.proximo, L = C.luta;
+    const el = C.no && C.no.querySelector(".tar-trabalho"); if (!el) return; const d = C.her, a = d && d.andamento, cat = a && a.familia && a.familia.categoria, todos = vetor(d && d.trabalhos), l = a ? [{ ...todos.find((t) => t.trabalho_id === a.trabalho_id), categoria: cat, status: "agora" }, ...todos.filter((t) => t.trabalho_id !== a.trabalho_id)] : todos, p = d && d.proximo, L = C.luta;
     const alvo = (c) => (VILOES[c] ? `${VILOES[c][0]}, ${VILOES[c][1]}` : String(c || "")), ultimos = l.slice(0, 12), venc = l.filter((t) => t.status === "vencido").length;
-    const [titulo, sub] = !d ? ["Hércules", "sem dados ainda"] : a ? [alvo(cat), `${ETAPA[a.etapa] || a.etapa || "em luta"}, há ${ago(a.desde)}`] : L && L.t ? [alvo(L.cat), `${L.revendo ? "revendo a luta de" : "luta de"} ${quando(L.t.avaliado_em || L.t.aplicado_em || L.t.criado_em)}: ${VENCEU[L.t.status] || FALHOU[L.t.status]}`] : p ? [`Próximo: ${alvo(p.categoria)}`, "Hércules de guarda"] : ["Hércules de guarda", "nenhum trabalho na pauta"];
-    const html = `<small>${a ? "trabalho de agora" : "os doze trabalhos"}</small><b>${esc(titulo)}</b><span>${esc(sub)}</span><i>${Array.from({ length: 12 }, (_, i) => { const t = ultimos[i], k = !t ? "" : t.status === "vencido" ? "ouro" : VENCEU[t.status] ? "bronze" : FALHOU[t.status] ? "falha" : "agora"; return `<u class="${k}"${t ? ` title="${esc(alvo(t.categoria))}: ${esc(VENCEU[t.status] || FALHOU[t.status] || t.status)}"` : ""}></u>`; }).join("")}</i><span>${l.length ? `${venc} ${venc === 1 ? "vencido" : "vencidos"} nos últimos ${l.length} trabalhos` : "nenhum trabalho no histórico"}</span>`;
+    const [titulo, sub] = !d ? ["Hércules", "sem dados ainda"] : a ? [alvo(cat), `${ETAPA[a.etapa] || a.etapa || "em luta"}, há ${ago(a.desde)}`] : L && L.t ? [alvo(L.cat), `${L.revendo ? "replay da luta de" : "luta de"} ${doTempo(L.t)}: ${VENCEU[L.t.status] || FALHOU[L.t.status]}`] : p ? [`Próximo: ${alvo(p.categoria)}`, "Hércules de guarda"] : ["Hércules de guarda", "nenhum trabalho na pauta"];
+    const html = `<small>${a ? "trabalho de agora, ao vivo" : L && L.revendo ? "os doze trabalhos, replay" : "os doze trabalhos"}</small><b>${esc(titulo)}</b><span>${esc(sub)}</span><i>${Array.from({ length: 12 }, (_, i) => { const t = ultimos[i], k = !t ? "" : t.status === "vencido" ? "vencido" : VENCEU[t.status] ? "bronze" : FALHOU[t.status] ? "falha" : "agora"; return `<u class="${k}"${t ? ` title="${esc(alvo(t.categoria))}: ${esc(VENCEU[t.status] || FALHOU[t.status] || "em curso")}"` : ""}>${t && VILOES[t.categoria] ? `<s>${VILOES[t.categoria][0][0]}</s>` : ""}</u>`; }).join("")}</i><span>${l.length ? `${venc} ${venc === 1 ? "vencido" : "vencidos"} nos últimos ${l.length} trabalhos` : "nenhum trabalho no histórico"}</span>`;
     if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
   }
 
   // ---- quem está em cada nicho
   function aplicar(v) { if (v.novo) Object.assign(v, v.novo); v.alvoLib = entre(C.vidas.get(v.cat) ?? 0, 0, 1); v.lib = v.alvoLib; v.velho = !Number.isFinite(v.desde) ? 0 : Math.round(entre(Math.log1p((Date.now() / 1000 - v.desde) / 3600) / Math.log1p(24 * 14), 0, 1) * 3); }
   function criar(g) { const v = { ...g, modo: "preso", f: 1, fase: Math.random() * 6.28, prox: sorte(0.1, 2.2), px: -1, luz: 0, raiva: 0, pedra: 0, tremor: 0, pose: null, gira: 1 }; C.vil.set(g.cat, v); return v; }
-  function casa(v) { const n = C.M.nichos.get(v.cat); if (!n) return; v.nx = n.x + n.l / 2; v.ny = n.y + n.a - 10; v.na = corpo(v.lib, n); if (v.modo === "preso") Object.assign(v, { x: v.nx, y: v.ny, alt: v.na }); }
+  function casa(v) { const n = C.M.nichos.get(v.cat); if (!n) return; v.nx = n.x + n.l / 2; v.ny = n.y + n.a - 10; v.na = corpo(v.oc, C.grupos.length ? C.grupos[0].oc : v.oc, n); if (v.modo === "preso") Object.assign(v, { x: v.nx, y: v.ny, alt: v.na }); }
   function lugares(primeira = false) {
     const ids = new Map(C.grupos.map((g) => [g.cat, g])), espera = new Set(C.fila.map((e) => e.cat));
     for (const [cat, v] of C.vil) if (!ids.has(cat) && !espera.has(cat) && v.modo === "preso" && !(C.luta && C.luta.cat === cat)) C.vil.delete(cat);
@@ -244,12 +273,12 @@
   const ouro = (x, y, r, n) => { for (let i = 0; i < n; i++) C.p.nasce({ x: x + sorte(-r, r), y: y + sorte(-r, r), vx: sorte(-14, 14), vy: sorte(-190, -60), g: -30, r: sorte(1.6, 4), dur: sorte(1.2, 2.4), cor: i % 4 ? "#ffcf5a" : "#fff0c0", onda: sorte(4, 12) }); };
   const poeira = (x, y, n) => { for (let i = 0; i < n; i++) C.p.nasce({ x: x + sorte(-30, 30), y: y - 3, vx: sorte(-120, 120), vy: sorte(-70, -8), g: 60, r: sorte(2, 5), dur: sorte(0.35, 0.8), a: 0.5, cor: "#c98a5a" }); };
   const gritar = (x) => { C.grito = { x, t: C.t }; };
-  function reagir(cat) { const m = C.no.querySelector(`.nicho[data-cat="${cat}"] .medalhao`); if (m && m.animate) m.animate([{ transform: "scale(1)" }, { transform: "scale(1.5)", filter: "brightness(1.6)" }, { transform: "scale(1)" }], { duration: 700 }); }
+  function reagir(cat) { const m = C.no.querySelector(`.cela[data-cat="${cat}"] .medalhao`); if (m && m.animate) m.animate([{ transform: "scale(1)" }, { transform: "scale(1.5)", filter: "brightness(1.6)" }, { transform: "scale(1)" }], { duration: 700 }); }
   function jogar(ev) {
     const v = C.vil.get(ev.cat); if (!v) { if (ev.tipo === "resolveu") C.combo = combo(C.combo, ev.q || 1, C.t); return; }
     const some = ev.tipo === "resolveu" && !C.grupos.some((g) => g.cat === ev.cat) && !C.fila.some((e) => e.cat === ev.cat);
-    if (v.modo === "cai") { if (v.entra === Infinity) { v.entra = 0.3; anunciar(`${VILOES[v.cat][0]} ${VARIOS.has(v.cat) ? "despertam" : "desperta"}`, `${VILOES[v.cat][1]}, causado por ${nomeDe(ev.dono)}`, "#ff6a4a"); C.alarme = 1; } return; }
-    if (ev.tipo === "nasceu") C.voos.push({ v, ev, t: 0, dur: 0.55 }); else acertou(v, ev, some);
+    if (v.modo === "cai") { if (v.entra === Infinity) { v.entra = 0; anunciar(`${VILOES[v.cat][0]} ${VARIOS.has(v.cat) ? "despertam" : "desperta"}`, `${VILOES[v.cat][1]}, causado por ${nomeDe(ev.dono)}`, "#ff6a4a"); C.alarme = 1; } return; }
+    if (ev.tipo === "nasceu") C.voos.push({ v, t: 0, dur: 0.5 }); acertou(v, ev, some);
   }
   function acertou(v, ev, some) {
     const bom = ev.tipo === "resolveu", y = v.y - v.alt * 0.55; aplicar(v); casa(v); pintarNicho(v.cat); pintarChefe(); reagir(v.cat); v.luz = 1;
@@ -285,18 +314,21 @@
   const centro = () => ({ h: C.W / 2 - C.M.vao / 2, v: C.W / 2 + C.M.vao / 2 });
   function comecar(q) {
     let v = C.vil.get(q.cat); if (!v) { v = criar({ id: q.cat, cat: q.cat, oc: 0, causas: new Set(), sev: 1, nivel: 1, desde: Infinity, donos: new Map([[(C.her.andamento && C.her.andamento.familia && C.her.andamento.familia.agente) || "hercules", 0]]), apps: new Map() }); v.lib = v.alvoLib = 0; casa(v); }
-    if (v.modo !== "preso") return false; if (C.novos[0] === q.t) C.novos.shift(); C.luta = { ...q, v, fase: "rompe", t0: 0, n: q.t ? entre(vetor(q.t.tentativas).length || 2, 2, 5) : 0, bateu: 0 }; if (v.nx == null) Object.assign(v, { nx: C.W / 2, ny: C.M.chao, na: C.M.solto * 0.5 }); v.modo = "solto"; v.pose0 = "puxa"; C.luta.de = [v.nx, v.ny, v.na];
+    if (v.modo !== "preso") return false; if (C.novos[0] === q.t) C.novos.shift(); C.luta = { ...q, v, fase: "rompe", t0: 0, n: q.t ? entre(vetor(q.t.tentativas).length || 2, 2, 5) : 0, bateu: 0 }; if (v.nx == null) Object.assign(v, { nx: C.W / 2, ny: C.M.chao, na: C.M.solto * 0.5 }); v.modo = "solto"; C.luta.de = [v.nx, v.ny, v.na]; if (q.vivo) { romper(v); C.luta.fase = "salta"; }      // ao vivo não espera
     pintarTrabalho(); pintarChefe(); return true;
   }
   function romper(v) {      // a corrente arrebenta elo por elo
     const n = C.M.nichos.get(v.cat); if (n) for (let i = 0; i < 16; i++) C.elos.push({ x: n.x + sorte(0.1, 0.9) * n.l, y: n.y + sorte(0.2, 0.7) * n.a, a: sorte(0, 6), va: sorte(-10, 10), vx: sorte(-220, 220), vy: sorte(-380, -60), t: 0, e: 10 });
     faisca(v.x, v.y - v.alt * 0.6, "#ffb347", 24, 1.2); tremer(4, 0.25); const a = C.luta, e = C.her && C.her.andamento;
-    anunciar(`${VILOES[v.cat][0]} ${VARIOS.has(v.cat) ? "se soltaram" : "se soltou"}`, a.revendo ? `revendo a luta de ${quando(a.t.avaliado_em || a.t.aplicado_em || a.t.criado_em)}` : a.vivo ? `Hércules ${ETAPA[e.etapa] || e.etapa || "luta"}` : "Hércules terminou o trabalho", "#ff6a4a"); pintarNicho(v.cat);
+    anunciar(`${VILOES[v.cat][0]} ${VARIOS.has(v.cat) ? "se soltaram" : "se soltou"}`, a.revendo ? `memória da luta de ${doTempo(a.t)}` : a.vivo ? `Hércules ${ETAPA[e.etapa] || e.etapa || "luta"}` : "Hércules terminou o trabalho", "#ff6a4a"); pintarNicho(v.cat);
   }
+  const doTempo = (t) => quando(t.avaliado_em || t.aplicado_em || t.criado_em), temTrabalho = () => { const a = C.her && C.her.andamento, c = a && a.familia && a.familia.categoria; return VILOES[c] ? c : ""; };
   const arco = (v, k, a, b, alto) => { const e = suave(k); v.x = a[0] + (b[0] - a[0]) * e; v.y = a[1] + (b[1] - a[1]) * e - Math.sin(k * Math.PI) * alto; v.alt = a[2] + (b[2] - a[2]) * e; };
-  /** O golpe acerta: 24 faíscas, 4 px de tremor por 120 ms, a barra cede e volta ao valor do log. Número só com queda real. */
+  /** O dano do golpe é o que o log mostra: ao vivo, as ocorrências que saíram desde o golpe anterior; na memória, a queda gravada, repartida pelos golpes. Sem queda, 0. */
+  function danoDoGolpe(v) { const L = C.luta; if (L.t) { const n = dano(L.t), k = L.ultimo ? 1 : Math.min(1, (L.bateu + 1) / (L.n + 1)), d = Math.max(0, Math.round(n * k) - (L.somado || 0)); L.somado = (L.somado || 0) + d; return d; } const d = Math.max(0, (L.oc ?? v.oc) - v.oc); L.oc = v.oc; return d; }
+  /** O golpe acerta: 24 faíscas em roda, clarão, pausa de 60 ms, 4 px de tremor por 120 ms, recuo de 18 px. A barra cede e volta ao valor do log. */
   function acerta(v, forte) {
-    const x = v.x - v.alt * 0.12, y = v.y - v.alt * (forte ? 0.72 : 0.55); faisca(x, y, "#ffe9a0", 24, forte ? 1.4 : 1); C.ondas.push({ x, y, r: forte ? 44 : 26, cor: "#fff3c0", t: 0, dur: 0.3 }); tremer(4); v.luz = 1; v.apanha = 0.35; gritar(x);
+    const x = v.x - v.alt * 0.14, y = v.y - v.alt * 0.6, d = danoDoGolpe(v); faisca(x, y, "#ffe9a0", 24, forte ? 1.9 : 1.5); C.ondas.push({ x, y, r: forte ? 40 : 28, cor: "#fff3c0", t: 0, dur: 0.3 }, { x, y, r: v.alt * (forte ? 0.42 : 0.32), cor: "#fff6d8", t: 0, dur: 0.24, raios: 1 }); C.luta.para = 0.06; texto(d ? `−${milhar(d)}` : "0", x + 26, y - 26, "#ffd98a"); tremer(4); v.luz = 1; v.apanha = 0.35; gritar(x);
     const b = C.no.querySelector(".tar-chefe"); b.style.setProperty("--vida", Math.max(0, v.lib - 0.14).toFixed(3)); clearTimeout(C.volta); C.volta = setTimeout(pintarChefe, 260);
   }
   function lutar(dt, t) {
@@ -308,25 +340,25 @@
     const v = L.v; L.t0 += dt; HE.f = 1; v.f = -1; v.luz = Math.max(0, v.luz - dt * 2.4); v.apanha = Math.max(0, (v.apanha || 0) - dt); v.raiva = Math.max(0, v.raiva - dt * 0.2); HE.x += (m.h - HE.x) * Math.min(1, dt * 5); HE.anda = Math.abs(m.h - HE.x) > 8;
     const passa = (f) => { L.fase = f; L.t0 = 0; }, palco = [m.v, chao, C.M.solto];
     if (L.fase === "rompe") { v.x = L.de[0] + Math.sin(t * 90) * 4; if (L.t0 > 0.5) { romper(v); passa("salta"); } return; }
-    if (L.fase === "salta") { arco(v, Math.min(1, L.t0 / 0.75), L.de, palco, C.H * 0.08); if (L.t0 >= 0.75) { tremer(4, 0.25); poeira(v.x, v.y, 16); faisca(v.x, v.y, "#ffb347", 24); passa("luta"); HE.fase = "guarda"; HE.tf = 0.5; } return; }
+    if (L.para > 0) { L.para -= dt; return; }
+    if (L.fase === "salta") { arco(v, Math.min(1, L.t0 / 0.75), L.de, palco, C.H * 0.08); if (L.t0 >= 0.75) { tremer(4, 0.25); poeira(v.x, v.y, 16); faisca(v.x, v.y, "#ffb347", 24); v.bx = m.v; L.oc = v.oc; passa("luta"); HE.fase = "guarda"; HE.tf = 0.5; } return; }
     if (L.fase === "volta") { if (!L.sai) L.sai = [v.x, v.y, v.alt]; casa(v); arco(v, Math.min(1, L.t0 / 0.75), L.sai, [v.nx, v.ny, v.na], C.H * 0.08); if (L.t0 >= 0.75) fechar(v); return; }
-    v.y = chao; v.alt = C.M.solto; const base = m.v + 20 * Math.sin(t * 1.7) * (L.fase === "luta" ? 1 : 0); v.x += (base + (v.apanha > 0 ? 34 * (v.apanha / 0.35) : 0) - (L.ataca > 0 ? 70 * Math.sin((L.ataca / 0.5) * Math.PI) : 0) - v.x) * Math.min(1, dt * 14); L.ataca = Math.max(0, (L.ataca || 0) - dt);
+    v.y = chao; v.alt = C.M.solto; const base = m.v + 20 * Math.sin(t * 1.7) * (L.fase === "luta" ? 1 : 0); v.bx += (base - (L.ataca > 0 ? 34 * Math.sin((L.ataca / 0.5) * Math.PI) : 0) - v.bx) * Math.min(1, dt * 14); { const k = 1 - v.apanha / 0.35; v.x = v.bx + (v.apanha > 0 ? 18 * (k < 0.25 ? solta(k / 0.25) : 1 - suave((k - 0.25) / 0.75)) : 0); } L.ataca = Math.max(0, (L.ataca || 0) - dt);
     if (L.fase === "fim") return terminar(v, dt);
     // troca de golpes: Hércules avança, arma, desce a clava em arco de 120 graus em 220 ms e recua
-    const perto = C.M.vao - v.alt * 0.18 - HE.alt * 0.42;
+    const perto = C.M.vao * 0.1, longe = -C.M.vao * 0.22;
     if (HE.fase === "guarda") {
       HE.dx += (0 - HE.dx) * Math.min(1, dt * 7); if (HE.tf > 0) return;
       if (L.vivo) { const a = C.her && C.her.andamento, c = a && a.familia && a.familia.categoria; if (c !== L.cat) { const i = C.novos.findIndex((n) => n.categoria === L.cat); if (i >= 0) { L.t = C.novos.splice(i, 1)[0]; L.n = L.bateu; L.vivo = 0; pintarTrabalho(); } else if ((L.solta = (L.solta || 0) + 1) > 3) return passa("volta"); } else pintarTrabalho(); }
       if (L.t && L.bateu >= L.n) { L.fim = 0; L.ultimo = 1; }
       HE.fase = "avanca"; HE.tf = 0.2; HE.forte = L.forte || L.ultimo; if (L.forte && L.vivo) anunciar("Golpe novo de Hércules", ETAPA[C.her.andamento && C.her.andamento.etapa] || "", "#ffd98a"); L.forte = 0;
-    } else if (HE.fase === "avanca") { HE.dx += (perto - HE.dx) * Math.min(1, dt * 16); if (HE.tf <= 0) { HE.fase = "arma"; HE.tf = 0.16; } }
-    else if (HE.fase === "arma") { HE.dx += (perto - HE.dx) * Math.min(1, dt * 16); if (HE.tf <= 0) { HE.fase = "golpe"; HE.tf = 0.22; } }
-    else if (HE.fase === "golpe") { if (HE.tf <= 0) { if (L.ultimo && FALHOU[L.t.status]) L.fim = -1; else { acerta(v, HE.forte); if (L.ultimo) L.fim = 1; } L.bateu++; HE.fase = "segue"; HE.tf = 0.16; } }
+    } else if (HE.fase === "avanca") { HE.dx += (longe - HE.dx) * Math.min(1, dt * 16); if (HE.tf <= 0) { HE.fase = "arma"; HE.tf = 0.16; } }
+    else if (HE.fase === "arma") { HE.dx += (longe - HE.dx) * Math.min(1, dt * 16); if (HE.tf <= 0) { HE.fase = "golpe"; HE.tf = 0.22; } }
+    else if (HE.fase === "golpe") { HE.dx = longe + (perto - longe) * (1 - Math.max(0, HE.tf) / 0.22) ** 2; if (HE.tf <= 0) { if (L.ultimo && FALHOU[L.t.status]) L.fim = -1; else { acerta(v, HE.forte); if (L.ultimo) L.fim = 1; } L.bateu++; HE.fase = "segue"; HE.tf = 0.22; } }
     else if (HE.fase === "segue" && HE.tf <= 0) { HE.fase = "guarda"; HE.tf = sorte(0.5, 0.9); if (L.ultimo) { desfecho(v); passa("fim"); } else if (Math.random() < 0.6) { L.ataca = 0.5; v.raiva = 1; HE.tf += 0.4; } }
   }
   function desfecho(v) {
-    const L = C.luta, t = L.t, n = dano(t), nome = VILOES[v.cat][0], data = quando(t.avaliado_em || t.aplicado_em || t.criado_em), sub = `${VENCEU[t.status] || FALHOU[t.status]}, ${data}`;
-    if (n) texto(`−${milhar(n)}`, v.x, v.y - v.alt * 0.9, "#ffd98a");
+    const L = C.luta, t = L.t, nome = VILOES[v.cat][0], sub = `${VENCEU[t.status] || FALHOU[t.status]}, ${L.revendo ? "memória de " : ""}${doTempo(t)}`;
     if (VENCEU[t.status]) { HE.fase = "vibra"; HE.tf = 2.4; anunciar(`Hércules ${t.status === "vencido" ? "petrificou" : t.status === "aplicado" ? "derrubou" : "feriu"} ${nome}`, sub, "#ffd98a"); }
     else { HE.fase = "recua"; HE.tf = 0.6; v.raiva = 1; anunciar(`${nome} ${VARIOS.has(v.cat) ? "resistiram" : "resistiu"}`, sub, "#ff6a4a"); }
   }
@@ -366,7 +398,7 @@
     return p;
   }
   const chega = (o, a, dt) => { if (!o.pose || !dt) o.pose = { ...a }; else for (const i in a) if (i !== "q") o.pose[i] = a.q === 3 ? a[i] : (o.pose[i] ?? a[i]) + (a[i] - (o.pose[i] ?? a[i])) * Math.min(1, dt * [9, 18, 26][a.q || 0]); };
-  const alinha = (o, dt) => { o.gira += (o.f - o.gira) * (dt ? Math.min(1, dt * 14) : 1); return Math.abs(o.gira) < 0.12 ? 0.12 * o.f : o.gira; };
+  const alinha = (o) => (o.gira = o.f);      // vira de uma vez: virar afinando deixava o corpo um vulto
   const chama = (c, h, t) => (x, y, l, a, s) => { const al = c.globalAlpha; c.save(); c.scale(1 / h, 1 / h); c.globalCompositeOperation = "lighter"; window.Palco.fogo(c, x * h, y * h, l * h, a * h, "#ffb040", "#ff4a10", t * 1.2, 5, s * 0.23); c.restore(); c.globalAlpha = al; };
   function figura(c, b, o, x, y, h, g, t, est) { c.save(); c.translate(x, y); c.scale(h * g, h); const m = window.Elenco.desenha(c, b, o.pose, t, est); c.restore(); return m; }
   /** Contorno luminoso de 2 px: a silhueta na cor da gravidade, atrás do corpo. */
@@ -384,6 +416,10 @@
     c.fillStyle = "rgba(8,2,2,.6)"; c.beginPath(); c.ellipse(x, C.M.chao + 5, h * 0.26, h * 0.045, 0, 0, 7); c.fill(); c.globalCompositeOperation = "lighter"; P.aura(c, x, y - h * 0.5, h * 0.62, "#ffc64a", 0.3); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
     contorno(c, "hercules", "#ffd98a", HE, x, y, h, g, t); const m = figura(c, b, HE, x, y, h, g, t, {}).arma, ponto = (r) => [x + h * g * (m[0] + Math.sin(m[2]) * r), y + h * (m[1] - Math.cos(m[2]) * r)], A = ponto(0.46), B = ponto(0.14);
     const l = HE.rastro; l.unshift([A[0], A[1], B[0], B[1]]); l.length = Math.min(l.length, HE.fase === "golpe" || HE.fase === "segue" ? 9 : 1); c.globalCompositeOperation = "lighter"; c.fillStyle = "#ffdf80"; for (let i = 1; i < l.length; i++) { const p = l[i - 1], q = l[i]; c.globalAlpha = 0.65 * (1 - i / 9); c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.lineTo(q[2], q[3]); c.lineTo(p[2], p[3]); c.fill(); }      // o rastro de luz da clava
+    if (HE.fase === "golpe" || HE.fase === "segue") {      // o arco de 120 graus, da nuca à cintura do vilão
+      const k = HE.fase === "golpe" ? (1 - Math.max(0, HE.tf) / 0.22) ** 2 : 1, some = HE.fase === "golpe" ? 1 : Math.max(0, HE.tf) / 0.22, a0 = -0.9 - Math.PI / 2, a1 = a0 + 2.094 * k, ax = x + h * 0.06, ay = y - h * 0.62;
+      for (const [r, w, cor, al] of [[0.6, 0.3, "#ff9a2a", 0.4], [0.66, 0.17, "#ffd98a", 0.65], [0.71, 0.05, "#fffbe8", 1]]) { c.globalAlpha = al * some; c.strokeStyle = cor; c.lineWidth = h * w * (0.4 + 0.6 * k); c.lineCap = "butt"; c.beginPath(); c.arc(ax, ay, h * r, a0 + (a1 - a0) * (1 - some) * 0.7, a1); c.stroke(); }
+    }
     const k = ponto(0.3); P.aura(c, k[0], k[1], h * 0.22, "#ffe08a", 0.6); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
   }
 
@@ -433,17 +469,18 @@
   }
   const bota = (c, o, dx) => c.drawImage(o.im, o.x + dx, o.y, o.w, o.h);
   /** A fileira dos petrificados: nome e data na pedra. Do centro para as pontas, o mais recente primeiro. */
-  const porLado = () => (C.M.cel ? 4 : 5);
-  function vagaPedra(i) { const l = C.M.lados, k = i % l.length, n = Math.floor(i / l.length), [a, b] = l[k], u = (b - a) / porLado(), x = l.length === 1 ? a + u * (n + 0.5) : k ? a + u * (n + 0.5) : b - u * (n + 0.5); return { x, y: C.M.pedraY, alt: Math.min(C.M.pedra, u * 1.5) }; }
+  const porLado = () => { const [a, b] = C.M.lados[0]; return C.M.cel ? 5 : entre(Math.ceil(C.trofeus.length / 2), 5, Math.floor((b - a) / 50)); }, cabem = () => (C.M.cel ? 15 : porLado() * 2);
+  function vagaPedra(i) { if (C.M.cel) { const u = (C.W - 28) / 5; return { x: 14 + u * ((i % 5) + 0.5), y: C.M.pedraY + 112 * Math.floor(i / 5), alt: C.M.pedra, u }; } const l = C.M.lados, k = i % l.length, n = Math.floor(i / l.length), [a, b] = l[k], u = (b - a) / porLado(), x = k ? a + u * (n + 0.5) : b - u * (n + 0.5); return { x, y: C.M.pedraY, alt: C.M.pedra, u }; }
   function estatuas(c) {
-    C.trofeus.slice(0, porLado() * C.M.lados.length).forEach((o, i) => {
+    C.trofeus.slice(0, cabem()).forEach((o, i) => {
       if (C.vil.has(o.cat)) return; let s = C.pedras.get(o.cat); if (!s) { if (C.pintou && !parado()) return; C.pintou = 1; C.pedras.set(o.cat, (s = window.Elenco.estatua(o.cat, 200))); } const v = vagaPedra(i);
       c.fillStyle = "rgba(8,2,2,.55)"; c.beginPath(); c.ellipse(v.x, v.y + 2, v.alt * 0.4, 5, 0, 0, 7); c.fill(); c.save(); c.translate(v.x, v.y); c.scale(i % 2 ? -v.alt : v.alt, v.alt); c.drawImage(s.im, s.x, s.y, s.w, s.h); c.restore();
     });
   }
-  function gravados(c) {      // nome e data, gravados na borda do piso
-    C.trofeus.slice(0, porLado() * C.M.lados.length).forEach((o, i) => {
-      if (C.vil.has(o.cat)) return; const v = vagaPedra(i); c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = 3; c.strokeStyle = "#160a06"; c.fillStyle = "#ffe9c4"; c.font = "700 12px Cinzel, serif"; c.strokeText(VILOES[o.cat][0], v.x, v.y + 14); c.fillText(VILOES[o.cat][0], v.x, v.y + 14); c.font = "600 11px Inter, sans-serif"; const d = o.quando ? dia(o.quando) : "sem data"; c.strokeText(d, v.x, v.y + 26); c.fillText(d, v.x, v.y + 26);
+  function gravados(c) {      // cada uma sobre a sua lápide: nome e data na pedra
+    C.trofeus.slice(0, cabem()).forEach((o, i) => {
+      if (C.vil.has(o.cat)) return; const v = vagaPedra(i), l = Math.min(v.u - 4, 78), x = v.x - l / 2; c.fillStyle = "#1a1210"; c.fillRect(x - 1.5, v.y + 1.5, l + 3, 33); c.fillStyle = "#a8a298"; c.fillRect(x, v.y + 3, l, 30); c.fillStyle = "#d2ccc0"; c.fillRect(x, v.y + 3, l, 2.5);
+      c.textAlign = "center"; c.fillStyle = "#1a1210"; c.font = `700 ${l < 68 ? 10.5 : 12}px Cinzel, serif`; c.fillText(VILOES[o.cat][0], v.x, v.y + 17, l - 4); c.font = "600 10.5px Inter, sans-serif"; c.fillText(o.quando ? dia(o.quando) : "sem data", v.x, v.y + 29, l - 4);
     });
   }
   /** Arquibancada no vão central: uma sombra por causa aberta (até 26), olhos na cor da gravidade. Anda, pula, ergue os punhos, reage ao golpe. */
@@ -476,30 +513,33 @@
     const letra = (s, x, y, tam, cor, al = 1) => { c.globalAlpha = al; c.font = `800 ${tam.toFixed(1)}px Cinzel, serif`; c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = Math.max(3, tam * 0.18); c.strokeStyle = "#1a0503"; c.strokeText(s, x, y); c.fillStyle = cor; c.fillText(s, x, y); c.globalAlpha = 1; };
     C.textos = C.textos.filter((o) => { o.t += dt; const k = o.t / 0.9; if (k >= 1) return false; letra(o.s, o.x, o.y - 40 * k, o.tam, o.cor, 1 - k * k); return true; });
     if (C.alarme > 0) { C.alarme -= dt * 0.9; const g = c.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.7); g.addColorStop(0, "rgba(255,20,0,0)"); g.addColorStop(1, `rgba(255,24,0,${0.5 * Math.max(0, C.alarme) * Math.abs(Math.sin(t * 9))})`); c.fillStyle = g; c.fillRect(0, 0, W, H); }
-    const a = C.avisos[0], y = C.M.cel ? C.M.chao - 246 : C.M.lava + 52, tam = C.M.cel ? 19 : Math.min(30, W * 0.021); if (a) { a.t += dt; const k = a.t / 2.3; if (k >= 1) C.avisos.shift(); else { const al = Math.min(1, (1 - k) * 5, k * 14), l = Math.min(W * 0.5, 620), g = c.createLinearGradient(W / 2 - l / 2, 0, W / 2 + l / 2, 0); g.addColorStop(0, "rgba(20,6,3,0)"); g.addColorStop(0.25, "rgba(20,6,3,.86)"); g.addColorStop(0.75, "rgba(20,6,3,.86)"); g.addColorStop(1, "rgba(20,6,3,0)"); c.globalAlpha = al; c.fillStyle = g; c.fillRect(W / 2 - l / 2, y - 36, l, 62); letra(a.s, W / 2, y - 6, tam * (1 + 0.4 * Math.max(0, 1 - k * 9)), a.cor, al); c.font = "600 13px Inter, sans-serif"; c.globalAlpha = al; c.lineWidth = 4; c.strokeText(a.sub, W / 2, y + 14); c.fillStyle = "#ffeccb"; c.fillText(a.sub, W / 2, y + 14); c.globalAlpha = 1; } }
+    const L = C.luta, fixo = L && L.fase !== "rompe" ? { s: L.revendo ? "Replay" : "Ao vivo", sub: L.revendo ? `luta de ${doTempo(L.t)}, já terminada` : L.vivo ? `Hércules contra ${VILOES[L.cat][0]}, ${ETAPA[C.her.andamento && C.her.andamento.etapa] || "terminando"}` : `Hércules contra ${VILOES[L.cat][0]}`, cor: L.revendo ? "#d8d0c4" : "#ffd98a", fixo: 1 } : null;
+    const a = C.avisos[0] || fixo, y = C.M.cel ? C.M.chao - 246 : C.M.lava + 52, tam = C.M.cel ? 19 : Math.min(30, W * 0.021); if (a) { if (!a.fixo) a.t += dt; const k = a.fixo ? 0.5 : a.t / 2.3; if (k >= 1) C.avisos.shift(); else { const al = Math.min(1, (1 - k) * 5, k * 14), l = Math.min(W * 0.5, 620), g = c.createLinearGradient(W / 2 - l / 2, 0, W / 2 + l / 2, 0); g.addColorStop(0, "rgba(20,6,3,0)"); g.addColorStop(0.25, "rgba(20,6,3,.86)"); g.addColorStop(0.75, "rgba(20,6,3,.86)"); g.addColorStop(1, "rgba(20,6,3,0)"); c.globalAlpha = al; c.fillStyle = g; c.fillRect(W / 2 - l / 2, y - 36, l, 62); letra(a.s, W / 2, y - 6, tam * (1 + 0.4 * Math.max(0, 1 - k * 9)), a.cor, al); c.font = "600 13px Inter, sans-serif"; c.globalAlpha = al; c.lineWidth = 4; c.strokeText(a.sub, W / 2, y + 14); c.fillStyle = "#ffeccb"; c.fillText(a.sub, W / 2, y + 14); c.globalAlpha = 1; } }
     const d = t - C.combo.t; if (C.combo.n > 1 && d < JANELA) letra(`Combo x${C.combo.n}`, W - (C.M.cel ? 90 : 120), H - (C.M.cel ? 96 : 34), 32 * (1 + 0.2 * Math.max(0, 1 - d * 3)), "#ffd98a", Math.min(1, (JANELA - d) * 2));
   }
 
   function quadro(c, W, A, dt, t) {
-    const H = C.H, M = C.M; if (!M) return; C.t = t; C.pintou = 0; C.lava += (nivelLava(C.taxa, C.meta) - C.lava) * (dt ? Math.min(1, dt * 1.1) : 1);
-    if (dt) { if ((C.prox -= dt) <= 0 && C.fila.length) { jogar(C.fila.shift()); C.prox = entre(1.8 / (C.fila.length + 1), 0.16, 0.7); } lutar(dt, t); for (const v of C.vil.values()) mover(v, dt, t); borbulha(dt, W); } else posar();
+    const H = C.H, M = C.M; if (!M) return; C.t = t; C.pintou = 0; if (C.pendente.length) medirLatencia(); if (dt) contar(dt); C.lava += (nivelLava(C.taxa, C.meta) - C.lava) * (dt ? Math.min(1, dt * 1.1) : 1);
+    if (dt) { lutar(dt, t); for (const v of C.vil.values()) mover(v, dt, t); borbulha(dt, W); } else posar();
     const L = C.luta, foco = L && L.fase !== "rompe" ? (HE.x + HE.dx + L.v.x) / 2 - W / 2 : HE.x - W / 2; C.cam += (entre(-foco * 0.12 + Math.sin(t * 0.5) * 5, -10, 10) - C.cam) * Math.min(1, dt * 2); const cam = M.cel ? 0 : C.cam;
     const { parede, piso } = cenario(); multidao(c, t); bota(c, parede, cam * 0.5); c.save(); c.translate(cam * 0.5, 0);
     const vs = [...C.vil.values()], naCela = (v) => v.modo === "preso" || v.modo === "cai" || (v.modo === "solto" && L && L.v === v && L.fase === "rompe") || (v.modo === "petrifica" && v.tp < 1.4);
     for (const v of vs) { const n = M.nichos.get(v.cat); if (!n) continue; if (dt && v.fecha > 0) v.fecha -= dt * 1.4; if (!naCela(v)) { pontas(c, n, t); continue; } if (v.modo === "cai") continue; c.globalCompositeOperation = "lighter"; window.Palco.aura(c, v.nx, n.y + n.a * 0.62, n.l * 0.62, FOGO[v.sev].fora, 0.22 + 0.4 * v.lib + 0.2 * v.raiva); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1; vilao(c, v, t, dt); pulsos(c, v, n); grade(c, v, n, t); }
-    c.restore(); c.save(); c.translate(cam, 0); bota(c, piso, 0); estatuas(c); if (!M.cel) lava(c, W, H, t); gravados(c); for (const v of vs) if (!naCela(v) || v.modo === "cai") vilao(c, v, t, dt); heroi(c, t, dt); if (M.cel) lava(c, W, H, t); brasas(c, W, H, t);
+    c.restore(); c.save(); c.translate(cam, 0); bota(c, piso, 0); if (!M.cel) lava(c, W, H, t); estatuas(c); gravados(c);      // depois da lava: o clarão dela lavava a pedra
+    for (const v of vs) if (!naCela(v) || v.modo === "cai") vilao(c, v, t, dt); heroi(c, t, dt); if (M.cel) lava(c, W, H, t); brasas(c, W, H, t);
     C.elos = C.elos.filter((o) => { o.t += dt; if (o.t > 1.6) return false; o.vy += 900 * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.a += o.va * dt; c.globalAlpha = Math.min(1, 1.6 - o.t); elo(c, o.x, o.y, o.a, 24, o.e, 2); c.globalAlpha = 1; return true; });
-    C.ondas = C.ondas.filter((o) => { o.t += dt; const k = o.t / o.dur; if (k >= 1) return false; const r = o.r * (1 + suave(k) * 3.2); c.globalAlpha = (1 - k) * 0.9; c.strokeStyle = o.cor; c.lineWidth = Math.min(8, o.r) * (1 - k) + 1; c.beginPath(); c.ellipse(o.x, o.y, r, o.chao ? r * 0.24 : r, 0, 0, 7); c.stroke(); c.globalAlpha = 1; return true; });
-    C.voos = C.voos.filter((o) => { o.t += dt; const k = o.t / o.dur, v = o.v, y1 = v.y - v.alt * 0.5; if (k >= 1) { if (C.vil.get(v.cat) === v) acertou(v, o.ev); return false; } for (let i = 0; i < 9; i++) { const f = Math.max(0, k * k - i * 0.035); window.Palco.luz(c, v.x, -40 + (y1 + 40) * f, 34 - i * 2.6, i ? "#ff6a1c" : "#fff0c8", 1 - i / 9); } c.globalAlpha = 1; return true; });
+    C.ondas = C.ondas.filter((o) => { o.t += dt; const k = o.t / o.dur; if (k >= 1) return false; if (o.raios) { c.globalAlpha = 1 - k; c.fillStyle = o.cor; c.beginPath(); for (let i = 0; i < 12; i++) { const a = i * 0.5236 + 0.2, r0 = o.r * 0.9 * k, r1 = o.r * (i % 2 ? 0.7 : 1.15) * (0.5 + 0.5 * k), w = 0.09 * (1 - k); c.moveTo(o.x + Math.cos(a) * r1, o.y + Math.sin(a) * r1); c.lineTo(o.x + Math.cos(a - w) * r0 - Math.sin(a) * 5 * (1 - k), o.y + Math.sin(a - w) * r0 + Math.cos(a) * 5 * (1 - k)); c.lineTo(o.x + Math.cos(a + w) * r0 + Math.sin(a) * 5 * (1 - k), o.y + Math.sin(a + w) * r0 - Math.cos(a) * 5 * (1 - k)); } c.fill(); c.globalAlpha = 1; return true; }
+      const r = o.r * (1 + suave(k) * 3.2); c.globalAlpha = (1 - k) * 0.9; c.strokeStyle = o.cor; c.lineWidth = Math.min(8, o.r) * (1 - k) + 1; c.beginPath(); c.ellipse(o.x, o.y, r, o.chao ? r * 0.24 : r, 0, 0, 7); c.stroke(); c.globalAlpha = 1; return true; });
+    C.voos = C.voos.filter((o) => { o.t += dt; const k = o.t / o.dur, v = o.v, y1 = v.y - v.alt * 0.5; if (k >= 1) return false; for (let i = 0; i < 9; i++) { const f = Math.max(0, k * k - i * 0.035); window.Palco.luz(c, v.x, -40 + (y1 + 40) * f, 34 - i * 2.6, i ? "#ff6a1c" : "#fff0c8", 1 - i / 9); } c.globalAlpha = 1; return true; });
     c.globalCompositeOperation = "lighter"; C.p.desenha(c, dt); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1; placar(c, W, H, dt, t); c.restore();
     if (dt) { C.abaloT -= dt; const f = C.abaloT > 0 ? C.abalo * (C.abaloT / C.abaloD) : 0, s = f > 0.1 ? `translate(${(Math.sin(t * 57) * f).toFixed(1)}px,${(Math.cos(t * 49) * f).toFixed(1)}px)` : ""; if (s !== C.treme) { C.treme = s; C.no.querySelector(".tar-palco").style.transform = s; } }
-    const vista = `${(cam * 0.5).toFixed(1)}`; if (vista !== C.vista) { C.vista = vista; C.no.querySelector(".tar-nichos").style.transform = `translateX(${vista}px)`; C.no.querySelector("video").style.transform = `translateX(${(cam * 0.2).toFixed(1)}px)`; }
+    const vista = `${(cam * 0.5).toFixed(1)}`; if (vista !== C.vista) { C.vista = vista; C.no.querySelector(".tar-celas").style.transform = `translateX(${vista}px)`; C.no.querySelector("video").style.transform = `translateX(${(cam * 0.2).toFixed(1)}px)`; }
     const b = C.no.querySelector(".tar-heroi"), hx = Math.round(HE.x + HE.dx - HE.alt * 0.3), k = `${hx},${Math.round(HE.alt)}`; if (b.dataset.k !== k) { b.dataset.k = k; b.style.cssText = `left:${hx}px;top:${HE.y - HE.alt}px;width:${HE.alt * 0.6}px;height:${HE.alt}px`; }
   }
   /** Movimento reduzido: um quadro parado, com o trabalho de agora em pleno golpe, se houver. */
   function posar() {
     const a = C.her && C.her.andamento, cat = a && a.familia && a.familia.categoria, m = centro(); C.luta = null; HE.dx = 0; HE.x = C.W / 2; HE.fase = "guarda"; HE.f = HE.gira = 1; for (const v of C.vil.values()) { v.modo = "preso"; v.puxa = v.fase > 3 ? 0.8 : 0; v.f = v.fase > 1.5 ? 1 : -1; casa(v); }
-    const v = cat && C.vil.get(cat); if (v) { C.luta = { cat, vivo: 1, v, fase: "luta", t0: 0 }; v.modo = "solto"; v.x = m.v; v.y = C.M.chao; v.alt = C.M.solto; v.f = -1; v.apanha = 0.3; HE.x = m.h; HE.dx = C.M.vao - v.alt * 0.18 - HE.alt * 0.42; HE.fase = "segue"; } pintarChefe(); pintarTrabalho();
+    const v = cat && C.vil.get(cat); if (v) { C.luta = { cat, vivo: 1, v, fase: "luta", t0: 0 }; v.modo = "solto"; v.x = m.v; v.y = C.M.chao; v.alt = C.M.solto; v.f = -1; v.apanha = 0.3; HE.x = m.h; HE.dx = C.M.vao * 0.1; HE.fase = "segue"; } pintarChefe(); pintarTrabalho();
   }
 
   // ---- clique: a cadeia do processo, com o que o log tem de cada causa

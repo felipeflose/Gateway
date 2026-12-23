@@ -27,15 +27,17 @@
     }).join("") + `<a href="#conversar" data-k="conversar" class="menu-conversar" onclick="go('conversar')">Conversar com os agentes</a>`;
   };
 
-  /** Troca de tela: a anterior fica apagada até a nova estar pronta, e a nova entra com os medalhões em cascata. */
+  /** Troca de tela: a anterior sai na hora, o mármore segura o lugar e a nova entra com os medalhões em cascata. */
   let troca = 0;
+  /** Telas de janela inteira: o esqueleto já nasce com o mesmo menu delas, e o cabeçalho não pula. */
+  window.temPalco = () => ["omega", "olimpo", "semideuses", "tartaro", "panteao", "conversar"].includes(tab);
   window.trocarTela = async function () {
     const v = document.getElementById("view"), minha = ++troca; document.getElementById("app").classList.remove("registros"); scrollTo(0, 0);
-    v.classList.remove("chega"); v.classList.add("saindo"); v.setAttribute("aria-busy", "true");
-    if (!v.innerHTML.trim()) v.innerHTML = '<p class="muted">Carregando…</p>';
+    v.classList.remove("chega"); v.setAttribute("aria-busy", "true");
+    v.querySelectorAll("*").forEach((e) => { if (e._desmontar) e._desmontar(); }); v.innerHTML = window.esqueleto();
     await render(true);
     if (minha !== troca) return;
-    v.classList.remove("saindo"); v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega");
+    v.removeAttribute("aria-busy"); void v.offsetWidth; v.classList.add("chega");
     v.querySelectorAll("#omCena .om-ag,.cons-ag,.conv-ag").forEach((b, i) => b.style.setProperty("--i", i));
     setTimeout(() => { if (minha === troca) v.classList.remove("chega"); }, 1800);
   };
@@ -55,6 +57,7 @@
   /** Onde a figura está na imagem da cena de cada agente (0 a 1): o nicho e a conversa enquadram por aqui. */
   const FOCO = { argos: 0.76, arquimedes: 0.74, atlas: 0.7, cerbero: 0.66, demeter: 0.68, egide: 0.71, falador: 0.69, gateway: 0.66, hermes: 0.76, hestia: 0.76, investigador: 0.68, "mac-mini": 0.76, mnemosine: 0.7, nemesis: 0.76, "obsidian-graph": 0.76, odisseu: 0.77, pilulas: 0.72, prometeu: 0.78, socrates: 0.77 };
   window.enquadre = (id, larg = 0.33) => `${Math.max(0, Math.min(100, (((FOCO[id] ?? 0.5) - larg / 2) / (1 - larg)) * 100)).toFixed(1)}%`;
+  window.focoDe = (id) => `${((FOCO[id] ?? 0.5) * 100).toFixed(0)}%`;
   window.temCena = (id) => ROSTOS.has(id);
 
   /** Estela: a pedra que se ergue ao tocar num agente. Só mostra o que os endpoints já disseram. */

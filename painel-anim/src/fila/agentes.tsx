@@ -110,7 +110,7 @@ export const VISITA = { chega: 20, pega: 30, passa: 46, fim: 66 };
 export const VISITA_MS = (VISITA.fim / 30) * 1000;
 
 /** v = quadros desde que o agente começou a visita (-1: ninguém no balcão). */
-export const Forja: React.FC<{ f: number; piso: number; v: number; filtro?: string }> = ({ f, piso, v, filtro }) => {
+export const Forja: React.FC<{ f: number; piso: number; v: number; filtro?: string; fora?: boolean }> = ({ f, piso, v, filtro, fora = false }) => {
   const dando = v >= VISITA.chega && v < VISITA.fim, t = Math.min(1, Math.max(0, (v - VISITA.pega) / (VISITA.passa - VISITA.pega)));
   const atende = v >= 0 && v < VISITA.fim;
   const a = { mao: dando ? { x: 62 + t * 46, y: -150 + t * 12 } : atende ? { x: 60, y: -120 } : { x: 54, y: -150 + Math.sin(f / 16) * 3 }, maoE: atende ? { x: -50, y: -96 } : { x: -46, y: -84 },
@@ -126,8 +126,9 @@ export const Forja: React.FC<{ f: number; piso: number; v: number; filtro?: stri
       </g>
       {/* braseiro */}
       <g transform={`translate(26 ${piso})`}><path d="M-18,-34 H18 L12,-18 H-12 Z" fill="#475569" stroke={LINHA} strokeWidth={3} /><path d="M-10,-18 L-15,0 M10,-18 L15,0" stroke={LINHA} strokeWidth={4} /><g transform="translate(0 -33)"><Fogo f={f} s={0.55 + (dando ? 0.2 : 0)} /></g></g>
-      <ellipse cx={FORJA.x} cy={piso} rx={30} ry={5} fill="#000" opacity={0.18} />
-      <g filter={filtro}><g transform={`translate(${FORJA.x} ${piso}) scale(0.56)`}><Prometeu f={f} a={a} /></g></g>
+      {/* `fora`: ele está na fila ou na máquina; um Prometeu só em cena */}
+      {fora ? null : <g><ellipse cx={FORJA.x} cy={piso} rx={30} ry={5} fill="#000" opacity={0.18} />
+      <g filter={filtro}><g transform={`translate(${FORJA.x} ${piso}) scale(0.56)`}><Prometeu f={f} a={a} /></g></g></g>}
     </g>
   );
 };

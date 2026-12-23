@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const { luz, aura, fogo, corDe, parado } = window.Palco, TAU = Math.PI * 2;
-  const FORCA = { vigiando: 0.45, fila: 0.55, questionando: 0.85, trabalhando: 1, alerta: 0.8, pausado: 0, vazio: 0 };
+  const FORCA = { ocioso: 0.12, vigiando: 0.45, fila: 0.55, questionando: 0.85, trabalhando: 1, alerta: 0.8, pausado: 0, vazio: 0 };
   const arco = (c, x, y, r, a, b, cor, l, al) => { c.globalAlpha = al; c.strokeStyle = cor; c.lineWidth = l; c.beginPath(); c.arc(x, y, r, a, b); c.stroke(); };
   const traco = (c, pts, cor, l, al) => { c.globalAlpha = al; c.strokeStyle = cor; c.lineWidth = l; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); };
   const em = (x, y, r, a) => [x + Math.cos(a) * r, y + Math.sin(a) * r];
@@ -72,6 +72,8 @@
       aura(c, x, y, r * (1.75 + Math.sin(t * 3) * 0.16), cor, 0.85);
       for (let i = 0; i < 14; i++) { const k = (t * 0.55 + i * 0.618) % 1, a = i * 2.399 + t * 0.6; luz(c, x + Math.cos(a) * (r + 2 + k * 8), y + Math.sin(a) * (r + 2) - k * r * 0.9, 4.5 * (1 - k) + 1, cor, Math.sin(k * Math.PI)); }
     } else if (estado === "questionando") { const p = (t * 0.7) % 1; arco(c, x, y, r + 3 + p * r * 0.55, 0, TAU, cor, 3, 1 - p); }
+    else if (estado === "ocioso") aura(c, x, y, r * (1.22 + Math.sin(t * 0.9 + x) * 0.05), cor, 0.18);
+    else if (estado === "vigiando") { const p = (t * 0.45 + x * 0.003) % 1; aura(c, x, y, r * 1.3, cor, 0.3); arco(c, x, y, r + 2 + p * r * 0.5, 0, TAU, cor, 2.6 * (1 - p) + 0.4, 0.9 * (1 - p)); }      // anel que pulsa
     else aura(c, x, y, r * (1.32 + Math.sin(t * 1.2 + x) * 0.07), cor, 0.35);
     if (f) (MARCA[id] || COMUM)({ c, x, y, r, t: t * (0.45 + f * 0.9) + x * 0.01, f, cor });
     if (n) {      // órbita visível: uma lua por tarefa, até 8
