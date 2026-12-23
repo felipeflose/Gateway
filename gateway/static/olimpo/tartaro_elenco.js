@@ -153,6 +153,12 @@
   function corda(c, d, cor, w) { c.lineCap = "round"; c.strokeStyle = TRACO; c.lineWidth = w + 0.022; c.stroke(d); c.strokeStyle = cor; c.lineWidth = w; c.stroke(d); }
 
   /** Desenha o vilão na pose `p`. O contexto já está nos pés dele, com a altura valendo 1 e virado para a direita. */
+  /** Pergaminho aberto entre as duas mãos: quem confere, lê; a clava fica encostada no chão. */
+  function pergaminho(c, a, b, so) {
+    const x = (a.x + b.x) / 2 + 0.02, y = (a.y + b.y) / 2 - 0.03; c.save(); c.translate(x, y); c.rotate(-0.12);
+    pinta(c, P("M-.125,-.11 L.125,-.11 L.115,.13 L-.115,.13Z"), so || "#f4e3b4", 0.011); if (!so) risco(c, "M-.08,-.06 L.08,-.06 M-.08,-.025 L.06,-.025 M-.075,.01 L.075,.01 M-.075,.045 L.03,.045 M-.07,.08 L.06,.08", "#7a5a2c", 0.008);
+    for (const k of [-0.115, 0.13]) pinta(c, P(`M-.15,${k - 0.018} L.15,${k - 0.018} L.15,${k + 0.018} L-.15,${k + 0.018}Z`), so || "#b98d3c", 0.01); c.restore();
+  }
   function desenha(c, b, p, t, est = {}) {
     const F = b.F, so = b.idade === "pedra" ? "#8a8a8a" : String(b.idade)[0] === "#" ? b.idade : "", hy = -0.43 + 0.17 * p.cr, s = Math.sin(p.lean), k = Math.cos(p.lean), ox = s * 0.31, oy = hy - k * 0.31, em = (x, y) => [ox + x * k - y * s, oy + x * s + y * k], e = est.esforco || 0;
     const [cx, cy] = em(0.02, -0.055), larg = Math.sqrt(F.g), fogo = est.fogo;
@@ -168,9 +174,9 @@
     if (F.chamas && fogo) for (let i = 0; i < 4; i++) fogo(cx - 0.09 + i * 0.045, cy - 0.19, 0.055, 0.19 + e * 0.12, i);
     poe(c, b.cab, F.cabecas === 2 ? cx - 0.09 : cx, cy, p.lean * 0.5 + p.cab, F.cabecas === 5 ? 0.85 : 1, F.cabecas === 5 ? 0.85 : 1);
     const bn = ossos(c, b.bra, b.ant, ...em(-0.115 * larg, 0.02), ox - 0.08 + p.mx, oy + p.my, 0.17, 0.19, 1), aa = p.arma != null ? p.arma : bn.a + (F.arma === "escudo" || F.arma === "jarro" || F.arma === "tigela" ? -bn.a : F.arma === "tocha" ? Math.PI * 0.9 : 0.35);
-    if (F.arma && F.arma !== "escudo") poe(c, b.arm, bn.x, bn.y, aa); if (F.arma === "tocha" && fogo) { const x = bn.x - Math.sin(aa) * -0.15, y = bn.y - Math.cos(aa) * 0.15; fogo(x, y, 0.06, 0.24 + e * 0.1, 1); }
+    if (est.le) poe(c, b.arm, -0.36, -0.5, Math.PI + 0.1); else if (F.arma && F.arma !== "escudo") poe(c, b.arm, bn.x, bn.y, aa); if (F.arma === "tocha" && fogo) { const x = bn.x - Math.sin(aa) * -0.15, y = bn.y - Math.cos(aa) * 0.15; fogo(x, y, 0.06, 0.24 + e * 0.1, 1); }
     if (F.arma === "chicote") { const d = new Path2D(), w = Math.sin(t * 6) * 0.12; d.moveTo(bn.x, bn.y); d.bezierCurveTo(bn.x + 0.2, bn.y - 0.2 + w, bn.x + 0.3, bn.y + 0.2 - w, bn.x + 0.5, bn.y - 0.05 + w); corda(c, d, so || "#8a4a26", 0.018); }
-    bn.desenha(); if (F.arma === "escudo") poe(c, b.arm, bn.x, bn.y);
+    bn.desenha(); if (est.le) pergaminho(c, bn, bl, so); if (F.arma === "escudo") poe(c, b.arm, bn.x, bn.y);
     if (F.abutre) { const w = Math.sin(t * 5) * 0.06; poe(c, b.abu, ...em(-0.2, -0.08 + w * 0.3), w); }
     if (F.arma === "jarro") { c.fillStyle = "#7fd0f0"; for (let i = 0; i < 5; i++) { const q = (t * 1.3 + i * 0.2) % 1; c.globalAlpha *= 1; c.fill(bola(bn.x + 0.06 - (i % 2) * 0.1, bn.y + 0.04 + q * q * 0.4, 0.012 * (1 - q * 0.4), 0.018)); } }
     return { cab: [cx, cy - 0.13], arma: [bn.x, bn.y, aa], mao2: [bl.x, bl.y] };

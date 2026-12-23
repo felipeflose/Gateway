@@ -121,9 +121,15 @@
   const novidades = (antes, trabalhos) => (antes ? trabalhos.filter((t) => acabou(t) && VILOES[t.categoria] && antes.get(t.trabalho_id) !== t.status) : []);
   /** Dano só quando o log mostra queda. */
   const dano = (t) => (t.ocorr_depois != null && t.ocorr_antes != null && Number(t.ocorr_depois) < Number(t.ocorr_antes) ? Number(t.ocorr_antes) - Number(t.ocorr_depois) : 0);
-  /** Quem está solto: só o vilão do trabalho de agora. Sem trabalho, ninguém. */
-  function escolher(d) {
-    const a = d && d.andamento, cat = a && a.familia && a.familia.categoria; return cat && VILOES[cat] ? { cat, vivo: 1 } : null;
+  // a etapa manda na pose. Luta: só quem mexe no código agora, e dentro do tempo que o hercules.py dá à etapa (50 min no motor, minutos para aplicar).
+  // Examinar, testar e conferir é leitura, tenha a idade que tiver: em "reiniciando" ele espera a fila parar, por até 2 h.
+  const LUTA = { trabalhando: 3600, aplicando: 900 }, LEITURA = new Set(["testando_antes", "testando", "reiniciando"]);
+  const PORQUE = { reiniciando: "conserto aplicado, espera a fila parar para reiniciar" };
+  /** O que Hércules faz: "luta", "le", "parado" (há andamento, mas sem avanço) ou "guarda". */
+  function acaoDe(a, agora = Date.now() / 1000) { return !a || !a.etapa ? "guarda" : LEITURA.has(a.etapa) ? "le" : agora - Number(a.desde || 0) <= (LUTA[a.etapa] || 0) ? "luta" : "parado"; }
+  /** Quem está solto: só o vilão do trabalho em execução agora. Conferindo ou parado, ninguém. */
+  function escolher(d, agora) {
+    const a = d && d.andamento, cat = a && a.familia && a.familia.categoria; return cat && VILOES[cat] && acaoDe(a, agora) === "luta" ? { cat, vivo: 1 } : null;
   }
   /** A última luta terminada, para quando o Felipe pedir o replay. */
   function ultimaLuta(d) { const t = vetor(d && d.trabalhos).filter((x) => acabou(x) && VILOES[x.categoria]).sort((a, b) => fimDe(b) - fimDe(a))[0]; return t ? { cat: t.categoria, t, revendo: 1 } : null; }
@@ -170,7 +176,7 @@
   }
   /** Trabalho de verdade entra na hora: tira a memória de cena, solta o alvo; etapa nova é golpe já. */
   function aoVivo(nova) {
-    const cat = temTrabalho(), L = C.luta; if (!cat || !C.W) return; if (L && !L.vivo && L.revendo) fechar(L.v); if (!C.luta) comecar({ cat, vivo: 1 });
+    const cat = temTrabalho(), L = C.luta; if (!C.W) return; if (L && !L.vivo && L.revendo && C.her.andamento) fechar(L.v); if (!cat) return; if (!C.luta) comecar({ cat, vivo: 1 });
     if (nova && C.luta && C.luta.vivo && C.luta.fase === "luta") { C.luta.para = 0; C.luta.forte = 0; HE.forte = 1; HE.fase = "golpe"; HE.tf = 0.22; HE.rastro.length = 0; anunciar("Golpe novo de Hércules", ETAPA[C.her.andamento.etapa] || String(C.her.andamento.etapa || ""), "#ffd98a"); }
   }
   function buscarTaxa() {      // o servidor recalcula a métrica de hora em hora: a tela diz a idade dela
@@ -193,7 +199,7 @@
     C.no = el.querySelector(".tartaro-vivo"); C.p = window.Palco.particulas(300); C.fundo = null; C.vista = ""; const acha = (s) => C.no.querySelector(s);
     acha(".tar-chefe").onclick = () => abrirCadeia(acha(".tar-chefe").dataset.cat); acha(".tar-heroi").onclick = () => go("hercules");
     extra.children[0].onclick = () => abrirCadeia(null); extra.children[1].onclick = abrirTrofeus;
-    acha(".tar-trabalho").onclick = (ev) => { if (!ev.target.closest(".tar-rever")) return; const q = ultimaLuta(C.her); if (q && !C.luta && !temTrabalho() && C.W) comecar(q); C.cena.acorda(); };      // só passa se pedirem, e uma vez
+    acha(".tar-trabalho").onclick = (ev) => { if (!ev.target.closest(".tar-rever")) return; const q = ultimaLuta(C.her); if (q && !C.luta && !C.her.andamento && C.W) comecar(q); C.cena.acorda(); };      // só passa se pedirem, e uma vez
     C.cena = window.Palco.cena({ nome: "Tártaro", canvas: acha("canvas"), video: acha("video"), quadro, fps: () => { if (C.cena && C.cena.q < 0.9) C.lento = 1; return C.luta && !C.lento ? 60 : 30; } });
     if (window.ResizeObserver) new ResizeObserver(() => { if (!C.no.isConnected || (C.no.clientWidth === C.W && C.no.clientHeight === C.H)) return; medir(); lugares(); C.cena.acorda(); }).observe(C.no);
     lerHeroi(); clearInterval(C.relogio); let lendo = false, lendoH = false;      // o servidor não tem SSE: a cada 1 s, sem cache, só com a tela à vista
@@ -247,13 +253,17 @@
     const c = C.botoes.querySelector(".tar-causas"), p = C.botoes.querySelector(".tar-pedras"); if (!c) return; c.hidden = !C.fora.length; c.textContent = C.fora.length === 1 ? "1 causa aberta" : `${milhar(C.fora.length)} causas abertas`; p.hidden = !C.trofeus.length; p.textContent = C.trofeus.length === 1 ? "1 em pedra" : `${C.trofeus.length} em pedra`;
     const vazio = C.no.querySelector(".tar-vazio"); vazio.hidden = C.vil.size > 0; vazio.textContent = abertos ? "Nenhum erro aberto entre os últimos do log." : "Todos presos: nenhum erro aberto.";
   }
+  /** A etapa com a idade dela: "confere o resultado há 2h, desde 14:07". */
+  function rotuloEtapa() {
+    const a = C.her.andamento, feito = ETAPA[a.etapa] || String(a.etapa || "").replace(/_/g, " "), d = Number(a.desde) || 0; return `${feito}${acaoDe(a) === "parado" ? ", sem avanço" : ""}${d ? ` há ${ago(d)}, desde ${new Date(d * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}`;
+  }
   /** Os doze trabalhos: o de agora, a etapa, o placar e um selo para cada um dos doze últimos. */
   function pintarTrabalho() {
     const el = C.no && C.no.querySelector(".tar-trabalho"); if (!el) return; const d = C.her, a = d && d.andamento, cat = a && a.familia && a.familia.categoria, todos = vetor(d && d.trabalhos), l = a ? [{ ...todos.find((t) => t.trabalho_id === a.trabalho_id), categoria: cat, status: "agora" }, ...todos.filter((t) => t.trabalho_id !== a.trabalho_id)] : todos, p = d && d.proximo, L = C.luta;
     const alvo = (c) => (VILOES[c] ? `${VILOES[c][0]}, ${VILOES[c][1]}` : String(c || "")), ultimos = l.slice(0, 12), venc = l.filter((t) => t.status === "vencido").length;
-    const [titulo, sub] = !d ? ["Hércules", "sem dados ainda"] : mudo() ? ["Hércules", `sem resposta do servidor desde ${new Date(C.herOk).toLocaleTimeString("pt-BR")}`] : a ? [alvo(cat), `${ETAPA[a.etapa] || a.etapa || "em luta"}, há ${ago(a.desde)}`] : L && L.t ? [alvo(L.cat), `${L.revendo ? "replay da luta de" : "luta de"} ${doTempo(L.t)}: ${VENCEU[L.t.status] || FALHOU[L.t.status]}`] : ["Hércules de guarda", "nenhum trabalho agora"], guarda = d && !mudo() && !a && !(L && L.t);
-    const u = ultimaLuta(d), botao = `<button type="button" class="tar-rever"${!u || L || temTrabalho() || parado() ? " disabled" : ""} title="${u ? esc(`${VILOES[u.cat][0]}, ${doTempo(u.t)}`) : "Nenhuma luta terminada no histórico"}">${L && L.revendo ? "Replay em curso" : "Rever última luta"}</button>`;
-    const html = `<small>${a ? "trabalho de agora, ao vivo" : L && L.revendo ? "replay, a seu pedido" : "os doze trabalhos"}</small><b>${esc(titulo)}</b><span>${esc(sub)}${guarda ? `, <time class="tar-hora">${new Date(C.herOk).toLocaleTimeString("pt-BR")}</time>${p ? `. Próximo da pauta: ${esc(alvo(p.categoria))}` : ""}` : ""}</span><i>${Array.from({ length: 12 }, (_, i) => { const t = ultimos[i], k = !t ? "" : t.status === "vencido" ? "vencido" : VENCEU[t.status] ? "bronze" : FALHOU[t.status] ? "falha" : "agora"; return `<u class="${k}"${t ? ` title="${esc(alvo(t.categoria))}: ${esc(VENCEU[t.status] || FALHOU[t.status] || "em curso")}"` : ""}>${t && VILOES[t.categoria] ? `<s>${VILOES[t.categoria][0][0]}</s>` : ""}</u>`; }).join("")}</i><span>${l.length ? `${venc} ${venc === 1 ? "vencido" : "vencidos"} nos últimos ${l.length} trabalhos` : "nenhum trabalho no histórico"}${botao}</span>`;
+    const [titulo, sub] = !d ? ["Hércules", "sem dados ainda"] : mudo() ? ["Hércules", `sem resposta do servidor desde ${new Date(C.herOk).toLocaleTimeString("pt-BR")}`] : a ? [cat ? alvo(cat) : "Hércules", `${rotuloEtapa()}${PORQUE[a.etapa] ? `; ${PORQUE[a.etapa]}` : ""}`] : L && L.t ? [alvo(L.cat), `${L.revendo ? "replay da luta de" : "luta de"} ${doTempo(L.t)}: ${VENCEU[L.t.status] || FALHOU[L.t.status]}`] : ["Hércules de guarda", "nenhum trabalho agora"], guarda = d && !mudo() && !a && !(L && L.t);
+    const u = ultimaLuta(d), botao = `<button type="button" class="tar-rever"${!u || L || a || parado() ? " disabled" : ""} title="${u ? esc(`${VILOES[u.cat][0]}, ${doTempo(u.t)}`) : "Nenhuma luta terminada no histórico"}">${L && L.revendo ? "Replay em curso" : "Rever última luta"}</button>`;
+    const html = `<small>${a ? { luta: "em luta agora, ao vivo", le: "conferindo, sem luta", parado: "trabalho sem avanço, sem luta" }[acaoDe(a)] || ""  : L && L.revendo ? "replay, a seu pedido" : "os doze trabalhos"}</small><b>${esc(titulo)}</b><span>${esc(sub)}${guarda ? `, <time class="tar-hora">${new Date(C.herOk).toLocaleTimeString("pt-BR")}</time>${p ? `. Próximo da pauta: ${esc(alvo(p.categoria))}` : ""}` : ""}</span><i>${Array.from({ length: 12 }, (_, i) => { const t = ultimos[i], k = !t ? "" : t.status === "vencido" ? "vencido" : VENCEU[t.status] ? "bronze" : FALHOU[t.status] ? "falha" : "agora"; return `<u class="${k}"${t ? ` title="${esc(alvo(t.categoria))}: ${esc(VENCEU[t.status] || FALHOU[t.status] || "em curso")}"` : ""}>${t && VILOES[t.categoria] ? `<s>${VILOES[t.categoria][0][0]}</s>` : ""}</u>`; }).join("")}</i><span>${l.length ? `${venc} ${venc === 1 ? "vencido" : "vencidos"} nos últimos ${l.length} trabalhos` : "nenhum trabalho no histórico"}${botao}</span>`;
     const fixo = html.replace(/<time.*?<\/time>/, ""); if (el.dataset.html !== fixo) { el.dataset.html = fixo; el.innerHTML = html; }
   }
 
@@ -326,7 +336,7 @@
     faisca(v.x, v.y - v.alt * 0.6, "#ffb347", 24, 1.2); tremer(4, 0.25); const a = C.luta, e = C.her && C.her.andamento;
     anunciar(`${VILOES[v.cat][0]} ${VARIOS.has(v.cat) ? "se soltaram" : "se soltou"}`, a.revendo ? `replay da luta de ${doTempo(a.t)}` : a.vivo ? `Hércules ${ETAPA[e.etapa] || e.etapa || "luta"}` : "Hércules terminou o trabalho", "#ff6a4a"); pintarNicho(v.cat);
   }
-  const doTempo = (t) => quando(fimDe(t)), mudo = () => Date.now() - C.herOk > 5000, temTrabalho = () => { if (mudo()) return ""; const a = C.her && C.her.andamento, c = a && a.familia && a.familia.categoria; return VILOES[c] ? c : ""; };
+  const doTempo = (t) => quando(fimDe(t)), mudo = () => Date.now() - C.herOk > 5000, temTrabalho = () => { const q = mudo() ? null : escolher(C.her); return q ? q.cat : ""; }, lendo = () => !mudo() && acaoDe(C.her && C.her.andamento) === "le";
   const arco = (v, k, a, b, alto) => { const e = suave(k); v.x = a[0] + (b[0] - a[0]) * e; v.y = a[1] + (b[1] - a[1]) * e - Math.sin(k * Math.PI) * alto; v.alt = a[2] + (b[2] - a[2]) * e; };
   /** O dano do golpe é o que o log mostra: ao vivo, as ocorrências que saíram desde o golpe anterior; na memória, a queda gravada, repartida pelos golpes. Sem queda, 0. */
   function danoDoGolpe(v) { const L = C.luta; if (L.t) { const n = dano(L.t), k = L.ultimo ? 1 : Math.min(1, (L.bateu + 1) / (L.n + 1)), d = Math.max(0, Math.round(n * k) - (L.somado || 0)); L.somado = (L.somado || 0) + d; return d; } const d = Math.max(0, (L.oc ?? v.oc) - v.oc); L.oc = v.oc; return d; }
@@ -338,10 +348,10 @@
   function lutar(dt, t) {
     const L = C.luta, m = centro(), chao = C.M.chao; HE.y = chao; HE.alt = C.M.heroi; HE.tf -= dt;
     if (!L) {      // de guarda: parado no centro, só respira. Parado é informação
-      HE.fase = "guarda"; HE.dx = 0; HE.f = 1; HE.anda = Math.abs(C.W / 2 - HE.x) > 6; HE.x = HE.anda ? HE.x + (C.W / 2 - HE.x) * Math.min(1, dt * 2.5) : C.W / 2;
+      HE.fase = "guarda"; HE.dx = 0; HE.f = 1; HE.le = lendo(); HE.anda = Math.abs(C.W / 2 - HE.x) > 6; HE.x = HE.anda ? HE.x + (C.W / 2 - HE.x) * Math.min(1, dt * 2.5) : C.W / 2;
       if (C.H && temTrabalho()) comecar(escolher(C.her)); return;
     }
-    const v = L.v; L.t0 += dt; HE.f = 1; v.f = -1; v.luz = Math.max(0, v.luz - dt * 2.4); v.apanha = Math.max(0, (v.apanha || 0) - dt); v.raiva = Math.max(0, v.raiva - dt * 0.2); HE.x += (m.h - HE.x) * Math.min(1, dt * 5); HE.anda = Math.abs(m.h - HE.x) > 8;
+    const v = L.v; L.t0 += dt; HE.f = 1; HE.le = false; v.f = -1; v.luz = Math.max(0, v.luz - dt * 2.4); v.apanha = Math.max(0, (v.apanha || 0) - dt); v.raiva = Math.max(0, v.raiva - dt * 0.2); HE.x += (m.h - HE.x) * Math.min(1, dt * 5); HE.anda = Math.abs(m.h - HE.x) > 8;
     const passa = (f) => { L.fase = f; L.t0 = 0; }, palco = [m.v, chao, C.M.solto];
     if (L.fase === "rompe") { v.x = L.de[0] + Math.sin(t * 90) * 4; if (L.t0 > 0.5) { romper(v); passa("salta"); } return; }
     if (L.para > 0) { L.para -= dt; return; }
@@ -353,7 +363,7 @@
     const perto = C.M.vao * 0.1, longe = -C.M.vao * 0.22;
     if (HE.fase === "guarda") {
       HE.dx += (0 - HE.dx) * Math.min(1, dt * 7); if (L.vivo && temTrabalho() !== L.cat) {      // o trabalho acabou: nem mais um golpe. Mostra o resultado do log ou devolve o vilão ao nicho
-        if (L.res) { L.t = L.res; L.vivo = 0; desfecho(v); passa("fim"); pintarTrabalho(); } else if ((L.sem += dt) > 3) passa("volta"); return;
+        if (L.res) { L.t = L.res; L.vivo = 0; desfecho(v); passa("fim"); pintarTrabalho(); } else if (lendo() || (L.sem += dt) > 3) passa("volta"); return;
       }
       L.sem = 0; if (HE.tf > 0) return;
       if (L.t && L.bateu >= L.n) { L.fim = 0; L.ultimo = 1; }
@@ -399,6 +409,7 @@
   }
   function poseHeroi(t) {
     const r = C.luta ? Math.sin(t * 2.2) * 0.012 : Math.sin(t * 1.3) * 0.006, p = { ...BASE, lean: 0.12, cr: 0.14 + r, mx: -0.03, my: 0.02 + r, lx: 0.24, ly: 0.06, nx: -0.17, fx: 0.18, arma: -0.7 }, F = HE.fase;
+    if (HE.le && !HE.anda) return { ...BASE, lean: 0.05, cr: 0.03 + r, cab: 0.2 + 0.035 * Math.sin(t * 0.8), mx: 0.17, my: 0.1 + r, lx: 0.13, ly: 0.09 + r, nx: -0.09, fx: 0.1 };      // confere: lê o pergaminho, só a cabeça segue as linhas
     if (!C.luta && F === "guarda" && !HE.anda) return { ...BASE, lean: 0, cr: 0.03 + r, cab: 0, mx: 0.07, my: 0.27 + r, lx: -0.05, ly: 0.29 + r, nx: -0.09, fx: 0.1, arma: 2.75 };      // descanso: em pé, clava baixa
     if (F === "avanca") return { ...p, lean: 0.3, cr: 0.2, nx: -0.28, fx: 0.28, mx: -0.14, my: -0.12, arma: -0.8, q: 1 };
     if (F === "arma") return { ...p, lean: -0.2, cr: 0.16, mx: -0.17, my: -0.27, lx: 0.26, ly: 0.02, nx: -0.2, fx: 0.16, arma: -0.9, q: 2 };
@@ -413,7 +424,7 @@
   const chama = (c, h, t) => (x, y, l, a, s) => { const al = c.globalAlpha; c.save(); c.scale(1 / h, 1 / h); c.globalCompositeOperation = "lighter"; window.Palco.fogo(c, x * h, y * h, l * h, a * h, "#ffb040", "#ff4a10", t * 1.2, 5, s * 0.23); c.restore(); c.globalAlpha = al; };
   function figura(c, b, o, x, y, h, g, t, est) { c.save(); c.translate(x, y); c.scale(h * g, h); const m = window.Elenco.desenha(c, b, o.pose, t, est); c.restore(); return m; }
   /** Contorno luminoso de 2 px: a silhueta na cor da gravidade, atrás do corpo. */
-  function contorno(c, cat, cor, o, x, y, h, g, t, est = {}) { const b = window.Elenco.boneco(cat, h, cor); for (const [i, j] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) figura(c, b, o, x + i, y + j, h, g, t, { esforco: est.esforco }); }
+  function contorno(c, cat, cor, o, x, y, h, g, t, est = {}) { const b = window.Elenco.boneco(cat, h, cor); for (const [i, j] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) figura(c, b, o, x + i, y + j, h, g, t, { esforco: est.esforco, le: est.le }); }
   function vilao(c, v, t, dt) {
     const E = window.Elenco, grande = v.modo === "solto", quer = grande ? 560 : 300, pronto = v.bon && v.bon.k >= quer && v.bon.idade === v.velho; if (!pronto) { if (C.pintou && !parado() && !grande) { if (!v.bon) return; } else { v.bon = E.boneco(v.cat, quer === 560 ? 306 : 200, v.velho); C.pintou = 1; } }
     chega(v, pose(v, t), dt); const g = alinha(v, dt), h = v.alt * (grande ? 1 + 0.015 * (1 + Math.sin(t * 3.142)) : 1), est = { esforco: v.puxa || v.raiva || 0, fogo: chama(c, h, t) }, x = v.x, y = v.y;
@@ -425,7 +436,7 @@
   function heroi(c, t, dt) {
     const E = window.Elenco, P = window.Palco, h = HE.alt, b = HE.bon && HE.bon.k >= (h > 200 ? 560 : 300) ? HE.bon : (HE.bon = E.boneco("hercules", h > 200 ? 306 : 200)), x = HE.x + HE.dx, y = HE.y; chega(HE, poseHeroi(t), dt); const g = alinha(HE, dt);
     c.fillStyle = "rgba(8,2,2,.6)"; c.beginPath(); c.ellipse(x, C.M.chao + 5, h * 0.26, h * 0.045, 0, 0, 7); c.fill(); c.globalCompositeOperation = "lighter"; P.aura(c, x, y - h * 0.5, h * 0.62, "#ffc64a", 0.3); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
-    contorno(c, "hercules", "#ffd98a", HE, x, y, h, g, t); const m = figura(c, b, HE, x, y, h, g, t, {}).arma, ponto = (r) => [x + h * g * (m[0] + Math.sin(m[2]) * r), y + h * (m[1] - Math.cos(m[2]) * r)], A = ponto(0.46), B = ponto(0.14);
+    const est = { le: HE.le && !HE.anda }; contorno(c, "hercules", "#ffd98a", HE, x, y, h, g, t, est); const m = figura(c, b, HE, x, y, h, g, t, est).arma, ponto = (r) => [x + h * g * (m[0] + Math.sin(m[2]) * r), y + h * (m[1] - Math.cos(m[2]) * r)], A = ponto(0.46), B = ponto(0.14);
     const l = HE.rastro; l.unshift([A[0], A[1], B[0], B[1]]); l.length = Math.min(l.length, HE.fase === "golpe" || HE.fase === "segue" ? 9 : 1); c.globalCompositeOperation = "lighter"; c.fillStyle = "#ffdf80"; for (let i = 1; i < l.length; i++) { const p = l[i - 1], q = l[i]; c.globalAlpha = 0.65 * (1 - i / 9); c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.lineTo(q[2], q[3]); c.lineTo(p[2], p[3]); c.fill(); }      // o rastro de luz da clava
     if (HE.fase === "golpe" || HE.fase === "segue") {      // o arco de 120 graus, da nuca à cintura do vilão
       const k = HE.fase === "golpe" ? (1 - Math.max(0, HE.tf) / 0.22) ** 2 : 1, some = HE.fase === "golpe" ? 1 : Math.max(0, HE.tf) / 0.22, a0 = -0.9 - Math.PI / 2, a1 = a0 + 2.094 * k, ax = x + h * 0.06, ay = y - h * 0.62;
@@ -525,7 +536,7 @@
     const letra = (s, x, y, tam, cor, al = 1) => { c.globalAlpha = al; c.font = `800 ${tam.toFixed(1)}px Cinzel, serif`; c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = Math.max(3, tam * 0.18); c.strokeStyle = "#1a0503"; c.strokeText(s, x, y); c.fillStyle = cor; c.fillText(s, x, y); c.globalAlpha = 1; };
     C.textos = C.textos.filter((o) => { o.t += dt; const k = o.t / 0.9; if (k >= 1) return false; letra(o.s, o.x, o.y - 40 * k, o.tam, o.cor, 1 - k * k); return true; });
     if (C.alarme > 0) { C.alarme -= dt * 0.9; const g = c.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.7); g.addColorStop(0, "rgba(255,20,0,0)"); g.addColorStop(1, `rgba(255,24,0,${0.5 * Math.max(0, C.alarme) * Math.abs(Math.sin(t * 9))})`); c.fillStyle = g; c.fillRect(0, 0, W, H); }
-    const L = C.luta, fixo = L && L.fase !== "rompe" ? { s: L.revendo ? "Replay" : "Ao vivo", sub: L.revendo ? `luta de ${doTempo(L.t)}, já terminada` : L.vivo ? `Hércules contra ${VILOES[L.cat][0]}, ${ETAPA[C.her.andamento && C.her.andamento.etapa] || "terminando"}` : `Hércules contra ${VILOES[L.cat][0]}`, cor: L.revendo ? "#d8d0c4" : "#ffd98a", fixo: 1 } : null;
+    const L = C.luta, fixo = L && L.fase !== "rompe" ? { s: L.revendo ? "Replay" : "Ao vivo", sub: L.revendo ? `luta de ${doTempo(L.t)}, já terminada` : L.vivo ? `Hércules contra ${VILOES[L.cat][0]}, ${ETAPA[C.her.andamento && C.her.andamento.etapa] || "terminando"}` : `Hércules contra ${VILOES[L.cat][0]}`, cor: L.revendo ? "#d8d0c4" : "#ffd98a", fixo: 1 } : !L && lendo() ? { s: "Hércules confere", sub: rotuloEtapa(), cor: "#ffd98a", fixo: 1 } : null;
     const a = C.avisos[0] || fixo, X = C.M.cel ? W / 2 : W - Math.min(W * 0.17, 250), y = C.M.cel ? C.M.chao - 246 : C.M.lava + 52, tam = C.M.cel ? 19 : Math.min(24, W * 0.017); if (a) { if (!a.fixo) a.t += dt; const k = a.fixo ? 0.5 : a.t / 2.3; if (k >= 1) C.avisos.shift(); else { const al = Math.min(1, (1 - k) * 5, k * 14), l = C.M.cel ? W : Math.min(W * 0.34, 500), g = c.createLinearGradient(X - l / 2, 0, X + l / 2, 0); g.addColorStop(0, "rgba(20,6,3,0)"); g.addColorStop(0.25, "rgba(20,6,3,.86)"); g.addColorStop(0.75, "rgba(20,6,3,.86)"); g.addColorStop(1, "rgba(20,6,3,0)"); c.globalAlpha = al; c.fillStyle = g; c.fillRect(X - l / 2, y - 36, l, 62); letra(a.s, X, y - 6, tam * (1 + 0.4 * Math.max(0, 1 - k * 9)), a.cor, al); c.font = "600 13px Inter, sans-serif"; c.globalAlpha = al; c.lineWidth = 4; c.strokeText(a.sub, X, y + 14); c.fillStyle = "#ffeccb"; c.fillText(a.sub, X, y + 14); c.globalAlpha = 1; } }
     const d = t - C.combo.t; if (C.combo.n > 1 && d < JANELA) letra(`Combo x${C.combo.n}`, W - (C.M.cel ? 90 : 120), H - (C.M.cel ? 96 : 34), 32 * (1 + 0.2 * Math.max(0, 1 - d * 3)), "#ffd98a", Math.min(1, (JANELA - d) * 2));
   }
@@ -550,7 +561,7 @@
   }
   /** Movimento reduzido: um quadro parado, com o trabalho de agora em pleno golpe, se houver. */
   function posar() {
-    const a = C.her && C.her.andamento, cat = a && a.familia && a.familia.categoria, m = centro(); C.luta = null; HE.dx = 0; HE.x = C.W / 2; HE.fase = "guarda"; HE.f = HE.gira = 1; for (const v of C.vil.values()) { v.modo = "preso"; v.puxa = v.fase > 3 ? 0.8 : 0; v.f = v.fase > 1.5 ? 1 : -1; casa(v); }
+    const cat = temTrabalho(), m = centro(); C.luta = null; HE.le = lendo(); HE.dx = 0; HE.x = C.W / 2; HE.fase = "guarda"; HE.f = HE.gira = 1; for (const v of C.vil.values()) { v.modo = "preso"; v.puxa = v.fase > 3 ? 0.8 : 0; v.f = v.fase > 1.5 ? 1 : -1; casa(v); }
     const v = cat && C.vil.get(cat); if (v) { C.luta = { cat, vivo: 1, v, fase: "luta", t0: 0 }; v.modo = "solto"; v.x = m.v; v.y = C.M.chao; v.alt = C.M.solto; v.f = -1; v.apanha = 0.3; HE.x = m.h; HE.dx = C.M.vao * 0.1; HE.fase = "segue"; } pintarChefe(); pintarTrabalho();
   }
 
@@ -569,6 +580,6 @@
     caixa(cat ? `${VILOES[cat][0]}: ${VILOES[cat][1]}` : "Causas abertas", (g ? `<p class="porque">Causado por</p>${origem}` : "") + (l.slice(0, 40).map(({ e, oc, desde }) => `<button type="button" class="causa" data-id="${esc(e.erro_id)}" onclick="tarVerErro(this.dataset.id)"><span class="lapidado">${milhar(oc)}</span><span><b>${esc(e.motivo || e.erro_bruto || "sem mensagem")}</b><ol class="cadeia">${cadeia(e).map(([r, x]) => `<li><small>${r}</small>${esc(x)}</li>`).join("")}</ol><small>desde há ${ago(desde)}</small></span></button>`).join("") || `<p>Zero erros abertos${o && o.quando ? ` desde ${dia(o.quando)}${o.heroi ? ", vencido por Hércules" : ""}` : ""}.</p>`) + (l.length > 40 ? `<p class="muted small">Mais ${l.length - 40} causas em Registros e filtros.</p>` : ""));
   }
   function abrirTrofeus() { caixa("Petrificados", C.trofeus.map((o) => `<p><b>${VILOES[o.cat][0]}</b>, ${VILOES[o.cat][1]}: ${o.quando ? `zero erros desde ${dia(o.quando)}` : "sem data"}${o.heroi ? ", vencido por Hércules" : ""}.</p>`).join("")); }
-  window._tartaroTeste = { mudancas, foto, agrupar, nivelLava, juntar, trofeus, causasAbertas, vidas, combo, mesclar, medidas, corpo, corrente, pct, novidades, dano, escolher, ultimaLuta, cadeia, FOGO };
+  window._tartaroTeste = { mudancas, foto, agrupar, nivelLava, juntar, trofeus, causasAbertas, vidas, combo, mesclar, medidas, corpo, corrente, pct, novidades, dano, escolher, acaoDe, ultimaLuta, cadeia, FOGO };
   window.logTartaro = { mudancas, foto, juntar };      // o Ômega e o Olimpo leem os mesmos eventos
 })();

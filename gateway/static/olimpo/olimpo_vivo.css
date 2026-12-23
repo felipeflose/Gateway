@@ -1,4 +1,4 @@
-@import url("/static/olimpo/tokens.css");
+@import url("/static/olimpo/tokens.css?v=14");
 /* Cenas do Olimpo. Valores, menu, moldura, medalhão, selo, barra e HUD vêm do tokens.css: aqui só o que é de cada cena. */
 
 
@@ -298,3 +298,9 @@ button.conv-ag:hover,button.conv-ag.on{translate:0 4px}button.conv-ag.on .medalh
 @media (min-width:901px) and (max-height:820px){.conv-iris{top:calc(var(--topo) + 120px)}.conv-tela textarea{height:26px}.conv-tela form,.conv-vazio{padding:8px 14px}}
 @media (prefers-reduced-motion:reduce){.iris-voo,.iris-asa,.fala{animation:none!important}}
 .om-faixa{justify-content:flex-end}
+
+/* ---- Ômega antes dos dados: medalhões em mármore até o estado de cada um chegar */
+.om-espera{display:inline-block;width:2.4em;height:.7em;border-radius:3px;background:linear-gradient(100deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.9) 50%,rgba(255,255,255,0) 70%) 200% 0/200% 100% no-repeat,#DECBA0;animation:brilho 1.5s linear infinite}
+.om-cena .om-ag:not(.base) .medalhao{transition:filter .5s}.om-cena .om-ag:not([data-estado]) .medalhao,.om-cena [data-estado=vazio] .medalhao{filter:grayscale(1) contrast(.8) brightness(1.22)}
+.om-placa small{font:600 var(--t14)/1 var(--corpo)}
+@media (prefers-reduced-motion:reduce){.om-espera{animation:none}}
