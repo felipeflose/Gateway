@@ -36,6 +36,7 @@
 
   window._irisFiltro = window._irisFiltro || { dim: "", st: "", q: "" };
 
+  const linkKey = (k) => `<a href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`;
   window.VIEW_IRIS = async function (v) {
     const [d, matApi] = await Promise.all([
       api("/v1/admin/iris"),
