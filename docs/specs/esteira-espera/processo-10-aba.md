@@ -1,6 +1,6 @@
 # Métricas de processo, parte 10: o quadro na aba Ômega (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `processo-7-ligar.md` e `processo-9-script.md` forem aplicadas.
+**Depois de:** `processo-7-ligar.md` e `processo-9-script.md`
 Desenho completo, números medidos e ordem das partes: `docs/METRICAS_PROCESSO.md`.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.

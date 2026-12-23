@@ -1,6 +1,6 @@
 # Métricas de processo, parte 4: leitura do banco e foto (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `processo-2-trabalho.md` e `processo-3-evento.md` forem aplicadas.
+**Depois de:** `processo-2-trabalho.md` e `processo-3-evento.md`
 Desenho completo, números medidos e ordem das partes: `docs/METRICAS_PROCESSO.md`.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.

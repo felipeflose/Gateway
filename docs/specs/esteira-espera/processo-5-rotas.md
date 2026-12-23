@@ -1,6 +1,6 @@
 # Métricas de processo, parte 5: rotas (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `processo-4-leitura.md` for aplicada.
+**Depois de:** `processo-4-leitura.md`
 Desenho completo, números medidos e ordem das partes: `docs/METRICAS_PROCESSO.md`.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.

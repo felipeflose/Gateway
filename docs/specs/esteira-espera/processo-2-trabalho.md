@@ -1,6 +1,6 @@
 # Métricas de processo, parte 2: trabalho com começo e fim (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `processo-1-comuns.md` for aplicada.
+**Depois de:** `processo-1-comuns.md`
 Desenho completo, números medidos e ordem das partes: `docs/METRICAS_PROCESSO.md`.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.

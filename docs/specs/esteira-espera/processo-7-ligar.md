@@ -1,6 +1,6 @@
 # Métricas de processo, parte 7: ligar no Gateway (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `processo-5-rotas.md` e `processo-6-alerta.md` forem aplicadas.
+**Depois de:** `processo-5-rotas.md` e `processo-6-alerta.md`
 Desenho completo, números medidos e ordem das partes: `docs/METRICAS_PROCESSO.md`.
 A esteira trabalha num worktree em `~/.sdlc`; nada é aplicado em produção sem o botão "aplicar".
 Peça o MENOR código que passa no Aceite. A resposta nunca é JSON.

@@ -25,5 +25,5 @@ Talos 51,4. Mais cinza: Talos 63, Dédalo 60 e Pégaso 50, porque quase não há
 As metas são iguais para todos (90% de acerto, 24 h de mediana, 2 dias de fila) e devem ser revistas após 2 semanas.
 
 ## Ordem das partes
-Na caixa: 1 (contas) e 8 (tela). Na espera, cada uma só depois da anterior ser aplicada:
+Na caixa: 1 (contas) e 8 (tela). Na espera, cada uma sai sozinha quando a anterior entra no main (linha `**Depois de:**`):
 1 → 2 e 3 → 4 → 5 e 6 → 7; 8 → 9; 7 e 9 → 10.
