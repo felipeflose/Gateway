@@ -61,7 +61,7 @@ body{font-family:var(--corpo);font-size:var(--t14);background:var(--pedra) var(-
 .hud>div{flex:none}.hud dd,.hud dd.lapidado{margin:0;font-size:var(--t32);line-height:34px;white-space:nowrap}.hud dt{font-size:var(--t12);line-height:16px;color:var(--texto-claro);white-space:nowrap}
 .hud dd.sem-dado{font:400 14px/34px var(--corpo)}
 .rodape-acoes,#rodapeExtra{display:flex;justify-content:flex-end;gap:var(--e24)}
-.rodape-acoes button{padding:4px 0;border:0;border-bottom:2px solid var(--bronze);border-radius:0;background:none;font:600 14px/1.3 var(--lapide);color:var(--texto);white-space:nowrap}.rodape-acoes button:hover{color:var(--destaque)}.rodape-acoes [hidden]{display:none}
+.rodape-acoes button{padding:4px 0;border:0;border-bottom:2px solid var(--bronze);border-radius:0;background:none;font:600 14px/1.3 var(--lapide);color:var(--texto);white-space:nowrap}.rodape-acoes button:hover{color:var(--destaque)}.rodape-acoes button:disabled{opacity:.55;cursor:default;color:var(--texto-claro)}.rodape-acoes [hidden]{display:none}
 
 /* ---- número esculpido */
 .lapidado,.kpi .v{font-family:var(--lapide);font-weight:700;letter-spacing:.02em;color:var(--numero);text-shadow:var(--sombra-numero)}

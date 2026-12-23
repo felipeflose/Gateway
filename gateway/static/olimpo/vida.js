@@ -10,7 +10,7 @@
   function selo() {
     const el = document.getElementById("clock"); if (!el) return;
     let t = 0; const log = tab === "tartaro" ? window._leituraDoLog : null; if (log != null) t = log; else for (const x of Object.values(window._gw || {})) if (x && x.t > t) t = x.t;
-    const s = t ? (Date.now() - t) / 1000 : Infinity, vivo = s < (log != null ? 5 : LIMITE);      // no Tártaro vale a leitura do log, de 1 em 1 s
+    const s = t ? (Date.now() - t) / 1000 : Infinity, vivo = s < (log != null || tab === "omega" ? 5 : LIMITE);      // Ômega e Tártaro leem de 1 em 1 s; no Tártaro vale a leitura do log
     el.classList.toggle("caiu", !vivo);
     el.innerHTML = t ? `<b>${vivo ? "Ao vivo" : "Sem resposta"}</b> <span>${new Date(t).toLocaleTimeString("pt-BR")}</span><span class="ha">há ${window.idadeDe(s)}</span>` : "<b>Conectando</b>";
     el.title = t ? `Última resposta do servidor há ${window.idadeDe(s)}` : "";

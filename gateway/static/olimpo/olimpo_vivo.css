@@ -271,3 +271,16 @@ time[data-ha]{font-weight:700;color:var(--destaque);font-variant-numeric:tabular
 .tar-trabalho{display:grid;grid-template-columns:auto auto;grid-auto-flow:column;grid-template-rows:auto auto auto;column-gap:24px;align-items:center;bottom:8px;max-width:none}.tar-trabalho i{grid-row:1/3}
 @media (max-width:900px){.palco-cheio.conselho,.palco-cheio.semi-casa,.palco-cheio.conversa{height:auto}.semi-fila{padding:16px}.tar-trabalho{grid-auto-flow:row;grid-template-columns:auto;grid-template-rows:none}.tar-trabalho i{grid-row:auto}.apps-fila{position:static;height:auto;padding:calc(var(--topo) + 100vw/3.2 + 24px) 16px 24px}.cons-ultimo{position:static;padding:8px 16px 16px}.tar-chefe{top:calc(var(--topo) + 10px)}.cena-fila,.cena-apps{height:auto;min-height:calc(100svh - var(--rodape))}}
 .cena-fila #fila-anim label,.cena-fila #fila-anim>div>div:first-child{padding-left:24px}
+/* Ômega: o estado é ação. O canvas desenha feixe, cone, órbita e pulso; aqui, o corpo de cada um, com fase própria */
+.om-cena .om-ag .medalhao img{animation-delay:var(--fase,0s)}.om-cena .om-anel{transform-origin:50% 130%;transition:rotate .5s,scale .28s}
+.om-cena [data-estado=trabalhando] .om-anel,.om-cena [data-estado=questionando] .om-anel{rotate:calc(var(--lado,0)*4deg)}
+.om-cena [data-estado=ocioso] .medalhao{filter:saturate(.6)}.om-cena [data-estado=alerta] .medalhao img{animation:none}
+.om-cena .om-ag[data-ia="1"]{z-index:3}.om-cena .om-ag[data-ia="1"] .om-estado{background:#2B2620;border-color:var(--cor);color:#ffd98a!important;font-variant-numeric:tabular-nums}
+.om-n2.andando{animation:n2-anda 2s ease-in-out infinite}@keyframes n2-anda{50%{box-shadow:0 0 0 5px rgba(124,58,237,.45),0 0 26px 6px rgba(124,58,237,.6)}}
+.om-recado{position:absolute;left:0;top:0;z-index:5;pointer-events:none;max-width:210px;padding:5px 10px;background:#FFFDF6;border:1px solid var(--cor);border-left:4px solid var(--cor);border-radius:6px;box-shadow:0 6px 16px rgba(74,58,34,.3);font:600 12px/1.3 var(--corpo);color:#2B2620;width:max-content}
+.om-cena .om-legenda{left:24px;gap:6px}.om-legenda dt{position:relative;flex:none}
+.om-legenda .feixe{height:6px;border:0;border-radius:3px;background:linear-gradient(#34d399,#fff,#34d399)}.om-legenda .cone{width:0;height:0;margin:0 9px;border:8px solid transparent;border-top-width:7px;border-bottom-width:7px;border-left:0;border-right:16px solid rgba(15,107,79,.55)}
+.om-legenda .orbita{width:16px;height:16px;margin:0 9px;box-sizing:border-box;border:1.5px dashed #b8862f;border-radius:50%}.om-legenda .orbita::after{content:"";position:absolute;right:-4px;top:2px;width:8px;height:8px;border-radius:50%;background:#ef4444}
+.om-legenda .brasa{width:12px;height:12px;margin:0 11px;border:0;border-radius:50%;background:radial-gradient(#fff,#ff5a1c 45%,transparent 72%)}
+@media (prefers-reduced-motion:reduce){.om-n2.andando{animation:none}}
+.tar-trabalho .tar-rever{margin-left:18px;padding:3px 12px;border:1px solid #b08d57;border-radius:var(--raio);background:#2A1C16;color:#ffd98a;font:600 12px/1.4 var(--lapide);pointer-events:auto}.tar-trabalho .tar-rever:hover{background:#4a3018}.tar-trabalho .tar-rever:disabled{opacity:.6;color:#E6CFA6;background:#1a1210}
