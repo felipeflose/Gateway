@@ -38,6 +38,8 @@ from . import (
     sdlc_metricas,
     semideuses,
     socrates,
+    zeus_haiku,
+    zeus_pedido,
 )
 
 log = logging.getLogger("gateway.olimpo")
@@ -191,6 +193,9 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
     low = (mensagem or "").strip().lower()
     if not low:
         return {"acao": "relatorio", "alvo": "olimpo", "motivo": "pedido vazio -> status geral"}
+    quem_pede = zeus_pedido.agente_do_texto(low)
+    if quem_pede:
+        return {"acao": "prioridade_zeus", "alvo": quem_pede, "motivo": "pedido de prioridade ao Zeus"}
 
     # 1. Pedido de status geral / o que está acontecendo
     if any(k in low for k in ("o que está acontecendo", "o que esta acontecendo", "status geral", "como está tudo", "como esta tudo", "resumo", "panorama", "relatório", "relatorio")):
@@ -342,6 +347,14 @@ def executar_pedido(
         if resultado_exec.get("rascunho"):
             r = resultado_exec["rascunho"]
             resposta += f"\n\n📜 Rascunho de Milagre pronto: **{r['titulo']}** (🧭 Odisseu {r['nota_odisseu']}/100) — abra `⚔️ Semideuses` ou o chat da app para confirmar no Jira!"
+
+    elif acao == "prioridade_zeus":
+        resultado_exec = zeus_haiku.julgar(alvo, msg)
+        if resultado_exec["aprova"]:
+            ate = time.strftime("%d/%m %H:%M", time.localtime(zeus_pedido.pedir(alvo, msg)["ate"]))
+            resposta = f"⚡ **Zeus** deu prioridade máxima na fila a `{alvo}` até {ate}. Motivo: {resultado_exec['porque']}"
+        else:
+            resposta = f"⚡ **Zeus** não deu prioridade a `{alvo}`. Motivo: {resultado_exec['porque']}"
 
     elif acao == "delegar_n2":
         d = atlas.criar_delegacao(

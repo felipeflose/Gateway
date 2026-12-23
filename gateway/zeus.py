@@ -12,6 +12,7 @@ Regras (número menor = mais prioridade, de 0 a 5):
 - segundo freio: quem já tem NA_FILA tarefas esperando não é adiantado de novo (a fila não tem fim de espera,
   e um agente que manda muitas de uma vez não pode passar a esteira o tempo todo);
 - o Zeus nunca leva ninguém ao 0 (fica para o operador) e nunca rebaixa.
+- exceção (22/12/2026): agente que pediu e foi aprovado (zeus_pedido) vai ao -1, na frente de todos, sem freio.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import re
 import threading
 import time
 
-from . import db
+from . import db, zeus_pedido
 
 LABEL_IRIS_PRIORIDADE = "iris/prioridade-total"
 _PERIGO_IRIS_RE = re.compile(
@@ -34,6 +35,7 @@ FREIO = 0.5        # fração de falhas que corta o adiantamento
 MIN_FREIO = 4      # tarefas mínimas para o freio valer
 VALIDADE_S = 60    # o placar é refeito a cada minuto
 NA_FILA = 2        # tarefas já esperando a partir das quais o Zeus não adianta mais
+PEDIDO = -1        # quem pediu e foi aprovado: na frente até do 0
 
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
 APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "garimpo": "prometeu", "ficha_tecnica": "prometeu",
@@ -114,6 +116,10 @@ def decidir(prio: int, info: dict | None, esperando: int = 0) -> int:
 def ajustar(app: str, category: str, caller: str | None, prio: int) -> tuple[int, dict | None]:
     """Prioridade depois do Zeus e o motivo (vai para a tarefa, o painel mostra)."""
     agente = agente_de(app, category, caller)
+    pedido = zeus_pedido.vigente(agente)
+    if pedido:       # o agente pediu e foi aprovado (Felipe, 22/12/2026): prioridade máxima, passa por todos
+        return PEDIDO, {"agente": agente, "antes": prio, "depois": PEDIDO,
+                        "motivo": f"pediu prioridade: {pedido['motivo'][:200]}"}
     info = placar().get(agente)
     if not info:
         return prio, None

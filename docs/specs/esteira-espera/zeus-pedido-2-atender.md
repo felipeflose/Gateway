@@ -1,6 +1,6 @@
 # Zeus atende pedido, parte 2: o Zeus atende na fila (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `zeus-pedido-1-guardar.md` for aplicada.
+**Já aplicada à mão em 22/12/2026 (pedido do Felipe). Não mover para a caixa.**
 O agente pede, com motivo, e o Zeus dá prioridade na fila de IA (Felipe, 22/12/2026: "Zeus precisa dar prioridade
 quando um agente pede"). Hoje o Zeus só olha o placar do Sócrates e do Tártaro; o pedido feito no Olimpo às 19:52 de
 22/12 ficou sem resposta dele. Pedido aprovado é prioridade máxima: vai ao -1, na frente até do 0, sem freio, por 6 h (Felipe, 22/12/2026: "esses

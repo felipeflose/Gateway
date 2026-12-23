@@ -1,6 +1,6 @@
 # Zeus atende pedido, parte 3: o Olimpo leva o pedido ao Zeus (22/12/2026)
 
-**Espera:** só vai para a caixa depois que `zeus-pedido-2-atender.md`, `zeus-haiku-1-liberar.md` e `zeus-haiku-2-julgar.md` forem aplicadas.
+**Já aplicada à mão em 22/12/2026 (pedido do Felipe). Não mover para a caixa.**
 O Haiku julga o pedido pela necessidade (Felipe, 22/12/2026); só o aprovado é guardado.
 O agente pede, com motivo, e o Zeus dá prioridade na fila de IA (Felipe, 22/12/2026: "Zeus precisa dar prioridade
 quando um agente pede"). Hoje o Zeus só olha o placar do Sócrates e do Tártaro; o pedido feito no Olimpo às 19:52 de
