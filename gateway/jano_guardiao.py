@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 
-from . import atlas, config, jano, panteao
+from . import atlas, config, jano, jano_zelo, panteao
 
 log = logging.getLogger("gateway.jano")
 AGENTE = "jano"
@@ -121,7 +121,10 @@ def slos_agente(saude: dict | None = None) -> dict:
 
 
 def rodar_ciclo() -> dict:
-    """Ronda: confere as metas e registra o passo. Não promove nada (isso é do launchd do porteiro)."""
+    """Ronda: cuida da fila e dos ramos e confere as metas. Não promove nada (isso é do launchd do porteiro)."""
+    if jano.ativo() and config.ROOT.resolve() == jano.PROD.resolve():       # só a ronda da prod mexe no repositório
+        jano_zelo.refazer(historico())
+        jano_zelo.limpar({p.get("ramo", "") for p in fila()})
     s = coletar_saude()
     av = slos_agente(s)
     ruins = [x["nome"] for x in av["violados"]]
