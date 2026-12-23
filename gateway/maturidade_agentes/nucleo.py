@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import atlas, cerbero, db, odisseu, olimpo, panteao, sdlc_metricas
+from ..maturidade.base import fonte
 from .base import AgenteColetor, comum_agente, fechar_resultado_agente
 
 
@@ -13,7 +14,7 @@ def _dim(items: list[tuple[str, str, str]]) -> tuple[dict[str, str], ...]:
 
 
 def _src_gw(pasta: Path, rel: str) -> str:
-    p = pasta / rel
+    p = fonte(pasta, rel)
     return p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else ""
 
 
@@ -452,7 +453,7 @@ def avaliar_odisseu(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str,
     apps_cod = len({r.get("app") for r in rows if r.get("app")})
     tent_med = round(sum(int(r.get("tentativas") or 1) for r in rows) / tot, 2) if tot else 1.0
     src = ca["mod_src"]
-    sdlc_ag_src = (pasta / "gateway" / "sdlc_agente.py").read_text(errors="ignore") if (pasta / "gateway" / "sdlc_agente.py").is_file() else ""
+    sdlc_ag_src = _src_gw(pasta, "gateway/sdlc_agente.py")
     try:
         st_od = odisseu.slos_agente(odisseu.metricas_controle()) or {}
         slos_o = st_od.get("slos") or []
@@ -750,27 +751,27 @@ def avaliar_atlas(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, A
         ("AT06", "atl_caixa_patch", "Aplicação cirúrgica em `sdlc_caixa.py`", "sim" if (pasta / "gateway" / "sdlc_caixa.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_caixa.py").is_file(), "Protege contra patches que deletam código não relacionado."),
         ("AT06", "atl_sem_stash_shared", "Proibição respeitada contra `git stash` compartilhado", "sim" if "git stash" not in sdlc_ag_src else "revisar", "ok", "git stash" not in sdlc_ag_src, "Evita colisão entre sessões simultâneas."),
         ("AT06", "atl_nao_toca_sessao", "Respeito a arquivos modificados de outras sessões", "sim" if ("suj" in sdlc_ag_src.lower() or "dirty" in sdlc_ag_src.lower() or "status" in sdlc_ag_src) else "não", "ok", "suj" in sdlc_ag_src.lower() or "dirty" in sdlc_ag_src.lower() or "status" in sdlc_ag_src, "Preserva trabalho concorrente em desenvolvimento."),
-        ("AT06", "atl_roi_porque", "Medição de ROI e justificativa (`test_sdlc_porque_roi`)", "sim" if (pasta / "tests" / "test_sdlc_porque_roi.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_porque_roi.py").is_file(), "Acompanha retorno real dos cards entregues."),
+        ("AT06", "atl_roi_porque", "Medição de ROI e justificativa (`test_sdlc_porque_roi`)", "sim" if fonte(pasta, "tests/test_sdlc_porque_roi.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_porque_roi.py").is_file(), "Acompanha retorno real dos cards entregues."),
         ("AT06", "atl_platform_hub", "Camada `sdlc_platform.py` conectando múltiplos repos", "sim" if (pasta / "gateway" / "sdlc_platform.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_platform.py").is_file(), "Orquestra esteira para todas as 5 apps do ecossistema."),
-        ("AT06", "atl_auto_merge_test", "Validação de merge automático (`test_sdlc_auto_merge`)", "sim" if (pasta / "tests" / "test_sdlc_auto_merge.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_auto_merge.py").is_file(), "Garante que só entra código com testes 100% verdes."),
+        ("AT06", "atl_auto_merge_test", "Validação de merge automático (`test_sdlc_auto_merge`)", "sim" if fonte(pasta, "tests/test_sdlc_auto_merge.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_auto_merge.py").is_file(), "Garante que só entra código com testes 100% verdes."),
         # AT07 Segurança Pós-Código (10)
         ("AT07", "atl_seg_mod", "Portão `gateway/sdlc_seguranca.py` ativo", "sim" if (pasta / "gateway" / "sdlc_seguranca.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_seguranca.py").is_file(), "Roda verificações de segurança em todo patch antes do merge."),
         ("AT07", "atl_val_mod", "Validador estrutural `gateway/sdlc_validar.py` ativo", "sim" if (pasta / "gateway" / "sdlc_validar.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_validar.py").is_file(), "Impede regressões de sintaxe, segredos ou escopo."),
-        ("AT07", "atl_test_seg_merge", "Testes `test_sdlc_seguranca_e_merge.py` verdes", "sim" if (pasta / "tests" / "test_sdlc_seguranca_e_merge.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_seguranca_e_merge.py").is_file(), "Valida barreiras contra código inseguro na esteira."),
+        ("AT07", "atl_test_seg_merge", "Testes `test_sdlc_seguranca_e_merge.py` verdes", "sim" if fonte(pasta, "tests/test_sdlc_seguranca_e_merge.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_seguranca_e_merge.py").is_file(), "Valida barreiras contra código inseguro na esteira."),
         ("AT07", "atl_sandbox_prova", "Perfil `sandbox_prova.sb` protegendo execuções", "sim" if (pasta / "gateway" / "sandbox_prova.sb").is_file() else "não", "sim", (pasta / "gateway" / "sandbox_prova.sb").is_file(), "Isola provas de código geradas por LLMs locais."),
         ("AT07", "atl_anti_push", "Bloqueio estrito contra `git push` autônomo", "sim" if "git push" not in sdlc_ag_src else "risco", "bloqueado", "git push" not in sdlc_ag_src, "Esteira commita localmente; push só com aval humano."),
         ("AT07", "atl_anti_force", "Bloqueio contra `git reset --hard` destrutivo no principal", "sim" if "worktree" in sdlc_ag_src else "risco", "protegido", "worktree" in sdlc_ag_src, "Worktrees descartáveis mantêm o repo principal intacto."),
         ("AT07", "atl_bandit_gate", "Bloqueio automático a issues High do Bandit em patches", "sim" if "bandit" in sdlc_seg_src.lower() else "não", "ativo", "bandit" in sdlc_seg_src.lower(), "Impede vulnerabilidades críticas entrarem via card."),
         ("AT07", "atl_secrets_gate", "Varredura anti-credenciais em diffs SDLC", "sim" if ("secret" in sdlc_seg_src.lower() or "token" in sdlc_seg_src.lower()) else "não", "ativa", "secret" in sdlc_seg_src.lower() or "token" in sdlc_seg_src.lower(), "Barra commits acidentais com tokens."),
-        ("AT07", "atl_tolerante_diff", "Validador contra diffs gigantes/lixo (`test_sdlc_diff_lixo`)", "sim" if (pasta / "tests" / "test_sdlc_diff_lixo.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_diff_lixo.py").is_file(), "Rejeita reescritas desnecessárias fora do alvo."),
-        ("AT07", "atl_volta_desfeita", "Proteção contra regressão (`test_sdlc_volta_desfeita`)", "sim" if (pasta / "tests" / "test_sdlc_volta_desfeita.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_volta_desfeita.py").is_file(), "Detecta se patch reverteu melhoria já existente."),
+        ("AT07", "atl_tolerante_diff", "Validador contra diffs gigantes/lixo (`test_sdlc_diff_lixo`)", "sim" if fonte(pasta, "tests/test_sdlc_diff_lixo.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_diff_lixo.py").is_file(), "Rejeita reescritas desnecessárias fora do alvo."),
+        ("AT07", "atl_volta_desfeita", "Proteção contra regressão (`test_sdlc_volta_desfeita`)", "sim" if fonte(pasta, "tests/test_sdlc_volta_desfeita.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_volta_desfeita.py").is_file(), "Detecta se patch reverteu melhoria já existente."),
         # AT08 Provas & Combos (10)
         ("AT08", "atl_provas_cod_n", "Provas práticas de código (`provas_codigo`) populadas", n_pr_cod, ">= 1", n_pr_cod >= 1, "Benchmark real de geração/edição de patches por modelo.", "Base objetiva para liberar armas de código na Esteira."),
         ("AT08", "atl_provas_est_n", "Combos avaliados (`provas_esteira`) registrados", n_pr_est, ">= 1", n_pr_est >= 1, "Testa pares modelo planejador + executor.", "Identifica combinações campeãs em 16 GB."),
         ("AT08", "atl_mod_provas_cod", "Módulo `gateway/provas_codigo.py` operacional", "sim" if (pasta / "gateway" / "provas_codigo.py").is_file() else "não", "sim", (pasta / "gateway" / "provas_codigo.py").is_file(), "Executa bateria controlada dentro da sandbox.", "Garante pontuação comparável entre versões."),
         ("AT08", "atl_teste_provas_cod", "Testes `tests/test_provas_codigo.py` presentes", "sim" if (pasta / "tests" / "test_provas_codigo.py").is_file() else "não", "sim", (pasta / "tests" / "test_provas_codigo.py").is_file(), "Valida integridade das provas de código.", "Impede bugs silenciosos na pontuação."),
-        ("AT08", "atl_auditor_prompt", "Auditor interno de prompts SDLC (`test_sdlc_auditor`)", "sim" if (pasta / "tests" / "test_sdlc_auditor.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_auditor.py").is_file(), "Garante qualidade do contexto montado para o executor.", "Aumenta acerto de primeira na Esteira."),
-        ("AT08", "atl_worker_unico", "Lock `test_sdlc_worker_unico.py` (1 card por vez)", "sim" if (pasta / "tests" / "test_sdlc_worker_unico.py").is_file() else "não", "sim", (pasta / "tests" / "test_sdlc_worker_unico.py").is_file(), "Impede concorrência de worktrees estourar RAM.", "Protege os 16 GB durante execuções pesadas."),
+        ("AT08", "atl_auditor_prompt", "Auditor interno de prompts SDLC (`test_sdlc_auditor`)", "sim" if fonte(pasta, "tests/test_sdlc_auditor.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_auditor.py").is_file(), "Garante qualidade do contexto montado para o executor.", "Aumenta acerto de primeira na Esteira."),
+        ("AT08", "atl_worker_unico", "Lock `test_sdlc_worker_unico.py` (1 card por vez)", "sim" if fonte(pasta, "tests/test_sdlc_worker_unico.py").is_file() else "não", "sim", fonte(pasta, "tests/test_sdlc_worker_unico.py").is_file(), "Impede concorrência de worktrees estourar RAM.", "Protege os 16 GB durante execuções pesadas."),
         ("AT08", "atl_jira_mcp", "Integração `sdlc_jira_mcp.py` disponível", "sim" if (pasta / "gateway" / "sdlc_jira_mcp.py").is_file() else "não", "sim", (pasta / "gateway" / "sdlc_jira_mcp.py").is_file(), "Ponte de transição e comentários com o Jira.", "Mantém tickets atualizados com resultado real."),
         ("AT08", "atl_specs_esteira", "Pasta `docs/specs/esteira/` documentada", "sim" if (pasta / "docs" / "specs" / "esteira").is_dir() else "não", "sim", (pasta / "docs" / "specs" / "esteira").is_dir(), "Specs organizadas das entregas da própria esteira.", "Facilita rastrear evolução da fábrica de software."),
         ("AT08", "atl_doc_esteira", "Guia `docs/ESTEIRA_SDLC.md` completo", "sim" if (pasta / "docs" / "ESTEIRA_SDLC.md").is_file() else "não", "sim", (pasta / "docs" / "ESTEIRA_SDLC.md").is_file(), "Manual completo da Esteira SDLC.", "Alinha padrões entre humanos e agentes."),

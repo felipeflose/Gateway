@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import arquimedes, arsenal, db, hestia, macmem, panteao, prometeu, socrates
-from .base import Coletor, fechar_resultado, porta_aberta
+from .base import Coletor, fechar_resultado, porta_aberta, fonte
 
 DIMENSOES_GATEWAY: tuple[dict[str, str], ...] = (
     {"id": "G01", "icone": "🐺", "nome": "Fila Única de IA & Proteção dos 16 GB"},
@@ -161,7 +161,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     at_tot = int((db.one("SELECT COUNT(*) AS n FROM atlas_ocorrencias") or {}).get("n") or 0)
     at_res = int((db.one("SELECT COUNT(*) AS n FROM atlas_ocorrencias WHERE status='resolvido'") or {}).get("n") or 0)
     at_pct = round(at_res / at_tot * 100, 1) if at_tot else 100.0
-    pag_ok = _tem(pasta, "gateway/sdlc_agente.py") and ("buscar_todos" in (pasta / "gateway" / "sdlc_agente.py").read_text(errors="ignore") if pasta else False)
+    pag_ok = _tem(pasta, "gateway/sdlc_agente.py") and ("buscar_todos" in fonte(pasta, "gateway/sdlc_agente.py").read_text(errors="ignore") if pasta else False)
     n_pr_cod = int((db.one("SELECT COUNT(*) AS n FROM provas_codigo") or {}).get("n") or 0)
     n_pr_est = int((db.one("SELECT COUNT(*) AS n FROM provas_esteira") or {}).get("n") or 0)
 
@@ -408,7 +408,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     mat_apps = int((db.one("SELECT COUNT(*) AS n FROM semideus_maturidade") or {}).get("n") or 0)
     c.add("G10", "gw_g10_maturidade_5", "Motor de Maturidade 0–5 ativo nos 5 Semideuses", f"{mat_apps} app(s) no PG", "5 apps (500 met.)", mat_apps >= 5 or _tem(pasta, "gateway/maturidade/base.py"),
           "Avalia 100 métricas exclusivas para cada Semideus (500 únicas).", "Garante evolução objetiva app por app de 0 a 5.", "Recalcular maturidade pela aba ⚔️ Semideuses.", 2)
-    prom_ok = _tem(pasta, "gateway/sdlc_metricas.py") and ("exportar_prometheus" in (pasta / "gateway" / "sdlc_metricas.py").read_text(errors="ignore") if pasta else False)
+    prom_ok = _tem(pasta, "gateway/sdlc_metricas.py") and ("exportar_prometheus" in fonte(pasta, "gateway/sdlc_metricas.py").read_text(errors="ignore") if pasta else False)
     c.add("G10", "gw_g10_prometheus", "Exportação Prometheus (`sdlc_metricas.exportar_prometheus`)", "sim" if prom_ok else "não", "sim", prom_ok,
           "Expõe DORA, Guardiões, Bancos, Arquitetura e Semideuses no formato Prometheus.", "Permite coleta externa por scrapers/dashboards.", "Manter endpoint de métricas compatível com OpenMetrics.", 3)
     c.add("G10", "gw_g10_quiron_embutido", "Endpoint próprio de Quíron (`/semideus`) ativo", "sim" if repo["tem_semideus_code"] else "não", "sim", repo["tem_semideus_code"],

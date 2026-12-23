@@ -1,6 +1,7 @@
 """Infraestrutura compartilhada da Maturidade 0–5 (leitor PG seguro, varredura de repo, cálculo e persistência)."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -16,6 +17,26 @@ IGNORAR_DIRS = {
     ".git", ".venv", "venv", "venv312", "env", "site-packages", "node_modules", "__pycache__",
     ".pytest_cache", ".claude", ".sdlc", ".antigravitycli", "dist", "build", "data",
 }
+
+def fonte(pasta: Path, rel: str) -> Path:
+    """Caminho do código que realmente roda: a esteira mora no repo `sdlc` e aqui ficam só os apelidos."""
+    local = pasta / rel
+    nome = Path(rel).name
+    if not (nome.endswith(".py") and nome.startswith(("sdlc", "test_sdlc"))):
+        return local
+    apelido = pasta / "gateway" / "sdlc.py"
+    if not apelido.is_file() or "from sdlc import" not in apelido.read_text(errors="ignore"):
+        return local
+    spec = importlib.util.find_spec("sdlc")
+    if not spec or not spec.origin:
+        return local
+    pacote = Path(spec.origin).parent
+    if rel.startswith("tests/"):
+        return local if local.is_file() else pacote.parent / "tests" / nome
+    if local.is_file() and "from sdlc import" in local.read_text(errors="ignore"):
+        return pacote / nome
+    return local
+
 
 NIVEIS_MATURIDADE: tuple[dict[str, Any], ...] = (
     {"nivel": 0, "min_pct": 0.0,  "max_pct": 19.99, "nome": "Embrionário",  "cor": "#ef4444", "icone": "🌑", "resumo": "Sem fundação operacional mínima (offline, sem manifesto/testes/banco)."},
