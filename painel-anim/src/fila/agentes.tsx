@@ -1,11 +1,11 @@
 import React from "react";
-import { LINHA, PX, SANS } from "./mito/Palco";
-import { Braco, Heroi, type Atuacao, type Traje } from "./mito/oficios/Heroi";
-import { TRAJES, trajeDo } from "./mito/oficios/rostos";
-import { corDaApp } from "./mito/oficios/pecas";
-import { Fogo, NaMao, Prometeu, corDe } from "./mito/prometeu/Lutadores";
-import { armaDe, type Arma } from "./mito/prometeu/dados";
-import { NOMES } from "./mito/dados";
+import { LINHA, PX, SANS } from "../mito/Palco";
+import { Braco, Heroi, type Atuacao, type Traje } from "../mito/oficios/Heroi";
+import { TRAJES, trajeDo } from "../mito/oficios/rostos";
+import { corDaApp } from "../mito/oficios/pecas";
+import { Fogo, NaMao, Prometeu, corDe } from "../mito/prometeu/Lutadores";
+import { armaDe, type Arma } from "../mito/prometeu/dados";
+import { NOMES } from "../mito/dados";
 import { tamanhoPorParams, perfil } from "./avatares";
 
 // Quem anda na Fila de IA são os AGENTES; o modelo é a arma na mão deles (pedido do Felipe, 17/12/2026).

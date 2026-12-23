@@ -1,7 +1,7 @@
 import React from "react";
-import { LINHA, OURO, PX } from "./mito/Palco";
-import { Chamas, Templo } from "./mito/oficios/pecas";
-import { Heroi } from "./mito/oficios/Heroi";
+import { LINHA, OURO, PX } from "../mito/Palco";
+import { Chamas, Templo } from "../mito/oficios/pecas";
+import { Heroi } from "../mito/oficios/Heroi";
 import { montarAgente, type ArmaReal } from "./agentes";
 import { montar as montarBicho } from "./corpos";
 import { perfil } from "./avatares";

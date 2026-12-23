@@ -5,9 +5,9 @@ import React from "react";
 import { writeFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Thumbnail } from "@remotion/player";
-import { ESTILOS, FilaAoVivo, MAX_FILA, type Cartao, type PropsFila } from "../../FilaAoVivo";
-import { FACANHAS, facanhaDe, passosDe } from "../../facanhas";
-import { VISITA, VISITA_MS, agenteDe, armaDoModelo, armasDaArena, missaoDe } from "../../agentes";
+import { ESTILOS, FilaAoVivo, MAX_FILA, type Cartao, type PropsFila } from "../../fila/FilaAoVivo";
+import { FACANHAS, facanhaDe, passosDe } from "../../fila/facanhas";
+import { VISITA, VISITA_MS, agenteDe, armaDoModelo, armasDaArena, missaoDe } from "../../fila/agentes";
 
 // ---- de quem é a tarefa
 assert.deepEqual(agenteDe({ app: "admin", category: "odisseu", caller: "odisseu" }), { id: "odisseu", nome: "Odisseu", guardiao: true });

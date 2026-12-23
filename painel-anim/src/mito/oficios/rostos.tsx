@@ -1,5 +1,5 @@
 import React from "react";
-import { Cerbero } from "../../cerbero";
+import { Cerbero } from "../../fila/cerbero";
 import { LINHA } from "../Palco";
 import { Busto, type Traje } from "./Heroi";
 

@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
 import { useCurrentFrame } from "remotion";
-import { Cerbero } from "../../cerbero";
+import { Cerbero } from "../../fila/cerbero";
 import { Deus } from "../Deus";
 import { VISUAL } from "../visual";
 import { LINHA, OURO, PX, SANS } from "../Palco";

@@ -1,5 +1,5 @@
 import React from "react";
-import { Cerbero } from "../../cerbero";
+import { Cerbero } from "../../fila/cerbero";
 import { LINHA, SANS, useDesde } from "../Palco";
 import { entre, fase, freia, suave } from "../cinema";
 import { meta } from "../dados";
