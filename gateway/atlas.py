@@ -280,6 +280,7 @@ def pedir_llm(
 
     # 1. Caminho preferencial dentro do processo do Gateway: submete direto na AIQueue com P0 (sem HTTP loopback)
     titulo_completo = f"Atlas: {titulo[:80]}"
+    task = None
     try:
         q = ai_queue.get_queue()
         if getattr(q, "_worker", None) is not None and q._worker.is_alive():
@@ -307,7 +308,17 @@ def pedir_llm(
                     caller="atlas",
                     acao="sustentar_esteira",
                 )
-            res = task.future.result(timeout=timeout)
+            try:
+                res = task.future.result(timeout=timeout)
+            except TimeoutError:
+                if task.future.done():      # o prazo que estourou foi o do modelo, não o da espera
+                    raise
+                # Fila cheia não é falha: quem ainda esperava a vez sai e volta na próxima rodada; o que já está
+                # gerando segue (a deduplicação reaproveita). Nunca mandar o mesmo pedido de novo por HTTP.
+                if duplicada is None and getattr(task, "status", "") == "queued":
+                    q.cancel(task.task_id, reason="Atlas desistiu de esperar a vez")
+                return {"ok": False, "adiado": True, "error": "fila cheia: fica para a próxima rodada",
+                        "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
                 return {
@@ -327,6 +338,9 @@ def pedir_llm(
                 "priority": task.priority,
             }
     except Exception as e:
+        if task is not None:       # o pedido já entrou na fila: mandar de novo por HTTP só dobra o trabalho
+            return {"ok": False, "error": str(e)[:300] or type(e).__name__, "response": "", "model": m,
+                    "task_id": task.task_id, "priority": PRIORIDADE}
         log.warning("Atlas submit in-process falhou, tentando HTTP /v1/ai/generate: %s", e)
 
     # 2. Fallback oficial: HTTP POST /v1/ai/generate no próprio Gateway com priority=0
@@ -718,6 +732,9 @@ def tratar_erro(
     m_pref = modelo_preferido()
     _marcar_passo("fila_ia", erro["alvo"], f"Enviado à fila de IA (P0) · {m_pref}: {erro['resumo'][:120]}", modelo=m_pref)
     resp = pedir(_prompt_diagnostico(erro), f"diagnosticar {erro['alvo']}")
+    if resp.get("adiado"):     # sem ocorrência nem auditoria de erro: o erro segue aguardando diagnóstico
+        _marcar_passo("adiado", erro["alvo"], str(resp.get("error", "")), modelo=resp.get("model"))
+        return {"erro_id": erro["erro_id"], "status": "adiado"}
     if not resp.get("ok"):
         _marcar_passo("erro_fila", erro["alvo"], f"Falha na fila P0: {resp.get('error', '?')}", modelo=resp.get("model"))
         _salvar_ocorrencia(

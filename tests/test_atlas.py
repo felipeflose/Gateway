@@ -608,3 +608,51 @@ def test_atlas_pedir_llm_corta_prompt_gigante_para_caber_no_teto_14b(monkeypatch
     assert r["ok"] is True
     assert len(enviados[0]) <= 17500
     assert "omitido para caber no limite de contexto" in enviados[0]
+
+
+def test_espera_estourada_nao_reenvia_por_http_nem_vira_erro(monkeypatch):
+    """Fila cheia: o pedido sai da fila e o erro fica para a próxima rodada, sem 'diagnostico_falhou: timed out'."""
+    enviados, cancelados, http = [], [], []
+
+    class Demorado(Future):
+        def result(self, timeout=None):
+            raise TimeoutError
+
+    class Vivo:
+        def is_alive(self):
+            return True
+
+    class Tarefa:
+        task_id = "ai_espera"
+        priority = 0
+        status = "queued"
+        future = Demorado()
+
+    class FilaCheia:
+        _worker = Vivo()
+
+        def installed_models(self):
+            return [dict(name="qwen2.5-coder:14b")]
+
+        def submit(self, app, **kwargs):
+            enviados.append(kwargs)
+            return Tarefa()
+
+        def cancel(self, task_id, **kwargs):
+            cancelados.append(task_id)
+            return True
+
+    def sem_rede(*a, **k):
+        http.append(a)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(atlas.ai_queue, "get_queue", lambda: FilaCheia())
+    monkeypatch.setattr(atlas.urllib.request, "urlopen", sem_rede)
+    erro = dict(erro_id="e_fila", tipo="auditoria", alvo="KAN-900", severidade="alta", resumo="x", app=None)
+
+    r = atlas.tratar_erro(erro, jira=JiraFalso())
+
+    assert r["status"] == "adiado"
+    assert len(enviados) == 1 and cancelados == ["ai_espera"] and http == []
+    assert db.query("SELECT 1 FROM atlas_ocorrencias WHERE erro_id='e_fila'") == []
+    assert db.query("SELECT 1 FROM audit_events WHERE action='diagnostico_falhou'") == []
