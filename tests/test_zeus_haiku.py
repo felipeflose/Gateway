@@ -60,3 +60,10 @@ def test_haiku_falhou_cai_na_regra(haiku):
 def test_sem_haiku_nem_chama(haiku, monkeypatch):
     monkeypatch.setattr(zeus_haiku.claude_fila, "pode_usar", lambda: (False, "teto do dia"))
     assert zeus_haiku.julgar("prometeu", "faltam provas")["quem"] == "regra" and haiku.pedidos == []
+
+
+def test_o_haiku_sabe_a_ordem_das_provas_e_que_vale_por_6_horas(haiku):
+    """22/12/2026: negou as provas do Prometeu só porque a fila estava vazia naquele instante."""
+    zeus_haiku.julgar("prometeu", "faltam provas")
+    texto = haiku.pedidos[0]["payload"]["prompt"]
+    assert "fila vazia agora não é razão para negar" in texto and "provas das LLMs (Prometeu) têm prioridade" in texto
