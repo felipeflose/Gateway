@@ -600,7 +600,12 @@ def test_hestia_volume_externo_modelos_ollama(tmp_path):
 
 
 def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
-    from gateway import prometeu
+    from gateway import arena_prometeu, db, prometeu
+    from tests.test_hestia_honesta import _prova
+
+    # Arma nova só é baixada quando as instaladas já têm as 6 provas (22/12/2026)
+    for m in ("phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b"):
+        _prova(m, list(arena_prometeu.FUNCOES))
 
     # 1. Quando falta arma essencial (começando pela menor: 0.5B para Sócrates!), Prometeu instala sozinho via Cérbero→Héstia→Fila
     pedidos = []
@@ -630,6 +635,7 @@ def test_prometeu_autonomia_equipa_arsenal_e_avalia_arena():
     assert r3["ok"] is True and r3["model"] == "qwen2.5-coder:7b" and pedidos3 == ["qwen2.5-coder:7b"]
 
     # 4. Com arsenal essencial completo e fila livre, dispara Arena automaticamente em arma ainda não medida
+    db.execute("DELETE FROM prometeu_provas")
     avaliados = []
     r4 = prometeu.garantir_arsenal_autonomo(
         instalados_override=["phi4:14b", "qwen2.5:0.5b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"],
