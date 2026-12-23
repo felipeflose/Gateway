@@ -27,3 +27,19 @@ def test_estado_e_nivel():
     assert st["meta"]["id"] == "jano" and len(st["slos"]) == 5
     r = maturidade_agentes.obter_maturidade_agente_completa("jano", forcar=True)
     assert r["total_metricas"] == 100 and len(r["dimensoes"]) == 10
+
+
+def test_quadro_de_ramos_conta_ramos_linhas_e_aprovacoes(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    g = lambda *a: jano._git(repo, "-c", "user.name=t", "-c", "user.email=t@t", *a)  # noqa: E731
+    g("init", "-q", "-b", "main")
+    (repo / "a.py").write_text("1\n2\n")
+    g("add", "-A"), g("commit", "-qm", "a"), g("branch", "qa"), g("switch", "-qc", "esteira/x")
+    (repo / "b.py").write_text("1\n2\n3\n")
+    g("add", "-A"), g("commit", "-qm", "b")
+    monkeypatch.setattr(jano, "PROD", repo)
+    monkeypatch.setattr(jano_guardiao, "historico", lambda: [{"status": "promovido"}, {"status": "conflito"}])
+    r = jano_guardiao.quadro_de_ramos()
+    assert (r["ramos_total"], r["qa_linhas"], r["qa_linhas_py"], r["aprovadas"], r["reprovadas"]) == (3, 2, 2, 1, 1)
+    assert [(b["ramo"], b["commits"], b["somadas"]) for b in r["ramos_fora"]] == [("esteira/x", 1, 3)]

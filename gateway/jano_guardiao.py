@@ -47,6 +47,44 @@ def _commit(pasta) -> str:
     return jano._git(pasta, "rev-parse", "HEAD").stdout.strip() if pasta.is_dir() else ""
 
 
+ARVORE_VAZIA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def _linhas(*args) -> tuple[int, int]:
+    """(somadas, tiradas) de um `git diff --numstat` na prod; arquivo binário não conta."""
+    mais = menos = 0
+    for linha in jano._git(jano.PROD, "diff", "--numstat", *args).stdout.splitlines():
+        a, m = linha.split("\t")[:2]
+        if a.isdigit():
+            mais, menos = mais + int(a), menos + int(m)
+    return mais, menos
+
+
+def quadro_de_ramos() -> dict:
+    """Ramos, linhas no QA e o veredito do QA por entrega (o fluxo não usa PR: aprovar é passar no QA)."""
+    git = lambda *a: jano._git(jano.PROD, *a).stdout.splitlines()  # noqa: E731
+    fora = []
+    for linha in git("branch", "--no-merged", "main", "--sort=-committerdate",
+                     "--format=%(refname:short)|%(committerdate:unix)"):
+        nome, quando = linha.rsplit("|", 1)
+        mais, menos = _linhas(f"main...{nome}")
+        fora.append({"ramo": nome, "quando": int(quando), "somadas": mais, "tiradas": menos,
+                     "commits": int((git("rev-list", "--count", f"main..{nome}") or ["0"])[0])})
+    hist = historico()
+    mais, menos = _linhas("main", "qa")
+    return {
+        "ramos_total": len(git("branch", "--format=%(refname:short)")),
+        "ramos_fora": fora,
+        "qa_linhas": _linhas(ARVORE_VAZIA, "qa")[0],
+        "qa_linhas_py": _linhas(ARVORE_VAZIA, "qa", "--", "*.py")[0],
+        "qa_a_mais": mais,
+        "qa_a_menos": menos,
+        "aprovadas": sum(h.get("status") == "promovido" for h in hist),
+        "reprovadas": sum(h.get("status") != "promovido" for h in hist),
+        "entregas": hist[-15:][::-1],
+    }
+
+
 def coletar_saude(agora: float | None = None) -> dict:
     agora = agora or time.time()
     hist, pendentes = historico(), fila()
@@ -105,11 +143,23 @@ def diagnosticar_com_ia(*, pedir=None) -> dict:
     return {"ok": True, **diag}
 
 
+_ramos = (0.0, {})
+
+
+def _ramos_recentes() -> dict:
+    """O Panteão relê o estado o tempo todo; são dezenas de comandos git, então vale 60 s."""
+    global _ramos
+    if time.time() - _ramos[0] > 60:
+        _ramos = (time.time(), quadro_de_ramos())
+    return _ramos[1]
+
+
 def estado_completo() -> dict:
     s = coletar_saude()
     av = slos_agente(s)
     return panteao.estado_agente_generico(AGENTE, _worker, extra={"saude": s, "slos": av["slos"],
-                                                                  "nota_slos_pct": av["nota_slos_pct"]})
+                                                                  "nota_slos_pct": av["nota_slos_pct"],
+                                                                  "ramos": _ramos_recentes()})
 
 
 def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
