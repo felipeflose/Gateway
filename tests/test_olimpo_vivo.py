@@ -330,3 +330,19 @@ def test_omega_so_se_move_pelo_que_mudou_no_log():
     assert '"/v1/atlas/delegacoes?limit=100"' in cena and "antes.get(d.delegacao_id) !== d.status" in cena
     assert cena.split('class="om-legenda"', 1)[1].split("</dl>", 1)[0].count("<dt") == 5
     assert '@router.get("/v1/atlas/delegacoes")' in (RAIZ / "gateway/atlas_painel.py").read_text(encoding="utf-8")
+
+
+# ---- Fase 13: Íris é a mensageira na Conversar e no Ômega
+def test_iris_e_personagem_na_conversa_e_so_voa_com_mensagem():
+    iris = (D / "iris.js").read_text(encoding="utf-8")
+    assert "/static/olimpo/iris.js" in P and P.index("olimpo/iris.js") < P.index("olimpo/omega_cena.js")
+    assert "window.Iris.figura()" in CONVERSA and ".conv-iris .iris{height:36vh" in CENAS
+    assert "iris-asa" in iris and "ARCO" in iris and "<image" not in iris      # desenho próprio: nenhum retrato alheio com o nome dela
+    voos = [x for x in CONVERSA.splitlines() if "voar(" in x and "function voar" not in x]
+    assert len(voos) == 2      # ao enviar e quando o histórico traz fala nova
+    assert "a primeira leitura é histórico" in CONVERSA and "VIVO_MS" in CONVERSA
+
+
+def test_iris_aparece_uma_vez_no_omega():
+    cena = (D / "omega_cena.js").read_text(encoding="utf-8")
+    assert cena.count("pos.iris = {") == 1 and "om-ponte" in cena and 'data-campo="iris"' not in cena

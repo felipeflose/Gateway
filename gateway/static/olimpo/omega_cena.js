@@ -33,7 +33,8 @@
     const n2 = {}; for (const n of ags) if (n.categoria === "guardiao") { const p = pos[n.id], a = Math.atan2((p.y - CY) / RY, (p.x - CX) / RX); let x = CX + RX2 * Math.cos(a); if (p.y > CY + RY * 0.9) x = p.x + Math.sign(p.x - CX) * 100;      // embaixo, a placa abre para o lado e deixa o nome livre
       n2[n.id] = { x, y: CY + Math.sign(Math.sin(a)) * RY2 * Math.sqrt(Math.max(0, 1 - ((x - CX) / RX2) ** 2)) }; }
     const semis = ags.filter((n) => n.categoria === "semideus"); semis.forEach((n, i) => { pos[n.id] = { x: CX + (i - (semis.length - 1) / 2) * 112, y: alt - 140, r: 24 }; });
-    // Íris já está na faixa de cima e Talos é o semideus do Mac mini: cada um aparece uma vez só
+    // Íris é a mensageira, entre Felipe e os guardiões; Talos é o semideus do Mac mini: cada um aparece uma vez só
+    if (ags.some((n) => n.id === "iris")) pos.iris = { x: CX + 150 + (RX - 150) * 0.33, y: CY - 4, r: 46 };
     const resto = ags.filter((n) => !["guardiao", "semideus"].includes(n.categoria) && !["iris", "talos"].includes(n.id)), largo = resto.map((n) => 34 + (ags.some((o) => o !== n && curto(o) === curto(n)) ? n.nome : curto(n)).length * 7.6), folga = Math.max(8, Math.min(26, (L - 480 - largo.reduce((a, b) => a + b, 0)) / Math.max(1, resto.length - 1)));
     let xb = CX - (largo.reduce((a, b) => a + b, 0) + folga * (resto.length - 1)) / 2;
     resto.forEach((n, i) => {
@@ -108,20 +109,25 @@
     const raios = Array.from({ length: 72 }, (_, i) => { const a = (i * Math.PI) / 36, k = i % 6 ? 1.035 : 1.075, x = Math.cos(a), y = Math.sin(a); return `M${(CX + x * RX * 1.02).toFixed(1)},${(CY + y * RY * 1.02).toFixed(1)}L${(CX + x * RX * k).toFixed(1)},${(CY + y * RY * k).toFixed(1)}`; }).join("");
     return el(RX, RY, 2, 0.7) + el(RX * 1.02, RY * 1.02, 0.8, 0.5) + el(RX2, RY2, 2, 0.7) + el(RX2 * 1.015, RY2 * 1.02, 0.8, 0.5, "2 7") + `<path d="${raios}" stroke="#B8862F" stroke-opacity=".4"/>`;
   }
+  /** A ponte de Íris: do Felipe até ela, e dela até o anel dos guardiões. */
+  function ponte({ pos, RX }) {
+    const p = pos.iris; if (!p) return "";
+    return `<g class="om-ponte">${window.Iris.ARCO.map((k, i) => { const d = (i - 3) * 3.2; return `<path d="M${CX + 78},${(CY - 4 + d).toFixed(1)}Q${((CX + 78 + p.x) / 2).toFixed(1)},${(CY - 62 + d).toFixed(1)} ${p.x.toFixed(1)},${(p.y - 6 + d).toFixed(1)}T${(CX + RX * 0.995).toFixed(1)},${(CY + 26 + d).toFixed(1)}" stroke="${k}"/>`; }).join("")}</g>`;
+  }
   window.renderCenaOmega = function (data, st, tipos) {
     const grafo = data.grafo || {};
     if (!(grafo.nos || []).length) return '<p class="muted">Ligações entre agentes: sem dados ainda.</p>';
     const l = L_ATUAL = lugares(grafo.nos), u = (v) => `${v.toFixed(1)}px`;
     const fios = ligacoes(data, l, st, tipos), repetidos = l.ags.map(curto).filter((x, i, t) => t.indexOf(x) !== i);
     const medalhoes = l.ags.map((n, i) => {
-      const p = l.pos[n.id], apagado = st.pilarFiltro && n.pilar !== st.pilarFiltro, rosto = p.base ? "" : `<span class="om-anel">${medalhao(n.id, { icone: curto(n)[0], cor: cor(n.id) })}</span>`;
+      const p = l.pos[n.id], apagado = st.pilarFiltro && n.pilar !== st.pilarFiltro, rosto = p.base ? "" : n.id === "iris" ? `<span class="om-anel">${window.Iris.figura()}</span>` : `<span class="om-anel">${medalhao(n.id, { icone: curto(n)[0], cor: cor(n.id) })}</span>`;
       return `<button type="button" class="om-ag ${esc(n.categoria)}${p.base ? " base" : ""}${n.id === st.sel ? " sel" : ""}${apagado ? " apagado" : ""}" data-id="${esc(n.id)}" data-cat="${esc(n.categoria)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,this.querySelector('b').textContent,()=>omSelecionar(this.dataset.id).then(()=>abrirRegistros('#omGrafoCard')))"
         style="left:${u(p.x)};top:${u(p.y - p.r)};--r:${p.r};--cor:${cor(n.id)};--fase:${(-7 * fase(i)).toFixed(2)}s;--lado:${Math.abs(p.x - CX) < 8 ? 0 : Math.sign(CX - p.x)}" title="${esc(n.nome)}: maturidade ${n.nota_pct}%, peso ${n.peso_global_pct}% em Ω">
         ${rosto}<b>${esc(repetidos.includes(curto(n)) && n.categoria !== "semideus" ? n.nome : curto(n))}</b><i class="om-epiteto"></i><span class="om-estado" data-estado="vazio"></span></button>`;
     }).join("");
     return `<div class="om-cena" id="omCena" style="height:${u(l.alt)};width:${u(L)}">
       <svg viewBox="0 0 ${L} ${l.alt}" aria-hidden="true"><defs><marker id="omSeta" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#7A6A50"/></marker><marker id="omSetaN2" viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="17" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B21B6"/></marker></defs>
-        <g class="om-astro">${astrolabio(l)}</g><g class="om-fios">${fios}</g><g>${fios}</g><g id="omFluxo"></g></svg>
+        <g class="om-astro">${astrolabio(l)}</g>${ponte(l)}<g class="om-fios">${fios}</g><g>${fios}</g><g id="omFluxo"></g></svg>
       <canvas id="omLuz" aria-hidden="true"></canvas>
       <div class="om-felipe" style="left:${u(CX)};top:${u(CY)}"><span class="om-foto"><img src="/static/olimpo/conselho/selfie.jpg" alt="Felipe, no centro da constelação"></span><span class="om-placa"><span class="lapidado">Ω ${data.omega_pct}%</span></span></div>
       <span class="om-rotulo" style="left:${u(CX + l.RX * 0.955)};top:${u(CY + l.RY * 0.29)}">N1 interno</span><span class="om-rotulo" style="left:${u(CX + l.RX2 * 0.988)};top:${u(CY + l.RY2 * 0.15)}">N2 externo</span>
@@ -130,10 +136,8 @@
       ${medalhoes}</div>`;
   };
 
-  /** Faixa Íris e Gateway: por onde o pedido entra e quem está usando a fila agora. */
+  /** Faixa do Gateway: quem está usando a fila agora. */
   window.renderFaixaOmega = () => (agendar(), `<div class="om-faixa" id="omFaixa">
-      <button type="button" onclick="go('iris')"><span><b>Íris</b><span class="small" data-campo="iris">carregando…</span></span></button>
-      <span class="om-fio" aria-hidden="true"></span>
       <button type="button" onclick="go('ai')"><span><b>Fila de IA</b><span class="small" data-campo="fila">carregando…</span></span></button></div>`);
 
   /** Estado com o que já chegou: a fila responde antes do Panteão; até ele vir, o resto está "carregando…". */
@@ -150,8 +154,7 @@
     const cena = document.getElementById("omCena"), faixa = document.getElementById("omFaixa");
     const fila = cache(FILA), pan = cache(PANTEAO), iris = cache(IRIS);
     if (faixa) {
-      const s = (iris || {}).saude, campo = (c, t) => { faixa.querySelector(`[data-campo=${c}]`).textContent = t; };
-      campo("iris", s ? `${s.cards_ativos} card(s) ativo(s) · ${estadoDe("iris", "autonomo", fila, pan, iris).texto}` : falhou[IRIS] ? "sem dados ainda" : "carregando…");
+      const campo = (c, t) => { faixa.querySelector(`[data-campo=${c}]`).textContent = t; };
       const at = rodando(fila)[0];
       campo("fila", !fila ? (falhou[FILA] ? "sem dados ainda" : "carregando…") : `${at ? `${at.app} usa ${at.model} há ${segundos(at)}s` : fila.paused ? "fila pausada" : "nenhuma tarefa agora"} · ${fila.waiting} na fila`);
       faixa.classList.toggle("ativa", Boolean(at));
@@ -165,6 +168,7 @@
       if (f.tipo !== "ocioso") delete V.ocio[id]; else V.ocio[id] = Math.min(V.ocio[id] || Date.now() / 1000, f.desde || Infinity);
       const curtinho = f.texto.split(" · ")[0]; if (el.textContent !== curtinho) el.textContent = curtinho; b.dataset.texto = f.texto;
       b.querySelector(".om-epiteto").textContent = epitetoDe(id);
+      if (id === "iris" && iris && iris.saude) { const n = Number(iris.saude.cards_ativos) || 0; if (V.cards != null && n > V.cards && !window.Palco.parado()) V.voos.push({ t: 0 }); V.cards = n; el.textContent = `${n} card${n === 1 ? "" : "s"}, ${f.texto.split(" · ")[0]}`; }      // card novo: Felipe pediu, Íris leva
     });
     // cada guardião e o N2 dele. Caso aberto: linha cheia, seta e a quantidade; em andamento, o pulso corre
     const g = document.getElementById("omFluxo"); if (!g || !L_ATUAL) return;
@@ -182,7 +186,7 @@
   }
 
   // ---- a luz da cena: tudo aqui vem do que pintar() leu, e o tempo anda pelo delta de cada quadro
-  const V = { cena: null, canvas: null, t: 0, agentes: [], ia: [], luzes: new Map(), rotas: {}, passes: [], quedas: [], ocio: {}, p: null, del: null, delT: 0 };
+  const V = { cena: null, canvas: null, t: 0, agentes: [], ia: [], luzes: new Map(), rotas: {}, passes: [], quedas: [], voos: [], cards: null, ocio: {}, p: null, del: null, delT: 0 };
   const donoDaTarefa = (t) => { const b = V.agentes.find((a) => ehDe(t, a.id, a.cat)); return b || null; };
   const TAU = Math.PI * 2, ORBITA = [122, 134, 146], PASSE_S = 0.8;
   function acender(cena, fila) {
@@ -256,6 +260,7 @@
       else if (!q.chegou) { q.chegou = 1; via.placa.animate([{ boxShadow: "0 0 0 0 rgba(255,217,138,1),0 0 0 0 rgba(124,58,237,0)", filter: "brightness(1.9)", scale: "1.16" }, { boxShadow: "0 0 0 16px rgba(255,217,138,0),0 0 40px 12px rgba(124,58,237,.9)", filter: "brightness(1.25)", scale: "1.06", offset: 0.35 }, { boxShadow: "0 0 0 0 rgba(255,217,138,0),0 0 0 0 rgba(124,58,237,0)", filter: "none", scale: "1" }], { duration: 1600, easing: "ease-out" }); for (let n = 0; n < 14; n++) V.p.nasce({ x, y, vx: (Math.random() - 0.5) * 190, vy: (Math.random() - 0.5) * 190, r: 2.4, dur: 0.7, cor: k }); }
       if (q.t < 4) return true; q.no.remove(); return false;
     });
+    V.voos = V.voos.filter((q) => { const p = L_ATUAL.pos.iris; q.t += dt; if (p) cometa(c, [CX + 78, CY - 4, (CX + 78 + p.x) / 2, CY - 62, p.x, p.y], q.t / 0.9, "#8a5cc9", 20, 0.05); return q.t < 1.2; });
     // erro novo: o anel vermelho pulsa duas vezes e a brasa vai do responsável até o Tártaro
     V.quedas = V.quedas.filter((q) => { q.t += dt; const k = q.t / 1.6; if (k >= 1) { for (let n = 0; n < 16; n++) V.p.nasce({ x: q.p[4], y: q.p[5], vx: (Math.random() - 0.5) * 160, vy: -Math.random() * 150, g: 260, r: 2 + Math.random() * 2, dur: 0.9, cor: "#ff5a1c" }); return false; }
       const o = (q.t / 0.5) % 1; if (q.t < 1) { roda(c, q.a.x, q.a.y, q.a.r + 5 + o * 26, 0, TAU, "#d11f1f", 7 * (1 - o) + 1, 1 - o); P.aura(c, q.a.x, q.a.y, q.a.r * 2.1, "#e02a2a", 1 - o); } if (q.t > 0.3) cometa(c, q.p, (q.t - 0.3) / 1.3, "#ff3b1c", 17); return true; });
@@ -294,8 +299,8 @@
   function tique() {
     if (!telaAberta()) { clearInterval(relogio); clearInterval(passo); relogio = null; return; }
     if (document.hidden) return;
-    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar) { buscar(DELEG, FILA_MS - 200); buscar(ERROS, FILA_MS - 200); } else if (telaAberta() === telas.olimpo) buscar(ERROS, 2800); if (telaAberta() === pintar || telaAberta() === telas.panteao) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
-    if (telaAberta() !== pintar) buscar(SEMI, 4800); if (telaAberta() === telas.olimpo || telaAberta() === telas.semideuses) buscar(LOG, 1800);
+    buscar(FILA, FILA_MS - 200); if (telaAberta() === pintar) { buscar(DELEG, FILA_MS - 200); buscar(ERROS, FILA_MS - 200); } else if (telaAberta() === telas.olimpo) buscar(ERROS, 2800); if (telaAberta() === pintar || telaAberta() === telas.panteao || telaAberta() === telas.conversar) buscar(IRIS, 30000); buscar(PANTEAO, PESADO_MS);
+    if (telaAberta() !== pintar) buscar(SEMI, 4800); if (telaAberta() === telas.olimpo || telaAberta() === telas.semideuses || telaAberta() === telas.conversar) buscar(LOG, 1800);
   }
   /** Um guardião por vez, do mais desatualizado: a volta inteira leva uns 20 s sem pesar no servidor. A primeira é mais rápida. */
   let rondando = false, proxima = 0;
