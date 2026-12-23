@@ -1229,12 +1229,12 @@ def metricas_eficiencia() -> dict:
 
 def slos_agente(ef: dict | None = None, erros_aguardando: int | None = None) -> dict:
     """5 métricas (SLOs DORA + Esteira) sob responsabilidade do Atlas."""
-    from . import panteao, sdlc_metricas
+    from . import panteao, sdlc_metricas, sdlc_painel
     m_ef = ef or metricas_eficiencia()
     dora = sdlc_metricas.metricas_dora(janela_dias=7)
     execs = db.kv_get("sdlc_execucoes") or []
-    aprov = sum(1 for e in execs if e.get("status") in ("aprovado", "aplicado"))
-    aprov_pct = round(aprov / len(execs) * 100, 1) if execs else 100.0
+    aprov, avaliadas = sdlc_painel.aprovacao(execs)
+    aprov_pct = round(aprov / avaliadas * 100, 1) if avaliadas else 100.0
     if erros_aguardando is None:
         ja_tratados = _ids_ja_tratados()
         aguard = sum(1 for e in coletar_erros() if e["erro_id"] not in ja_tratados)
@@ -1249,9 +1249,9 @@ def slos_agente(ef: dict | None = None, erros_aguardando: int | None = None) -> 
                     critica=(int(dora.get("amostra") or 0) >= 3 and cfr > 40.0),
                     detalhe=f"amostra={dora.get('amostra', 0)} deploys"),
         panteao.slo("cards_aprovados", "Aprovação Esteira", aprov_pct, "%", ">= 70%",
-                    aprov_pct >= 70.0 or len(execs) < 3,
-                    critica=(len(execs) >= 5 and aprov_pct < 50.0),
-                    detalhe=f"{aprov}/{len(execs)} execuções"),
+                    aprov_pct >= 70.0 or avaliadas < 3,
+                    critica=(avaliadas >= 5 and aprov_pct < 50.0),
+                    detalhe=f"{aprov}/{avaliadas} execuções"),
         panteao.slo("dora_lead_time", "Change Lead Time", round(lt, 0), "s", "<= 900s",
                     lt <= 900.0, critica=(lt > 2400.0), detalhe="card → merge"),
         panteao.slo("erros_aguardando", "Erros Aguardando", aguard, "", "<= 2",
