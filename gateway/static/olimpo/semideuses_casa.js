@@ -4,8 +4,9 @@
   const ORDEM = ["falador", "investigador", "obsidian-graph", "pilulas", "gateway", "mac-mini"], sem = "sem dados ainda", num = (x) => Number(x).toLocaleString("pt-BR");
   const V = { canvas: null, p: null, cena: null, no: null, lista: [], t0: 0 };
   let aberto = null;
-  /** São sempre os seis: quem o servidor não devolveu aparece com o nome e "sem dados ainda". */
-  const casa = (lista) => [...ORDEM.map((app) => lista.find((s) => s.app === app) || { app, nome: window.NOMES_AGENTES[app], falta: true }), ...lista.filter((s) => !ORDEM.includes(s.app))];
+  /** São sempre os seis: quem o servidor não devolveu aparece com o nome e "sem dados ainda". Projeto sem imagem própria fica nos registros. */
+  const casa = (lista) => [...ORDEM.map((app) => lista.find((s) => s.app === app) || { app, nome: window.NOMES_AGENTES[app], falta: true })];
+  const extras = (lista) => lista.filter((s) => !ORDEM.includes(s.app)).length;
 
   function resultado(s) {
     const m = s.maturidade || {}, e = s.saude || {}, k = s.metricas || {};
@@ -22,7 +23,7 @@
         <div class="semi-placa"><dl>${resultado(s).map(dado).join("")}</dl>
           <div class="semi-mais"><p>${n.nome ? `Nível ${esc((s.maturidade || {}).nivel_int)} de 5, ${esc(n.nome)}.` : sem}${falta ? ` Para subir: ${esc(falta.nome.replace(/`/g, ""))}, hoje ${esc(falta.valor)}, meta ${esc(String(falta.meta).replace(/\.+$/, ""))}.` : ""}</p>
           <button type="button" class="selo" onclick="abrirConversa(this.closest('article').dataset.id)">Conversar</button>${s.falta ? "" : `<button type="button" class="semi-tudo" onclick="semiTudo(this.closest('article').dataset.id)">Ver tudo dele</button>`}</div></div></article>`;
-    }).join("")}</div><canvas aria-hidden="true"></canvas>${window.botaoRegistros("Milagres e registros")}</section>`;
+    }).join("")}</div><canvas aria-hidden="true"></canvas>${window.botaoRegistros(`Milagres e registros${extras(lista) ? `, com mais ${extras(lista)} ${extras(lista) === 1 ? "projeto" : "projetos"}` : ""}`)}</section>`;
   };
   window.abrirSemi = function (el) {
     aberto = el.classList.contains("aberto") ? null : el.dataset.id;

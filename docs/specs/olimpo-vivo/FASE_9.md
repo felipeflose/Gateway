@@ -1,43 +1,70 @@
 # Olimpo Vivo, Fase 9: o Tártaro é um jogo, e os semideuses têm casa
 
 Contrato. Substitui o Tártaro das Fases 7 e 8 e a composição do Olimpo. Só front-end; nenhum endpoint muda.
-Regra acima de todas: **quem joga é o log**. Sem evento no log não há golpe, dano, combo nem vitória. Andar, pular e puxar corrente são vida do personagem, não evento.
+Regra acima de todas: **quem joga é o log**. Sem evento no log não há dano, combo nem vitória. Debater-se na corrente é vida do personagem, não evento.
 
-## 1. Tártaro, a arena
+## 1. Tártaro
 
-Fonte: `GET /v1/tartaro/erros` (`{total, erros[]}`; campos usados: `erro_id`, `fingerprint`, `agente`, `app`, `categoria_erro`, `severidade`, `ocorrencias`, `status`, `nivel_atual`, `criado_em`, `atualizado_em`) e a taxa de `GET /v1/tartaro/metricas`. O diff entre leituras, por `erro_id` e `fingerprint`, gera os eventos. Campo que não veio não anima.
+**Processo antes de mitologia** (Felipe, 23/12/2026): o erro nasce quando um semideus ou app tenta fazer algo e falha. A tela mostra quem causou, o que está solto e o que Hércules está fazendo. Os personagens só dão rosto a isso. Esta seção substitui a arena de plataformas: vilão não passeia, está preso.
 
-| No log | No jogo |
+### Fontes
+
+`GET /v1/tartaro/erros` (a cada 2 s os 60 últimos, a cada 10 s os 500), `GET /v1/admin/tartaro`, `GET /v1/tartaro/metricas` (taxa) e `GET /v1/admin/hercules` (a cada 4 s, com a sessão do painel). Nenhum campo novo. Com mais de 500 erros, os abertos são completados por categoria uma vez por minuto. Campo que não veio não anima.
+
+### O que cada dado vira
+
+| No log | Na tela |
 |---|---|
-| Causa aberta (`fingerprint`) | Um vilão. Mesma causa em outra hora é o mesmo vilão. |
-| `categoria_erro` | Espécie: um dos 15 do elenco (Sísifo, Quimera, Cronos, Tifão...), corpo articulado e rosto próprios. Nenhum é imagem parada. |
-| Causa nova | Alarme, queda do céu com rastro de brasas, impacto com faísca e tremor; levanta e já puxa a corrente. |
-| `ocorrencias` sobe ou a causa reaparece | O mesmo vilão cresce, a barra enche, a corrente engrossa, `+N` sobe, a fúria aumenta. `N` = ocorrências novas. |
-| `severidade` | Cor e altura da chama, altura do pulo, velocidade. |
-| `status` vira resolvido, ou a causa some de uma leitura que trouxe o log inteiro | Lança de ouro, `-N`, barra cai; acabou a causa, a corrente arrebenta e a alma sobe em ouro. Sumir de lista cortada pelo limite **não** é vitória. |
-| Outra causa resolvida em até 10 s | Combo +1, com o tempo restante no HUD. |
-| Idade do erro aberto (escala log até 14 dias) | O vilão afunda e escurece, e continua se debatendo. |
-| Taxa em 24 h contra a meta | Altura da lava, brasas e agitação. Acima de 10 vezes a meta, ferve. |
-| `agente` | O medalhão dele treme e acende na cor dele quando o vilão nasce ou repete. |
-| `nivel_atual` | N1 no chão, N2 no andar do meio, N3 no alto, perto da saída; corrente mais longa a cada nível. |
-| Causa com mais ocorrências | Chefão: no centro, maior que todos, com barra no topo. |
-| Causas que não cabem | Multidão ao fundo, uma sombra por causa (até 40), com o total escrito. Clique abre a lista. |
-| Nenhum erro aberto | Arena vazia, luz de vitória. |
+| `categoria_erro` | Um nicho e um vilão fixos: 15 ao todo. Cronos é um só. |
+| Soma das `ocorrencias` abertas da categoria | **Barra de liberdade**, em escala log. Muitos erros: barra cheia, vilão grande, corrente fina e em brasa. Poucos: barra curta e verde, vilão encolhido, corrente grossa e com muitas voltas. |
+| Zero erros abertos | Nicho vazio, "zero erros", e o vilão em pedra na fileira, com nome e data. |
+| `agente`, `app` | Origem no nicho: medalhão de quem mais causou, percentual e app. No clique, todos os causadores com percentual e a cadeia de cada causa: tentou, fazendo (`acao_origem`), passou por (guardião e `modelo`), nasceu, motivo. Elo sem dado: "não registrado no log". |
+| Erro novo | Queda do alto em brasa, impacto no nicho, tremor de 3 px. |
+| `ocorrencias` sobe | `+N`, o vilão cresce e se enfurece. |
+| `status` resolvido | `-N`, faísca de ouro, combo. Sem mais nenhum aberto: vira pedra. |
+| `severidade` | Cor da chama do nicho e do contorno de quem está solto. |
+| Idade | Escurece o corpo. |
+| Taxa em 24 h contra a meta | Brilho da lava, bolhas e brasas. |
+| Causa aberta (`fingerprint`) | Uma sombra na arquibancada, até 26. Reage aos golpes. |
 
-Barra de vida: ocorrências abertas da causa contra a maior causa do log lido, em escala log (o número exato fica na barra). Repetir enche, resolver esvazia.
-Teto de vilões: 17 em tela larga, 10 no celular. Quem acabou de mudar no log tem vez. Cada um fica no lugar dele: um que sai não desloca os outros.
+### Hércules e o vilão solto
 
-Física: gravidade, pulo com impulso, queda, poeira, três andares, paredes de pedra. Cada vilão decide sozinho, com ritmo próprio, entre andar, pular, escalar, puxar a corrente e rugir. Isso é vida do personagem, não evento.
-Corrente: corda simulada (Verlet) da cintura à âncora na pedra. Frouxa, cai no chão; no limite, estica, vibra, solta faísca e derruba quem tentou fugir.
-HUD: abertos, graves, taxa em 24 h contra a meta, histórico, chefão, combo. Números esculpidos.
-Clique no vilão abre o erro real.
+| No log do Hércules | Na arena |
+|---|---|
+| `andamento` | O vilão de `familia.categoria` arrebenta a corrente, salta para o centro e luta enquanto durar. |
+| `etapa` nova | Golpe forte e letreiro. |
+| `vencido` | Vira pedra. Com erro ainda aberto na categoria, volta ao nicho com corrente nova; sem nenhum, vai para a fileira. |
+| `aplicado`, `parcial` | Cai, ou recua, e volta acorrentado. |
+| `reprovado`, `erro`, `sem_mudanca`, `sem_efeito`, `revertido` | Hércules erra o golpe e recua; o vilão ri, fica solto mais 4,5 s e volta furioso. |
+| `ocorr_depois` menor que `ocorr_antes` | `-N` dourado. Sem queda no log, golpe sem número. |
+| Sem `andamento` | Revê, uma por vez, as lutas do histórico: golpes conforme `tentativas`, desfecho gravado, e sempre escrito "revendo a luta de" com a data. Entre elas, guarda. |
+| Últimos 12 `trabalhos` | Doze selos: ouro venceu, bronze aplicado ou parcial, vermelho falhou, branco em curso, vazio não houve. |
 
-### Tempo de reação
-Leitura a cada 2 s (`limit=60`) com a aba à vista e a completa a cada 10 s. Os eventos de uma leitura entram em fila e são jogados um a um. Entre leituras só se interpola movimento: nunca se adianta evento.
+A cada golpe a barra do topo cede e volta: o valor parado é sempre o do log. Só a queda real de ocorrências a esvazia de vez.
 
-### Custo
-Canvas 2D, peças pintadas uma vez, no máximo 1,6 milhão de pixels, qualidade cai antes da fluidez, zero com a aba escondida, pose fixa com movimento reduzido.
-Meta no Mac Mini: até 9 ms por quadro e 28 quadros por segundo em `custoAnimacao()`. Quem mede é a Íris, no Mac; número daqui é de Chrome sem placa de vídeo.
+### Medidas (referência 1440x900, tudo proporcional)
+
+| Peça | Medida |
+|---|---|
+| Menu | 56 px, pedra escura translúcida, desfoque 12 px, Cinzel 13 px, espaço 2 px (menor abaixo de 1420 px de largura, para caber ao lado dos números) |
+| Números | 4, Cinzel 28 px, rótulo 10 px, sem caixa |
+| Barra do topo | 46vw por 14 px, 10 gomos, moldura de bronze 2 px, nome Cinzel 18 px; esvazia da direita para a esquerda |
+| Nichos | 9vw por 22vh, em duas fileiras: 9 em cima, 3 e 3 embaixo, para o centro ficar livre. Vilão: 60% do nicho vezes 0,7 a 1,6. Nome 12 px, barra 6 px, medalhão 24 px |
+| Luta | Vilão 34vh, Hércules 30vh, 18vw entre eles, sombra elíptica, contorno de 2 px |
+| Lava | 18vh, `#3a0d02` a `#ff6a00`, onda de 6 px a cada 4 s, 120 brasas |
+| Petrificados | 12vh, `#8a8a8a`, nas laterais do piso, nome e data |
+| Preso | Balanço de 3 px a 0,8 Hz; puxão a cada 2,5 a 4 s: 14 px em 180 ms, faísca na argola, tremor de 2 px, volta em 300 ms |
+| Golpe | 120 graus em 220 ms, 24 faíscas, tremor de 4 px por 120 ms; número Cinzel 24 px sobe 40 px em 900 ms |
+| Pedra | 800 ms, rachaduras, ouro subindo; corrente nova se fecha em brasa |
+| Combo | Cinzel 32 px, canto inferior direito, pulsa 1,2, some em 10 s |
+| Câmera | Segue a luta em até 10 px; fundo 0,2x, nichos 0,5x, arena 1x |
+| Cores | Pedra `#1a1210`, bronze `#b08d57`, lava `#ff6a00`, ouro `#ffd98a`, liberdade `#e33`, contido `#3fa66a` |
+
+Celular (menos de 900 px): luta em cima, petrificados, nichos em três colunas (só os com erro aberto), lava no fim.
+
+### Desempenho
+
+Um canvas 2D, sem biblioteca. Alvo de 9 ms por quadro; acima disso cai o número de brasas e a resolução. 60 quadros por segundo na luta, 30 fora dela ou se a máquina não acompanhar. Partículas em reserva reutilizável. Pausa fora da tela e com a aba escondida. Movimento reduzido: um quadro parado. Medir com `custoAnimacao()`.
 
 ## 2. Menu
 Ômega, Olimpo, Semideuses, Tártaro, Panteão, Fila e Esteira, Apps e Dados, e Conversar com os agentes em destaque. Toda aba antiga continua em uma área.

@@ -46,14 +46,14 @@
 
   /** Partículas com teto: brasas, faíscas e pó de ouro. */
   function particulas(teto) {
-    const l = [];
+    const l = [], livres = [], BASE = { vx: 0, vy: 0, g: 0, r: 2, t: 0, dur: 1, cor: "#ff9a3c", a: 1, onda: 0 };      // quem morre volta para a reserva
     return {
       l,
-      nasce(p) { if (l.length < teto * (cenaAtual ? cenaAtual.q : 1)) l.push({ vx: 0, vy: 0, g: 0, r: 2, t: 0, dur: 1, cor: "#ff9a3c", a: 1, ...p }); },
+      nasce(p) { if (l.length < teto * (cenaAtual ? cenaAtual.q : 1)) l.push(Object.assign(livres.pop() || {}, BASE, p)); },
       desenha(c, dt) {
         let n = 0;
         for (const p of l) {
-          p.t += dt; const k = p.t / p.dur; if (k >= 1) continue;
+          p.t += dt; const k = p.t / p.dur; if (k >= 1) { livres.push(p); continue; }
           if (k >= 0) { p.vy += p.g * dt; p.x += p.vx * dt + (p.onda ? Math.sin(p.t * 3 + p.onda) * p.onda * 0.12 : 0); p.y += p.vy * dt; luz(c, p.x, p.y, p.r * (2.6 - k), p.cor, p.a * (k < 0.15 ? k / 0.15 : 1 - k * k)); }
           l[n++] = p;
         }
