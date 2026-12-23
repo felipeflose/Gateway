@@ -2,8 +2,8 @@
 
 **Depois de:** `talos-pegada-1-medir.md`
 
-Em 23/12 o `fseventsd` passou de 10 GB e levou o swap a 12,9 GB. O dono decidiu: o Talos resolve. É a ÚNICA exceção à regra de
-não fechar programa. O comando só funciona com a regra do sudoers que o dono instala; sem ela, o Talos registra e avisa.
+Em 23/12 o `fseventsd` passou de 10 GB e levou o swap a 12,9 GB. O dono decidiu: o Talos resolve. É o único processo que ele mata
+(os apps ele desliga pelo `talos_apps`). O comando só funciona com a regra do sudoers que o dono instala; sem ela, o Talos registra e avisa.
 Peça o MENOR código que passa no Aceite.
 
 ## Tarefas
