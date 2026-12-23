@@ -67,6 +67,8 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/talos_painel.js"></script>
 <script src="/static/omega_painel.js"></script>
 <script src="/static/olimpo/olimpo_vivo.js"></script>
+<script src="/static/olimpo/palco_vivo.js"></script>
+<script src="/static/olimpo/assinaturas.js"></script>
 <script src="/static/olimpo/omega_cena.js"></script>
 <script src="/static/olimpo/conselho.js"></script>
 <script src="/static/olimpo/tartaro_vivo.js"></script>
@@ -92,7 +94,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=menuOlimpo(TABS);
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));render();clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v)}catch(e){v.innerHTML=`<div class="alert">${esc(e.message)}</div>`}$("#clock").textContent=new Date().toLocaleTimeString("pt-BR");
  if(tab!==pedida)return render(true)}   // aba lenta que terminou depois da troca: redesenha a aba aberta

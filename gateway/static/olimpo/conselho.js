@@ -1,14 +1,9 @@
-// Cena do conselho no Olimpo: Felipe de costas diante dos 19 agentes dele. A imagem é a do pacote, sem montagem;
-// aqui entram só o nome, o estado real e o clique em cada figura. Dados ao vivo: omega_cena.js (window.olimpoAoVivo).
+// Olimpo: a imagem aprovada pelo Felipe com os agentes dele ocupa a tela; o conselho se senta no arco de mármore embaixo.
+// A imagem entra como veio: aqui só se enquadra e se acende luz em volta. Dados ao vivo: omega_cena.js (window.olimpoAoVivo).
 (function () {
   "use strict";
-  // onde o nome de cada figura fica na imagem de 1280x720 (centro da etiqueta)
   const FIGURAS = {
-    egide: ["Égide", 92, 262, 1], prometeu: ["Prometeu", 196, 238, 1], mnemosine: ["Mnemosine", 268, 268, 1], nemesis: ["Nêmesis", 356, 240, 1],
-    arquimedes: ["Arquimedes", 424, 278, 1], atlas: ["Atlas", 528, 512], demeter: ["Deméter", 646, 262, 1], socrates: ["Sócrates", 712, 236, 1],
-    "mac-mini": ["Talos", 769, 138], falador: ["Orfeu", 770, 266, 1], investigador: ["Perseu", 862, 244, 1], "obsidian-graph": ["Dédalo", 938, 266, 1],
-    pilulas: ["Pégaso", 1040, 222], gateway: ["Quíron", 1172, 258], cerbero: ["Cérbero", 176, 664], odisseu: ["Odisseu", 348, 574],
-    hestia: ["Héstia", 806, 556], hermes: ["Hermes", 934, 604], argos: ["Argos", 1076, 668],
+    egide: ["Égide"], prometeu: ["Prometeu"], mnemosine: ["Mnemosine"], nemesis: ["Nêmesis"], arquimedes: ["Arquimedes"], atlas: ["Atlas"], demeter: ["Deméter"], socrates: ["Sócrates"], "mac-mini": ["Talos"], falador: ["Orfeu"], investigador: ["Perseu"], "obsidian-graph": ["Dédalo"], pilulas: ["Pégaso"], gateway: ["Quíron"], cerbero: ["Cérbero"], odisseu: ["Odisseu"], hestia: ["Héstia"], hermes: ["Hermes"], argos: ["Argos"],
   };
   const SEMIDEUSES = new Set(["falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
   window.NOMES_AGENTES = Object.fromEntries(Object.entries(FIGURAS).map(([id, [nome]]) => [id, nome]));
@@ -17,35 +12,59 @@
 
   window.abrirAgente = (id) => (SEMIDEUSES.has(id) ? abrirConversa(id) : go(id));
 
-  const num = (rotulo, valor, cor) => `<div><dt>${rotulo}</dt><dd class="lapidado${valor === "sem dados ainda" ? " sem-dado" : ""}"${cor ? ` style="color:${cor}"` : ""}>${valor}</dd></div>`;
+  const num = (rotulo, valor, cor) => `<div><dd class="lapidado${valor === "sem dados ainda" ? " sem-dado" : ""}"${cor ? ` style="color:${cor}"` : ""}>${valor}</dd><dt>${rotulo}</dt></div>`;
   const pct = (x) => (x == null ? "sem dados ainda" : `${esc(x)}%`);
+  const ALTAR = 168, RX = 0.62;      // altura do altar no meio e raio do arco, em larguras de tela
+  const queda = (x) => ALTAR * (1 - Math.sqrt(1 - (((x - 0.5) / RX) ** 2)));
 
   window.renderConselho = function (st) {
-    const rg = st.resumo_global || {}, fila = st.fila || {}, cor = (x, bom, med) => (x == null ? "" : x >= bom ? "var(--ok)" : x >= med ? "var(--warn)" : "var(--bad)");
+    const rg = st.resumo_global || {}, fila = st.fila || {}, cor = (x, bom, med) => (x == null ? "" : x >= bom ? "var(--ok)" : x >= med ? "var(--warn)" : "var(--bad)"), ids = Object.keys(FIGURAS);
     window.olimpoAoVivo("olimpo", pintar);
-    return `<section class="conselho card">
-      <div class="conselho-cena"><img src="/static/olimpo/conselho/agentes-v1.jpg" width="1280" height="720" alt="Felipe, de costas, diante do conselho dos seus agentes">
-        ${Object.entries(FIGURAS).map(([id, [nome, x, y, fundo]]) => `<button type="button" class="cons-ag${fundo ? " fundo" : ""}" data-id="${id}" onclick="abrirAgente(this.dataset.id)" style="left:${(x / 12.8).toFixed(2)}%;top:${(y / 7.2).toFixed(2)}%;--cor:var(--ag-${id},var(--ouro))">${medalhao(id, { nome: "", tam: 40, cor: `var(--ag-${id},var(--ouro))` })}<b>${nome}</b><span class="om-estado"></span></button>`).join("")}
-      </div>
-      <div class="conselho-faixa"><video src="/static/olimpo/fundo/conselho.mp4" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
-        <dl>${num("Metas dos guardiões", pct(rg.nota_slos_global_pct), cor(rg.nota_slos_global_pct, 80, 55))}${num("Arquitetura", pct(rg.score_arquitetura_pct), cor(rg.score_arquitetura_pct, 80, 50))}
-          ${num("Guardiões ativos", rg.ativos == null ? "sem dados ainda" : `${rg.ativos}/${rg.total_agentes}`)}${num("Na fila de IA", fila.na_fila ?? "sem dados ainda")}${num("Esperando o N2", rg.delegacoes_pendentes ?? "sem dados ainda")}</dl>
-        <p class="cons-ultimo" id="consUltimo"></p></div></section>`;
+    return `<section class="palco-cheio conselho" style="--altar:${ALTAR}px">
+      <div class="cons-foto"><img src="/static/olimpo/conselho/selfie.jpg" width="2000" height="1116" alt="Felipe com o conselho dos seus agentes no Olimpo"></div>
+      <div class="cons-altar" aria-hidden="true"></div><canvas aria-hidden="true"></canvas>
+      <div class="conselho-cena">${ids.map((id, i) => { const x = (i + 0.5) / ids.length; return `<button type="button" class="cons-ag" data-id="${id}" data-cat="${catDe(id)}" onclick="abrirEstela(this.dataset.id,this.dataset.cat,'${FIGURAS[id][0]}')" style="left:${(x * 100).toFixed(2)}%;top:${queda(x).toFixed(1)}px;--i:${Math.round(Math.abs(i - 9) * 1.6)};--cor:var(--ag-${id},var(--ouro))"><span class="om-anel">${medalhao(id, { nome: "", tam: 58, cor: `var(--ag-${id},var(--ouro))` })}</span><b>${FIGURAS[id][0]}</b><span class="om-estado"></span></button>`; }).join("")}</div>
+      <div class="cons-inscricao"><dl>${num("metas dos guardiões", pct(rg.nota_slos_global_pct), cor(rg.nota_slos_global_pct, 80, 55))}${num("arquitetura", pct(rg.score_arquitetura_pct), cor(rg.score_arquitetura_pct, 80, 50))}
+          ${num("guardiões ativos", rg.ativos == null ? "sem dados ainda" : `${rg.ativos}/${rg.total_agentes}`)}${num("na fila de IA", fila.na_fila ?? "sem dados ainda")}${num("esperando o N2", rg.delegacoes_pendentes ?? "sem dados ainda")}</dl>
+        <p class="cons-ultimo" id="consUltimo"></p></div>${window.botaoRegistros("Ordens e registros")}</section>`;
   };
 
+  // ---- a luz por cima da cena, sem tocar em ninguém: sol que respira, fogo na tocha que a imagem já tem, ouro subindo
+  const V = { canvas: null, cena: null, p: null, ags: [], golpes: [], foto: null };
+  window.conselhoTreme = (id, forte) => { if (V.canvas && V.canvas.isConnected && V.ags.some((a) => a.id === id)) V.golpes.push({ id, t: 0, f: forte ? 1 : 0.5 }); };
+  /** Da imagem de 2000x1116 para a tela. */
+  function naFoto(x, y) { const f = V.foto, e = f.l / 2000; return [f.x + x * e, f.y + y * e, e]; }
+  function medir() {
+    const o = V.canvas.getBoundingClientRect(), i = document.querySelector(".cons-foto").getBoundingClientRect(); V.foto = { x: i.left - o.left, y: i.top - o.top, l: i.width, a: i.height };
+    for (const a of V.ags) { const r = a.b.querySelector(".om-anel"), c = a.b.offsetParent; a.r = r.offsetWidth / 2; a.x = c.offsetLeft + a.b.offsetLeft + r.offsetLeft + a.r - (getComputedStyle(a.b).position === "absolute" ? a.b.offsetWidth / 2 : 0); a.y = c.offsetTop + a.b.offsetTop + r.offsetTop + a.r; }
+  }
+  function quadro(c, W, A, dt, t) {
+    if (!V.t0 || t - V.t0 > 1.5 || !dt) { V.t0 = t; medir(); }
+    const P = window.Palco, r = (a, b) => a + Math.random() * (b - a), s = 0.5 + 0.5 * Math.sin(t * 0.5), F = V.foto, base = F.y + F.a, acesa = (V.ags.find((a) => a.id === "prometeu") || {}).estado === "trabalhando" ? 1.5 : 1;
+    c.save(); c.beginPath(); c.rect(F.x, F.y, F.l, F.a); c.clip(); c.globalCompositeOperation = "lighter";
+    const [sx, sy, e] = naFoto(60, 210); P.aura(c, sx, sy, 520 * e * (1 + s * 0.12), "#ffcf86", 0.3 + s * 0.22);      // o sol que já está na imagem, respirando
+    c.fillStyle = "#ffdf9c"; for (let i = 0; i < 5; i++) { const a = 0.12 + i * 0.17 + Math.sin(t * 0.13 + i) * 0.05, l = 1500 * e; c.globalAlpha = 0.03 + 0.045 * Math.max(0, Math.sin(t * 0.4 + i * 1.7)); c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l); c.lineTo(sx + Math.cos(a + 0.07) * l, sy + Math.sin(a + 0.07) * l); c.fill(); }
+    const [tx, ty] = naFoto(1040, 722); P.aura(c, tx, ty - 34 * e, 120 * e * acesa * (1 + Math.sin(t * 9) * 0.06), "#ff9a32", 0.5); P.fogo(c, tx, ty, 27 * e, 135 * e * acesa, "#ffd070", "#ff6a14", t * 1.2, 16);
+    c.restore(); c.globalCompositeOperation = "source-over";
+    if (dt && Math.random() < dt * 34) { const beira = Math.random() < 0.5; V.p.nasce({ x: beira ? r(0, W * 0.3) : r(W * 0.55, W), y: r(base * 0.55, base), vy: r(-70, -24), r: r(1.4, 3.8), dur: r(4, 7), cor: Math.random() < 0.3 ? "#fff0b8" : "#ffc23e", onda: r(4, 14) }); }
+    if (dt && Math.random() < dt * 10) V.p.nasce({ x: tx + r(-12, 12) * e, y: ty - 60 * e, vx: r(-20, 20), vy: r(-120, -50), r: r(1, 2.4), dur: r(0.8, 1.6), cor: "#ff9a3c", onda: 8 });
+    for (const a of V.ags) window.marcaDoAgente(c, { id: a.id, x: a.x, y: a.y, r: a.r + 1, t, oco: true, estado: a.estado, n: a.n });
+    V.golpes = V.golpes.filter((o) => { o.t += dt; const f = o.t / 1.4, a = V.ags.find((x) => x.id === o.id); if (f >= 1 || !a) return false; window.foraDoRosto(c, a.x, a.y, a.r, () => { P.aura(c, a.x, a.y, a.r * 3 * o.f + 20, "#ff2a1a", (1 - f) * 0.95); for (let i = 0; i < 2; i++) { const h = Math.max(0, f - i * 0.16); c.globalAlpha = 1 - f; c.strokeStyle = "#e01c14"; c.lineWidth = 8 * (1 - f) * o.f + 1; c.beginPath(); c.arc(a.x, a.y, a.r + h * 95 * o.f, 0, 7); c.stroke(); } }); return true; });
+    c.globalCompositeOperation = "lighter"; V.p.desenha(c, dt); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1;
+  }
+
   function pintar(vivo) {
-    const cena = document.querySelector(".conselho-cena");
-    if (!cena) return;
-    cena.querySelectorAll(".cons-ag").forEach((b) => {
-      const id = b.dataset.id, e = vivo.estado(id, catDe(id)), el = b.querySelector(".om-estado");
-      b.dataset.estado = el.dataset.estado = e.tipo;
-      if (el.textContent !== e.texto) el.textContent = e.texto;
+    const palco = document.querySelector(".conselho"); if (!palco) return;
+    const cv = palco.querySelector("canvas"), bs = [...palco.querySelectorAll(".cons-ag")];
+    bs.forEach((b) => {
+      const id = b.dataset.id, e = vivo.estado(id, catDe(id)), el = b.querySelector(".om-estado"), curto = e.texto.split(" · ")[0];
+      b.dataset.estado = el.dataset.estado = e.tipo; if (el.textContent !== curto) el.textContent = curto;
       b.title = [vivo.epiteto(id), e.texto].filter(Boolean).join(": ");
     });
-    const f = ((vivo.panteao() || {}).feed_autonomo || [])[0], ult = document.getElementById("consUltimo");
-    ult.textContent = f ? `Última ação: ${(FIGURAS[f.agente] || [f.agente])[0]}, há ${ago(f.atualizado_em)}. ${f.acao_tomada || f.detalhe || ""}` : vivo.panteao() ? "Última ação dos guardiões: sem dados ainda." : "";
-    const v = document.querySelector(".conselho-faixa video");
-    if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) v.pause(); else if (v.paused) v.play().catch(() => {});
+    V.ags = bs.map((b) => ({ id: b.dataset.id, b, estado: b.dataset.estado, n: vivo.tarefas(b.dataset.id, b.dataset.cat) }));
+    if (V.canvas !== cv) { V.canvas = cv; V.p = window.Palco.particulas(170); V.cena = window.Palco.cena({ nome: "Olimpo", canvas: cv, quadro }); }
+    V.t0 = 0; V.cena.acorda();
+    const f = ((vivo.panteao() || {}).feed_autonomo || [])[0];
+    document.getElementById("consUltimo").textContent = f ? `Última ação: ${(FIGURAS[f.agente] || [f.agente])[0]}, há ${ago(f.atualizado_em)}. ${f.acao_tomada || f.detalhe || ""}` : vivo.panteao() ? "Última ação dos guardiões: sem dados ainda." : "";
   }
-  document.addEventListener("visibilitychange", () => { const v = document.querySelector(".conselho-faixa video"); if (v && document.hidden) v.pause(); });
 })();

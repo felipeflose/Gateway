@@ -426,7 +426,13 @@
       ? `<svg viewBox="0 0 180 34" width="180" height="34" style="vertical-align:middle"><polyline fill="none" stroke="${esc(nv.cor || "#38bdf8")}" stroke-width="2" points="${hist.map((h, i) => `${(i * 180 / (hist.length - 1)).toFixed(1)},${(32 - 30 * (Number(h.nota_pct || 0) / 100)).toFixed(1)}`).join(" ")}"/></svg>`
       : "";
 
+    const grava = (valor, rotulo, extra = "") => `<div${extra}><dd class="lapidado">${valor}</dd><dt>${rotulo}</dt></div>`;
     v.innerHTML = `
+      <section class="palco-cheio omega-palco">${renderFaixaOmega()}
+        <div class="om-rolo">${renderCenaOmega(data, st, { cor: TIPO_COR, nome: TIPO_LABEL })}</div>
+        <dl class="om-grava esq">${grava(`${data.nivel_int}/5`, "nível")}${grava(`${data.metricas_ok}/${data.total_metricas}`, "métricas na meta")}</dl>
+        <dl class="om-grava dir">${data.pior_pilar ? grava(`${data.pior_pilar.nota_pct}%`, `pior pilar: ${esc(data.pior_pilar.nome)}`) : ""}${audNem ? grava(`${audNem.confiabilidade_pct}%`, "veracidade, por Nêmesis", ` title="${audNem.falsos_verdes} falso(s) verde(s) na auditoria da Nêmesis"`) : ""}</dl>
+        ${botaoRegistros("Métricas e ligações")}</section>
       <div class="card" style="margin-bottom:12px">
         <div class="om-topo">
           <div><div class="muted small">Ω Ômega, maturidade do sistema</div><div class="lapidado om-nota">${data.omega_pct}%</div></div>
@@ -443,7 +449,6 @@
             <button class="small" onclick="window._om.mostrarForm=!window._om.mostrarForm;render(true)">Embarcar agente</button>
           </div>
         </div>
-        ${renderFaixaOmega()}
         ${st.mostrarForm ? `<form onsubmit="omRegistrarAgente(event)" style="margin-top:10px;padding:10px;border:1px dashed var(--accent);border-radius:10px;background:var(--bg)">
           <div class="small" style="font-weight:700;margin-bottom:6px">➕ Auto-Entrada Imediata de Novo Agente em Ω Ômega (&gt;= 100 métricas garantidas + nós no grafo)</div>
           <div class="row" style="margin-top:0">
@@ -496,7 +501,7 @@
           ${Object.entries(TIPO_LABEL).map(([k, lbl]) => `<span class="chip" style="border-left:4px solid ${TIPO_COR[k]}">${lbl}</span>`).join("")}
           ${st.modoGrafo !== "agentes" ? `<span class="chip" style="border-left:4px solid #22c55e">🟢 OK</span><span class="chip" style="border-left:4px solid #ef4444">🔴 Falhando</span><span class="chip" style="border-left:4px solid #a855f7">┄ Parceira externa</span>` : `<span class="chip" style="border-left:4px solid #a855f7">★ Auto-embarcado</span>`}
         </div>
-        <div style="overflow-x:auto">${st.modoGrafo === "agentes" ? `<div class="om-rolo">${renderCenaOmega(data, st, { cor: TIPO_COR, nome: TIPO_LABEL })}</div>` : renderSvgGrafoMetricas(gmData || { nos: [], arestas: [] })}</div>
+        <div style="overflow-x:auto">${st.modoGrafo === "agentes" ? `<p class="muted">As ligações estão na constelação, no alto desta tela; os botões acima mudam os fios que ela mostra.</p>` : renderSvgGrafoMetricas(gmData || { nos: [], arestas: [] })}</div>
         ${(st.modoGrafo !== "agentes" && metInsp) ? `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-left:4px solid ${metInsp.ok ? "var(--ok)" : "var(--bad)"};border-radius:8px;background:var(--bg)">
           <div class="row" style="justify-content:space-between;margin-top:0">
             <div>
