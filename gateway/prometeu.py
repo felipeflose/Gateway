@@ -669,6 +669,12 @@ def llm_para_fila(app: dict, kind: str, modelo: str, payload: dict, category: st
             _PEDIDOS[chave] = (time.time() + 120.0, escolhido)
         if not escolhido or (permitidos and escolhido not in permitidos):
             return modelo
+        instalados = atlas._modelos_instalados_fila()
+        if instalados and escolhido not in instalados:      # escolha guardada de um modelo que já saiu do SSD
+            _PEDIDOS.pop(chave, None)
+            escolhido = arma_para_agente(agente)["modelo"] if agente in PERFIS_ARMAS_AGENTE else ""
+            if escolhido not in instalados:
+                return modelo
         return escolhido
     except Exception:
         log.exception("Prometeu: não escolhi LLM para %s; segue %s", agente, modelo)
