@@ -1,0 +1,61 @@
+import json
+
+import pytest
+
+from gateway import jano, limentino
+
+
+@pytest.fixture
+def mundo(tmp_path, monkeypatch):
+    vivo = {"qa": False, "dev": False}
+    monkeypatch.setattr(jano, "PROD", tmp_path / "prod")
+    monkeypatch.setattr(jano, "QA", tmp_path / "qa")
+
+    def subir(amb, est):
+        vivo[amb], est["pid"] = True, 1
+        return ""
+
+    def descer(amb, est):
+        vivo[amb], est["pid"] = False, 0
+
+    monkeypatch.setattr(limentino, "_subir", subir)
+    monkeypatch.setattr(limentino, "_descer", descer)
+    return vivo
+
+
+def test_so_desliga_quando_ninguem_usa(mundo):
+    limentino.ligar("qa", "atlas"), limentino.ligar("qa", "felipe")
+    assert limentino.desligar("qa", "atlas")["ligado"] and mundo["qa"]
+    assert not limentino.desligar("qa", "felipe")["ligado"] and not mundo["qa"]
+
+
+def test_uso_vencido_desliga_sozinho(mundo):
+    limentino.ligar("dev", "atlas")
+    limentino.varrer()
+    assert mundo["dev"]
+    limentino.varrer(agora=10**12)
+    assert not mundo["dev"]
+
+
+def test_entrega_solta_o_qa_e_retoma_para_quem_estava_olhando(mundo):
+    limentino.ligar("qa", "felipe")
+    limentino.soltar_qa()
+    assert not mundo["qa"]
+    limentino.retomar_qa()
+    assert mundo["qa"]
+
+
+def test_prod_nao_se_liga_nem_desliga_e_fora_do_qa_real_nenhum_banco_e_tocado(mundo, monkeypatch):
+    for f in (limentino.ligar, limentino.desligar):
+        with pytest.raises(ValueError):
+            f("prod", "x")
+    monkeypatch.setattr(limentino.subprocess, "run", lambda *a, **k: pytest.fail("tocou em banco"))
+    assert limentino.copiar_dados() == ""
+
+
+def test_nunca_mata_processo_que_nao_e_o_do_ambiente(tmp_path, monkeypatch):
+    monkeypatch.setattr(jano, "QA", tmp_path)
+    monkeypatch.setattr(limentino, "_sh", lambda *c: "python -m gateway.main" if c[0] == "ps" else "n/outra/pasta\n")
+    assert not limentino._e_meu("qa", 123)
+    monkeypatch.setattr(limentino, "_sh", lambda *c: "python -m gateway.main" if c[0] == "ps" else f"n{tmp_path}\n")
+    assert limentino._e_meu("qa", 123)
