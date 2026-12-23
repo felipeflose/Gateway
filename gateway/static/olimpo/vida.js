@@ -21,7 +21,7 @@
 
   /** Valor que ainda não chegou: um brilho no lugar do número, nunca um zero inventado. */
   window.ESPERA = '<span class="om-espera"></span>';
-  const DONO = { aovivo: "argos", overview: "argos", arquitetura: "arquimedes", talos: "mac-mini", audit: "nemesis", modelos: "prometeu", esteira: "atlas", jira: "odisseu", procs: "egide", disco: "hestia", bancos: "demeter", whatsapp: "hermes", catalog: "mnemosine", ai: "prometeu" };
+  const DONO = { aovivo: "argos", overview: "argos", arquitetura: "arquimedes", talos: "mac-mini", audit: "nemesis", modelos: "prometeu", esteira: "atlas", jira: "odisseu", procs: "egide", disco: "hestia", bancos: "demeter", whatsapp: "hermes", catalog: "mnemosine", ai: "prometeu", cura: "cura", hercules: "hercules" };
   /** Leitura que falhou não apaga a tela: o que já estava pintado fica, e a faixa diz o que houve. As abas sem relógio próprio tentam de novo em 10 s. */
   let outra = 0;
   window.telaFalhou = function (e) {
