@@ -406,3 +406,20 @@ def test_nenhuma_tela_abre_vazia():
     conversar = (D / "conversa.js").read_text(encoding="utf-8").split("window.VIEW_CONVERSAR = async", 1)[1]
     assert conversar.index("montar(v)") < conversar.index("await")
     assert "telaFalhou(e)" in P and 'v.innerHTML=`<div class="alert">${esc(e.message)}' not in P      # leitura que falha não apaga a cena
+
+
+# ---- Fase 16: todo nó do Ômega tem retrato
+def test_todo_no_do_omega_tem_retrato_ou_fica_fora():
+    import unicodedata
+    js = (D / "olimpo_vivo.js").read_text(encoding="utf-8")
+    com = set(re.findall(r'"([\w-]+)"', js.split("const OMEGA = new Set([", 1)[1].split("]);", 1)[0]))
+    slug = lambda n: unicodedata.normalize("NFD", n).encode("ascii", "ignore").decode().lower()
+    assert {slug(g["n2_nome"]) for g in panteao.PANTEAO.values()} <= com      # o N2 de cada guardião
+    from gateway import omega
+    fixos = {e["id"] for e in omega._CATALOGO_FIXO} - {"iris"} - set(_agentes())
+    assert fixos <= com, fixos - com
+    for a in com:
+        assert (D / "rosto" / f"{a}.jpg").is_file() and (D / "cena" / f"{a}.jpg").is_file(), a
+    n2 = dict(re.findall(r'(\w+): "([^"]+)"', CENA.split("const N2 = {", 1)[1].split("};", 1)[0]))
+    assert n2 == {k: g["n2_nome"] for k, g in panteao.PANTEAO.items()}
+    assert "window.temRetrato(n.id)" in CENA and "icone: curto" not in CENA and "base: true" not in CENA

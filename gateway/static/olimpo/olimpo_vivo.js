@@ -15,6 +15,10 @@
   ];
   const ROSTOS = new Set(["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates",
     "falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
+  /** Quem só mora no Ômega: autônomos, camadas, lugares e o N2 de cada guardião. Sem retrato aqui, não entra na constelação. */
+  const OMEGA = new Set(["hercules", "hercules_perf", "cura", "iolau", "tartaro", "olimpo", "conselho_n2", "oraculo_n3",
+    "zeus", "platao", "euclides", "artemis", "apolo", "clio", "persefone", "hefesto", "hades", "metis", "temis", "atena", "dike"]);
+  window.temRetrato = (id) => ROSTOS.has(id) || OMEGA.has(id);
 
   window.menuOlimpo = function (tabs) {
     const nome = new Map(tabs.map(([k, n]) => [k, n.replace(/^[^\p{L}]+(?=\p{L}{2})/u, "").replace(/^Ω /, "")])), usadas = new Set(["conversar", ...AREAS.flatMap(([, ks]) => ks)]);
@@ -62,7 +66,7 @@
     const linhas = [a && a.nota_slos_pct != null && [`${a.nota_slos_pct}%`, "das metas"], a && (a.metricas || {}).n2_pendentes != null && [a.metricas.n2_pendentes, "esperando o N2"], s && (s.saude || {}).erros_ativos != null && [s.saude.erros_ativos, "erros ativos"], [n, "tarefas na fila"]].filter(Boolean);
     let d = document.getElementById("estela"); if (!d) { d = document.createElement("dialog"); d.id = "estela"; document.body.append(d); d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); }); }
     d.style.setProperty("--cor", `var(--ag-${/^[\w-]+$/.test(id) ? id : "x"},var(--bronze))`);
-    d.innerHTML = `${ROSTOS.has(id) ? `<img src="/static/olimpo/cena/${id}.jpg" alt="" style="object-position:${enquadre(id, 0.4)} 50%">` : ""}<div><h2>${esc(nome)}</h2><p>${esc((a || s || {}).epiteto || "")}</p><p class="est-estado">${esc(e.texto || "sem dados ainda")}</p><dl>${linhas.map(([v, r]) => `<div><dd class="lapidado">${esc(v)}</dd><dt>${r}</dt></div>`).join("")}</dl><nav><button type="button" class="selo" data-a="fala">Conversar</button><button type="button" data-a="mais">Ver tudo dele</button><button type="button" data-a="fecha">Fechar</button></nav></div>`;
+    d.innerHTML = `${temRetrato(id) ? `<img src="/static/olimpo/cena/${id}.jpg" alt="" style="object-position:${enquadre(id, 0.4)} 50%">` : ""}<div><h2>${esc(nome)}</h2><p>${esc((a || s || {}).epiteto || "")}</p><p class="est-estado">${esc(e.texto || "sem dados ainda")}</p><dl>${linhas.map(([v, r]) => `<div><dd class="lapidado">${esc(v)}</dd><dt>${r}</dt></div>`).join("")}</dl><nav><button type="button" class="selo" data-a="fala">Conversar</button><button type="button" data-a="mais">Ver tudo dele</button><button type="button" data-a="fecha">Fechar</button></nav></div>`;
     const ir = (f) => () => { d.close(); f(); };
     d.querySelector("[data-a=fala]").onclick = ir(() => window.abrirConversa(ROSTOS.has(id) ? id : "olimpo")); d.querySelector("[data-a=fecha]").onclick = ir(() => {});
     d.querySelector("[data-a=mais]").onclick = ir(abrirMais || (() => window.abrirAgente(id)));
@@ -75,6 +79,6 @@
   window.medalhao = function (id, { nome = "", cor = "", icone = "", tam = 48 } = {}) {
     const anel = /^(#[0-9a-f]{3,8}|var\(--[\w-]+,var\(--bronze\)\))$/i.test(cor) ? cor : "var(--bronze)";
     return `<span class="medalhao" style="--cor:${anel};--tam:${tam}px">` +
-      (ROSTOS.has(id) ? `<img src="/static/olimpo/rosto/${id}.jpg" alt="${esc(nome)}" loading="lazy">` : `<span aria-hidden="true">${esc(icone)}</span>`) + `</span>`;
+      (temRetrato(id) ? `<img src="/static/olimpo/rosto/${id}.jpg" alt="${esc(nome)}" loading="lazy">` : `<span aria-hidden="true">${esc(icone)}</span>`) + `</span>`;
   };
 })();
