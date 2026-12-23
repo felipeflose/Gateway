@@ -18,6 +18,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -31,6 +32,9 @@ AGENTE = "socrates"
 PRIORIDADE_FILA = 5  # P5 = menor prioridade da Fila de IA: NUNCA fura fila de ninguém!
 MAX_MODELO_SOCRATES_GB = 3.0  # Só passa na fila com micro-modelo (0.5B–3B) para não atrapalhar o fluxo
 INTERVALO_PADRAO = int(os.environ.get("SOCRATES_INTERVALO", "60"))  # 60s enquanto houver qualquer KPI fora da meta!
+REPETIR_APOS_S = int(os.environ.get("SOCRATES_REPETIR_APOS", str(4 * 3600)))  # mesma queixa, sem novidade
+ANDAMENTO_APOS_S = int(os.environ.get("SOCRATES_ANDAMENTO_APOS", "1800"))  # em ajuste/esteira: a cadeia precisa subir
+PROVA_APOS_S = int(os.environ.get("SOCRATES_PROVA_APOS", "900"))  # "resolvido" com o KPI ainda vermelho
 INTERVALO_VERDE = int(os.environ.get("SOCRATES_INTERVALO_VERDE", "180"))  # só desacelera quando 100% verde
 # 0 = ILIMITADO: cobra TODOS os KPIs fora da meta em todo ciclo até zerar as dúvidas!
 MAX_COBRANCAS_POR_CICLO = int(os.environ.get("SOCRATES_MAX_COBRANCAS", "0"))
@@ -653,6 +657,53 @@ def listar_interrogatorios(limit: int = 30) -> list[dict[str, Any]]:
     return db.query("SELECT * FROM socrates_interrogatorios ORDER BY criado_em DESC LIMIT ?", (limit,))
 
 
+def _numero(valor: Any) -> float | None:
+    m = re.search(r"-?\d+(?:\.\d+)?", str(valor or ""))
+    return float(m.group()) if m else None
+
+
+def _piorou(antes: dict[str, Any], kpi: dict[str, Any]) -> bool:
+    """Piora de 10% ou mais no sentido da meta, ou de ATENCAO para RUIM."""
+    if antes["veredito"] == "ATENCAO" and kpi.get("veredito_obj") == "RUIM":
+        return True
+    a, b = _numero(antes["valor_atual"]), _numero(kpi.get("valor"))
+    meta = str(kpi.get("meta") or "").strip()
+    if a is None or b is None or a == b:
+        return False
+    if meta.startswith(">"):
+        return b < a - abs(a) * 0.1
+    if meta.startswith(("<", "=")):
+        return b > a + abs(a) * 0.1
+    return False
+
+
+def _pergunta_de_volta(antes: dict[str, Any] | None, kpi: dict[str, Any]) -> tuple[bool, str]:
+    """(cobrar agora?, pergunta). Pergunta vazia = primeira vez, vale a pergunta normal."""
+    if antes is None:
+        return True, ""
+    idade = time.time() - float(antes["criado_em"])
+    nome, agente, valor = kpi["kpi_nome"], kpi["alvo_agente"], kpi["valor"]
+    feito = str(antes.get("acao_n1") or "nada registrado").strip()[:70]
+    if _piorou(antes, kpi):
+        return True, f"{agente}, '{nome[:60]}' piorou: {antes['valor_atual']} → {valor}. O que mudou desde '{feito}'?"
+    if antes.get("status") == "resolvido_n1" and idade >= PROVA_APOS_S:
+        return True, f"{agente}, você deu '{nome[:60]}' por resolvido, mas está em {valor} (meta {kpi['meta']}). Cadê a prova?"
+    espera = REPETIR_APOS_S if antes.get("status") == "cobrado_n2" else ANDAMENTO_APOS_S
+    if antes.get("status") != "resolvido_n1" and idade >= espera:
+        return True, (f"{agente}, '{nome[:50]}' segue em {valor}. Você fez '{feito}': por que não funcionou "
+                      "e o que vai ser diferente agora?")
+    return False, ""
+
+
+def _ultimas_cobrancas() -> dict[str, dict[str, Any]]:
+    linhas = db.query(
+        "SELECT kpi_id, veredito, valor_atual, status, acao_n1, criado_em FROM socrates_interrogatorios "
+        "WHERE criado_em > ? ORDER BY criado_em",
+        (time.time() - max(86400, 2 * REPETIR_APOS_S),),
+    )
+    return {r["kpi_id"]: r for r in linhas}
+
+
 def rodar_ciclo(
     *,
     kpis_override: dict[str, Any] | None = None,
@@ -692,10 +743,17 @@ def rodar_ciclo(
         interrogatorios: list[dict[str, Any]] = []
         acoes: list[dict[str, Any]] = []
 
+        ultimas = _ultimas_cobrancas()
         for kpi in alvos:
+            # decide antes de chamar o modelo: queixa repetida não gasta fila
+            cobrar, de_volta = _pergunta_de_volta(ultimas.get(kpi["kpi_id"][:100]), kpi)
+            if not cobrar:
+                continue
             julg = julgar_kpi(kpi, usar_llm=usar_llm, pedir=pedir)
             if julg["veredito"] == "BOM":
                 continue
+            if de_volta:  # a volta leva o histórico, que o micro-modelo não conhece
+                julg["pergunta"] = de_volta[:260]
             panteao.marcar_passo(AGENTE, "cobrando_olimpo", kpi["alvo_agente"], julg["pergunta"][:180], modelo=julg.get("modelo"))
             resp_ol = responder_fn(kpi, julg["pergunta"])
             reg = _registrar_interrogatorio(ciclo=ciclo, kpi=kpi, julgamento=julg, resp_olimpo=resp_ol)

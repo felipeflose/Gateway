@@ -446,6 +446,8 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
     assert atlas.listar_delegacoes(origem="hermes") == []
 
     # 3B. 2ª cobrança enquanto KAN-901 ainda está rodando na Esteira -> continua aguardando Esteira, NÃO cria card duplicado nem delega ao N2!
+    # 23/12: sem novidade ele só volta depois da espera
+    db.execute("UPDATE socrates_interrogatorios SET criado_em = criado_em - ?", (socrates.ANDAMENTO_APOS_S + 1,))
     rc2 = socrates.rodar_ciclo(
         kpis_override=kpis_fake, usar_llm=False,
         executar_olimpo=lambda k, p: olimpo.responder_socrates(k, p, jira=jf),
@@ -456,6 +458,7 @@ def test_socrates_cadeia_olimpo_n1_n2_e_juiz_kpi(tmp_path, monkeypatch):
 
     # 3C. Esteira FALHOU no card KAN-901 -> 3ª cobrança: AGORA SIM Hermes cobra seu Parceiro N2 (Apolo)!
     db.execute("UPDATE semideuses_milagres SET status='falhou' WHERE card_key='KAN-901'")
+    db.execute("UPDATE socrates_interrogatorios SET criado_em = criado_em - ?", (socrates.ANDAMENTO_APOS_S + 1,))
     rc3 = socrates.rodar_ciclo(
         kpis_override=kpis_fake, usar_llm=False,
         executar_olimpo=lambda k, p: olimpo.responder_socrates(k, p, jira=jf),
