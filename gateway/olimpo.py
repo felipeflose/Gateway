@@ -349,9 +349,9 @@ def executar_pedido(
             resposta += f"\n\n📜 Rascunho de Milagre pronto: **{r['titulo']}** (🧭 Odisseu {r['nota_odisseu']}/100) — abra `⚔️ Semideuses` ou o chat da app para confirmar no Jira!"
 
     elif acao == "prioridade_zeus":
-        resultado_exec = zeus_haiku.julgar(alvo, msg)
+        resultado_exec = zeus_haiku.pedir(alvo, msg, de_novo=True)
         if resultado_exec["aprova"]:
-            ate = time.strftime("%d/%m %H:%M", time.localtime(zeus_pedido.pedir(alvo, msg)["ate"]))
+            ate = time.strftime("%d/%m %H:%M", time.localtime(resultado_exec["ate"]))
             resposta = f"⚡ **Zeus** deu prioridade máxima na fila a `{alvo}` até {ate}. Motivo: {resultado_exec['porque']}"
         else:
             resposta = f"⚡ **Zeus** não deu prioridade a `{alvo}`. Motivo: {resultado_exec['porque']}"

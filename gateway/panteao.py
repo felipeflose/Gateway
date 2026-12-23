@@ -420,6 +420,8 @@ def pedir_llm(
         prompt_final = prompt
         opts = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
         combate = {"playbook_versao": None}
+    from . import zeus_haiku
+    prompt_final = zeus_haiku.AVISO + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
     payload = {"prompt": prompt_final, "options": opts}
     titulo_completo = f"{meta.get('nome', agente)}: {titulo[:80]}"
 
@@ -467,6 +469,7 @@ def pedir_llm(
                     except Exception:
                         pass
                 return {"ok": False, "error": err_txt, "response": "", "model": m, "task_id": task.task_id, "priority": task.priority}
+            zeus_haiku.ouvir(agente, texto)
             return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority, "playbook_versao": combate.get("playbook_versao")}
     except Exception as e:
         log.warning("Panteão %s submit in-process falhou, tentando HTTP: %s", agente, e)
@@ -494,6 +497,7 @@ def pedir_llm(
             except Exception:
                 pass
             return {"ok": False, "error": "resposta vazia", "response": "", "model": m, "task_id": data.get("task_id"), "priority": prio}
+        zeus_haiku.ouvir(agente, txt)
         return {"ok": True, "response": txt, "model": m, "task_id": data.get("task_id"), "priority": prio}
     except Exception as e:
         try:

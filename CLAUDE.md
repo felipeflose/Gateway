@@ -29,6 +29,7 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
 - **A fila nunca para** (Felipe, 02/12/2026): ela tem que estar sempre disponível para pegar o modelo e entregar a
   quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
   segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.
+- **Prioridade na fila se pede ao Zeus** (Felipe, 22/12/2026): o Haiku escolhe, com as medidas na mão. Como pedir: `docs/ZEUS_PEDIDO.md`.
 - **Tudo que mexe com modelo passa pela fila**: gerar, baixar, apagar, ejetar. Nada de `ollama` ou `:11434` direto
   fora de `gateway/ai_queue.py`. Sem fallback "direto" quando a fila falha: falhou, tenta depois.
 - **Nunca mostrar token** (ADMIN_TOKEN, INTERNAL_TOKEN, token de app). Ler com `config.env(...)` dentro do script e

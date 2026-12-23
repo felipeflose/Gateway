@@ -1,0 +1,34 @@
+# Como pedir prioridade ao Zeus
+
+Quem escolhe é sempre o Claude Haiku, em poucos segundos, olhando as medidas (Felipe, 22/12/2026).
+Aprovado: as tarefas novas do agente vão ao P-1, na frente de todos, por 6 horas. Negado: só vale pedir de novo em 3 horas.
+Sem Haiku ninguém é aprovado; peça de novo em 10 minutos.
+
+## O que escrever
+
+Uma ou duas frases, com números:
+
+1. o que está parado;
+2. quem depende disso;
+3. o que acontece se esperar.
+
+Bom: "3 limpezas paradas há 40 minutos; o SSD está com 6 GB e os downloads de modelo param."
+Ruim: "é urgente". Pedido com menos de 20 letras é recusado, e motivo que as medidas não confirmam é negado.
+
+## Por onde pedir
+
+| Quem | Como |
+|---|---|
+| Guardião que usa `panteao.pedir_llm` | recebe o aviso em todo pedido de IA; põe o campo `pedido_zeus` no JSON da resposta |
+| Código do Gateway | `zeus_haiku.pedir("hestia", "motivo")` |
+| App (Falador, Investigador...) | `POST /v1/zeus/pedido` com o token da app: `{"agente": "<caller das tarefas>", "motivo": "..."}` |
+| Felipe | no Olimpo: "Zeus, prioridade para o Prometeu porque..." |
+
+`GET /v1/zeus/pedido` mostra as últimas decisões e as medidas que o Haiku viu.
+
+## O que o Haiku olha (`gateway/zeus_metricas.py`)
+
+- do agente: tarefas esperando, espera da mais antiga, espera média, concluídas e falhas em 24 h;
+- da fila: total esperando, vídeos esperando e há quanto tempo;
+- do placar: reclamações do Sócrates e pontos de erro no Tártaro;
+- do Prometeu: LLMs instaladas e quantas estão sem as 6 provas (com alguma faltando, a regra é aprovar).

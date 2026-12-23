@@ -241,6 +241,10 @@ def _avaliar(model: str, funcoes: list[str] | None,
     alvo_funcs = [f for f in (funcoes or list(FUNCOES.keys())) if f in FUNCOES]
     fn_call = chamar_fn or _chamar_fila
     boletim: dict[str, Any] = {}
+    if chamar_fn is None and alvo_funcs:       # prova de verdade: o Prometeu pede prioridade ao Zeus
+        from . import zeus_haiku
+        zeus_haiku.pedir_sem_parar("prometeu", f"faltam {len(alvo_funcs)} provas de {model}; sem elas ninguém sabe qual "
+                                   "LLM usar em cada trabalho, e a esteira e os agentes escolhem no escuro")
 
     for fid in alvo_funcs:
         with _lock:

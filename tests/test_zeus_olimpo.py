@@ -20,7 +20,7 @@ def test_o_resto_segue_como_antes(texto):
 def test_olimpo_guarda_o_pedido_e_responde_pelo_zeus(monkeypatch):
     monkeypatch.setattr(olimpo, "resumo_executivo", lambda: {"resumo_texto": "ok"})
     monkeypatch.setattr(olimpo.prometeu, "rodar_ciclo", lambda *a, **k: pytest.fail("não era para rodar o Prometeu"))
-    monkeypatch.setattr(olimpo.zeus_haiku, "julgar", lambda a, m: {"aprova": True, "porque": "destrava a fila", "quem": "haiku"})
+    monkeypatch.setattr(olimpo.zeus_haiku, "julgar", lambda a, m, medidas: {"aprova": True, "porque": "destrava a fila", "quem": "haiku"})
     r = olimpo.executar_pedido(PEDIDO, canal="claude", usar_llm=False)
     assert r["acao"] == "prioridade_zeus" and r["destino"] == "prometeu"
     assert "Zeus" in r["resposta"] and "prometeu" in r["resposta"]
@@ -30,7 +30,7 @@ def test_olimpo_guarda_o_pedido_e_responde_pelo_zeus(monkeypatch):
 
 def test_haiku_negou_nada_e_guardado(monkeypatch):
     monkeypatch.setattr(olimpo, "resumo_executivo", lambda: {"resumo_texto": "ok"})
-    monkeypatch.setattr(olimpo.zeus_haiku, "julgar", lambda a, m: {"aprova": False, "porque": "pode esperar", "quem": "haiku"})
+    monkeypatch.setattr(olimpo.zeus_haiku, "julgar", lambda a, m, medidas: {"aprova": False, "porque": "pode esperar", "quem": "haiku"})
     r = olimpo.executar_pedido(PEDIDO, canal="claude", usar_llm=False)
     assert r["acao"] == "prioridade_zeus" and "pode esperar" in r["resposta"]
     assert zeus_pedido.vigente("prometeu") is None
