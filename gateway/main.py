@@ -304,6 +304,9 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
         else:
             opts["num_ctx"] = esc["num_ctx"]
         opts.setdefault("temperature", esc["temperature"])
+    if not a.get("admin"):
+        from . import zeus_porta
+        zeus_porta.passa(a["name"], body.get("category"), body.get("acao"))
     t = _q().submit(a, kind=kind, model=modelo_req, payload=payload, category=body.get("category"),
                     title=body.get("title", ""), priority=body.get("priority"),
                     auto_lifecycle=bool(body.get("auto_lifecycle")), caller=body.get("caller"),
