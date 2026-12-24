@@ -37,7 +37,7 @@ const PARADA: Record<string, number> = { itaca: 0, troia: 1, polifemo: 2, circe:
 const NOME: Record<string, string> = { itaca: "Ítaca", troia: "Troia", polifemo: "Polifemo", circe: "Circe", trinacia: "Trinácia", casa: "Ítaca" };
 
 // o caminho de cada perna, pelo mar (o barco atraca logo abaixo da ilha)
-const cais_ = (i: number): P => [PORTOS[i % 6].x, PORTOS[i % 6].y + 46];
+const cais_ = (i: number): P => (i % 6 === 0 ? [PORTOS[0].x + 52, PORTOS[0].y + 92] : [PORTOS[i].x, PORTOS[i].y + 46]);
 const PERNAS: P[][] = [
   [cais_(0), [255, 410], [420, 462], [575, 395], [665, 262], cais_(1)],
   [cais_(1), [712, 262], cais_(2)],
@@ -175,9 +175,57 @@ const posicao = (q: number) => {
 // chegou na ilha dele quando o barco passa por lá
 const chegou = (q: number, e: Evento) => q >= EMBARQUE + destino(e) * PERNA - 10;
 
-const Passageiro: React.FC<{ e: Evento; x: number; y: number }> = ({ e, x, y }) => (e.para === "circe" ? <Porco x={x} y={y} /> : <Soldado x={x} y={y} ouro={destino(e) >= 1} />);
+// cronômetro: 1:05:09 ou 24:59
+const relogio = (s: number) => {
+  const t = Math.max(0, Math.round(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), dois = (v: number) => String(v).padStart(2, "0");
+  return h ? `${h}:${dois(m)}:${dois(t % 60)}` : `${dois(m)}:${dois(t % 60)}`;
+};
+// o que o soldado faz em cada ilha (na ordem dos portos; nas Sereias ele só passa)
+const FAZ = ["comemorando", "treinando com Odisseu", "codando na caverna", "no conserto", "testando o gado", ""];
 
-const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ viagem, antes, cais }) => {
+const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> = ({ ilha, x, y, f }) => {
+  if (ilha === 3) {                                    // Circe: o porco fuça e anda até voltar a ser soldado
+    return <g transform={`translate(${Math.sin(f / 14) * 7},0)`}><Porco x={x} y={y + Math.abs(Math.sin(f / 5)) * 2} />
+      {Math.sin(f / 9) > 0.4 ? <text x={x + 8} y={y - 10} fontSize={11} fill="#e9d5ff">✦</text> : null}</g>;
+  }
+  const bate = Math.abs(Math.sin(f / 5)), braco = { stroke: "#e8b48a", strokeWidth: 3.5, strokeLinecap: "round" } as const;
+  const pulo = ilha === 0 ? -Math.abs(Math.sin(f / 7)) * 9 : ilha === 2 ? bate * 1.5 : 0;
+  return (
+    <g transform={`translate(${x},${y + pulo})`}>
+      <path d="M-5,6 L-6,18 H6 L5,6 Z" fill="#b45309" {...L} strokeWidth={1.5} />
+      <Soldado x={0} y={0} ouro />
+      {ilha === 0 ? <path d="M-5,9 L-11,-4 M5,9 L11,-4" {...braco} /> : null}
+      {ilha === 1 ? (                                   // Troia: golpes de espada
+        <g transform={`translate(5,9) rotate(${-55 + bate * 90})`}><path d="M0,0 H8" {...braco} /><path d="M8,0 H21" stroke="#e2e8f0" strokeWidth={3} /><path d="M8,-4 V4" stroke="#7c4a21" strokeWidth={2.5} /></g>
+      ) : null}
+      {ilha === 2 ? (                                   // Polifemo: picareta e lascas
+        <>
+          <g transform={`translate(5,9) rotate(${-80 + bate * 105})`}><path d="M0,0 H15" stroke="#7c4a21" strokeWidth={3} /><path d="M15,-8 Q21,0 15,8" fill="none" stroke="#cbd5e1" strokeWidth={3} /></g>
+          {bate > 0.85 ? <path d="M18,16 l5,-5 M20,19 l7,0 M16,13 l2,-7" stroke="#fde047" strokeWidth={2} /> : null}
+        </>
+      ) : null}
+      {ilha === 4 ? (                                   // Trinácia: lupa passando no gado
+        <g transform={`translate(${9 + Math.sin(f / 11) * 5},${4 + Math.cos(f / 8) * 3})`}><circle r={5.5} fill="#bae6fd" fillOpacity={0.5} stroke="#f8fafc" strokeWidth={2} /><path d="M-4,4 L-9,9" stroke="#7c4a21" strokeWidth={3} /></g>
+      ) : null}
+    </g>
+  );
+};
+
+// o letreiro da ilha: o que se faz ali, quantos estão, e o cronômetro do ambiente
+type Ambiente = { ligado: boolean; proximo?: number; usos: Record<string, number> };
+const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
+  const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
+  const amb = !nome ? "" : a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
+    : a?.proximo ? (a.proximo > agora ? `${nome} abre em ⏱ ${relogio(a.proximo - agora)}` : `${nome} na fila`) : `${nome} fechado`;
+  return (
+    <g transform={`translate(${x},${y})`}>
+      {texto ? <text textAnchor="middle" fill="#f8fafc" fontSize={11} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{texto}</text> : null}
+      {amb ? <text y={texto ? 15 : 0} textAnchor="middle" fill={a?.ligado ? "#4ade80" : "#f87171"} fontSize={12} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke" fontFamily="ui-monospace, monospace">{amb}</text> : null}
+    </g>
+  );
+};
+
+const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number; ambientes?: Record<string, Ambiente> }> = ({ viagem, antes, cais, ambientes }) => {
   const f = useCurrentFrame();
   const q = viagem ? Math.min(DURA, Math.max(0, f - viagem.ini)) : 0;
   // um soldado por card: se o card aparece em duas linhas de log, vale a última
@@ -193,7 +241,16 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ v
         const aqui = [...onde.values()].filter((e) => destino(e) % 6 === i);
         return (
           <g key={porto.nome}>
-            {aqui.slice(-8).map((e, k) => <Passageiro key={e.card} e={e} x={porto.x - 33 + (k % 4) * 22} y={porto.y + 2 + Math.floor(k / 4) * 12} />)}
+            {aqui.slice(-8).map((e, k) => {
+              const x = porto.x - 33 + (k % 4) * 22, y = porto.y - 6 + Math.floor(k / 4) * 14;
+              const desde = vao.includes(e) ? q - (EMBARQUE + destino(e) * PERNA - 10) : 999;
+              const p = Math.min(1, Math.max(0, desde / 28));
+              return p < 1
+                ? <Soldado key={e.card} x={porto.x + (x - porto.x) * p} y={porto.y + 40 + (y - porto.y - 40) * p - Math.abs(Math.sin(p * Math.PI * 3)) * 6} ouro={destino(e) >= 1} />
+                : <Trabalhador key={e.card} ilha={i} x={x} y={y} f={f + k * 7} />;
+            })}
+            <Letreiro x={porto.x} y={porto.y + 34} texto={aqui.length ? `${aqui.length} ${FAZ[i]}` : ""}
+              nome={i === 2 ? "DEV" : i === 4 ? "QA" : undefined} a={i === 2 ? ambientes?.dev : i === 4 ? ambientes?.qa : undefined} />
           </g>
         );
       })}
@@ -204,37 +261,16 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ v
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
         {a_bordo.slice(0, DESENHADOS).map((e, k) => <Soldado key={e.id} x={banco(k)[0]} y={banco(k)[1]} ouro={posicao(q) >= 1} />)}
+        {Math.abs(posicao(q) - 5) < 0.6 ? (
+          <text y={-104} textAnchor="middle" fill="#fde047" fontSize={12} fontWeight={700}>cera nos ouvidos, passando de boa</text>
+        ) : null}
+        {a_bordo.length ? (
         <g transform="translate(0,-90)">
           <rect x={-52} y={-13} width={104} height={20} rx={10} fill="#fef3c7" {...L} strokeWidth={2} />
           <text textAnchor="middle" y={2} fontSize={12} fontWeight={700} fill={LINHA}>{a_bordo.length} {a_bordo.length === 1 ? "soldado" : "soldados"}</text>
         </g>
+        ) : null}
       </g>
-    </g>
-  );
-};
-
-// o portão do Limentino: sobe quando o ambiente está no ar
-const hora = (s: number) => new Date(s * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-// cronômetro: 1:05:09 ou 24:59
-const relogio = (s: number) => {
-  const t = Math.max(0, Math.round(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), dois = (v: number) => String(v).padStart(2, "0");
-  return h ? `${h}:${dois(m)}:${dois(t % 60)}` : `${dois(m)}:${dois(t % 60)}`;
-};
-const Portao: React.FC<{ x: number; y: number; nome: string; quando: string; a?: { ligado: boolean; proximo?: number; usos: Record<string, number> } }> = ({ x, y, nome, quando, a }) => {
-  const f = useCurrentFrame();
-  const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
-  const aberto = !!a?.ligado, cor = aberto ? "#4ade80" : "#f87171";
-  const grade = aberto ? interpolate(f, [30, 60], [0, -24], preso) : 0;
-  return (
-    <g transform={`translate(${x},${y})`}>
-      <path d="M-20,20 V-14 Q0,-34 20,-14 V20" fill="#0b1224" stroke="#d6c3a0" strokeWidth={6} />
-      <g transform={`translate(0,${grade})`} opacity={aberto ? 0.35 : 1}>
-        {[-10, 0, 10].map((gx) => <path key={gx} d={`M${gx},-12 V18`} stroke="#94a3b8" strokeWidth={3} />)}
-      </g>
-      <circle cy={-34} r={5} fill={cor} opacity={aberto ? 0.7 + 0.3 * Math.sin(f / 6) : 1} />
-      <text y={36} textAnchor="middle" fill={cor} fontSize={11} fontWeight={700}>{nome} {aberto ? "aberto" : "fechado"}{!aberto && a?.proximo ? ` · abre ${hora(a.proximo)}` : ""}</text>
-      <text y={66} textAnchor="middle" fill={cor} fontSize={17} fontWeight={700} fontFamily="ui-monospace, monospace">{aberto ? (fecha > 0 ? `⏱ ${relogio(fecha)}` : "") : a?.proximo ? (a.proximo > agora ? `⏱ ${relogio(a.proximo - agora)}` : "⏱ na fila") : ""}</text>
-      <text y={50} textAnchor="middle" fill="#cbd5e1" fontSize={10}>{quando} · fica 30 min</text>
     </g>
   );
 };
@@ -247,7 +283,7 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
   const placas: [number, number, string, number, string, string?][] = [
     [24, 404, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
     [628, 44, "Troia · Refinados", d.refinados, "#38bdf8"],
-    [770, 368, "Polifemo · Em dev", d.dev, "#fb923c"],
+    [770, 406, "Polifemo · Em dev", d.dev, "#fb923c"],
     [756, 548, "Circe · Com erro", d.com_erro, "#c084fc"],
     [546, 588, "Trinácia · QA", d.qa, "#fde047", "entregas"],
     [46, 590, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
@@ -268,9 +304,7 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <Portao x={896} y={214} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
-        <Portao x={414} y={570} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
-        <Frota viagem={viagem} antes={antes} cais={cais} />
+        <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
