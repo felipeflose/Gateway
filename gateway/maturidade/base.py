@@ -1,6 +1,7 @@
 """Infraestrutura compartilhada da Maturidade 0–5 (leitor PG seguro, varredura de repo, cálculo e persistência)."""
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import os
@@ -288,6 +289,67 @@ def snapshots_compartilhados() -> tuple[dict, dict]:
     return p_snap, dem_s
 
 
+def _executa_perigoso(txt: str, rx) -> bool:
+    """`shell=True` ou `eval(input(...))` de verdade, no código: citado num texto, num prompt ou num comentário não conta."""
+    try:
+        arvore = ast.parse(txt)
+    except (SyntaxError, ValueError):
+        return bool(rx.search(txt))          # não dá para ler o código: vale o texto
+    for no in ast.walk(arvore):
+        if not isinstance(no, ast.Call):
+            continue
+        if any(k.arg == "shell" and isinstance(k.value, ast.Constant) and k.value.value is True for k in no.keywords):
+            return True
+        if isinstance(no.func, ast.Name) and no.func.id == "eval" and any(
+                isinstance(a, ast.Call) and isinstance(a.func, ast.Name) and a.func.id == "input" for a in no.args):
+            return True
+    return False
+
+
+_URL_OLLAMA = re.compile(r"ollama\w*url|url\w*ollama", re.I)
+_CLIENTES_HTTP = {"requests", "req", "httpx", "session", "s", "client", "sess"}
+_ROTAS_DE_LEITURA = ("/api/tags", "/api/ps", "/api/show", "/api/version")   # consultar não gasta memória
+
+
+def _chama_direto(txt: str, rx) -> bool:
+    """Há um `requests.post`/`urlopen` indo gerar no Ollama? Não conta: a URL passada ao cliente da fila
+    (`direct_post`, `ollama_post`, `gateway_llm.post`), consulta de estado, nem o módulo que pede licença à
+    fila antes (`request_permit`/`permit`, o caminho autorizado de uso direto)."""
+    try:
+        arvore = ast.parse(txt)
+    except (SyntaxError, ValueError):
+        return bool(rx.search(txt))
+    if any(isinstance(n, ast.Attribute) and n.attr in ("request_permit", "permit") for n in ast.walk(arvore)):
+        return False
+    do_ollama = {
+        getattr(alvo, "id", getattr(alvo, "attr", "")) for no in ast.walk(arvore) if isinstance(no, ast.Assign)
+        for alvo in no.targets
+        if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and rx.search(n.value) for n in ast.walk(no.value))
+    }
+
+    def aponta(no) -> bool:
+        if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and any(r in n.value for r in _ROTAS_DE_LEITURA)
+               for n in ast.walk(no)):
+            return False
+        for n in ast.walk(no):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and rx.search(n.value):
+                return True
+            nome = getattr(n, "id", getattr(n, "attr", "")) if isinstance(n, (ast.Name, ast.Attribute)) else ""
+            if nome and (nome in do_ollama or _URL_OLLAMA.search(nome)):
+                return True
+        return False
+
+    for no in ast.walk(arvore):
+        if not isinstance(no, ast.Call):
+            continue
+        f = no.func
+        http = (isinstance(f, ast.Attribute) and f.attr == "post" and getattr(f.value, "id", getattr(f.value, "attr", "")) in _CLIENTES_HTTP) \
+            or getattr(f, "id", getattr(f, "attr", "")) in ("urlopen", "Request")
+        if http and any(aponta(a) for a in [*no.args, *(k.value for k in no.keywords)]):
+            return True
+    return False
+
+
 def varrer_repo(pasta: Path | None) -> dict[str, Any]:
     """Inspeciona o repositório em disco de forma rápida e segura (sem entrar em .venv/node_modules/.git)."""
     info: dict[str, Any] = {
@@ -337,17 +399,20 @@ def varrer_repo(pasta: Path | None) -> dict[str, Any]:
         except OSError:
             pass
 
-    rx_ollama_dir = re.compile(r"11434/api/(generate|chat)", re.I)
+    # exige o "://": o nome da rota citado num texto ou numa checagem não é uma chamada
+    rx_ollama_dir = re.compile(r"""://[^\s"']*11434/api/(generate|chat)""", re.I)
     rx_ctx_alto = re.compile(r'["\']num_ctx["\']\s*:\s*(16384|32768|65536)')
     rx_bind_pub = re.compile(r'host\s*=\s*["\']0\.0\.0\.0["\']|--host\s+0\.0\.0\.0')
     rx_perigo = re.compile(r"\beval\s*\([^)]*input|shell\s*=\s*True")
     rx_destr = re.compile(r"rm\s+-rf\s+/(\s|$)|git\s+push\s+--force")
-    rx_secret = re.compile(r'(?:ATATT3xFfGF0|sk-ant-api03-|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})')
+    # exige o corpo do token: o prefixo sozinho é o próprio detector, não um segredo
+    rx_secret = re.compile(r'(?:ATATT3xFfGF0[A-Za-z0-9_\-=]{20,}|sk-ant-api03-[A-Za-z0-9_\-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})')
     rx_sql_f = re.compile(r'\.execute\(\s*f["\'](?:SELECT|UPDATE|DELETE|INSERT).*\{[^}]+\}.*WHERE', re.I)
 
     bytes_codigo = 0
     for root, dirs, files in os.walk(pasta):
-        dirs[:] = [d for d in dirs if d not in IGNORAR_DIRS]
+        # repositório dentro do repositório (submódulo, biblioteca de terceiro) não é código desta app
+        dirs[:] = [d for d in dirs if d not in IGNORAR_DIRS and not (Path(root) / d / ".git").exists()]
         rel_root = Path(root).relative_to(pasta)
         in_tests = bool(rel_root.parts and rel_root.parts[0] == "tests")
         in_gen = bool(rel_root.parts and rel_root.parts[0] == "implemented_improvements")
@@ -395,13 +460,13 @@ def varrer_repo(pasta: Path | None) -> dict[str, Any]:
                 info["tem_health_code"] = True
             if "gateway_client" in txt or "gateway_queue_client" in txt or "v1/ai/" in txt or "ai_queue" in txt:
                 info["usa_gateway_client"] = True
-            if rx_ollama_dir.search(txt) and fn not in ("ai_queue.py", "gateway_queue_client.py"):
+            if fn not in ("ai_queue.py", "gateway_queue_client.py", "gateway_llm.py") and _chama_direto(txt, rx_ollama_dir):
                 info["chama_ollama_direto"] = True
             if rx_ctx_alto.search(txt):
                 info["num_ctx_alto"] = True
             if rx_bind_pub.search(txt):
                 info["bind_publico"] = True
-            if rx_perigo.search(txt) and fn not in ("sandbox_completa.py", "sdlc_seguranca.py"):
+            if rx_perigo.search(txt) and fn not in ("sandbox_completa.py", "sdlc_seguranca.py") and _executa_perigoso(txt, rx_perigo):
                 info["padrao_perigoso"] = True
             if rx_destr.search(txt) and fn not in ("odisseu.py", "sandbox_completa.py", "sdlc_seguranca.py", "maturidade_semideuses.py", "base.py"):
                 info["destrutivo_codigo"] = True
@@ -527,7 +592,8 @@ def contexto_base_app(
             dem_s = demeter.coletar_saude()
         except Exception:
             dem_s = {}
-    banco_nome = MAPA_BANCO_APP.get(app) or f"{app.replace('-', '_')}_db"
+    banco_nome = (MAPA_BANCO_APP.get(app) or (manifest.get("database") or {}).get("name")
+                  or f"{app.replace('-', '_')}_db")
     banco_info = next((b for b in (dem_s.get("bancos") or []) if b.get("banco") == banco_nome), None)
 
     od_rows = db.query("SELECT status, nota_antes, nota_depois FROM odisseu_cards WHERE app=?", (app,))

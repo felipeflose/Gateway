@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import atlas, backup, db, dba, panteao
+from . import ambiente, atlas, backup, db, dba, panteao
 
 log = logging.getLogger("gateway.demeter")
 
@@ -53,7 +53,8 @@ def _metricas_pg_ao_vivo(max_age_s: float = 30.0) -> dict[str, dict[str, Any]]:
         )
         for r in rows:
             nome = str(r["datname"])
-            if nome.endswith("_test") or nome.startswith(("ensaio_", "dba_teste_", "restauro_")):
+            if (nome in ambiente.copias(os.environ) or nome.endswith("_test")
+                    or nome.startswith(("ensaio_", "dba_teste_", "restauro_"))):
                 continue
             dados[nome] = {
                 "mb": float(r["mb"] or 0.0),
@@ -131,7 +132,8 @@ def coletar_saude(
     bkp_tot = 0
 
     for nome in nomes:
-        if nome.endswith("_test") or nome.startswith(("ensaio_", "dba_teste_", "restauro_")):
+        if (nome in ambiente.copias(os.environ) or nome.endswith("_test")     # auditoria antiga ainda pode citá-los
+                or nome.startswith(("ensaio_", "dba_teste_", "restauro_"))):
             continue
         aud = dba_bancos.get(nome) or {}
         pg = pg_live.get(nome) or {}

@@ -162,7 +162,10 @@ def test_500_metricas_100_por_cent_exclusivas_nos_5_semideuses(tmp_path, monkeyp
     assert len(set(todas_dims)) == 50
 
 
-def test_diferenciacao_real_persistencia_e_historico(tmp_path):
+def test_diferenciacao_real_persistencia_e_historico(tmp_path, monkeypatch):
+    # a porta de verdade do Mac não entra: com o Falador ligado, o "sem processo online" também aparecia online
+    monkeypatch.setattr("gateway.maturidade.base.porta_aberta", lambda *a, **k: False)
+    monkeypatch.setattr("gateway.maturidade.falador.porta_aberta", lambda *a, **k: False)
     _criar_app_teste(tmp_path, "falador", rica=True)
     _criar_app_teste(tmp_path, "investigador", rica=False)
 

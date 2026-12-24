@@ -26,7 +26,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import audit, db
+from . import ambiente, audit, db
 
 log = logging.getLogger("gateway.dba")
 
@@ -116,8 +116,14 @@ def _q(cur, sql: str, params=()) -> list[tuple]:
 def bancos() -> list[str]:
     with _con("postgres") as c, c.cursor() as cur:
         nomes = [r[0] for r in _q(cur, "SELECT datname FROM pg_database WHERE NOT datistemplate")]
-    return sorted(n for n in nomes if n != "postgres" and not n.endswith("_test") and not n.startswith(("ensaio_", "dba_teste_"))
-                  and not n.startswith("restauro_"))
+    fora = ambiente.copias(os.environ) | {"postgres"}
+    return sorted(n for n in nomes if n not in fora and not n.endswith("_test")
+                  and not n.startswith(("ensaio_", "dba_teste_", "restauro_")))
+
+
+def _ignorados(banco: str) -> set[str]:
+    # o QA e o dev têm o mesmo esquema da prod: o que é sem ligação de propósito lá é aqui também
+    return IGNORAR.get("gateway_db" if banco in {b for _, b in ambiente.AMBIENTES.values()} else banco, set())
 
 
 def _estrutura(cur) -> tuple[list[str], dict, list[tuple], dict]:
@@ -157,7 +163,7 @@ def auditar(banco: str) -> dict:
         suspeitas = []
         for t in tabelas:
             for col in colunas[t]:
-                if (t, col) in ligadas or f"{t}.{col}" in IGNORAR.get(banco, set()):
+                if (t, col) in ligadas or f"{t}.{col}" in _ignorados(banco):
                     continue
                 pais = _pais(col, t, donos, tabelas, propria=col in pks.get(t, []))
                 if not pais:

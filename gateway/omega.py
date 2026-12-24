@@ -176,6 +176,9 @@ AMARRACOES_CRUZADAS: tuple[tuple[str, str, str, str, float, str, str], ...] = (
 # Slugs de launchd/com.flose.gateway-*.plist que são infraestrutura auxiliar, não agente independente
 _LAUNCHD_INFRA = {"whatsapp"}
 _APPS_DEMO = {"esteira-demo"}
+# A mesma entidade com outro nome: o Talos já é o Semideus `mac-mini` e o Quíron já é o `gateway`. Sem isto cada um
+# contava duas vezes no Ω (uma medida de verdade e outra pela régua genérica).
+_APELIDOS = {"talos": "mac-mini", "quiron": "gateway"}
 
 
 def _raiz() -> Path:
@@ -302,7 +305,7 @@ def descobrir_entidades() -> list[dict[str, Any]]:
 
     def _put(item: dict[str, Any], *, preservar_existente: bool = True) -> None:
         eid = str(item["id"])
-        if preservar_existente and eid in mapa:
+        if eid in _APPS_DEMO or eid in _APELIDOS or (preservar_existente and eid in mapa):
             return
         if not item.get("prefixo"):
             item["prefixo"] = _alocar_prefixo_unico(eid, usados_pref)
@@ -326,7 +329,8 @@ def descobrir_entidades() -> list[dict[str, Any]]:
                 "criticidade": float(meta.get("prioridade", 3) or 4.0),
                 "prefixo": "",
                 "tab": gid,
-                "fonte": "auto_panteao",
+                # guardião com medidor próprio (ex.: Jano) é medido por ele, não pela régua genérica
+                "fonte": "maturidade_agentes" if gid in maturidade_agentes.AVALIADORES_AGENTES else "auto_panteao",
                 "auto_registrado": True,
                 "dependencias": ["olimpo", "socrates", "tartaro", "conselho_n2"],
             })
@@ -370,6 +374,9 @@ def descobrir_entidades() -> list[dict[str, Any]]:
         if eid in mapa:
             if mem.get("avaliador"):
                 mapa[eid]["avaliador"] = mem["avaliador"]
+            continue
+        # achado pelo launchd que já não tem plist: o serviço acabou, o registro antigo não ressuscita a entidade
+        if rr.get("origem") == "auto_launchd" and not (_raiz() / "launchd" / f"com.flose.gateway-{eid}.plist").is_file():
             continue
         _put({
             "id": eid,
@@ -459,6 +466,16 @@ def _sincronizar_registro_db(entidades: list[dict[str, Any]]) -> None:
             pass
 
 
+def _n1_sem_acesso_n3() -> bool:
+    """A regra N1→N2→N3 está no cadastro: nenhum agente N1 do Enxoval pode chamar o Oráculo N3."""
+    try:
+        from . import enxoval
+        n1 = [a for a in enxoval._construir_enxoval() if a.get("nivel") == "N1"]
+        return bool(n1) and not any(a.get("pode_escalar_n3") for a in n1)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _gerar_metricas_baseline(
     ent: dict[str, Any],
     *,
@@ -469,6 +486,9 @@ def _gerar_metricas_baseline(
     inicio_idx: int = 1,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Gera >= 100 verificações reais no ecossistema para todo novo agente que entra automaticamente."""
+    gw = _raiz() / "gateway"
+    traduz_sql = "def _pg(" in (gw / "db.py").read_text(errors="ignore")      # `?` vira `%s` no PostgreSQL
+    n1_sem_n3 = _n1_sem_acesso_n3()
     ag = ent["id"]
     nome_ag = ent["nome"]
     raiz = ctx.get("pasta") or _raiz()
@@ -539,7 +559,7 @@ def _gerar_metricas_baseline(
             ("Endpoint ou integração de painel", "sim" if (painel_ok or ent["tab"]) else "parcial", "ativo", bool(ent.get("tab"))),
             ("Configuração livre de tokens fixos", "limpo" if has_git_ignores and (gw_dir / "config.py").is_file() else "revisar", "limpo", has_git_ignores and (gw_dir / "config.py").is_file()),
             ("Integração disponível com Gateway HTTP", "sim" if (gw_dir / "main.py").is_file() and (gw_dir / "registry.py").is_file() else "não", "sim", (gw_dir / "main.py").is_file() and (gw_dir / "registry.py").is_file()),
-            ("Compatibilidade SQLite + PostgreSQL", "sim" if "_traduzir_sql" in (gw_dir / "db.py").read_text(errors="ignore") else "não", "sim", "_traduzir_sql" in (gw_dir / "db.py").read_text(errors="ignore")),
+            ("Compatibilidade SQLite + PostgreSQL", "sim" if traduz_sql else "não", "sim", traduz_sql),
             ("Preservação de histórico sem exclusão física", "sim" if fks_ok and pks_ok else "não", "sim", fks_ok and pks_ok),
             ("Resiliência a falhas transitórias de banco", "sim" if (gw_dir / "db.py").is_file() and "PKS" in dir(db) else "não", "sim", (gw_dir / "db.py").is_file() and pks_ok),
             ("Observabilidade por `audit.record`", "pronto" if "audit_events" in db.SCHEMA and aud_mod_ok else "não", "pronto", "audit_events" in db.SCHEMA and aud_mod_ok),
@@ -565,7 +585,7 @@ def _gerar_metricas_baseline(
             ("Elegibilidade à autocura Hércules/Iolau", "sim" if cura_mod_ok else "não", "sim", cura_mod_ok),
             ("Rastreabilidade de modelo/origem nos erros", "sim" if any(f[0] == "tartaro_erros" for f in db.FKS) else "não", "sim", any(f[0] == "tartaro_erros" for f in db.FKS)),
             ("Controle contra loops repetitivos", "sim" if tar_mod_ok and "tartaro_erros" in db.PKS else "não", "sim", tar_mod_ok and "tartaro_erros" in db.PKS),
-            ("Bloqueio estrito N1->N3 respeitado", "sim" if (gw_dir / "oraculo_n3.py").is_file() and cura_mod_ok else "não", "sim", (gw_dir / "oraculo_n3.py").is_file() and cura_mod_ok),
+            ("Bloqueio estrito N1->N3 respeitado", "sim" if n1_sem_n3 and cura_mod_ok else "não", "sim", n1_sem_n3 and cura_mod_ok),
             ("Telemetria de memória em falhas disponível", "sim" if tar_mod_ok and (gw_dir / "macmem.py").is_file() else "não", "sim", tar_mod_ok and (gw_dir / "macmem.py").is_file()),
             ("Ciclo de resolução auditável", "sim" if tar_mod_ok and "panteao_acoes" in db.PKS else "não", "sim", tar_mod_ok and "panteao_acoes" in db.PKS),
         ]),
@@ -584,7 +604,7 @@ def _gerar_metricas_baseline(
         ("06", "⚖️", f"Cadeia N1->N2->N3 ({nome_ag})", [
             ("Fila de delegações N2 enxuta", del_pend, "<= 5", del_pend <= 5),
             ("Caminho N1 -> Conselho N2 habilitado", "sim" if "atlas_delegacoes" in db.PKS and (gw_dir / "arquimedes.py").is_file() else "não", "sim", "atlas_delegacoes" in db.PKS and (gw_dir / "arquimedes.py").is_file()),
-            ("Proibição direta N1 -> Oráculo N3 respeitada", "sim" if (gw_dir / "oraculo_n3.py").is_file() else "não", "sim", (gw_dir / "oraculo_n3.py").is_file()),
+            ("Proibição direta N1 -> Oráculo N3 respeitada", "sim" if n1_sem_n3 else "não", "sim", n1_sem_n3),
             ("Parceiro N2 ou Conselho N2 atribuído", "sim" if bool(ent.get("pilar")) and (gw_dir / "panteao.py").is_file() else "não", "sim", bool(ent.get("pilar")) and (gw_dir / "panteao.py").is_file()),
             ("Critérios claros antes de delegar ao agy", "sim" if (gw_dir / "odisseu.py").is_file() and (gw_dir / "atlas.py").is_file() else "não", "sim", (gw_dir / "odisseu.py").is_file() and (gw_dir / "atlas.py").is_file()),
             ("Preservação de contexto na escalação", "sim" if "atlas_delegacoes" in db.SCHEMA and (gw_dir / "atlas.py").is_file() else "não", "sim", "atlas_delegacoes" in db.SCHEMA and (gw_dir / "atlas.py").is_file()),
@@ -597,7 +617,7 @@ def _gerar_metricas_baseline(
             ("Zero erros na auditoria Nêmesis 24h", aud_err, "= 0", aud_err == 0),
             ("Proteção administrativa em rotas mutáveis", "sim" if aud_mod_ok and "require_admin" in (gw_dir / "auth.py").read_text(errors="ignore") else "não", "sim", aud_mod_ok and "require_admin" in (gw_dir / "auth.py").read_text(errors="ignore")),
             ("Zero credenciais expostas em logs", "limpo" if has_git_ignores and (gw_dir / "audit.py").is_file() else "revisar", "limpo", has_git_ignores and (gw_dir / "audit.py").is_file()),
-            ("Queries SQL parametrizadas em banco", "sim" if "_traduzir_sql" in (gw_dir / "db.py").read_text(errors="ignore") else "não", "sim", "_traduzir_sql" in (gw_dir / "db.py").read_text(errors="ignore")),
+            ("Queries SQL parametrizadas em banco", "sim" if traduz_sql else "não", "sim", traduz_sql),
             ("Integridade de chaves primárias e FKs", "sim" if pks_ok and fks_ok else "não", "sim", pks_ok and fks_ok),
             ("Postura Égide compatível", "sim" if eg_mod_ok else "não", "sim", eg_mod_ok),
             ("Conformidade de retenção de histórico", "sim" if (gw_dir / "nemesis.py").is_file() and (gw_dir / "audit.py").is_file() else "não", "sim", (gw_dir / "nemesis.py").is_file() and (gw_dir / "audit.py").is_file()),

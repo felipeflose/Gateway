@@ -318,6 +318,7 @@ def ler_playbook(agente: str) -> dict[str, Any]:
         "arquivo": str(arq),
         "conteudo": conteudo,
         "tamanho_chars": len(conteudo),
+        "linhas": len(conteudo.splitlines()),
         "versao_hash": h,
         "licoes_count": _contar_licoes(conteudo),
         "atualizado_em": arq.stat().st_mtime,
