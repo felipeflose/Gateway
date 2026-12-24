@@ -12,7 +12,7 @@ TENTATIVAS = 5
 
 
 def _passageiro(h: dict) -> bool:
-    return h.get("status") == "qa_sujo" or (h.get("status") == "revertido" and "não avançou" in h.get("motivo", ""))
+    return h.get("status") in ("qa_sujo", "sujo") or (h.get("status") == "revertido" and "não avançou" in h.get("motivo", ""))
 
 
 def _ramos(*filtro) -> set[str]:
