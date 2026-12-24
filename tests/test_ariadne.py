@@ -20,3 +20,34 @@ def test_painel_desenha_ariadne_na_aba_do_jano():
     from pathlib import Path
     html = (Path(__file__).resolve().parents[1] / "gateway" / "panel.html").read_text(encoding="utf-8")
     assert "await quadroAriadne(v)" in html and "async function quadroAriadne" in html
+
+
+def _falha(tmp_path, monkeypatch, aprova=True):
+    import time
+    (tmp_path / "fila").mkdir()
+    (tmp_path / "historico.jsonl").write_text(json.dumps(
+        {"ramo": "claude/z", "status": "revertido", "quando": time.time(),
+         "motivo": "falhou em /Users/fulano/x token=abc123 a@b.com"}) + "\n")
+    monkeypatch.setattr(ariadne.jano, "_pasta", lambda: tmp_path)
+    guardado, pedidos = {}, []
+    monkeypatch.setattr(ariadne.db, "kv_get", lambda k, d=None: guardado.get(k, d))
+    monkeypatch.setattr(ariadne.db, "kv_set", guardado.__setitem__)
+    monkeypatch.setattr(ariadne.audit, "record", lambda *a, **k: None)
+    monkeypatch.setattr(ariadne.zeus_ordem, "perguntar", lambda a, p: {"aprova": aprova, "porque": "não"})
+    monkeypatch.setattr(ariadne.cura, "chamar_agy",
+                        lambda texto, s, **k: pedidos.append(texto) or {"dono": "claude", "passo": "refaça"})
+    return pedidos
+
+
+def test_entrega_que_falhou_recebe_orientacao_uma_vez_e_sem_dado_pessoal(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch)
+    assert ariadne.orientar_pendente().startswith("claude/z@")
+    assert ariadne.orientar_pendente() == ""
+    assert len(pedidos) == 1 and not any(x in pedidos[0] for x in ("fulano", "abc123", "a@b.com"))
+    assert ariadne.quadro()["pedidos"][0]["orientacao"]["passo"] == "refaça"
+
+
+def test_sem_autorizacao_do_zeus_o_agy_nao_e_chamado(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch, aprova=False)
+    ariadne.orientar_pendente()
+    assert pedidos == [] and "Zeus" in ariadne.quadro()["pedidos"][0]["orientacao"]["erro"]

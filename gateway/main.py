@@ -11,7 +11,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai_queue, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
+from . import ai_queue, ariadne, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
 from .ai_queue import MAX_WAIT_S
 from . import backup
 from . import conversas
@@ -1296,6 +1296,7 @@ def _startup():
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
+    ariadne.iniciar()               # Ariadne: entrega que não entrou vira orientação (agy)
     zeus_haiku.start()              # Zeus: tarefa de app parada há mais de 10 min vira pedido de prioridade
     resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
