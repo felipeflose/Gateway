@@ -1,6 +1,8 @@
 """🚢 A viagem do card: em que ilha ele está, o rótulo `ilha-…` no Jira e as métricas de controle.
 
-Ítaca (nasceu) → Troia (refinado pelo Odisseu) → Polifemo (em dev) → Circe (deu erro) → Trinácia (QA) → casa (concluído).
+Ítaca (nasceu) → Troia (refinado pelo Odisseu) → Polifemo (em dev) → Circe (deu erro) → Trinácia (QA) → Elísios (concluído).
+Fora da rota: Cila e Caríbdis (falhou 2 vezes ou mais) e Hades (sem solução: falhou 4 vezes e saiu da fila, ou tem a
+label `hades`, posta à mão).
 Os tempos contam a partir do que a ronda viu mudar: o que já estava numa ilha na primeira olhada não entra na média.
 """
 from __future__ import annotations
@@ -11,11 +13,15 @@ import time
 
 from . import db
 
-ILHAS = ("itaca", "troia", "polifemo", "circe", "trinacia", "casa")
+ILHAS = ("itaca", "troia", "polifemo", "circe", "cila", "hades", "trinacia", "elisios")
+CILA, HADES = 2, 4                                   # falhas da esteira no card que mandam para lá
+_FALHOU = ("Esteira: falhou", "Suíte completa da app falhou", "Esteira: card barrado")
 PRAZO_S = {"polifemo": 3600, "trinacia": 7200}       # passou disso, o card "ficou na ilha"
 LOTE = 100                                           # rótulos por ronda: não afoga o Jira
 FALAS = 30                                           # comentários de mudança por ronda
-NOMES = {"itaca": "Ítaca", "troia": "Troia", "polifemo": "Polifemo", "circe": "Circe", "trinacia": "Trinácia", "casa": "casa"}
+NOMES = {"itaca": "Ítaca", "troia": "Troia", "polifemo": "Polifemo", "circe": "Circe", "trinacia": "Trinácia", "cila": "Cila e Caríbdis", "hades": "Hades",
+         "elisios": "Campos Elísios"}
+_atual = lambda nome: "elisios" if nome == "casa" else nome      # noqa: E731 — o nome antigo do concluído
 _ATLAS = re.compile(r"\[Atlas[^\]]*\]\s*(.+)", re.S)
 _RESOLVEU = ("Esteira: aprovado", "Jano: passou")
 
@@ -41,12 +47,20 @@ def ler_atlas(jira) -> dict:
     lido = db.kv_get("viagem_lido")
     minutos = int((time.time() - lido) / 60) + 10 if lido else 7 * 1440
     inicio = time.time()
-    for i in jira.buscar_todos(f"project = KAN AND updated >= -{minutos}m ORDER BY updated DESC", max_total=500):
-        r = jira._req("GET", f"/rest/api/3/issue/{i['key']}/comment?orderBy=-created&maxResults=20")
-        if erro := erro_do_atlas(r.get("comments", [])):
-            erros[i["key"]] = erro
+    falhas = db.kv_get("viagem_falhas") or {}
+    mudados = [i["key"] for i in jira.buscar_todos(f"project = KAN AND updated >= -{minutos}m ORDER BY updated DESC", max_total=500)]
+    ler = lambda chave: jira._req("GET", f"/rest/api/3/issue/{chave}/comment?orderBy=-created&maxResults=20").get("comments", [])  # noqa: E731
+    conta = lambda falas: sum(any(m in _texto(c.get("body") or {}) for m in _FALHOU) for c in falas)  # noqa: E731
+    for chave in mudados:
+        falas = ler(chave)
+        falhas[chave] = conta(falas)
+        if erro := erro_do_atlas(falas):
+            erros[chave] = erro
         else:
-            erros.pop(i["key"], None)
+            erros.pop(chave, None)
+    for chave in [k for k in erros if k not in falhas]:     # erro de antes desta conta: só conta, não reavalia
+        falhas[chave] = conta(ler(chave))
+    db.kv_set("viagem_falhas", falhas)
     db.kv_set("viagem_erros", erros)
     db.kv_set("viagem_lido", inicio)
     return erros
@@ -57,9 +71,9 @@ def contar_no_card(mudancas: list, erros: dict, jira, limite: int = FALAS, commi
     for chave, de, para, segundos in mudancas[:limite]:
         tempo = "" if segundos is None else f" depois de {int(segundos // 3600)}h{int(segundos % 3600 // 60):02d}"
         texto = f"🚢 Saiu de {NOMES[de]}{tempo} e chegou em {NOMES[para]}."
-        if para == "circe" and chave in erros:
+        if para in ("circe", "cila", "hades") and chave in erros:
             texto += f" O Atlas apontou: {erros[chave]['texto']}"
-        if para in ("trinacia", "casa") and (sha := (commits or {}).get(chave)):
+        if para in ("trinacia", "elisios") and (sha := (commits or {}).get(chave)):
             texto += f" Commit {sha[:8]}."
         try:
             jira.comentar(chave, texto)
@@ -69,13 +83,17 @@ def contar_no_card(mudancas: list, erros: dict, jira, limite: int = FALAS, commi
     return feitos
 
 
-def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set) -> str:
+def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set, labels: list = (), falhas: int = 0) -> str:
     if status == "Concluído":
-        return "casa"
+        return "elisios"
+    if "hades" in labels:
+        return "hades"
     if chave in no_qa:
         return "trinacia"
     if chave in com_erro:
-        return "circe"
+        if falhas >= HADES and "pronto-para-ia" not in labels:
+            return "hades"
+        return "cila" if falhas >= CILA else "circe"
     if status == "Em análise":
         return "trinacia"
     if status == "Em andamento":
@@ -83,13 +101,14 @@ def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set) -> 
     return "troia" if chave in refinados else "itaca"
 
 
-def onde(issues: list, refinados: set, com_erro: set, no_qa: set) -> dict:
+def onde(issues: list, refinados: set, com_erro: set, no_qa: set, falhas: dict | None = None) -> dict:
     """{chave: ilha} de cada card (épico não é card)."""
-    return {i["key"]: ilha(i["fields"]["status"]["name"], i["key"], refinados, com_erro, no_qa)
+    return {i["key"]: ilha(i["fields"]["status"]["name"], i["key"], refinados, com_erro, no_qa,
+                           i["fields"].get("labels") or [], (falhas or {}).get(i["key"], 0))
             for i in issues if i["fields"]["issuetype"]["name"] != "Epic"}
 
 
-_MARCA = re.compile(r"^(ilha-.+|(itaca|troia|polifemo|circe|trinacia|casa)_.+)$")
+_MARCA = re.compile(r"^(ilha-.+|(itaca|troia|polifemo|circe|cila|hades|trinacia|elisios|casa)_.+)$")
 
 
 def rotulo(nome: str, desde: float) -> str:
@@ -99,7 +118,7 @@ def rotulo(nome: str, desde: float) -> str:
 
 def marcar(issues: list, lugares: dict, jira, desde: dict, lote: int = LOTE) -> int:
     """Deixa em cada card só a marca da ilha atual. Quem está em movimento vai primeiro."""
-    ordem = {"trinacia": 0, "circe": 1, "polifemo": 2, "troia": 3, "itaca": 4, "casa": 5}
+    ordem = {"trinacia": 0, "circe": 1, "cila": 1, "polifemo": 2, "troia": 3, "itaca": 4, "hades": 5, "elisios": 5}
     mudar = []
     for i in issues:
         if i["key"] in lugares:
@@ -124,7 +143,8 @@ def anotar(lugares: dict, agora: float | None = None) -> list:
     agora = agora or time.time()
     antes = db.kv_get("viagem_cards") or {}
     primeira = not antes
-    trocas = db.kv_get("viagem_trocas") or []
+    antes = {k: [_atual(c[0]), *c[1:]] for k, c in antes.items()}     # trocar o nome não é mudar de ilha
+    trocas = [[_atual(t[0]), _atual(t[1]), *t[2:]] for t in db.kv_get("viagem_trocas") or []]
     depois = {}
     for chave, nova in lugares.items():
         velha = antes.get(chave)
@@ -164,10 +184,11 @@ def metricas(agora: float | None = None) -> dict:
             "ficaram": sum(agora - c[1] > prazo for c in aqui) if prazo else None,
         })
     n = {linha["ilha"]: linha["agora"] for linha in linhas}
-    erros = [{"card": k, **e} for k, e in (db.kv_get("viagem_erros") or {}).items() if cards.get(k, [""])[0] == "circe"]
-    ativos = n["polifemo"] + n["circe"] + n["trinacia"]
+    erros = [{"card": k, **e} for k, e in (db.kv_get("viagem_erros") or {}).items() if cards.get(k, [""])[0] in ("circe", "cila", "hades")]
+    com_erro = n["circe"] + n["cila"]
+    ativos = n["polifemo"] + com_erro + n["trinacia"]
     return {"ilhas": linhas, "total": len(cards), "em_viagem": ativos,
-            "erro_pct": round(100 * n["circe"] / ativos) if ativos else None,
+            "erro_pct": round(100 * com_erro / ativos) if ativos else None,
             "erros": sorted(erros, key=lambda e: e["quando"], reverse=True)[:15],
             "medido_desde": min((c[1] for c in cards.values()), default=None)}
 
@@ -186,11 +207,11 @@ def eventos(limite: int = 12) -> list[dict]:
     for h in jano_guardiao.historico():
         ok = h.get("status") == "promovido"
         card = h.get("ramo", "?").removeprefix("sdlc:").removeprefix("esteira/")
-        saida.append(ev(h.get("quando", 0), card, "trinacia", "casa" if ok else "circe",
+        saida.append(ev(h.get("quando", 0), card, "trinacia", "elisios" if ok else "circe",
                         "Jano promoveu" if ok else f"Jano: {h.get('status')}"))
     for t in db.kv_get("viagem_trocas") or []:
         if len(t) > 4 and t[0]:
-            saida.append(ev(t[3], t[4], t[0], t[1], "ronda do Jano"))
+            saida.append(ev(t[3], t[4], _atual(t[0]), _atual(t[1]), "ronda do Jano"))
     # quem nasce não tem ilha de origem; vem em conta separada para o movimento da esteira não o empurrar para fora
     nascidos = [ev(t[3], t[4], "", "itaca", "nasceu") for t in db.kv_get("viagem_trocas") or []
                 if len(t) > 4 and t[4] and not t[0]]
@@ -199,9 +220,10 @@ def eventos(limite: int = 12) -> list[dict]:
 
 
 def itaca() -> dict:
-    """Quantos cards estão em Ítaca agora e quantos já nasceram: o painel pergunta junto com os ambientes."""
+    """Contagens ao vivo (Ítaca e os destinos fora da rota): o painel pergunta junto com os ambientes."""
     cards = db.kv_get("viagem_cards") or {}
-    return {"agora": sum(c[0] == "itaca" for c in cards.values()), "nascidos": len(cards)}
+    n = lambda nome: sum(_atual(c[0]) == nome for c in cards.values())  # noqa: E731
+    return {"agora": n("itaca"), "nascidos": len(cards), "elisios": n("elisios"), "cila": n("cila"), "hades": n("hades")}
 
 
 def marca_de_chegada(lugares: dict, desde: dict, na_leva: set, partida: float) -> dict:
@@ -219,7 +241,7 @@ def ronda(jira=None) -> dict:
     refinados = {r["card_key"] for r in db.query("SELECT card_key FROM odisseu_cards")}
     no_qa = {p.get("card") for p in jano_guardiao.fila() if p.get("card") and jano.embarcou(p)}
     erros = ler_atlas(jira)
-    lugares = onde(issues, refinados, set(erros), no_qa)
+    lugares = onde(issues, refinados, set(erros), no_qa, db.kv_get("viagem_falhas") or {})
     mudancas = anotar(lugares)
     desde = {k: v[1] for k, v in (db.kv_get("viagem_cards") or {}).items()}
     desde = marca_de_chegada(lugares, desde, no_qa, jano.leva())

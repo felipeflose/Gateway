@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
-import { CABEM, DURA, H, Rio, W, type Dados, type Evento, type Nascido, type Viagem } from "./Rio";
+import { CABEM, DURA, H, LIMBOS, Rio, W, type Dados, type Evento, type Nascido, type Viagem } from "./Rio";
 
 const FPS = 30;
 type Mar = { viagem?: Viagem; antes: Evento[]; cais: number };
@@ -32,11 +32,12 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]>; ver?: () => P
         novos.forEach((e) => vistos.add(e.id));
         if (primeira) novos = novos.slice(-CABEM);
         primeira = false;
-        // quem nasce aparece em Ítaca na hora: não embarca nem espera o barco
+        // quem nasce ou sai da rota (Elísios, Cila, Hades) vai na hora: não embarca nem espera o barco
         const agora = player.current?.getCurrentFrame() ?? 0;
-        const berco = novos.filter((e) => !e.de).map((e) => ({ id: e.id, chegou: agora }));
+        const fora = (e: Evento) => !e.de || e.para in LIMBOS;
+        const berco = novos.filter(fora).map((e) => ({ id: e.id, chegou: agora, de: e.de, para: e.para }));
         if (berco.length) setNascidos((n) => [...n, ...berco].slice(-60));
-        cais = [...cais, ...novos.filter((e) => e.de)];
+        cais = [...cais, ...novos.filter((e) => !fora(e))];
         zarpar();
       } catch { /* sem resposta: tenta na próxima */ }
     };
