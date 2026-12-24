@@ -1,4 +1,5 @@
 import os
+os.environ["GATEWAY_AMBIENTE"] = "prod"   # a suíte roda também na pasta do QA: o .env dele não muda o que se testa
 import shutil
 os.environ["GATEWAY_SDLC"] = "0"
 os.environ["GATEWAY_ATLAS"] = "0"
