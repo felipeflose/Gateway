@@ -130,6 +130,14 @@ def iniciar() -> None:
         threading.Thread(target=_laco, daemon=True, name="gateway-ariadne").start()
 
 
+def dos_agentes(limite: int = 30) -> list[dict]:
+    """Os pedidos abertos entre agentes: todos passam pela tabela de delegações do Atlas."""
+    abertos = db.query("SELECT origem, alvo, titulo, status, prioridade, criado_em FROM atlas_delegacoes "
+                       "WHERE status IN ('pendente','em_andamento') ORDER BY criado_em DESC LIMIT ?", (limite,))
+    return [{"quem": d["origem"], "para": d["alvo"], "pedido": d["titulo"], "estado": d["status"],
+             "prioridade": d["prioridade"], "quando": d["criado_em"]} for d in abertos]
+
+
 def quadro(limite: int = 15) -> dict:
     pasta = jano._pasta()
     fila = []
@@ -147,7 +155,7 @@ def quadro(limite: int = 15) -> dict:
     feitas = db.kv_get(KV, {}) or {}
     for ped in pedidos:
         ped["orientacao"] = feitas.get(_chave(ped))
-    return {"agentes": [N1, N2], "pedidos": pedidos}
+    return {"agentes": [N1, N2], "pedidos": pedidos, "dos_agentes": dos_agentes()}
 
 
 def resumo() -> dict:
