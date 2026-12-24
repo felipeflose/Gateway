@@ -1,5 +1,7 @@
 # Talos: medir a memória real de cada processo, parte 1 (Felipe, 23/12/2026)
 
+Reenvio de 23/12 para o começo da fila (autorizado pelo Felipe): substitui o KAN-3223.
+
 Em 23/12 o `fseventsd` ocupava mais de 10 GB e o Mac engasgava. O Talos mede por RSS, que não conta memória comprimida nem em
 swap, e via 36 MB. O `top` do macOS (coluna MEM) conta. Esta parte cria o arquivo novo; ligar no guardião é a parte 2.
 Peça o MENOR código que passa no Aceite. Não feche processo nenhum.
