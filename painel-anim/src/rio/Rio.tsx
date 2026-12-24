@@ -32,8 +32,10 @@ const PORTOS: { nome: string; x: number; y: number }[] = [
   { nome: "Sereias", x: 758, y: 185 },
   { nome: "Volta a Ítaca", x: 890, y: 300 },
 ];
-// cada trecho: PARADA quadros no porto e o resto navegando
-const TROIA = 1, CIRCE = 3, QA = 4, HOMENS = 12, TRECHO = 130, PARADA = 55;
+const TROIA = 1, DEV = 2, CIRCE = 3, QA = 4, HOMENS = 12;
+// quadros parados em cada porto antes de zarpar; nas Sereias ele passa direto
+const PAUSA = [45, 25, 55, 100, 55, 0], VELA = 75;
+const CHEGA = PAUSA.reduce((t, p) => [...t, t[t.length - 1] + p + VELA], [0]);
 
 // ponto da rota entre dois portos (curva suave)
 const trecho = (i: number, t: number): P => {
@@ -128,24 +130,28 @@ const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k
 
 const Barco: React.FC<{ presos: number }> = ({ presos }) => {
   const f = useCurrentFrame(), n = PORTOS.length - 1;
-  // 3 s por trecho, parando um instante em cada porto; na volta a Ítaca, recomeça
-  const volta = f % (n * TRECHO + 60), i = Math.min(n - 1, Math.floor(volta / TRECHO));
-  const t = interpolate(volta - i * TRECHO, [PARADA, TRECHO], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
+  const volta = f % (CHEGA[n] + 60);
+  let i = 0;
+  while (i < n - 1 && volta >= CHEGA[i + 1]) i++;
+  const t = interpolate(volta - CHEGA[i], [PAUSA[i], PAUSA[i] + VELA], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
   const [x, y] = trecho(i, t);
-  // em Circe os que erraram descem e ficam lá: ainda não foram corrigidos
-  const emCirce = volta - CIRCE * TRECHO, ficam = HOMENS - presos;
-  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4;
-  // em Trinácia quem vai para o QA desce na ilha e só volta a bordo na hora de partir
-  const noQa = volta - QA * TRECHO;
-  const fora = (k: number) => interpolate(noQa - k * 1.5, [0, 14], [0, 1], preso) * interpolate(noQa - k * 1.5, [PARADA - 20, PARADA - 6], [1, 0], preso);
-  const [qx, qy] = trecho(QA, 0);
+  // quem está na ilha "porto": pula do convés, fica, e volta antes de zarpar
+  const naIlha = (porto: number, k: number) => {
+    const q = volta - CHEGA[porto] - k * 1.5;
+    return interpolate(q, [0, 14], [0, 1], preso) * interpolate(q, [PAUSA[porto] - 20, PAUSA[porto] - 6], [1, 0], preso);
+  };
+  // em Circe os que erraram viram porco, são corrigidos um a um e voltam para o barco
+  const emCirce = volta - CHEGA[CIRCE], ficam = HOMENS - presos;
+  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4 && emCirce < 62 + (k - ficam) * 5;
+  const desce = (k: number) => [DEV, QA].map((porto) => ({ porto, q: naIlha(porto, k) })).find((v) => v.q > 0);
   return (
     <g>
       {Array.from({ length: HOMENS }, (_, k) => {
-        const q = porco(k) ? 0 : fora(k);
-        if (q <= 0) return null;
-        const [bx, by] = banco(k), ix = PORTOS[QA].x - 55 + k * 10, iy = PORTOS[QA].y + 4 + (k % 2) * 9;
-        return <Soldado key={k} ouro x={qx + bx + (ix - qx - bx) * q} y={qy + by + (iy - qy - by) * q - Math.sin(Math.PI * q) * 34} />;
+        const v = desce(k);
+        if (!v) return null;
+        const [bx, by] = banco(k), [ox, oy] = trecho(v.porto, 0);
+        const ix = PORTOS[v.porto].x - 55 + k * 10, iy = PORTOS[v.porto].y + 4 + (k % 2) * 9;
+        return <Soldado key={k} ouro x={ox + bx + (ix - ox - bx) * v.q} y={oy + by + (iy - oy - by) * v.q - Math.sin(Math.PI * v.q) * 34} />;
       })}
       {Array.from({ length: presos }, (_, k) => (porco(ficam + k)
         ? <Porco key={k} x={PORTOS[CIRCE].x - 34 + (k % 4) * 23} y={PORTOS[CIRCE].y + 2 + Math.floor(k / 4) * 10 + Math.sin(f / 7 + k)} /> : null))}
@@ -155,8 +161,8 @@ const Barco: React.FC<{ presos: number }> = ({ presos }) => {
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
         {/* os soldados nascem um a um em Ítaca e ganham o elmo de ouro em Troia */}
-        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || fora(k) > 0 ? null
-          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= TROIA * TRECHO + k * 3} />))}
+        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || desce(k) ? null
+          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= CHEGA[TROIA] + k * 3} />))}
         <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
       </g>
     </g>
