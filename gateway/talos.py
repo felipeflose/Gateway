@@ -19,6 +19,7 @@ from . import audit, db, disco, macmem, quiron_memoria
 log = logging.getLogger("gateway")
 
 SWAP_PADRAO_GB, SWAP_MIN_GB, SWAP_MAX_GB = 6.0, 5.0, 6.5   # a análise do Claude só mexe dentro desta faixa
+SWAP_PASSO_GB, LIMITE_ESPERA_S = 0.25, 1800   # o limite sobe de pouco em pouco, no máximo a cada 30 min
 SUBIDA_GB, SUBIDA_JANELA_S = 2.0, 300
 LIVRE_FOLGADO_GB = 3.0      # com isto livre, swap alto é sobra antiga, não perigo
 LIVRE_MINIMO_GB = 0.5       # o modelo de 14b trabalha normalmente com ~0,9 GB livres: com 1,0 o freio cortava a esteira (22/12/2026)
@@ -69,6 +70,34 @@ def cadastrar() -> None:
 
 def limite_swap() -> float:
     return min(SWAP_MAX_GB, max(SWAP_MIN_GB, float(db.kv_get(CHAVE_LIMITE) or SWAP_PADRAO_GB)))
+
+
+def _decisoes_desde(desde: float, *regras: str, so_cortes: bool = False) -> int:
+    marcas = ",".join("?" * len(regras))
+    corte = " AND acao='frear'" if so_cortes else ""
+    return db.one(f"SELECT COUNT(*) AS n FROM memoria_decisoes WHERE quem='regra' AND regra IN ({marcas}) AND ts>?{corte}",
+                  (*regras, desde))["n"]
+
+
+def ajustar_limite(agora: float, mem: dict) -> float | None:
+    """Felipe, 24/12/2026: o limite do freio sobe conforme a necessidade, até 6,5 GB. Aperto de verdade ou 6 h sem
+    corte devolvem ao padrão. Devolve o limite novo, ou None se não mudou."""
+    atual = limite_swap()
+    mudou = db.one("SELECT COALESCE(MAX(ts), 0) AS t FROM memoria_decisoes WHERE quem='limite'")["t"]
+    if mem["swap_gb"] >= SWAP_NUNCA_GB or _decisoes_desde(agora - 3600, "teto_swap", "livre_no_fim"):
+        novo, porque = min(atual, SWAP_PADRAO_GB), "o Mac apertou de verdade"
+    elif agora - mudou >= LIMITE_ESPERA_S and _decisoes_desde(max(mudou, agora - 3600), "swap_alto", so_cortes=True) >= 2:
+        novo, porque = min(SWAP_MAX_GB, atual + SWAP_PASSO_GB), "2 ou mais cortes por swap sem aperto de verdade"
+    elif not _decisoes_desde(agora - 6 * 3600, "swap_alto", so_cortes=True):
+        novo, porque = min(atual, SWAP_PADRAO_GB), "6 h sem corte por swap"
+    else:
+        return None
+    if novo == atual:
+        return None
+    db.kv_set(CHAVE_LIMITE, novo)
+    # quem='limite': não é alívio de memória, fica fora das contas de ações que ajudaram
+    registrar("limite", "limite_swap", "ajustar_limite", f"{porque}: {atual} -> {novo} GB", f"limite de swap {novo} GB", mem, agora)
+    return novo
 
 
 # ---------------------------------------------------------------- medir
@@ -201,6 +230,7 @@ def cuidar(q, agora: float, mem: dict, avisar) -> None:
         return
     from . import pegada, talos_apps, talos_cura
     for nome, passo in (("apps", lambda: talos_apps.ajustar(q, agora, mem)),
+                        ("limite", lambda: ajustar_limite(agora, mem)),
                         ("medida", lambda: pegada.vigiar(agora, avisar)),
                         ("cura", lambda: talos_cura.curar(agora, mem, avisar))):
         try:
