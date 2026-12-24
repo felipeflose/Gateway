@@ -29,6 +29,8 @@ CANAIS = frozenset({"http", "catalog", "ai", "jira", "whatsapp"})
 APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "cura": "asclepio"}
 EXTRAS = ("olimpo", "zeus", "hercules", "iolau", "asclepio", "iris", "mentor", "gateway")
 _ROTA = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE) /[\w/.#{}-]+")
+# a Forja grava "NVIDIA <modelo> (<o quê>, <quem>): <erro>"
+_NVIDIA = re.compile(r"NVIDIA \S+ \((\w+), ([\w-]+)[):]")
 _worker: threading.Thread | None = None
 
 
@@ -97,6 +99,9 @@ def cobrar(*, origem: str, agente: str | None, app: str | None, acao: str | None
            delegacao_id: str | None, motivo: str, solicitante: str | None = None) -> tuple[str | None, str | None]:
     """(quem pediu, explicação). A explicação só existe com as duas moedas; falha aqui nunca perde o erro."""
     try:
+        dito = _NVIDIA.search(motivo) if origem == "nvidia" else None
+        if dito:   # quem pediu está escrito no erro; o `agente` (prometeu) é só quem cuida da Forja
+            acao, solicitante = acao or f"nvidia:{dito[1]}", solicitante or dito[2]
         quem = agente_valido(solicitante) or quem_pediu(origem, agente, app, task_id, delegacao_id)
         oque = o_que_pediu(acao, task_id, delegacao_id, motivo)
         if not (quem and oque):

@@ -56,3 +56,8 @@ def test_e_guardiao_como_os_outros():
     assert panteao.PANTEAO["caronte"]["n2_id"] not in [a["n2_id"] for k, a in panteao.PANTEAO.items() if k != "caronte"]
     r = maturidade_agentes.obter_maturidade_agente_completa("caronte", forcar=True)
     assert r["total_metricas"] == 100 and len(r["dimensoes"]) == 10
+
+
+def test_nvidia_antiga_diz_quem_pediu_na_propria_mensagem():
+    r = _registra(origem="nvidia", agente="prometeu", erro_bruto="NVIDIA nvidia/q/x (codigo, hercules): fora zzz")
+    assert r["solicitante"] == "hercules" and "nvidia:codigo" in r["explicacao"]
