@@ -2,7 +2,8 @@
 
 Em 21/12 o swap chegou a 8,38 GB nove minutos antes da queda e o primeiro aviso "crítico" veio dois minutos depois.
 Por isso a regra olha o swap e a velocidade dele, sem esperar o macOS dizer "crítico".
-O que ele faz sozinho: frear a fila e soltar modelos. Nunca fecha programa, apaga arquivo nem reinicia o Mac.
+O que ele faz sozinho: frear a fila, soltar modelos, desligar os apps da lista para caber um modelo pesado (talos_apps) e
+reiniciar o fseventsd inchado (talos_cura). Nunca apaga arquivo nem reinicia o Mac.
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ SUBIDA_GB, SUBIDA_JANELA_S = 2.0, 300
 LIVRE_FOLGADO_GB = 3.0      # com isto livre, swap alto é sobra antiga, não perigo
 LIVRE_MINIMO_GB = 0.5       # o modelo de 14b trabalha normalmente com ~0,9 GB livres: com 1,0 o freio cortava a esteira (22/12/2026)
 SWAP_VIVO_GB = 0.5          # swap alto só é perigo se subiu isto em 5 min: em 22/12, 32 cortes foram por swap antigo e parado
-SWAP_NUNCA_GB = 7.0         # daqui para cima é perigo mesmo parado
+SWAP_NUNCA_GB = 7.0         # daqui para cima é perigo mesmo parado...
+LIVRE_COM_PARADO_GB = 2.0   # ...se sobra menos que isto: em 23/12, 28 de 30 cortes por swap parado tinham 2 GB ou mais
 LEITURA_S, EFEITO_S = 60, 90
 PAUSA_AGIU_S, PAUSA_SEM_ACAO_S = 60, 600
 PIOROU_GB = 0.5             # swap subiu isto desde a última ação: a pausa acaba
@@ -53,7 +55,7 @@ _estado = {"leitura": 0.0, "acao": 0.0, "pausa": 0.0, "tarefa": None, "swap": 0.
 
 def zerar() -> None:
     _serie.clear()
-    _estado.update(leitura=0.0, acao=0.0, pausa=0.0, tarefa=None, swap=0.0)
+    _estado.update(leitura=0.0, acao=0.0, pausa=0.0, tarefa=None, swap=0.0, aperto_ate=0.0)
     _cache.update(t=0.0, v=None)
 
 
@@ -119,7 +121,8 @@ def avaliar(mem: dict, subida: float, limite: float) -> tuple[str, str] | None:
         return "teto_swap", f"swap em {swap} GB, perto da queda de 21/12 (8,4 GB), com só {livre} GB livres"
     if livre < LIVRE_MINIMO_GB and mem["nivel"] >= macmem.AVISO:
         return "livre_no_fim", f"só {livre} GB livres (mínimo {LIVRE_MINIMO_GB}) e o macOS já avisa pressão"
-    if swap >= limite and livre < LIVRE_FOLGADO_GB and (subida >= SWAP_VIVO_GB or swap >= SWAP_NUNCA_GB):
+    parado_perigoso = swap >= SWAP_NUNCA_GB and livre < LIVRE_COM_PARADO_GB
+    if swap >= limite and livre < LIVRE_FOLGADO_GB and (subida >= SWAP_VIVO_GB or parado_perigoso):
         return "swap_alto", f"swap em {swap} GB (limite {limite}), subiu {subida} GB em 5 min, com só {livre} GB livres"
     if subida >= SUBIDA_GB and swap >= 4.5 and livre < LIVRE_FOLGADO_GB:
         return "swap_subindo", f"swap subiu {subida} GB em 5 min e está em {swap} GB"
@@ -141,6 +144,11 @@ def _aliviar(q, teto: bool = False) -> tuple[str, str, str | None]:
     n = q.aliviar_memoria()
     if n:
         return "soltar_modelos", f"{n} modelo(s) saíram da memória", None
+    if macmem.ativo():                        # sem modelo para soltar: abre espaço desligando apps
+        from . import talos_apps
+        dono = getattr(getattr(q, "_active", None), "app", None)
+        if nomes := talos_apps.liberar({dono}):
+            return "desligar_apps", f"não havia modelo para soltar: desliguei {', '.join(nomes)}", None
     return "nada", "a fila não tinha o que soltar: a memória está com outros programas ou a tarefa já foi freada 2 vezes", None
 
 
@@ -185,6 +193,27 @@ def _agir(q, agora: float, mem: dict) -> bool:
     _estado.update(tarefa=ativa, swap=mem["swap_gb"], acao=agora, pausa=PAUSA_SEM_ACAO_S if acao == "nada" else PAUSA_AGIU_S)
     registrar("regra", motivo[0], acao, motivo[1], resultado, mem, agora, ref)
     return acao != "nada"
+
+
+def cuidar(q, agora: float, mem: dict, avisar) -> None:
+    """O que o Talos faz além do freio. Um passo que falha não para os outros. Guardião desligado (testes): nada."""
+    if not macmem.ativo():
+        return
+    from . import pegada, talos_apps, talos_cura
+    for nome, passo in (("apps", lambda: talos_apps.ajustar(q, agora, mem)),
+                        ("medida", lambda: pegada.vigiar(agora, avisar)),
+                        ("cura", lambda: talos_cura.curar(agora, mem, avisar))):
+        try:
+            passo()
+        except Exception:  # noqa: BLE001
+            log.exception("o passo %s do Talos falhou", nome)
+
+
+def aperto_novo(agora: float) -> bool:
+    """True só no começo de um aperto sem alívio. O guardião olha a cada 10 s: o mesmo aperto contava dezenas de vezes."""
+    novo = agora > _estado.get("aperto_ate", 0.0)
+    _estado["aperto_ate"] = agora + 120
+    return novo
 
 
 def medir_efeito(agora: float, mem: dict) -> None:

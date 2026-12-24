@@ -280,7 +280,7 @@ def test_sem_emoji_e_sem_selfie_na_conversa():
 def test_farol_segue_o_overview_e_a_fila_tem_um_prometeu():
     m = RAIZ / "painel-anim" / "src"
     assert "estado(a) === false" in (m / "mito/oficios/oficiosB.tsx").read_text(encoding="utf-8")
-    assert 'k.agente === "prometeu"' in (m / "fila/FilaAoVivo.tsx").read_text(encoding="utf-8")
+    assert 'k.agente === "prometeu"' in (m / "fila" / "FilaAoVivo.tsx").read_text(encoding="utf-8")
 
 
 # ---- sistema de design único (fase 11)

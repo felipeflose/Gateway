@@ -49,7 +49,9 @@ def _gravar(amb: str, est: dict) -> None:
 
 
 def _sh(*cmd) -> str:
-    return subprocess.run(cmd, capture_output=True, text=True).stdout
+    # no launchd o PATH é curto (lsof mora em /usr/sbin): sem isto o Jano quebrava no meio da rodada
+    env = {**os.environ, "PATH": os.environ.get("PATH", "") + ":/usr/sbin:/usr/bin:/bin"}
+    return subprocess.run(cmd, capture_output=True, text=True, env=env).stdout
 
 
 def _e_meu(amb: str, pid: int) -> bool:
@@ -172,6 +174,9 @@ def soltar_qa() -> None:
     if est["pid"]:
         _descer("qa", est)
         _gravar("qa", est)
+    if jano.QA == QA_DE_VERDADE:
+        # o Gateway do QA regrava os próprios manuais; é gerado, e sujo o Jano recusaria toda entrega
+        jano._git(jano.QA, "checkout", "-q", "--", "docs/playbooks", "docs/diagramas")
 
 
 def retomar_qa() -> None:

@@ -101,7 +101,9 @@ def test_hermes_destrava_outbox_e_delega_mortos_para_apolo():
     assert len(atlas.listar_delegacoes(origem="hermes")) == 1
 
 
-def test_prometeu_identifica_modelo_fraco_e_delega_para_metis():
+def test_prometeu_identifica_modelo_fraco_e_delega_para_metis(monkeypatch, tmp_path):
+    from gateway import playbooks
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", tmp_path / "playbooks")   # não regrava o manual de verdade
     db.execute("INSERT OR IGNORE INTO apps(name, manifest, status, created_at, updated_at) VALUES('admin', '{}', 'sistema', 0, 0)")
     db.garantir_modelo("modelo-ruim:3b")
     now = time.time()
