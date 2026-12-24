@@ -246,7 +246,7 @@ def coletar_contexto_tartaro() -> dict[str, Any]:
     erros_24h = int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE atualizado_em >= ?", (h24,), 0) or 0)
     erros_7d = int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE atualizado_em >= ?", (d7,), 0) or 0)
     erros_30d = int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE atualizado_em >= ?", (d30,), 0) or 0)
-    abertos = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status != 'resolvido'", default=0) or 0)
+    abertos = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado')", default=0) or 0)
     resolvidos = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status = 'resolvido'", default=0) or 0)
     fps_unicos = int(_q1("SELECT COUNT(DISTINCT fingerprint) FROM tartaro_erros", default=0) or 0)
     reincidentes = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE ocorrencias > 1", default=0) or 0)
@@ -429,7 +429,7 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
         ("baixa_qtd", "Erros de severidade baixa", baix, "<= 300", baix <= 300),
         ("crit_pct", "Participação crítica no Tártaro", f"{_pct(crit, oc, 0)}%", "<= 20%", _pct(crit, oc, 0) <= 20.0),
         ("alta_pct", "Participação alta no Tártaro", f"{_pct(alta, oc, 0)}%", "<= 45%", _pct(alta, oc, 0) <= 45.0),
-        ("crit_abertos", "Erros críticos ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status!='resolvido'", default=0) or 0), "<= 30", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status!='resolvido'", default=0) or 0) <= 30),
+        ("crit_abertos", "Erros críticos ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status NOT IN ('resolvido','ignorado')", default=0) or 0), "<= 30", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade='critica' AND status NOT IN ('resolvido','ignorado')", default=0) or 0) <= 30),
         ("crit_24h", "Erros críticos nas últimas 24h", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE severidade='critica' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 5", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE severidade='critica' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 5),
         ("indice_peso", "Índice ponderado de gravidade", crit * 3 + alta * 2 + med, "<= 1500", (crit * 3 + alta * 2 + med) <= 1500),
         ("sem_sev_invalida", "100% dos erros com severidade válida", tot, f"{tot}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE severidade NOT IN ('critica','alta','media','baixa')", default=0) or 0) == 0),
@@ -524,7 +524,7 @@ def _bloco_d1(c: _Coletor700, ctx: dict[str, Any]) -> None:
         c.add("T09", f"tar_d01_{sid}", nm, val, meta, ok, f"Qualidade da taxonomia ({nm}).", "Quanto menos desconhecidos, melhor a reação dos agentes.", "Expandir padrões em `tartaro.classificar_erro`.")
 
     # T10 · Ciclo de Vida (10)
-    idade_max_d = round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(atualizado_em), ?) FROM tartaro_erros WHERE status!='resolvido'", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1)
+    idade_max_d = round(max(0.0, (ctx["now"] - float(_q1("SELECT COALESCE(MIN(atualizado_em), ?) FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado')", (ctx["now"],), ctx["now"]) or ctx["now"])) / 86400.0), 1)
     t10 = [
         ("cv_abertos", "Erros em aberto no Tártaro", ctx["abertos"], "<= 500", ctx["abertos"] <= 500),
         ("cv_resolvidos", "Erros marcados como resolvidos", ctx["resolvidos"], "rastreado em PG", "tartaro_erros" in db.PKS and ctx["resolvidos"] <= tot),
@@ -821,7 +821,7 @@ def _bloco_d4(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("24h", f"Erros nas últimas 24h em {rotulo}", v24, "<= 10", v24 <= 10),
             ("crit", f"Erros críticos em {rotulo}", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND severidade='critica'", (ap,), 0) or 0), "<= 25", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND severidade='critica'", (ap,), 0) or 0) <= 25),
             ("to", f"Timeouts em {rotulo}", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND categoria_erro='timeout'", (ap,), 0) or 0), "<= 30", int(_q1("SELECT COALESCE(SUM(ocorrencias),0) FROM tartaro_erros WHERE app=? AND categoria_erro='timeout'", (ap,), 0) or 0) <= 30),
-            ("abertos", f"Erros abertos em {rotulo}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status!='resolvido'", (ap,), 0) or 0), f"<= {lim}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status!='resolvido'", (ap,), 0) or 0) <= lim),
+            ("abertos", f"Erros abertos em {rotulo}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status NOT IN ('resolvido','ignorado')", (ap,), 0) or 0), f"<= {lim}", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE app=? AND status NOT IN ('resolvido','ignorado')", (ap,), 0) or 0) <= lim),
             ("ai_fail", f"Falhas de fila IA em {rotulo}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='failed'", (ap,), 0) or 0), f"<= {lim}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='failed'", (ap,), 0) or 0) <= lim),
             ("ai_ok7d", f"Acertos de fila IA (7d) em {rotulo}", int(_q1("SELECT COUNT(*) FROM ai_tasks WHERE app=? AND status='completed' AND created_at>=?", (ap, ctx["now"] - 7 * 86400), 0) or 0), "rastreado em PG", "ai_tasks" in db.PKS),
             (e1[0], e1[1], e1[2], e1[3], e1[2] <= int(e1[3].split()[-1])),
@@ -1040,8 +1040,8 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("res_semi_ok", "Delegações dos Semideuses concluídas", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE origem='semideus' AND status='concluida'", default=0) or 0), "monitorado", "atlas_delegacoes" in db.PKS),
         ]),
         ("T49", "reinc_n23", "Reincidência Pós-Correção", [
-            ("post_n2_ab", "Erros com delegação concluída ainda reabertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status!='resolvido'", default=0) or 0), "<= 5", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status!='resolvido'", default=0) or 0) <= 5),
-            ("post_n3_ab", "Erros com N3 concluído ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status!='resolvido'", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status!='resolvido'", default=0) or 0) == 0),
+            ("post_n2_ab", "Erros com delegação concluída ainda reabertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status NOT IN ('resolvido','ignorado')", default=0) or 0), "<= 5", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN atlas_delegacoes d ON d.delegacao_id=t.delegacao_id WHERE d.status='concluida' AND t.status NOT IN ('resolvido','ignorado')", default=0) or 0) <= 5),
+            ("post_n3_ab", "Erros com N3 concluído ainda abertos", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status NOT IN ('resolvido','ignorado')", default=0) or 0), "= 0", int(_q1("SELECT COUNT(*) FROM tartaro_erros t JOIN n3_escalonamentos n ON n.erro_id=t.erro_id WHERE n.status='concluido' AND t.status NOT IN ('resolvido','ignorado')", default=0) or 0) == 0),
             ("post_odi_aj", "Cards Odisseu ajustados após N2", int(_q1("SELECT COUNT(*) FROM odisseu_cards WHERE status='ajustado'", default=0) or 0), "tabela ativa", "odisseu_cards" in db.PKS),
             ("post_atlas_res", "Ocorrências Atlas marcadas resolvidas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='resolvido'", default=0) or 0), "tabela ativa", "atlas_ocorrencias" in db.PKS),
             ("post_24h_n2", "Delegações N2 abertas repetidas 24h", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0), "<= 20", int(_q1("SELECT COUNT(*) FROM atlas_delegacoes WHERE status='pendente' AND atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0) <= 20),
@@ -1340,7 +1340,7 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float, persistir: bool = 
             ("api_n3_call", "Endpoint `/v1/admin/n3/chamar` registrado", "/v1/admin/n3/chamar" in _rotas_set_7, "ativo", "/v1/admin/n3/chamar" in _rotas_set_7),
         ]),
         ("T69", [
-            ("ret_antigos", "Erros abertos > 90 dias no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status!='resolvido' AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status!='resolvido' AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0) <= 50),
+            ("ret_antigos", "Erros abertos > 90 dias no Tártaro", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado') AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado') AND atualizado_em < ?", (ctx["now"] - 90 * 86400,), 0) or 0) <= 50),
             ("ret_dupl_fp", "Sem duplicata na mesma hora por fingerprint", "fingerprint" in _tar_src and "hora" in _tar_src, "sim", "fingerprint" in _tar_src),
             ("ret_tam_bruto", "Erros truncados em <= 2000 chars sem estourar banco", "[:2000]" in _tar_src, "sim", "[:2000]" in _tar_src),
             ("ret_tam_mot", "Motivos curtos em <= 400 chars", "[:400]" in _tar_src, "sim", "[:400]" in _tar_src),
