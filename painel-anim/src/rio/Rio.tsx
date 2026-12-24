@@ -24,9 +24,9 @@ const L = { stroke: LINHA, strokeWidth: 3, strokeLinejoin: "round", strokeLineca
 
 // as paradas da viagem, na ordem da Odisseia
 const PORTOS: { nome: string; x: number; y: number }[] = [
-  { nome: "Troia", x: 80, y: 300 },
-  { nome: "Lotófagos", x: 240, y: 180 },
-  { nome: "Eana", x: 400, y: 320 },
+  { nome: "Partida", x: 80, y: 300 },
+  { nome: "Áulis", x: 240, y: 180 },
+  { nome: "Troia", x: 400, y: 320 },
   { nome: "Cila e Caríbdis", x: 560, y: 180 },
   { nome: "Ogígia", x: 720, y: 320 },
   { nome: "Ítaca", x: 880, y: 205 },
@@ -48,26 +48,28 @@ const Ilha: React.FC<{ x: number; y: number; children: React.ReactNode }> = ({ x
 );
 
 const cenas = (f: number): React.ReactNode[] => [
-  // Troia: muralha e o cavalo
-  <g key="troia">
-    <path d="M-50,-4 V-40 h12 v8 h10 v-8 h12 v8 h10 v-8 h12 V-4 Z" fill="#d6c3a0" {...L} />
-    <path d="M16,-2 V-20 h26 l6,-22 l14,6 l-6,6 l-4,30 h-8 v-14 h-14 v14 Z" fill="#8a5a2b" {...L} />
+  // Ítaca na partida: de onde os cards saem
+  <g key="partida">
+    <path d="M-44,-4 V-32 L-22,-50 L0,-32 V-4 Z" fill="#fef3c7" {...L} />
+    <path d="M-48,-30 L-22,-54 L4,-30" fill="none" stroke="#c2410c" strokeWidth={7} strokeLinecap="round" />
+    <rect x={-28} y={-22} width={12} height={18} fill="#7c4a21" {...L} />
+    <path d="M30,-4 V-24" stroke="#7c4a21" strokeWidth={7} />
+    <circle cx={30} cy={-38} r={19} fill="#84a95b" {...L} />
   </g>,
-  // Lotófagos: quem come a flor esquece de seguir viagem (o que está a fazer)
-  <g key="lotofagos">
-    {[-34, 0, 34].map((x, k) => (
-      <g key={x} transform={`translate(${x},${-22 - (k % 2) * 10}) scale(${1 + Math.sin(f / 14 + k) * 0.06})`}>
-        <path d={`M0,4 V${22 + (k % 2) * 10}`} stroke="#166534" strokeWidth={5} />
-        {[-60, -20, 20, 60].map((g) => <path key={g} d="M0,4 C-10,-6 -7,-20 0,-24 C7,-20 10,-6 0,4 Z" fill="#f9a8d4" {...L} strokeWidth={2} transform={`rotate(${g})`} />)}
-        <circle r={5} fill="#fde047" {...L} strokeWidth={2} />
+  // Áulis: a frota parada, de vela murcha, esperando vento (o que está a fazer)
+  <g key="aulis">
+    {[-40, 0, 40].map((x, k) => (
+      <g key={x} transform={`translate(${x},${-8 - (k % 2) * 8 + Math.sin(f / 16 + k) * 1.5})`}>
+        <path d="M0,-2 V-44" stroke="#7c4a21" strokeWidth={4} />
+        <path d="M2,-42 C6,-30 4,-20 2,-14 Z M-2,-40 L-16,-38" fill="#fef3c7" {...L} strokeWidth={2} />
+        <path d="M-18,-6 C-12,8 12,8 18,-8 Z" fill="#9a5b2e" {...L} strokeWidth={2} />
       </g>
     ))}
   </g>,
-  // Eana: o palácio de Circe
-  <g key="eana">
-    <path d="M-40,-36 L0,-60 L40,-36 Z" fill="#c4b5fd" {...L} />
-    {[-30, -10, 10, 30].map((x) => <rect key={x} x={x - 4} y={-36} width={8} height={32} fill="#ede9fe" {...L} />)}
-    {[0, 1, 2].map((k) => <circle key={k} cx={46 + Math.sin(f / 11 + k * 2) * 6} cy={-20 - ((f * 0.5 + k * 18) % 54)} r={4} fill="#c084fc" opacity={0.7} />)}
+  // Troia: a guerra, muralha e cavalo (em dev)
+  <g key="troia">
+    <path d="M-50,-4 V-40 h12 v8 h10 v-8 h12 v8 h10 v-8 h12 V-4 Z" fill="#d6c3a0" {...L} />
+    <path d="M16,-2 V-20 h26 l6,-22 l14,6 l-6,6 l-4,30 h-8 v-14 h-14 v14 Z" fill="#8a5a2b" {...L} />
   </g>,
   // Cila e Caríbdis: o rochedo e o redemoinho
   <g key="cila">
@@ -166,10 +168,10 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
         <Barco perdidos={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
-        <Placa x={16} y={60} nome="Troia · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
-        <Placa x={16} y={440} nome="Troia · Cards" v={d.cards} cor="#fbbf24" entra={10} />
-        <Placa x={170} y={60} nome="Lotófagos · A fazer" v={d.a_fazer} cor="#f9a8d4" entra={20} />
-        <Placa x={330} y={440} nome="Eana · Em dev" v={d.dev} cor="#c084fc" entra={34} />
+        <Placa x={16} y={60} nome="Ítaca · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
+        <Placa x={16} y={440} nome="Ítaca · Cards" v={d.cards} cor="#fbbf24" entra={10} />
+        <Placa x={170} y={60} nome="Áulis · A fazer" v={d.a_fazer} cor="#7dd3fc" entra={20} />
+        <Placa x={330} y={440} nome="Troia · Em dev" v={d.dev} cor="#c084fc" entra={34} />
         <Placa x={490} y={60} nome="Soldados perdidos" v={d.recusadas} cor="#f87171" entra={48} />
         <Placa x={650} y={440} nome="Ogígia · QA" v={d.qa} sufixo="entregas" cor="#4ade80" entra={60} />
         <Placa x={802} y={60} nome="Ítaca · Prod" v={d.prod} sufixo="entregas" cor="#34d399" entra={72} />
