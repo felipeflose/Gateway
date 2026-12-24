@@ -180,6 +180,9 @@ def job_start(label: str) -> dict:
     ok = code == 0 or "already" in out.lower() or "service already loaded" in out.lower()
     if ok:
         _run(["launchctl", "kickstart", f"gui/{UID}/{label}"])
+    elif _run(["launchctl", "print", f"gui/{UID}/{label}"])[0] == 0:
+        # já estava carregado: o bootstrap responde "5: Input/output error"; basta dar a partida
+        ok = _run(["launchctl", "kickstart", f"gui/{UID}/{label}"])[0] == 0
     audit.record("procs", "job_started", target=label, direction="admin", status="ok" if ok else "error",
                  error=None if ok else out.strip())
     return {"ok": ok, "label": label, "output": out.strip()[:300]}
