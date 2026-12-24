@@ -37,6 +37,9 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
   quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
   segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.
 - **Prioridade na fila se pede ao Zeus** (Felipe, 22/12/2026): o Haiku escolhe, com as medidas na mão. Como pedir: `docs/ZEUS_PEDIDO.md`.
+- **O Zeus autoriza tudo** (Felipe, 24/12/2026): todo agente e toda app pergunta ao Zeus antes de agir; sem autorização,
+  não age. Se o Zeus não souber decidir, o Hermes avisa o Felipe no grupo do Gateway. Código novo já nasce perguntando
+  (`gateway/zeus_ordem.py`, specs `zeus-ordem-*`; enquanto o arquivo não existir, a lei ainda não é cobrada).
 - **Tudo que mexe com modelo passa pela fila**: gerar, baixar, apagar, ejetar. Nada de `ollama` ou `:11434` direto
   fora de `gateway/ai_queue.py`. Sem fallback "direto" quando a fila falha: falhou, tenta depois.
 - **Nunca mostrar token** (ADMIN_TOKEN, INTERNAL_TOKEN, token de app). Ler com `config.env(...)` dentro do script e
