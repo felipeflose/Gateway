@@ -248,22 +248,24 @@ const Aloadas: React.FC<P> = ({ f, v, a }) => {
     </g>
   );
 };
-const Caronte: React.FC<P> = ({ f, v, a }) => {
-  const b = Math.sin(f / 15) * 4, onda = (y: number, k: number) => `M-166,6 V${y} ${Array.from({ length: 9 }, (_, j) => `Q${-157 + j * 37},${y - 9 * Math.sin(f / 8 + j + k)} ${-138 + j * 37},${y}`).join(" ")} V6 Z`;
+// Ocno trança a corda e o burro come a outra ponta: a ligação nunca chega ao fim
+const Ocno: React.FC<P> = ({ f, v, a }) => {
+  const rede = `M-24,-72 Q10,${-34 + Math.sin(f / 9) * 9} 44,${-52 + Math.sin(f / 9 + 1) * 7} T82,${-74 + Math.sin(f / 7) * 3}`, masca = Math.abs(Math.sin(f / (6 - a * 2))) * 7;
   return (
     <g>
-      <path d="M96,4 V-58 L166,-66 V4 Z" fill="#57402f" {...L} />{Array.from({ length: 1 + Math.min(2, v) }, (_, j) => <Alma key={j} x={118 + j * 22} y={-62 - (j % 2) * 4} f={f} k={j} s={0.82} />)}
-      <path d={onda(-34, 2)} fill="#155e75" {...L} />
-      <g transform={`translate(-32 ${-26 + b}) rotate(${Math.sin(f / 19) * 3 + a * Math.sin(f / 3) * 3})`}>
-        <path d={`M62,-196 L${84},40`} stroke={LINHA} strokeWidth={12} strokeLinecap="round" /><path d="M62,-196 L84,40" stroke="#a16207" strokeWidth={6} strokeLinecap="round" />
-        <path d="M-38,-18 C-48,-90 -34,-130 0,-142 C34,-130 46,-90 36,-18 Z" fill="#292b45" {...L} strokeWidth={4} /><path d="M-18,-24 Q-22,-76 -8,-104 M12,-24 Q18,-70 10,-100" fill="none" stroke="#000" strokeOpacity={0.4} strokeWidth={4} />
-        <path d="M22,-108 L66,-112" stroke={LINHA} strokeWidth={23} strokeLinecap="round" /><path d="M22,-108 L60,-112" stroke="#292b45" strokeWidth={15} strokeLinecap="round" /><circle cx={67} cy={-112} r={9} fill="#d6d3c4" {...L} strokeWidth={3} />
-        <path d="M-32,-122 C-40,-186 36,-196 34,-124 C20,-108 -20,-108 -32,-122 Z" fill="#383b5e" {...L} strokeWidth={4} /><path d="M-20,-128 C-22,-164 24,-166 23,-128 C12,-118 -10,-118 -20,-128 Z" fill="#0b0d1a" {...L} strokeWidth={3} />{[-8, 11].map((x) => <circle key={x} cx={x} cy={-139} r={4.6 + Math.sin(f / 9) * 0.7} fill="#fde047" />)}<path d="M-6,-122 q8,34 4,44 q-14,-14 -12,-44 Z" fill="#d6d3d1" {...L} strokeWidth={2.6} />
-        <path d="M-108,-34 C-112,-54 -126,-60 -128,-70 C-108,-72 -98,-54 -90,-36 H86 C94,-54 106,-66 124,-64 C118,-50 112,-30 88,2 H-84 C-98,-6 -104,-18 -108,-34 Z" fill="#7a4a20" {...L} strokeWidth={4} /><path d="M-88,-18 H96" stroke="#5b3417" strokeWidth={4} />
-        <g transform="translate(-58 -56)"><rect x={-21} y={-14} width={42} height={28} rx={2} fill="#fffaf0" {...L} strokeWidth={3} /><path d="M-21,-14 L0,4 L21,-14" fill="none" {...L} strokeWidth={3} /></g>
+      <Gente f={f} x={-72} s={0.78} tr={{ ...CONDENADO, cabelo: "#b8b0a0" }} a={{ mao: { x: 76, y: -92 + Math.sin(f / 7) * (10 + a * 14) }, maoE: { x: 58, y: -74 - Math.sin(f / 7) * 10 }, testa: 0.6, olhar: 0.8 }} />
+      <path d={rede} fill="none" stroke={LINHA} strokeWidth={14} strokeLinecap="round" /><path d={rede} fill="none" stroke="#c8a165" strokeWidth={8} strokeLinecap="round" strokeDasharray="9 3" />
+      {Array.from({ length: 1 + Math.min(3, v) }, (_, j) => <ellipse key={j} cx={-44 + j * 13} cy={-6 - (j % 2) * 5} rx={15} ry={7} fill="none" stroke="#c8a165" strokeWidth={5} />)}
+      <g {...L} strokeWidth={4}>
+        {[96, 112, 140, 154].map((x) => <path key={x} d={`M${x},-40 V0`} stroke={LINHA} strokeWidth={11} strokeLinecap="round" />)}
+        <ellipse cx={126} cy={-52} rx={42} ry={27} fill="#8b8580" />
+        <path d={`M166,-58 q22,8 ${12 + Math.sin(f / 8) * 6},36`} fill="none" />
+        {[-1, 1].map((d) => <path key={d} d={`M${100 + d * 8},-102 q${d * 16},-40 ${d * 6},-48 q${-d * 16},12 ${-d * 14},46 Z`} fill="#8b8580" />)}
+        <ellipse cx={96} cy={-84} rx={23} ry={25} fill="#8b8580" />
+        <ellipse cx={85} cy={-70 + masca * 0.4} rx={15} ry={11 + masca * 0.3} fill="#d6d3d1" />
+        <circle cx={92} cy={-92} r={3.6} fill={LINHA} stroke="none" />
       </g>
-      <path d={onda(-16, 0)} fill="#0e7490" fillOpacity={0.88} {...L} />
-      <g transform="translate(78 -150)" {...L}>{[26, 17, 8].map((r, j) => <path key={r} d={`M${-r},0 A${r},${r} 0 0 1 ${r},0`} transform={`translate(0 ${j * 1.5})`} fill="none" stroke="#e2e8f0" strokeWidth={5} opacity={0.5 + 0.5 * Math.sin(f / 7 + j)} />)}<path d="M-20,-26 L20,6" stroke="#ef4444" strokeWidth={7} strokeLinecap="round" /></g>
+      <Placa x={0} y={-222} t="queda de rede" tam={13} />
     </g>
   );
 };
@@ -280,7 +282,7 @@ const Nix: React.FC<P> = ({ f, v, a }) => {
   );
 };
 
-const TODOS: Record<string, React.FC<P>> = { ssd_disco: Cronos, ram_oom: Tifao, timeout: Sisifo, loop_repeticao: Ixion, download_modelo: Tantalo, modelo_incompativel_400: Piritoo, auth_permissao: Campe, escalonamento_bloqueado: Aloadas, contexto_estouro: Danaides, json_invalido: Quimera, git_worktree: Hidra, codigo_teste: Furias, rede_http: Caronte, gateway_reinicio: Ticio, desconhecido: Nix };
+const TODOS: Record<string, React.FC<P>> = { ssd_disco: Cronos, ram_oom: Tifao, timeout: Sisifo, loop_repeticao: Ixion, download_modelo: Tantalo, modelo_incompativel_400: Piritoo, auth_permissao: Campe, escalonamento_bloqueado: Aloadas, contexto_estouro: Danaides, json_invalido: Quimera, git_worktree: Hidra, codigo_teste: Furias, rede_http: Ocno, gateway_reinicio: Ticio, desconhecido: Nix };
 export const Morador: React.FC<P & { tipo: string }> = React.memo(({ tipo, ...p }) => { const M = TODOS[tipo] ?? Nix; return <M {...p} />; });
 
 /** Briareu, o carcereiro de cem braços: as mãos saem da parede e seguram as correntes de quem está quieto. */

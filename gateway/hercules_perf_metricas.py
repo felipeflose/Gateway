@@ -531,7 +531,7 @@ def calcular_performance_hercules(
         por_cat[cat] = por_cat.get(cat, 0) + 1
     metas_cat = [
         ("hp06_cat_timeout_abertos", "timeout", "Monstros `timeout` (Sísifo) abertos no Tártaro", 50, 300),
-        ("hp06_cat_rede_http_abertos", "rede_http", "Monstros `rede_http` (Caronte) abertos no Tártaro", 100, 600),
+        ("hp06_cat_rede_http_abertos", "rede_http", "Monstros `rede_http` (Ocno) abertos no Tártaro", 100, 600),
         ("hp06_cat_contexto_abertos", "contexto_estouro", "Monstros `contexto_estouro` (Danaides) abertos", 30, 200),
         ("hp06_cat_ssd_abertos", "ssd_disco", "Monstros `ssd_disco` (Cronos) abertos no Tártaro", 50, 300),
         ("hp06_cat_ram_abertos", "ram_oom", "Monstros `ram_oom` (Tifão) abertos no Tártaro", 30, 200),
