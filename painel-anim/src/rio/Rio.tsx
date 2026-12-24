@@ -213,7 +213,7 @@ const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> =
 };
 
 // o letreiro da ilha: o que se faz ali, quantos estão, e o cronômetro do ambiente
-type Ambiente = { ligado: boolean; proximo?: number; usos: Record<string, number> };
+type Ambiente = { leva?: number; janela?: number; ligado: boolean; proximo?: number; usos: Record<string, number> };
 const situacao = (nome: string, a?: Ambiente) => {
   const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
   return a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
@@ -313,8 +313,9 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
           const dev = d.ambientes?.dev;
           if (!dev?.ligado) return null;
-          const resta = Math.max(0, ...Object.values(dev.usos ?? {})) - Date.now() / 1000;
-          return <CenaPolifemo f={f} q={Math.max(0, JANELA - resta) * 30} cada={(JANELA * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} aberto x={296} y={146} />;
+          const janela = dev.janela ?? JANELA, resta = (dev.usos?.agenda ?? 0) - Date.now() / 1000;
+          if (resta <= 0) return null;                  // aberto fora da agenda não é a hora da história
+          return <CenaPolifemo f={f} q={Math.max(0, janela - resta) * 30} cada={(janela * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} leva={dev.leva} aberto x={296} y={146} />;
         })()}
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}

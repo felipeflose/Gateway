@@ -1,7 +1,7 @@
 // A estada em Polifemo (o DEV): uma história só, do começo ao fim, repartida pelo tempo que o DEV ficar aberto.
 import React from "react";
 
-export const JANELA = 1800;                   // segundos que o DEV fica aberto
+export const JANELA = 1800;                   // segundos do DEV quando o Zeus ainda não disse
 const LINHA = "#0f172a";
 const L = { stroke: LINHA, strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const PELE = "#e8b48a";
@@ -227,13 +227,13 @@ const Palco: React.FC<{ i: number; t: number; f: number }> = ({ i, t, f }) => {
 };
 
 // `q` é o quadro dentro da história e `cada` quantos quadros dura um momento
-export const CenaPolifemo: React.FC<{ f: number; q: number; cada: number; dev: number; ambiente: string; aberto?: boolean; x: number; y: number }> = ({ f, q, cada, dev, ambiente, aberto, x, y }) => {
+export const CenaPolifemo: React.FC<{ f: number; q: number; cada: number; dev: number; leva?: number; ambiente: string; aberto?: boolean; x: number; y: number }> = ({ f, q, cada, dev, leva, ambiente, aberto, x, y }) => {
   const i = Math.min(MOMENTOS.length - 1, Math.max(0, Math.floor(q / cada))), t = Math.max(0, q - i * cada);
   const { ato, n, m: [legenda, , fala, fx = 170, fy = 40] } = MOMENTOS[i];
   return (
     <g transform={`translate(${x},${y})`}>
       <rect x={-5} y={-26} width={350} height={276} rx={14} fill="#0b1224" stroke="#d6c3a0" strokeWidth={3} />
-      <text x={6} y={-9} fill="#fb923c" fontSize={12} fontWeight={700}>POLIFEMO · {dev.toLocaleString("pt-BR")} em dev</text>
+      <text x={6} y={-9} fill="#fb923c" fontSize={12} fontWeight={700}>POLIFEMO · {leva === undefined ? `${dev.toLocaleString("pt-BR")} em dev` : `Zeus liberou ${leva}`}</text>
       <text x={334} y={-9} textAnchor="end" fill={aberto ? "#4ade80" : "#f87171"} fontSize={11} fontWeight={700} fontFamily="ui-monospace, monospace">{ambiente}</text>
       <clipPath id="cena-polifemo"><rect width={340} height={220} rx={8} /></clipPath>
       <g clipPath="url(#cena-polifemo)">

@@ -135,15 +135,25 @@ def _vez():
         yield
 
 
-def ligar(amb: str, quem: str) -> dict:
+def ligar(amb: str, quem: str, segundos: int = USO_S) -> dict:
     pasta(amb)
     with _vez():
         est = _ler(amb)
         erro = _subir(amb, est)
         if not erro:
-            est["usos"][quem] = time.time() + USO_S
+            est["usos"][quem] = time.time() + segundos
         _gravar(amb, est)
     return {"ok": not erro, "amb": amb, "url": f"http://127.0.0.1:{ambiente.AMBIENTES[amb][0]}/", "erro": erro}
+
+
+def _prazo(amb: str, est: dict) -> dict:
+    """O Zeus escolheu quanto o DEV fica aberto nesta partida: vale o dele no uso da agenda.
+    Sem trava de propósito: quem chama a leva é a esteira, e ela não espera a entrega do Jano."""
+    from . import leva           # importado aqui: a leva lê a agenda deste módulo
+    decidida = leva.atual() if amb == "dev" else {}
+    if decidida and "agenda" in est["usos"]:
+        est["usos"]["agenda"] = decidida["partida"] + leva.segundos("dev")
+    return est
 
 
 def desligar(amb: str, quem: str) -> dict:
@@ -169,7 +179,8 @@ def agendar(agora: float | None = None) -> None:
                 continue
             est["agenda"] = agora
             _gravar(amb, est)
-        r = ligar(amb, "agenda")        # fora da trava: ligar() pega a mesma
+        from . import leva           # importado aqui: a leva lê a agenda deste módulo
+        r = ligar(amb, "agenda", leva.segundos(amb) if amb == "qa" else USO_S)   # fora da trava: ligar() pega a mesma
         if not r["ok"]:
             print(f"limentino: não abri o {amb}: {r['erro']}")
 
@@ -180,7 +191,7 @@ def varrer(agora: float | None = None) -> None:
     agendar(agora)
     for amb in AMBS:
         with _vez():
-            est = _ler(amb)
+            est = _prazo(amb, _ler(amb))
             est["usos"] = {q: t for q, t in est["usos"].items() if t > agora}
             if est["pid"] and not est["usos"]:
                 _descer(amb, est)
@@ -208,10 +219,15 @@ def retomar_qa() -> None:
 def status() -> dict:
     out = {}
     for amb in AMBS:
-        est = _ler(amb)
+        est = _prazo(amb, _ler(amb))
         out[amb] = {"porta": ambiente.AMBIENTES[amb][0], "ligado": _e_meu(amb, est["pid"]),
                     "proximo": round(est["agenda"] + AGENDA[amb]) if est.get("agenda") else 0,
                     "usos": {q: round(t) for q, t in est["usos"].items() if t > time.time()}}
+    from . import leva           # importado aqui: a leva lê a agenda deste módulo
+    decidida = leva.atual()
+    if decidida:
+        out["dev"]["leva"] = decidida["quantos"]
+        out["dev"]["janela"] = leva.segundos("dev")
     return out
 
 
