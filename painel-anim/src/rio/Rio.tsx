@@ -80,19 +80,56 @@ const cenas = (f: number): React.ReactNode[] => [
   </g>,
 ];
 
-const Barco: React.FC = () => {
+const HOMENS = 12, CILA = 3;
+
+const Soldado: React.FC<{ x: number; y: number; giro?: number; esc?: number }> = ({ x, y, giro = 0, esc = 1 }) => (
+  <g transform={`translate(${x},${y}) rotate(${giro}) scale(${esc})`}>
+    <circle r={6.5} fill="#e8b48a" {...L} strokeWidth={2} />
+    <path d="M-7,-1 C-7,-11 7,-11 7,-1 Z" fill="#b45309" {...L} strokeWidth={2} />
+    <path d="M-5,-9 C-2,-17 7,-16 8,-8" fill="none" stroke="#ef4444" strokeWidth={3.5} strokeLinecap="round" />
+  </g>
+);
+// lugar de cada homem no convés: duas fileiras, sem tapar o Odisseu
+const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k % 2 ? 0 : (k % 4) * 3), k % 2 ? -16 : -13];
+
+const Barco: React.FC<{ perdidos: number }> = ({ perdidos }) => {
   const f = useCurrentFrame(), n = PORTOS.length - 1;
   // 3 s por trecho, parando um instante em cada porto; ao chegar em Ítaca, recomeça
   const volta = f % (n * 90 + 60), i = Math.min(n - 1, Math.floor(volta / 90));
   const t = interpolate(volta - i * 90, [15, 90], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
   const [x, y] = trecho(i, t);
+  // em Cila e Caríbdis os últimos homens são arrancados do convés, um de cada vez
+  const agora = volta - CILA * 90, ficam = HOMENS - perdidos;
+  const sumiu = (k: number) => k >= ficam && agora >= (k - ficam) * 4;
+  const [cx, cy] = trecho(CILA, 0), [rx, ry] = [PORTOS[CILA].x + 40, PORTOS[CILA].y - 10];
+  const bote = interpolate(agora, [-8, 4, 30, 45], [0, 1, 1, 0], preso);
   return (
+    <g>
+      {[-26, -6, 14].map((dx, k) => {
+        const hx = PORTOS[CILA].x + dx + (cx - PORTOS[CILA].x - dx) * bote * 0.8;
+        const hy = PORTOS[CILA].y - 30 - k * 8 + (cy - PORTOS[CILA].y + 10) * bote * 0.8;
+        return bote > 0 ? (
+          <g key={k}>
+            <path d={`M${PORTOS[CILA].x - 22},${PORTOS[CILA].y - 34} Q${hx - 30},${hy - 40} ${hx},${hy}`} fill="none" stroke="#365314" strokeWidth={9} strokeLinecap="round" />
+            <circle cx={hx} cy={hy} r={9} fill="#4d7c0f" {...L} />
+            <circle cx={hx + 3} cy={hy - 2} r={2.2} fill="#fde047" />
+          </g>
+        ) : null;
+      })}
+      {Array.from({ length: perdidos }, (_, n) => {
+        const q = interpolate(agora - n * 4, [0, 34], [0, 1], preso);
+        if (q <= 0 || q >= 1) return null;
+        const [bx, by] = banco(ficam + n);
+        return <Soldado key={n} x={cx + bx + (rx - cx - bx) * q} y={cy + by + (ry - cy - by) * q - Math.sin(Math.PI * q) * 60} giro={q * 900} esc={1 - q * 0.6} />;
+      })}
     <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
       <path d="M0,-6 V-74" stroke="#7c4a21" strokeWidth={5} strokeLinecap="round" />
       <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
       <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
       <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
+      {Array.from({ length: HOMENS }, (_, k) => (sumiu(k) ? null : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} />))}
       <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
+    </g>
     </g>
   );
 };
@@ -116,13 +153,13 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <Barco />
+        <Barco perdidos={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
         <Placa x={24} y={60} nome="Troia · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         <Placa x={24} y={440} nome="Troia · Cards" v={d.cards} cor="#fbbf24" entra={10} />
         <Placa x={220} y={60} nome="Ogígia · A fazer" v={d.a_fazer} cor="#4ade80" entra={20} />
         <Placa x={414} y={440} nome="Eana · Em dev" v={d.dev} cor="#c084fc" entra={34} />
         <Placa x={536} y={60} nome="Cila · QA" v={d.qa} sufixo="entregas" cor="#94a3b8" entra={48} />
-        <Placa x={712} y={60} nome="Caríbdis · Recusas" v={d.recusadas} cor="#f87171" entra={60} />
+        <Placa x={712} y={60} nome="Soldados perdidos" v={d.recusadas} cor="#f87171" entra={60} />
         <Placa x={798} y={440} nome="Ítaca · Prod" v={d.prod} sufixo="entregas" cor="#34d399" entra={72} />
       </svg>
     </AbsoluteFill>
