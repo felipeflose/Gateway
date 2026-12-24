@@ -212,8 +212,12 @@ def proxy(app: dict, method: str, path: str, params: Any, body_bytes: bytes) -> 
         # (50 tracebacks no gateway.log até 28/11/2026). A app trata como "tente depois".
         code = 504 if isinstance(e, httpx.TimeoutException) else 503
         if method != "GET":
-            audit.record("catalog", "om_write", app=app["name"], target=path[:200], kind=method, status="error",
-                         error=f"OpenMetadata indisponível ({type(e).__name__})",
+            # desligado de propósito para poupar memória (22/12/2026) não é erro: a app só tenta depois
+            from . import mnemosine   # tardio: mnemosine importa este módulo
+            fora = isinstance(e, httpx.ConnectError) and mnemosine.desligado_de_proposito()
+            audit.record("catalog", "om_write", app=app["name"], target=path[:200], kind=method,
+                         status="warn" if fora else "error",
+                         error=f"OpenMetadata {'desligado de propósito' if fora else 'indisponível'} ({type(e).__name__})",
                          latency_ms=int((time.time() - t0) * 1000))
         return code, json.dumps({"error": f"OpenMetadata indisponível: {type(e).__name__}"}).encode(), \
             "application/json"

@@ -19,6 +19,9 @@ Campos obrigatórios: causa, arquivo, linha, acao, delegar (sim/nao).
 Se não achar arquivo e linha, escreva "indeterminado". Nunca chute.
 Proibido número ou métrica inventada. Use só valores do prompt.
 
+## Regra Anti-Delegação Prematura
+NÃO delegue ao N2 enquanto couber uma correção cirúrgica local ou um card que resolva.
+
 ## Regras de Autocura
 - Máximo 2 ações de autocura. Depois, decida delegar.
 - Delegue se: timeout, arquivo não encontrado, ou 2 falhas seguidas.

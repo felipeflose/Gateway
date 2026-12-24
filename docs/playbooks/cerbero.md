@@ -19,6 +19,7 @@ Metas:
 - `running` sem progresso: feche o stream do Ollama, ejete o modelo travado, avise o Prometeu.
 - `ollama runner` / `llama-server` órfãos: recomende limpeza segura.
 - Timeout 24h > 10%: aponte o modelo culpado ao Prometeu (Tártaro).
+- Visão em loop (`qwen2.5vl:7b` ou `3b`): o mesmo pedido falhou 2 vezes por repetição ou timeout, não reenvie; feche o stream, ejete o modelo e use `qwen2.5vl:3b` com `num_ctx <= 4096`.
 - `model_deleted`: aviso de remoção, não é falha. Sozinho, não vai a N2.
 
 ## Regra Anti-Delegação Prematura

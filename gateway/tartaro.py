@@ -22,6 +22,8 @@ from . import db
 ROOT_GW = Path(__file__).resolve().parent.parent
 DOC_TARTARO_LLMS = ROOT_GW / "docs" / "TARTARO_LLMS.md"
 
+FECHADOS = ("resolvido", "ignorado")   # ignorado: fila parada dada como morta (ver dar_baixa)
+
 CATEGORIAS_ERRO: tuple[str, ...] = (
     "timeout",
     "ram_oom",
@@ -280,22 +282,23 @@ def registrar_erro(
     ctx_str = json.dumps(ctx_dict, ensure_ascii=False)[:2000] if ctx_dict else None
 
     existente = db.one("SELECT erro_id, ocorrencias, status, resolvido_em FROM tartaro_erros WHERE erro_id=?", (eid,))
-    if existente and existente.get("status") == "resolvido" and now <= float(existente.get("resolvido_em") or 0):
-        # a sincronização relê o histórico: registro de antes da solução não é erro que voltou, segue resolvido
-        return {"ok": True, "erro_id": eid, "fingerprint": fp, "status": "resolvido", "categoria_erro": cat,
+    if existente and existente.get("status") in FECHADOS and now <= float(existente.get("resolvido_em") or 0):
+        # a sincronização relê o histórico: registro de antes do fechamento não é erro que voltou, segue fechado
+        return {"ok": True, "erro_id": eid, "fingerprint": fp, "status": existente["status"], "categoria_erro": cat,
                 "severidade": sev, "ocorrencias": int(existente.get("ocorrencias") or 1)}
     if existente:
         if ocorrencias_alvo is not None:
             ocorr = max(int(existente.get("ocorrencias") or 1), int(ocorrencias_alvo))
         else:
             ocorr = int(existente.get("ocorrencias") or 1) + 1
-        # erro resolvido que volta a acontecer reabre: senão o Tártaro "zera" escondendo erro (18/12/2026)
+        # erro fechado (resolvido ou dado como morto) que volta a acontecer reabre: senão o Tártaro "zera"
+        # escondendo erro (18/12/2026)
         db.execute(
             "UPDATE tartaro_erros SET ocorrencias=?, atualizado_em=?, motivo=?, erro_bruto=?, "
             "delegacao_id=COALESCE(?, delegacao_id), ram_livre_gb=COALESCE(?, ram_livre_gb), "
             "swap_gb=COALESCE(?, swap_gb), ssd_livre_gb=COALESCE(?, ssd_livre_gb), "
-            "status=CASE WHEN status='resolvido' THEN 'aberto' ELSE status END, "
-            "resolvido_em=CASE WHEN status='resolvido' THEN NULL ELSE resolvido_em END "
+            "status=CASE WHEN status IN ('resolvido','ignorado') THEN 'aberto' ELSE status END, "
+            "resolvido_em=CASE WHEN status IN ('resolvido','ignorado') THEN NULL ELSE resolvido_em END "
             "WHERE erro_id=?",
             (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, eid),
         )
@@ -816,9 +819,30 @@ def obter_erro(erro_id: str) -> dict[str, Any] | None:
     return row
 
 
+def dar_baixa(horas: float = 24.0) -> list[str]:
+    """Dá como mortos (`ignorado`, nada é apagado) os erros abertos sem repetir há mais de `horas`.
+    Quem voltar a acontecer reabre sozinho. Devolve os `erro_id`, para `desfazer_baixa`."""
+    corte = time.time() - horas * 3600
+    ids = [r["erro_id"] for r in db.query(
+        "SELECT erro_id FROM tartaro_erros WHERE status='aberto' AND atualizado_em<=?", (corte,))]
+    agora = time.time()
+    for i in range(0, len(ids), 500):
+        lote = ids[i:i + 500]
+        db.execute(f"UPDATE tartaro_erros SET status='ignorado', resolvido_em=? WHERE status='aberto' "
+                   f"AND erro_id IN ({','.join('?' * len(lote))})", (agora, *lote))
+    return ids
+
+
+def desfazer_baixa(ids: list[str]) -> None:
+    for i in range(0, len(ids), 500):
+        lote = ids[i:i + 500]
+        db.execute(f"UPDATE tartaro_erros SET status='aberto', resolvido_em=NULL WHERE status='ignorado' "
+                   f"AND erro_id IN ({','.join('?' * len(lote))})", tuple(lote))
+
+
 def resumo_tartaro() -> dict[str, Any]:
     tot = db.one("SELECT COUNT(*) AS unicos, COALESCE(SUM(ocorrencias), 0) AS ocorr FROM tartaro_erros") or {}
-    abertos = db.one("SELECT COUNT(*) AS n FROM tartaro_erros WHERE status != 'resolvido'") or {}
+    abertos = db.one("SELECT COUNT(*) AS n FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado')") or {}
     por_cat = db.query(
         "SELECT categoria_erro, COUNT(*) AS unicos, COALESCE(SUM(ocorrencias), 0) AS ocorr "
         "FROM tartaro_erros GROUP BY categoria_erro ORDER BY ocorr DESC LIMIT 20"
