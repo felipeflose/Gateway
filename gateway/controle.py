@@ -210,7 +210,9 @@ def rio_do_jano(_: str = Depends(auth.require_admin)):
     if not _rio["dados"] or time.time() - _rio["em"] > 600:
         from . import jano_guardiao, rio, sdlc_agente
         issues = sdlc_agente._jira().buscar_todos("project = KAN", max_total=10000)
-        _rio.update(em=time.time(), dados=rio.contar(issues, jano_guardiao.historico()))
+        refinados = db.one("SELECT COUNT(*) AS n FROM odisseu_cards")["n"]
+        _rio.update(em=time.time(), dados=rio.contar(issues, jano_guardiao.historico(), refinados,
+                                                     db.kv_get("sdlc_execucoes") or []))
     return _rio["dados"]
 
 
