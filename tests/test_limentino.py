@@ -79,3 +79,17 @@ def test_manual_regravado_pelo_qa_nao_trava_a_entrega(tmp_path, monkeypatch):
     monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path)
     limentino.soltar_qa()
     assert g("status", "--porcelain", "--untracked-files=no").stdout == ""
+
+
+def test_agenda_abre_dev_de_hora_em_hora_e_qa_a_cada_duas(mundo, tmp_path, monkeypatch):
+    monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path / "qa")
+    abertos = []
+    monkeypatch.setattr(limentino, "ligar", lambda amb, quem: abertos.append((amb, quem)) or {"ok": True})
+    for agora in (10_000, 10_060, 13_600, 17_200):
+        limentino.agendar(agora)
+    assert abertos == [("qa", "agenda"), ("dev", "agenda"), ("dev", "agenda"), ("qa", "agenda"), ("dev", "agenda")]
+
+
+def test_agenda_fica_quieta_fora_do_qa_de_verdade(mundo, monkeypatch):
+    monkeypatch.setattr(limentino, "ligar", lambda *a: pytest.fail("ligou fora da prod"))
+    limentino.agendar(10_000)

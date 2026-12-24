@@ -23,6 +23,7 @@ from . import ambiente, jano
 USO_S = 1800
 QA_DE_VERDADE = Path.home() / "Gateway-qa"      # fora dele (testes) nenhum banco é tocado
 AMBS = ("qa", "dev")
+AGENDA = {"qa": 7200, "dev": 3600}      # de quanto em quanto tempo cada um abre sozinho (Felipe, 24/12/2026)
 
 
 def pasta(amb: str) -> Path:
@@ -156,9 +157,27 @@ def desligar(amb: str, quem: str) -> dict:
     return {"ok": True, "amb": amb, "ligado": bool(est["pid"]), "em_uso_por": sorted(est["usos"])}
 
 
+def agendar(agora: float | None = None) -> None:
+    """Dev de hora em hora e QA a cada 2 horas, por USO_S. A hora é anotada antes: se falhar, só tenta na próxima."""
+    if jano.QA != QA_DE_VERDADE:
+        return
+    agora = agora or time.time()
+    for amb, cada in AGENDA.items():
+        with _vez():
+            est = _ler(amb)
+            if agora - est.get("agenda", 0) < cada:
+                continue
+            est["agenda"] = agora
+            _gravar(amb, est)
+        r = ligar(amb, "agenda")        # fora da trava: ligar() pega a mesma
+        if not r["ok"]:
+            print(f"limentino: não abri o {amb}: {r['erro']}")
+
+
 def varrer(agora: float | None = None) -> None:
     """Chamado pelo launchd do Jano: uso vencido sai, e ambiente sem uso é desligado."""
     agora = agora or time.time()
+    agendar(agora)
     for amb in AMBS:
         with _vez():
             est = _ler(amb)
