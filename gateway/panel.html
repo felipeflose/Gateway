@@ -1443,9 +1443,9 @@ async function quadroRamos(v){
 async function quadroAriadne(v){
  const d=await api("/v1/admin/ariadne"),dia=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
  const ag=d.agentes.map(a=>`<span class="chip">${a.icone} <b>${a.nome}</b> · ${a.nivel} · ${a.llm}${a.ativo?"":" (ainda não é chamado)"}</span>`).join(" ");
- v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px;border-top:4px solid var(--accent)"><h3>🧵 Ariadne ↔ 📯 Angelia</h3><div class="row">${ag}</div>
+ v.insertAdjacentHTML("beforeend",`<details class="card" style="margin-bottom:12px"><summary>🧵 O fio da Ariadne: pedidos feitos ao Jano</summary><div class="row">${ag}</div>
   <p class="muted small">O fio dos pedidos feitos ao Jano: quem pediu e em que pé está. Primeira versão, só leitura (KAN-3305).</p>
-  <div style="overflow-x:auto"><table><tr><th>quando</th><th>quem pediu</th><th>para</th><th>ramo</th><th>estado</th><th>motivo</th></tr>${d.pedidos.map(p=>`<tr><td>${dia(p.quando)}</td><td>${esc(p.quem)}</td><td>${p.para}</td><td>${esc(p.ramo)}</td><td>${esc(p.estado)}</td><td class="muted small">${esc(p.motivo)}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">nada</td></tr>'}</table></div></div>`);
+  <div style="overflow-x:auto"><table><tr><th>quando</th><th>quem pediu</th><th>para</th><th>ramo</th><th>estado</th><th>motivo</th></tr>${d.pedidos.map(p=>`<tr><td>${dia(p.quando)}</td><td>${esc(p.quem)}</td><td>${p.para}</td><td>${esc(p.ramo)}</td><td>${esc(p.estado)}</td><td class="muted small">${esc(p.motivo)}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">nada</td></tr>'}</table></div></details>`);
 }
 async function quadroRio(v){
  v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🌊 Rio do trabalho</h3><div id="rio" class="muted">contando os cards…</div></div>`);
