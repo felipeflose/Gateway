@@ -24,11 +24,12 @@ const L = { stroke: LINHA, strokeWidth: 3, strokeLinejoin: "round", strokeLineca
 
 // as paradas da viagem, na ordem da Odisseia
 const PORTOS: { nome: string; x: number; y: number }[] = [
-  { nome: "Troia", x: 90, y: 300 },
-  { nome: "Ogígia", x: 280, y: 170 },
-  { nome: "Eana", x: 475, y: 320 },
-  { nome: "Cila e Caríbdis", x: 660, y: 175 },
-  { nome: "Ítaca", x: 860, y: 300 },
+  { nome: "Troia", x: 80, y: 300 },
+  { nome: "Lotófagos", x: 240, y: 180 },
+  { nome: "Eana", x: 400, y: 320 },
+  { nome: "Cila e Caríbdis", x: 560, y: 180 },
+  { nome: "Ogígia", x: 720, y: 320 },
+  { nome: "Ítaca", x: 880, y: 205 },
 ];
 
 // ponto da rota entre dois portos (curva suave)
@@ -52,10 +53,15 @@ const cenas = (f: number): React.ReactNode[] => [
     <path d="M-50,-4 V-40 h12 v8 h10 v-8 h12 v8 h10 v-8 h12 V-4 Z" fill="#d6c3a0" {...L} />
     <path d="M16,-2 V-20 h26 l6,-22 l14,6 l-6,6 l-4,30 h-8 v-14 h-14 v14 Z" fill="#8a5a2b" {...L} />
   </g>,
-  // Ogígia: a ilha de Calipso, onde ele ficou parado
-  <g key="ogigia">
-    <path d="M-6,-6 C-2,-28 2,-44 10,-56" fill="none" stroke="#7c4a21" strokeWidth={8} strokeLinecap="round" />
-    {[-70, -25, 20, 65, 110].map((g) => <path key={g} d="M0,0 C14,-12 32,-10 42,4 C28,0 14,2 0,0 Z" fill="#22a05a" {...L} transform={`translate(10,-56) rotate(${g - 30 + Math.sin(f / 20 + g) * 4})`} />)}
+  // Lotófagos: quem come a flor esquece de seguir viagem (o que está a fazer)
+  <g key="lotofagos">
+    {[-34, 0, 34].map((x, k) => (
+      <g key={x} transform={`translate(${x},${-22 - (k % 2) * 10}) scale(${1 + Math.sin(f / 14 + k) * 0.06})`}>
+        <path d={`M0,4 V${22 + (k % 2) * 10}`} stroke="#166534" strokeWidth={5} />
+        {[-60, -20, 20, 60].map((g) => <path key={g} d="M0,4 C-10,-6 -7,-20 0,-24 C7,-20 10,-6 0,4 Z" fill="#f9a8d4" {...L} strokeWidth={2} transform={`rotate(${g})`} />)}
+        <circle r={5} fill="#fde047" {...L} strokeWidth={2} />
+      </g>
+    ))}
   </g>,
   // Eana: o palácio de Circe
   <g key="eana">
@@ -69,6 +75,11 @@ const cenas = (f: number): React.ReactNode[] => [
     <g transform="translate(40,-10)">
       {[26, 18, 10].map((r, k) => <ellipse key={r} rx={r} ry={r * 0.45} fill="none" stroke="#e0f2fe" strokeWidth={2.5} strokeDasharray={`${r * 2.6} ${r}`} strokeDashoffset={-f * (1.5 + k)} />)}
     </g>
+  </g>,
+  // Ogígia: a ilha de Calipso, que segura o Odisseu antes de ele chegar em casa (o QA)
+  <g key="ogigia">
+    <path d="M-6,-6 C-2,-28 2,-44 10,-56" fill="none" stroke="#7c4a21" strokeWidth={8} strokeLinecap="round" />
+    {[-70, -25, 20, 65, 110].map((g) => <path key={g} d="M0,0 C14,-12 32,-10 42,4 C28,0 14,2 0,0 Z" fill="#22a05a" {...L} transform={`translate(10,-56) rotate(${g - 30 + Math.sin(f / 20 + g) * 4})`} />)}
   </g>,
   // Ítaca: a casa e a oliveira
   <g key="itaca">
@@ -138,7 +149,8 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
   const f = useCurrentFrame();
   const larg = (v: number) => Math.max(6, (46 * v) / (d.cards || 1));
   // a corrente que liga os portos tem a largura do que passa por ela
-  const correntes = [d.cards, d.dev + d.feitos, d.feitos, d.qa ? (d.feitos * d.prod) / d.qa : 0].map(larg);
+  const passam = d.qa ? (d.feitos * d.prod) / d.qa : 0;
+  const correntes = [d.cards, d.dev + d.feitos, d.feitos, passam, passam].map(larg);
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%">
@@ -154,13 +166,13 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
         <Barco perdidos={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
-        <Placa x={24} y={60} nome="Troia · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
-        <Placa x={24} y={440} nome="Troia · Cards" v={d.cards} cor="#fbbf24" entra={10} />
-        <Placa x={220} y={60} nome="Ogígia · A fazer" v={d.a_fazer} cor="#4ade80" entra={20} />
-        <Placa x={414} y={440} nome="Eana · Em dev" v={d.dev} cor="#c084fc" entra={34} />
-        <Placa x={536} y={60} nome="Cila · QA" v={d.qa} sufixo="entregas" cor="#94a3b8" entra={48} />
-        <Placa x={712} y={60} nome="Soldados perdidos" v={d.recusadas} cor="#f87171" entra={60} />
-        <Placa x={798} y={440} nome="Ítaca · Prod" v={d.prod} sufixo="entregas" cor="#34d399" entra={72} />
+        <Placa x={16} y={60} nome="Troia · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
+        <Placa x={16} y={440} nome="Troia · Cards" v={d.cards} cor="#fbbf24" entra={10} />
+        <Placa x={170} y={60} nome="Lotófagos · A fazer" v={d.a_fazer} cor="#f9a8d4" entra={20} />
+        <Placa x={330} y={440} nome="Eana · Em dev" v={d.dev} cor="#c084fc" entra={34} />
+        <Placa x={490} y={60} nome="Soldados perdidos" v={d.recusadas} cor="#f87171" entra={48} />
+        <Placa x={650} y={440} nome="Ogígia · QA" v={d.qa} sufixo="entregas" cor="#4ade80" entra={60} />
+        <Placa x={802} y={60} nome="Ítaca · Prod" v={d.prod} sufixo="entregas" cor="#34d399" entra={72} />
       </svg>
     </AbsoluteFill>
   );

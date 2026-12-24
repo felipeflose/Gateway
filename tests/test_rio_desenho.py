@@ -10,5 +10,5 @@ def test_pacote_do_rio_montado():
 
 def test_viagem_tem_os_portos():
     tsx = (R / "painel-anim" / "src" / "rio" / "Rio.tsx").read_text(encoding="utf-8")
-    for porto in ("Troia", "Ogígia", "Eana", "Cila e Caríbdis", "Ítaca"):
+    for porto in ("Troia", "Lotófagos", "Ogígia", "Eana", "Cila e Caríbdis", "Ítaca"):
         assert porto in tsx
