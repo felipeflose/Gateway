@@ -2,6 +2,7 @@
 
 O que há para fazer mora no Jira e no banco, então desligar não perde nada. PostgreSQL, Gateway, WhatsApp do Gateway e
 Ollama nunca saem: a lista é de serviços, não de apps. Para parar com isto: kv `talos_apps_pausado` = true (ele religa).
+App que o Felipe quer sempre de pé: kv `talos_apps_manter` = lista de nomes (24/12: "os vídeos podem esperar").
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ APPS = (("obsidian-graph", ("com.flose.obsidian-flask",)),
         ("investigador", ("com.flose.investigador", "com.flose.investigador-painel")),
         ("infra-dados", ("com.flose.openmetadata", "sh.brew.opensearch")),
         ("falador", ("com.flose.falador",)))
-CHAVE, PAUSADO = "talos_apps_desligados", "talos_apps_pausado"
+CHAVE, PAUSADO, MANTER = "talos_apps_desligados", "talos_apps_pausado", "talos_apps_manter"
 CALMA_S = 300
 _PESADO = re.compile(r":(1[0-9]|[2-9][0-9])b")
 
@@ -34,6 +35,10 @@ def _tem_pesado(q):
     return bool(_esperando(q)) or any(_PESADO.search(getattr(t, "model", "") or "") for t in _tarefas(q))
 
 
+def _mantidos() -> set[str]:
+    return set(db.kv_get(MANTER) or [])
+
+
 def _ligados():
     return {j["label"] for j in procs.launchd_jobs() if j["loaded"]}
 
@@ -42,9 +47,9 @@ def liberar(donos=frozenset()) -> list[str]:
     """Derruba o que está ligado da lista, menos o app que pediu o modelo. Devolve os nomes (vazio: não havia o quê)."""
     if db.kv_get(PAUSADO):
         return []
-    ligados = _ligados()
+    ligados, poupados = _ligados(), set(donos) | _mantidos()
     alvos = [("vigias", x) for x in SENTINELAS if x in ligados]
-    alvos += [(app, x) for app, labels in APPS if app not in donos for x in labels if x in ligados]
+    alvos += [(app, x) for app, labels in APPS if app not in poupados for x in labels if x in ligados]
     feitos = [(app, x) for app, x in alvos if procs.job_stop(x)["ok"]]
     if feitos:
         estado = db.kv_get(CHAVE) or {"labels": []}
@@ -69,6 +74,10 @@ def ajustar(q, agora, mem):
             return None
         _anotar("desligar_apps", f"desliguei {', '.join(nomes)} para caber um modelo pesado", mem, agora)
         return "desligou"
+    mantidos = {x for app, labels in APPS if app in _mantidos() for x in labels}
+    for x in [x for x in estado["labels"] if x in mantidos]:     # entrou na lista com o app já desligado
+        procs.job_start(x)
+        estado["labels"].remove(x)
     pausado, calmo = bool(db.kv_get(PAUSADO)), not _tem_pesado(q)
     estado["vazio_desde"] = (estado.get("vazio_desde") or agora) if calmo else None
     db.kv_set(CHAVE, estado)

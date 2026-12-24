@@ -29,6 +29,7 @@ MEM = {"nivel": 2, "nome": "x", "total_gb": 16.0, "livre_gb": 2.0, "swap_gb": 3.
 def mac(monkeypatch):
     db.kv_set(talos_apps.CHAVE, None)
     db.kv_set(talos_apps.PAUSADO, None)
+    db.kv_set(talos_apps.MANTER, None)
     feito = {"stop": [], "start": []}
     monkeypatch.setattr(talos_apps.procs, "launchd_jobs",
                         lambda: [{"label": x, "loaded": True} for x in LIGADOS]
@@ -118,3 +119,19 @@ def test_pausado_nao_desliga_e_religa_o_que_estava_desligado(mac):
     assert roda(mac, Fila(Tarefa()), 1010.0) == "religou"
     mac["stop"].clear()
     assert roda(mac, Fila(Tarefa()), 1020.0) is None and mac["stop"] == []
+
+
+def test_app_mantido_nao_cai_nem_com_modelo_pesado(mac):
+    db.kv_set(talos_apps.MANTER, ["obsidian-graph", "infra-dados"])
+    roda(mac, Fila(Tarefa()), 1000.0)
+    assert mac["stop"] == ["com.flose.falador-watchdog", "com.flose.falador-autoheal", "com.flose.falador"]
+
+
+def test_mantido_depois_de_desligado_volta_na_hora_e_o_resto_fica(mac):
+    roda(mac, Fila(Tarefa()), 1000.0)
+    db.kv_set(talos_apps.MANTER, ["obsidian-graph"])
+    mac["stop"].clear()
+    assert roda(mac, Fila(Tarefa()), 1010.0) is None
+    assert mac["start"] == ["com.flose.obsidian-flask"]
+    assert "com.flose.obsidian-flask" not in mac["stop"] and "com.flose.openmetadata" in mac["stop"]
+    assert "com.flose.obsidian-flask" not in db.kv_get(talos_apps.CHAVE)["labels"]
