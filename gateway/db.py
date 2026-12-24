@@ -492,7 +492,8 @@ CREATE TABLE IF NOT EXISTS memoria_leituras (
     wired_gb REAL NOT NULL,
     disco_gb REAL,
     modelo TEXT,
-    programas TEXT NOT NULL
+    programas TEXT NOT NULL,
+    temp_c REAL
 );
 
 CREATE TABLE IF NOT EXISTS memoria_decisoes (
@@ -921,6 +922,7 @@ def _pg_pool():
                     cur.execute("ALTER TABLE atlas_delegacoes ADD COLUMN IF NOT EXISTS origem TEXT NOT NULL DEFAULT 'atlas'")
                     for col in ("solicitante", "explicacao"):
                         cur.execute(f"ALTER TABLE tartaro_erros ADD COLUMN IF NOT EXISTS {col} TEXT")
+                    cur.execute("ALTER TABLE memoria_leituras ADD COLUMN IF NOT EXISTS temp_c REAL")
                     _pg_migrar_fks(cur)
                 finally:
                     cur.execute("SELECT pg_advisory_unlock(424242)")
@@ -943,6 +945,8 @@ def conn():
     c.execute("PRAGMA synchronous=NORMAL")
     c.execute("PRAGMA foreign_keys=ON")
     c.executescript(_com_fks(SCHEMA))
+    if "temp_c" not in [r[1] for r in c.execute("PRAGMA table_info(memoria_leituras)")]:
+        c.execute("ALTER TABLE memoria_leituras ADD COLUMN temp_c REAL")
     _local.conn = c
     _local.chave = str(_db_path)
     return c
