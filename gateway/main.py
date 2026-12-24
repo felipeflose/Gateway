@@ -1204,8 +1204,24 @@ def _app_parou(nome: str) -> None:
         audit.record("procs", "app_down", app=nome, status="error")
 
 
+def _vigiar_app(nome: str, rodando: Optional[bool], ultimo: dict, suspeitas: set) -> None:
+    """Só é queda se duas leituras seguidas acharem a app parada: reinício e falha do launchctl não contam."""
+    prev = ultimo.get(nome)
+    if prev is True and rodando is False:
+        if nome not in suspeitas:
+            suspeitas.add(nome)
+            return
+        _app_parou(nome)
+    suspeitas.discard(nome)
+    if prev is False and rodando is True:
+        audit.record("procs", "app_up", app=nome)
+        db.kv_set(f"intent_stop:{nome}", None)   # voltou: a próxima queda volta a ser aviso
+    ultimo[nome] = rodando
+
+
 def _watch_loop():
     last_running: dict[str, Optional[bool]] = {}
+    suspeitas: set[str] = set()
     last_wa: Optional[bool] = None
     last_purge = 0.0
     while True:
@@ -1213,14 +1229,7 @@ def _watch_loop():
             for a in registry.all_apps():
                 if a["status"] != "active":
                     continue
-                r = procs.app_health(a)["running"]
-                prev = last_running.get(a["name"])
-                if prev is True and r is False:
-                    _app_parou(a["name"])
-                if prev is False and r is True:
-                    audit.record("procs", "app_up", app=a["name"])
-                    db.kv_set(f"intent_stop:{a['name']}", None)   # voltou: a próxima queda volta a ser aviso
-                last_running[a["name"]] = r
+                _vigiar_app(a["name"], procs.app_health(a)["running"], last_running, suspeitas)
                 if not a["catalog_synced"] and time.time() - a["updated_at"] > 60:
                     catalog.sync_app(a)
             st = whatsapp.sidecar_status()
