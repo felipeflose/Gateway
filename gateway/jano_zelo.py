@@ -25,6 +25,9 @@ def refazer(historico: list[dict], agora: float | None = None) -> list[str]:
     for h in historico:                                   # só a sequência de quedas desde o último outro resultado
         seguidas[h["ramo"]] = seguidas.get(h["ramo"], []) + [h] if _passageiro(h) else []
     pendentes, feitos = _ramos("--no-merged", "main"), []
+    if jano.sdlc_prod().is_dir():
+        da_esteira = jano._git(jano.sdlc_prod(), "branch", "--format=%(refname:short)", "--no-merged", "main")
+        pendentes |= {"sdlc:" + r for r in da_esteira.stdout.split()}
     for ramo, quedas in seguidas.items():
         if not quedas or len(quedas) >= TENTATIVAS or ramo not in pendentes or agora - quedas[-1].get("quando", 0) > 86400:
             continue
