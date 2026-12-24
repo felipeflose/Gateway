@@ -21,7 +21,7 @@ Felipe (24/12/2026): o Zeus decide tudo. Todo pedido de IA do Panteão pergunta 
 === EDITAR gateway/panteao.py ===
 <<<<
     from . import zeus_haiku
-    prompt_final = zeus_haiku.aviso(agente) + prompt_final
+    prompt_final = zeus_haiku.aviso(agente) + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
 ====
     from . import zeus_ordem
     ordem = zeus_ordem.perguntar(agente, titulo)
@@ -30,7 +30,7 @@ Felipe (24/12/2026): o Zeus decide tudo. Todo pedido de IA do Panteão pergunta 
     if ordem["quem"] != "ninguem":
         prompt_final = f"[ZEUS · ORDEM] {ordem['porque']}\n\n{prompt_final}"
     from . import zeus_haiku
-    prompt_final = zeus_haiku.aviso(agente) + prompt_final
+    prompt_final = zeus_haiku.aviso(agente) + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
 >>>>
 === fim ===
 **NÃO FAÇA:** não mexa em outra função de `panteao.py`; não mude o resto de `pedir_llm`; não escreva o arquivo de teste.
