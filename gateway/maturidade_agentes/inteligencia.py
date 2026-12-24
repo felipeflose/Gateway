@@ -589,7 +589,7 @@ def avaliar_arquimedes(ctx: dict[str, Any], *, persistir: bool = True) -> dict[s
     n2 = ctx["n2_st"]
     try:
         mapa_leve = {
-            "score_arquitetura_pct": float(ar_s.get("score_global_pct") or 0.0),
+            "score_arquitetura_pct": float(ar_s.get("score_arquitetura_pct") or 0.0),
             "criticos": sum(1 for p in (ar_s.get("pilares") or []) if isinstance(p, dict) and str(p.get("status")) == "critico"),
             "pilares": ar_s.get("pilares") or [],
             "n2_offline": n2,
@@ -600,7 +600,7 @@ def avaliar_arquimedes(ctx: dict[str, Any], *, persistir: bool = True) -> dict[s
         slos = []
     ca["slos_lista"] = slos
 
-    score_g = float(ar_s.get("score_global_pct") or 0.0)
+    score_g = float(ar_s.get("score_arquitetura_pct") or 0.0)
     pilares = ar_s.get("pilares") or []
     pil_ok = sum(1 for p in pilares if isinstance(p, dict) and float(p.get("pct") or p.get("score_pct") or 0) >= 75.0)
     plist_ok = bool(n2.get("plist_instalado"))

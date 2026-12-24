@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +83,14 @@ class _ColetorIris:
 
 def limpar_cache() -> None:
     _CACHE.clear()
+
+
+def _epoca_jira(texto: Any) -> float:
+    """Data do Jira (2026-12-22T09:59:08.332-0300) em segundos; 0 quando não dá para ler."""
+    try:
+        return datetime.fromisoformat(str(texto)).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
@@ -344,7 +353,7 @@ def calcular_maturidade_iris(
     c.add("IR03", "ir03_reb_jira", "Todo rebaixamento comentado no Jira pela autoridade do Zeus", reb_sem_coment, "= 0",
           reb_sem_coment == 0, "Verifica se cards rebaixados receberam comentário `[Zeus]` no Jira.",
           "A Íris lê o comentário no Jira para avisar o Felipe no WhatsApp.", "Garantir comentário imediato ao rebaixar no Odisseu.", nv=1)
-    c.add("IR03", "ir03_egide_ok", "Postura de segurança Égide livre de conflito crítico", f"{seg.get('nota', 100)}%",
+    c.add("IR03", "ir03_egide_ok", "Postura de segurança Égide livre de conflito crítico", f"{seg.get('postura_pct', '?')}%",
           "0 segredos / 0 portas", int(seg.get("segredos_ativos") or 0) == 0 and int(seg.get("portas_publicas") or 0) == 0,
           "Verifica postura de segurança do host para não barrar fila da Íris.",
           "Conflito na Égide obriga Zeus a rebaixar prioridade total.", "Corrigir alertas críticos na aba Égide.", nv=1)
@@ -452,13 +461,12 @@ def calcular_maturidade_iris(
           callable(getattr(odisseu, "_comentar_e_mover_iris", None)),
           "Garante que o Odisseu move o card para `Em andamento` / `Em análise` ao concluir etapa.",
           "Regra 5 exige mover o status junto do comentário final.", "Manter `_comentar_e_mover_iris` em `gateway/odisseu.py`.", nv=2)
-    tempos_ass = [
-        max(0.0, float(x["assumido_em"]) - float(x.get("criado_em") or x["assumido_em"]))
-        for x in cards if x.get("assumido_em")
-    ]
+    tempos_ass = [max(0.0, float(x["assumido_em"]) - nasceu) for x in cards
+                  if x.get("assumido_em") and (nasceu := _epoca_jira(x.get("criado_jira_em")))]
     med_ass = round(sum(tempos_ass) / len(tempos_ass), 1) if tempos_ass else 0.0
-    c.add("IR05", "ir05_lat_assuncao", "Latência média entre descoberta e comentário de assumido", f"{med_ass}s", "<= 120s",
-          med_ass <= 120.0, "Tempo médio decorrido entre entrar no radar da Íris e ser assumido no Jira.",
+    c.add("IR05", "ir05_lat_assuncao", "Latência média entre o card nascer no Jira e ser assumido",
+          f"{med_ass}s" if tempos_ass else "sem leitura", "<= 120s",
+          bool(tempos_ass) and med_ass <= 120.0, "Tempo médio entre a criação do card e o comentário de assumido.",
           "Valida agilidade do atendimento prioritário.", "Reduzir intervalo ou acionar ciclo automático.", nv=2)
     media_coments = round(sum(int(x.get("comentarios_count") or 0) for x in cards) / len(cards), 2) if cards else 0.0
     c.add("IR05", "ir05_dens_coments", "Média de marcos comentados por card Íris", media_coments, ">= 1 ou sem cards",

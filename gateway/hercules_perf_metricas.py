@@ -95,7 +95,7 @@ def _coletar_contexto() -> dict[str, Any]:
     trabs_7d = [t for t in trabs if float(t.get("criado_em") or 0) >= d7]
     acoes_iolau = _qall("SELECT * FROM iolau_acoes ORDER BY criado_em DESC LIMIT 300")
     erros_ab = _qall("SELECT * FROM tartaro_erros WHERE status='aberto'")
-    erros_res = _qall("SELECT erro_id, origem, agente, categoria_erro, motivo, resolvido_em FROM tartaro_erros WHERE status='resolvido'")
+    erros_res = _qall("SELECT erro_id, origem, agente, categoria_erro, motivo, criado_em, resolvido_em FROM tartaro_erros WHERE status='resolvido'")
     provas = _qall("SELECT modelo, ok, criado_em FROM prometeu_nvidia_provas WHERE criado_em >= ?", (h24,))
     ai_tasks = _qall("SELECT status, model, duration_s, created_at FROM ai_tasks WHERE created_at >= ? AND category IN ('hercules', 'iolau')", (h24,))
     curas_7d = _qall("SELECT status, criado_em FROM curas_manuais WHERE criado_em >= ?", (d7,))
