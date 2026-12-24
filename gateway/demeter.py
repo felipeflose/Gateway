@@ -238,7 +238,7 @@ def slos_agente(saude: dict | None = None) -> dict:
         panteao.slo("tabelas_sem_pk", "Tabelas sem PK", sem_pk, "", "= 0",
                     sem_pk == 0, critica=(sem_pk > 0), detalhe="todas precisam de chave primária"),
         panteao.slo("colunas_sem_fk", "Colunas sem FK / Órfãos", sem_fk, "", "= 0",
-                    sem_fk == 0, critica=(orfaos > 0), detalhe=f"{orfaos} órfão(s) detectado(s)"),
+                    sem_fk == 0 and orfaos == 0, critica=(orfaos > 0), detalhe=f"{orfaos} órfão(s) detectado(s)"),
         panteao.slo("backup_conferido_pct", "Backups Conferidos (Drive)", bkp_pct, "%", "= 100%",
                     bkp_ok, critica=(bkp_pct < 70.0 or (bkp_idade is not None and bkp_idade > 48.0)),
                     detalhe=f"{bkp.get('conferidos', 0)}/{bkp.get('total', 0)} conferidos"),
