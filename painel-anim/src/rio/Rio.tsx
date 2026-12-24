@@ -4,10 +4,10 @@ import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
 
 export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number; ambientes?: Record<string, { ligado: boolean; proximo?: number; usos: Record<string, number> }> };
-export const W = 960, H = 590;
+export const W = 960, H = 520;
 export type Evento = { id: string; quando: number; card: string; de: string; para: string; quem: string; ini?: number };
 // uma viagem: embarca em Ítaca, anda porto a porto deixando cada card na sua ilha, e volta
-export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 8;
+export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 200, DESENHADOS = 12;
 export const DURA = EMBARQUE + 6 * PERNA + VOLTA;
 export type Viagem = { ini: number; passageiros: Evento[] };
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
@@ -147,7 +147,8 @@ const Passageiro: React.FC<{ e: Evento; x: number; y: number }> = ({ e, x, y }) 
 const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ viagem, antes, cais }) => {
   const f = useCurrentFrame();
   const q = viagem ? Math.min(DURA, Math.max(0, f - viagem.ini)) : 0;
-  const vao = viagem?.passageiros ?? [];
+  // um soldado por card: se o card aparece em duas linhas de log, vale a última
+  const vao = [...new Map((viagem?.passageiros ?? []).map((e) => [e.card, e])).values()];
   const [x, y] = naRota(posicao(q));
   const a_bordo = vao.filter((e) => !chegou(q, e));
   // em cada ilha: quem desembarcou nesta viagem e quem já estava (vale a última parada de cada card)
@@ -169,23 +170,12 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ v
         <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
-        {a_bordo.map((e, k) => <Soldado key={e.id} x={banco(k)[0]} y={banco(k)[1]} ouro={posicao(q) >= 1} />)}
+        {a_bordo.slice(0, DESENHADOS).map((e, k) => <Soldado key={e.id} x={banco(k)[0]} y={banco(k)[1]} ouro={posicao(q) >= 1} />)}
+        <g transform="translate(0,-90)">
+          <rect x={-52} y={-13} width={104} height={20} rx={10} fill="#fef3c7" {...L} strokeWidth={2} />
+          <text textAnchor="middle" y={2} fontSize={12} fontWeight={700} fill={LINHA}>{a_bordo.length} {a_bordo.length === 1 ? "soldado" : "soldados"}</text>
+        </g>
       </g>
-    </g>
-  );
-};
-
-// o diário de bordo: quem está nesta viagem, pela linha de log
-const Diario: React.FC<{ viagem?: Viagem }> = ({ viagem }) => {
-  const linhas = [...(viagem?.passageiros ?? [])].reverse();
-  return (
-    <g transform="translate(16,520)">
-      {linhas.length === 0 ? <text fill="#94a3b8" fontSize={13}>O barco está em Ítaca, esperando o primeiro log.</text> : null}
-      {linhas.map((e, k) => (
-        <text key={e.id} x={(k >> 2) * 474} y={(k % 4) * 18} fontSize={12} fill="#cbd5e1" fontFamily="ui-monospace, monospace">
-          {hora(e.quando)} {e.card.replace(/^.*\//, "")} {NOME[e.de]}→{NOME[e.para]} · {e.quem.slice(0, 18)}
-        </text>
-      ))}
     </g>
   );
 };
@@ -247,7 +237,6 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
         <Portao x={430} y={352} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
         <Portao x={712} y={352} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
         <Frota viagem={viagem} antes={antes} cais={cais} />
-        <Diario viagem={viagem} />
         <Placa x={12} y={60} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
