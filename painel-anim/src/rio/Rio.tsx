@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
 
-export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number };
+export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number };
 export const W = 960, H = 500;
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
@@ -11,7 +11,7 @@ const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: stri
   const n = Math.round(interpolate(f, [entra, entra + 45], [0, v], { ...preso, easing: Easing.out(Easing.cubic) }));
   return (
     <g transform={`translate(${x},${y + (1 - s) * 12})`} opacity={Math.min(1, s)}>
-      <rect x={-6} y={-30} width={150} height={48} rx={10} fill="#0b1224" opacity={0.85} stroke={cor} strokeWidth={1.5} />
+      <rect x={-6} y={-30} width={134} height={48} rx={10} fill="#0b1224" opacity={0.85} stroke={cor} strokeWidth={1.5} />
       <text x={6} y={-13} fill="#cbd5e1" fontSize={10.5} letterSpacing={0.5}>{nome.toUpperCase()}</text>
       <text x={6} y={10} fill="#f8fafc" fontSize={21} fontWeight={700}>{n.toLocaleString("pt-BR")}{sufixo ? <tspan fontSize={11} fontWeight={400} fill="#94a3b8"> {sufixo}</tspan> : null}</text>
     </g>
@@ -22,15 +22,17 @@ const preso = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 type P = [number, number];
 const L = { stroke: LINHA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 
-// as paradas da viagem, na ordem da Odisseia
+// a vida de um card (o soldado), na ordem em que o Felipe contou
 const PORTOS: { nome: string; x: number; y: number }[] = [
-  { nome: "Partida", x: 80, y: 300 },
-  { nome: "Áulis", x: 240, y: 180 },
-  { nome: "Troia", x: 400, y: 320 },
-  { nome: "Cila e Caríbdis", x: 560, y: 180 },
-  { nome: "Ogígia", x: 720, y: 320 },
-  { nome: "Ítaca", x: 880, y: 205 },
+  { nome: "Ítaca", x: 70, y: 300 },
+  { nome: "Troia", x: 208, y: 185 },
+  { nome: "Polifemo", x: 346, y: 310 },
+  { nome: "Circe", x: 484, y: 185 },
+  { nome: "Gado de Apolo", x: 622, y: 310 },
+  { nome: "Sereias", x: 758, y: 185 },
+  { nome: "Volta a Ítaca", x: 890, y: 300 },
 ];
+const TROIA = 1, CIRCE = 3, HOMENS = 12;
 
 // ponto da rota entre dois portos (curva suave)
 const trecho = (i: number, t: number): P => {
@@ -40,119 +42,132 @@ const trecho = (i: number, t: number): P => {
 const linha = (i: number) => "M" + Array.from({ length: 25 }, (_, k) => trecho(i, k / 24).join(",")).join(" L");
 
 const Ilha: React.FC<{ x: number; y: number; children: React.ReactNode }> = ({ x, y, children }) => (
-  <g transform={`translate(${x},${y})`}>
+  <g transform={`translate(${x},${y}) scale(0.86)`}>
     <path d="M-72,14 C-66,-14 -30,-22 0,-20 C40,-24 70,-8 74,14 C40,30 -40,30 -72,14 Z" fill="#c9a86a" {...L} />
     <path d="M-52,6 C-36,-16 30,-20 54,4 C20,14 -20,14 -52,6 Z" fill="#4d7c46" />
     {children}
   </g>
 );
 
-const cenas = (f: number): React.ReactNode[] => [
-  // Ítaca na partida: de onde os cards saem
-  <g key="partida">
+const casa = (
+  <g>
     <path d="M-44,-4 V-32 L-22,-50 L0,-32 V-4 Z" fill="#fef3c7" {...L} />
     <path d="M-48,-30 L-22,-54 L4,-30" fill="none" stroke="#c2410c" strokeWidth={7} strokeLinecap="round" />
     <rect x={-28} y={-22} width={12} height={18} fill="#7c4a21" {...L} />
     <path d="M30,-4 V-24" stroke="#7c4a21" strokeWidth={7} />
     <circle cx={30} cy={-38} r={19} fill="#84a95b" {...L} />
-  </g>,
-  // Áulis: a frota parada, de vela murcha, esperando vento (o que está a fazer)
-  <g key="aulis">
-    {[-40, 0, 40].map((x, k) => (
-      <g key={x} transform={`translate(${x},${-8 - (k % 2) * 8 + Math.sin(f / 16 + k) * 1.5})`}>
-        <path d="M0,-2 V-44" stroke="#7c4a21" strokeWidth={4} />
-        <path d="M2,-42 C6,-30 4,-20 2,-14 Z M-2,-40 L-16,-38" fill="#fef3c7" {...L} strokeWidth={2} />
-        <path d="M-18,-6 C-12,8 12,8 18,-8 Z" fill="#9a5b2e" {...L} strokeWidth={2} />
-      </g>
-    ))}
-  </g>,
-  // Troia: a guerra, muralha e cavalo (em dev)
+  </g>
+);
+
+const Porco: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <g transform={`translate(${x},${y})`}>
+    <ellipse rx={11} ry={8} fill="#f9a8d4" {...L} strokeWidth={2} />
+    <circle cx={9} cy={-3} r={5.5} fill="#f9a8d4" {...L} strokeWidth={2} />
+    <ellipse cx={13} cy={-2} rx={2.8} ry={2.2} fill="#f472b6" />
+    <path d="M6,-7 L5,-13 L11,-9 Z" fill="#f472b6" />
+    <path d="M-5,7 V11 M4,7 V11" {...L} />
+  </g>
+);
+
+const cenas = (f: number): React.ReactNode[] => [
+  <g key="itaca">{casa}</g>,
+  // Troia: onde o Odisseu melhora o soldado
   <g key="troia">
     <path d="M-50,-4 V-40 h12 v8 h10 v-8 h12 v8 h10 v-8 h12 V-4 Z" fill="#d6c3a0" {...L} />
     <path d="M16,-2 V-20 h26 l6,-22 l14,6 l-6,6 l-4,30 h-8 v-14 h-14 v14 Z" fill="#8a5a2b" {...L} />
   </g>,
-  // Cila e Caríbdis: o rochedo e o redemoinho
-  <g key="cila">
-    <path d="M-50,-2 L-34,-52 L-22,-34 L-10,-64 L8,-2 Z" fill="#64748b" {...L} />
-    <g transform="translate(40,-10)">
-      {[26, 18, 10].map((r, k) => <ellipse key={r} rx={r} ry={r * 0.45} fill="none" stroke="#e0f2fe" strokeWidth={2.5} strokeDasharray={`${r * 2.6} ${r}`} strokeDashoffset={-f * (1.5 + k)} />)}
-    </g>
+  // Polifemo: o ciclope, a luta do desenvolvimento
+  <g key="polifemo" transform={`translate(0,${Math.sin(f / 12) * 2})`}>
+    <path d="M-30,-2 C-34,-34 34,-34 30,-2 Z" fill="#a8785a" {...L} />
+    <circle cy={-44} r={22} fill="#c49a7a" {...L} />
+    <circle cy={-48} r={8} fill="#fff" {...L} strokeWidth={2} />
+    <circle cx={Math.sin(f / 15) * 3} cy={-48} r={3.5} fill={LINHA} />
+    <path d="M-10,-32 Q0,-26 10,-32" fill="none" {...L} />
   </g>,
-  // Ogígia: a ilha de Calipso, que segura o Odisseu antes de ele chegar em casa (o QA)
-  <g key="ogigia">
-    <path d="M-6,-6 C-2,-28 2,-44 10,-56" fill="none" stroke="#7c4a21" strokeWidth={8} strokeLinecap="round" />
-    {[-70, -25, 20, 65, 110].map((g) => <path key={g} d="M0,0 C14,-12 32,-10 42,4 C28,0 14,2 0,0 Z" fill="#22a05a" {...L} transform={`translate(10,-56) rotate(${g - 30 + Math.sin(f / 20 + g) * 4})`} />)}
+  // Circe: quem chega com erro vira porco e fica até ser corrigido
+  <g key="circe">
+    <path d="M-40,-36 L0,-60 L40,-36 Z" fill="#c4b5fd" {...L} />
+    {[-30, -10, 10, 30].map((x) => <rect key={x} x={x - 4} y={-36} width={8} height={32} fill="#ede9fe" {...L} />)}
+    {[0, 1, 2].map((k) => <circle key={k} cx={48 + Math.sin(f / 11 + k * 2) * 6} cy={-20 - ((f * 0.5 + k * 18) % 54)} r={4} fill="#c084fc" opacity={0.7} />)}
   </g>,
-  // Ítaca: a casa e a oliveira
-  <g key="itaca">
-    <path d="M-44,-4 V-32 L-22,-50 L0,-32 V-4 Z" fill="#fef3c7" {...L} />
-    <path d="M-48,-30 L-22,-54 L4,-30" fill="none" stroke="#c2410c" strokeWidth={7} strokeLinecap="round" />
-    <rect x={-28} y={-22} width={12} height={18} fill="#7c4a21" {...L} />
-    <path d="M30,-4 V-24" stroke="#7c4a21" strokeWidth={7} />
-    <circle cx={30} cy={-38} r={19} fill="#84a95b" {...L} />
+  // o gado sagrado: o teste que não se pode matar (QA)
+  <g key="gado">
+    {[-30, 26].map((x, k) => (
+      <g key={x} transform={`translate(${x},${-20 - k * 4 + Math.sin(f / 18 + k * 3) * 1.5})`}>
+        <path d="M-12,8 V18 M10,8 V18" {...L} />
+        <ellipse rx={19} ry={11} fill="#fff7e6" {...L} />
+        <circle cx={-6} cy={-2} r={5} fill="#b45309" />
+        <circle cx={19} cy={-8} r={9} fill="#fff7e6" {...L} />
+        <path d="M14,-16 Q10,-24 15,-25 M24,-16 Q30,-23 25,-26" fill="none" stroke="#fbbf24" strokeWidth={3} strokeLinecap="round" />
+        <circle cx={22} cy={-9} r={1.8} fill={LINHA} />
+      </g>
+    ))}
+    <circle cy={-60} r={11} fill="#fbbf24" opacity={0.85 + 0.15 * Math.sin(f / 8)} />
   </g>,
+  // Sereias: a última passagem antes de casa
+  <g key="sereias">
+    <path d="M-40,-2 L-22,-30 L4,-20 L30,-34 L46,-2 Z" fill="#64748b" {...L} />
+    <circle cx={-20} cy={-44} r={10} fill="#e8b48a" {...L} strokeWidth={2} />
+    <path d="M-31,-44 C-34,-60 -6,-60 -9,-44 C-14,-52 -26,-52 -31,-44 Z" fill="#c2410c" />
+    <path d="M-26,-34 C-30,-20 -16,-18 -6,-22 L4,-28 L2,-14 L-8,-20 C-20,-10 -10,-28 -14,-34 Z" fill="#2dd4bf" {...L} strokeWidth={2} />
+    {[0, 1].map((k) => <text key={k} x={14 + k * 18 + Math.sin(f / 10 + k) * 4} y={-40 - ((f * 0.6 + k * 24) % 40)} fill="#fde047" fontSize={20}>♪</text>)}
+  </g>,
+  <g key="volta">{casa}</g>,
 ];
 
-const HOMENS = 12, CILA = 3;
-
-const Soldado: React.FC<{ x: number; y: number; giro?: number; esc?: number }> = ({ x, y, giro = 0, esc = 1 }) => (
-  <g transform={`translate(${x},${y}) rotate(${giro}) scale(${esc})`}>
+const Soldado: React.FC<{ x: number; y: number; ouro?: boolean }> = ({ x, y, ouro }) => (
+  <g transform={`translate(${x},${y})`}>
     <circle r={6.5} fill="#e8b48a" {...L} strokeWidth={2} />
-    <path d="M-7,-1 C-7,-11 7,-11 7,-1 Z" fill="#b45309" {...L} strokeWidth={2} />
-    <path d="M-5,-9 C-2,-17 7,-16 8,-8" fill="none" stroke="#ef4444" strokeWidth={3.5} strokeLinecap="round" />
+    <path d="M-7,-1 C-7,-11 7,-11 7,-1 Z" fill={ouro ? "#fbbf24" : "#94a3b8"} {...L} strokeWidth={2} />
+    {ouro ? <path d="M-5,-9 C-2,-17 7,-16 8,-8" fill="none" stroke="#ef4444" strokeWidth={3.5} strokeLinecap="round" /> : null}
   </g>
 );
 // lugar de cada homem no convés: duas fileiras, sem tapar o Odisseu
 const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k % 2 ? 0 : (k % 4) * 3), k % 2 ? -16 : -13];
 
-const Barco: React.FC<{ perdidos: number }> = ({ perdidos }) => {
+const Barco: React.FC<{ presos: number }> = ({ presos }) => {
   const f = useCurrentFrame(), n = PORTOS.length - 1;
-  // 3 s por trecho, parando um instante em cada porto; ao chegar em Ítaca, recomeça
+  // 3 s por trecho, parando um instante em cada porto; na volta a Ítaca, recomeça
   const volta = f % (n * 90 + 60), i = Math.min(n - 1, Math.floor(volta / 90));
   const t = interpolate(volta - i * 90, [15, 90], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
   const [x, y] = trecho(i, t);
-  // em Cila e Caríbdis os últimos homens são arrancados do convés, um de cada vez
-  const agora = volta - CILA * 90, ficam = HOMENS - perdidos;
-  const sumiu = (k: number) => k >= ficam && agora >= (k - ficam) * 4;
-  const [cx, cy] = trecho(CILA, 0), [rx, ry] = [PORTOS[CILA].x + 40, PORTOS[CILA].y - 10];
-  const bote = interpolate(agora, [-8, 4, 30, 45], [0, 1, 1, 0], preso);
+  // em Circe os que erraram descem; um deles é corrigido e volta para o barco antes de partir
+  const emCirce = volta - CIRCE * 90, ficam = HOMENS - presos;
+  const corrigido = presos > 0 && emCirce >= 75;
+  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4 && !(corrigido && k === ficam);
   return (
     <g>
-      {[-26, -6, 14].map((dx, k) => {
-        const hx = PORTOS[CILA].x + dx + (cx - PORTOS[CILA].x - dx) * bote * 0.8;
-        const hy = PORTOS[CILA].y - 30 - k * 8 + (cy - PORTOS[CILA].y + 10) * bote * 0.8;
-        return bote > 0 ? (
-          <g key={k}>
-            <path d={`M${PORTOS[CILA].x - 22},${PORTOS[CILA].y - 34} Q${hx - 30},${hy - 40} ${hx},${hy}`} fill="none" stroke="#365314" strokeWidth={9} strokeLinecap="round" />
-            <circle cx={hx} cy={hy} r={9} fill="#4d7c0f" {...L} />
-            <circle cx={hx + 3} cy={hy - 2} r={2.2} fill="#fde047" />
-          </g>
-        ) : null;
-      })}
-      {Array.from({ length: perdidos }, (_, n) => {
-        const q = interpolate(agora - n * 4, [0, 34], [0, 1], preso);
-        if (q <= 0 || q >= 1) return null;
-        const [bx, by] = banco(ficam + n);
-        return <Soldado key={n} x={cx + bx + (rx - cx - bx) * q} y={cy + by + (ry - cy - by) * q - Math.sin(Math.PI * q) * 60} giro={q * 900} esc={1 - q * 0.6} />;
-      })}
-    <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
-      <path d="M0,-6 V-74" stroke="#7c4a21" strokeWidth={5} strokeLinecap="round" />
-      <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
-      <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
-      <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
-      {Array.from({ length: HOMENS }, (_, k) => (sumiu(k) ? null : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} />))}
-      <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
-    </g>
+      {Array.from({ length: presos }, (_, k) => (porco(ficam + k)
+        ? <Porco key={k} x={PORTOS[CIRCE].x - 34 + (k % 4) * 23} y={PORTOS[CIRCE].y + 2 + Math.floor(k / 4) * 10 + Math.sin(f / 7 + k)} /> : null))}
+      <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
+        <path d="M0,-6 V-74" stroke="#7c4a21" strokeWidth={5} strokeLinecap="round" />
+        <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
+        <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
+        <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
+        {/* os soldados nascem um a um em Ítaca e ganham o elmo de ouro em Troia */}
+        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 ? null
+          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= TROIA * 90 + k * 3} />))}
+        <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
+      </g>
     </g>
   );
 };
 
 export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
   const f = useCurrentFrame();
-  const larg = (v: number) => Math.max(6, (46 * v) / (d.cards || 1));
-  // a corrente que liga os portos tem a largura do que passa por ela
-  const passam = d.qa ? (d.feitos * d.prod) / d.qa : 0;
-  const correntes = [d.cards, d.dev + d.feitos, d.feitos, passam, passam].map(larg);
+  const larg = (v: number) => Math.max(6, (40 * v) / (d.cards || 1));
+  // a corrente entre os portos tem a largura do que passa por ela
+  const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
+  const presos = d.com_erro ? Math.min(6, Math.max(1, Math.round((HOMENS * d.com_erro) / (d.dev || 1)))) : 0;
+  const placas: [number, number, string, number, string, string?][] = [
+    [12, 440, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
+    [276, 440, "Polifemo · Em dev", d.dev, "#fb923c"],
+    [414, 60, "Circe · Com erro", d.com_erro, "#c084fc"],
+    [552, 440, "Gado de Apolo · QA", d.qa, "#fde047", "entregas"],
+    [688, 60, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
+    [802, 440, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
+  ];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="100%">
@@ -167,14 +182,9 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <Barco perdidos={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
-        <Placa x={16} y={60} nome="Ítaca · Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
-        <Placa x={16} y={440} nome="Ítaca · Cards" v={d.cards} cor="#fbbf24" entra={10} />
-        <Placa x={170} y={60} nome="Áulis · A fazer" v={d.a_fazer} cor="#7dd3fc" entra={20} />
-        <Placa x={330} y={440} nome="Troia · Em dev" v={d.dev} cor="#c084fc" entra={34} />
-        <Placa x={490} y={60} nome="Soldados perdidos" v={d.recusadas} cor="#f87171" entra={48} />
-        <Placa x={650} y={440} nome="Ogígia · QA" v={d.qa} sufixo="entregas" cor="#4ade80" entra={60} />
-        <Placa x={802} y={60} nome="Ítaca · Prod" v={d.prod} sufixo="entregas" cor="#34d399" entra={72} />
+        <Barco presos={presos} />
+        <Placa x={12} y={60} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
+        {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
     </AbsoluteFill>
   );
