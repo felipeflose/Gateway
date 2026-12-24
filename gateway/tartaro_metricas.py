@@ -14,7 +14,8 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any
+from contextvars import ContextVar
+from typing import Any, Callable
 
 from . import db, enxoval, panteao, playbooks, tartaro
 from .maturidade.base import classificar_nivel, metrica
@@ -203,9 +204,23 @@ def _rotas_tar() -> set[str]:
         return set()
 
 
+# dentro de uma coleta cada consulta roda uma vez: valor e veredito pediam a mesma conta duas vezes (517 para 287)
+_MEMO: ContextVar[dict | None] = ContextVar("tartaro_memo", default=None)
+
+
+def _uma_vez(fn: Callable, sql: str, params: tuple) -> Any:
+    memo = _MEMO.get()
+    if memo is None:
+        return fn(_janela(sql), params)
+    chave = (fn.__name__, sql, tuple(params))
+    if chave not in memo:
+        memo[chave] = fn(_janela(sql), params)
+    return memo[chave]
+
+
 def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
     try:
-        r = db.one(_janela(sql), params)
+        r = _uma_vez(db.one, sql, params)
         if not r:
             return default
         return next(iter(r.values()))
@@ -215,7 +230,7 @@ def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
 
 def _qall(sql: str, params: tuple = ()) -> list[dict[str, Any]]:
     try:
-        return db.query(_janela(sql), params)
+        return _uma_vez(db.query, sql, params)
     except Exception:
         return []
 
@@ -1370,15 +1385,19 @@ def calcular_metricas_tartaro(
             return hit[1]
 
     t0 = time.time()
-    ctx = coletar_contexto_tartaro()
-    c = _Coletor700()
-    _bloco_d1(c, ctx)
-    _bloco_d2(c, ctx)
-    _bloco_d3(c, ctx)
-    _bloco_d4(c, ctx)
-    _bloco_d5(c, ctx)
-    _bloco_d6(c, ctx)
-    _bloco_d7(c, ctx, t0, persistir=persistir)
+    memo = _MEMO.set({})
+    try:
+        ctx = coletar_contexto_tartaro()
+        c = _Coletor700()
+        _bloco_d1(c, ctx)
+        _bloco_d2(c, ctx)
+        _bloco_d3(c, ctx)
+        _bloco_d4(c, ctx)
+        _bloco_d5(c, ctx)
+        _bloco_d6(c, ctx)
+        _bloco_d7(c, ctx, t0, persistir=persistir)
+    finally:
+        _MEMO.reset(memo)
 
     itens = c.itens
     total_m = len(itens)
