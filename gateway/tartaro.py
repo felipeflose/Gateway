@@ -242,6 +242,7 @@ def registrar_erro(
     capturar_infra: bool = True,
     ocorrencias_alvo: int | None = None,
     _batch_counts: dict[str, int] | None = None,
+    solicitante: str | None = None,
 ) -> dict[str, Any]:
     """Registra um erro completo no 🌋 Tártaro com motivo, agente, modelo, app e telemetria."""
     now = time.time() if criado_em is None else float(criado_em)
@@ -276,6 +277,11 @@ def registrar_erro(
         if ocorrencias_alvo is None:
             ocorrencias_alvo = _batch_counts[eid]
 
+    # ⛵ todo erro atravessa com o Caronte: quem pediu e a explicação (as duas moedas)
+    from . import caronte   # tardio: o Caronte é um agente do Panteão, que importa este módulo
+    quem, explicacao = caronte.cobrar(origem=org, agente=ag, app=app_fk or app, acao=acao_origem, task_id=task_fk,
+                                      delegacao_id=deleg_fk, motivo=mot, solicitante=solicitante)
+
     ctx_dict = dict(contexto or {})
     if app and not app_fk:
         ctx_dict.setdefault("app_original", app)
@@ -298,9 +304,10 @@ def registrar_erro(
             "delegacao_id=COALESCE(?, delegacao_id), ram_livre_gb=COALESCE(?, ram_livre_gb), "
             "swap_gb=COALESCE(?, swap_gb), ssd_livre_gb=COALESCE(?, ssd_livre_gb), "
             "status=CASE WHEN status IN ('resolvido','ignorado') THEN 'aberto' ELSE status END, "
-            "resolvido_em=CASE WHEN status IN ('resolvido','ignorado') THEN NULL ELSE resolvido_em END "
+            "resolvido_em=CASE WHEN status IN ('resolvido','ignorado') THEN NULL ELSE resolvido_em END, "
+            "solicitante=COALESCE(?, solicitante), explicacao=COALESCE(?, explicacao) "
             "WHERE erro_id=?",
-            (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, eid),
+            (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, quem, explicacao, eid),
         )
     else:
         ocorr = max(1, int(ocorrencias_alvo)) if ocorrencias_alvo is not None else 1
@@ -309,8 +316,9 @@ def registrar_erro(
             "erro_id, fingerprint, origem, agente, app, modelo, task_id, delegacao_id, "
             "categoria_erro, severidade, motivo, erro_bruto, acao_origem, "
             "prompt_chars, num_ctx, duracao_s, ram_livre_gb, swap_gb, ssd_livre_gb, "
-            "playbook_versao, contexto_json, ocorrencias, status, nivel_atual, criado_em, atualizado_em, resolvido_em) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aberto', 'N1', ?, ?, NULL)",
+            "playbook_versao, contexto_json, ocorrencias, status, nivel_atual, criado_em, atualizado_em, resolvido_em, "
+            "solicitante, explicacao) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aberto', 'N1', ?, ?, NULL, ?, ?)",
             (
                 eid,
                 fp,
@@ -336,6 +344,8 @@ def registrar_erro(
                 ocorr,
                 now,
                 now,
+                quem,
+                explicacao,
             ),
         )
 

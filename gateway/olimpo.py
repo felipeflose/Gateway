@@ -31,6 +31,7 @@ from . import (
     hestia,
     iris,
     jano_guardiao,
+    caronte,
     mnemosine,
     nemesis,
     odisseu,
@@ -60,6 +61,7 @@ _GUARDIOES_MOD = {
     "mnemosine": mnemosine,
     "nemesis": nemesis,
     "jano": jano_guardiao,
+    "caronte": caronte,
     "arquimedes": arquimedes,
     "demeter": demeter,
     "socrates": socrates,
@@ -212,7 +214,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         if any(k in low for k in ("card", "milagre", "feature", "melhoria", "criar", "adicionar", "implementar", "quero um", "preciso de")):
             return {"acao": "semideus_chat", "alvo": app, "motivo": f"pedido de evolução encaminhado ao Semideus de {app}"}
 
-    # 3. Comandos diretos para os 14 Guardiões
+    # 3. Comandos diretos para os 15 Guardiões
     regras_guardioes = (
         ("iris", ("íris", "iris", "muse", "prioridade-total", "prioridade total", "kan-2397")),
         ("socrates", ("sócrates", "socrates", "platão", "platao", "interrogar", "cobrar métricas", "cobrar metricas", "cobrar kpis", "moscardo")),
@@ -227,6 +229,7 @@ def _classificar_pedido_rapido(mensagem: str) -> dict[str, Any] | None:
         ("argos", ("argos", "apps paradas", "status das apps", "checar apps", "pulso das apps")),
         ("mnemosine", ("mnemosine", "catálogo", "catalogo", "openmetadata", "sincronizar", "metadados")),
         ("jano", ("jano", "porteiro", "promover", "qa antes")),
+        ("caronte", ("caronte", "moeda", "quem pediu")),
         ("nemesis", ("nêmesis", "nemesis", "auditoria", "expurgar", "acessos negados")),
         ("arquimedes", ("arquimedes", "euclides", "arquitetura", "pilares", "validar arquitetura", "nota da arquitetura")),
     )
@@ -257,6 +260,7 @@ def _decidir_com_llm(mensagem: str, snap: dict[str, Any], pedir=None) -> tuple[d
         "- argos (disponibilidade e pulso das apps)\n"
         "- mnemosine (catálogo OpenMetadata, FKs)\n"
         "- jano (porteiro da prod: QA antes da main)\n"
+        "- caronte (travessia dos erros: quem pediu e o que pediu)\n"
         "- nemesis (auditoria, erros 24h, retenção)\n"
         "- arquimedes (mapa da arquitetura, validação % dos 8 pilares, N2 offline)\n"
         "- demeter (bancos PostgreSQL, chaves primárias, FKs, órfãos, diagramas ER e backups)\n"
@@ -410,6 +414,7 @@ _ARQUIVO_GUARDIAO = {
     "mnemosine": "gateway/mnemosine.py, gateway/catalog.py",
     "nemesis": "gateway/nemesis.py, gateway/audit.py",
     "jano": "gateway/jano_guardiao.py",
+    "caronte": "gateway/caronte.py",
     "arquimedes": "gateway/arquimedes.py",
     "demeter": "gateway/demeter.py, gateway/dba.py, gateway/backup.py",
     "iris": "gateway/iris.py, gateway/iris_metricas.py",
@@ -435,6 +440,7 @@ _TESTE_FOCADO_GUARDIAO = {
     "egide": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "nemesis": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "jano": ".venv/bin/python -m pytest -q tests/test_jano_guardiao.py",
+    "caronte": ".venv/bin/python -m pytest -q tests/test_caronte.py",
     "hermes": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "argos": ".venv/bin/python -m pytest -q tests/test_panteao.py",
     "mnemosine": ".venv/bin/python -m pytest -q tests/test_panteao.py",

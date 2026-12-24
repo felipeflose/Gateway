@@ -8,10 +8,10 @@
   const FILA_MS = 1000, LACUNA_MS = 10000, PESADO_MS = 120000, RONDA_MS = 1500;      // na ronda, o estado leve de um guardião por vez
   const PANTEAO = "/v1/admin/panteao", IRIS = "/v1/admin/iris", FILA = "/v1/ai/status", ERROS = "/v1/tartaro/erros?limit=60", DELEG = "/v1/atlas/delegacoes?limit=100", SEMI = "/v1/admin/semideuses", LOG = "/v1/audit?limit=40&ocultar_ruido=true", um = (id) => `/v1/panteao/${id}`;
   const CATEGORIA = { cura: "asclepio" };                    // id no Ômega -> categoria na fila, quando muda
-  const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide", "jano"];
+  const ORDEM = ["socrates", "arquimedes", "argos", "hermes", "mnemosine", "demeter", "hestia", "cerbero", "prometeu", "atlas", "odisseu", "nemesis", "egide", "jano", "caronte"];
 
   // o N2 de cada guardião, para o rosto sair antes do servidor; quando ele responde, vale o nome que vier dele
-  const N2 = { egide: "Zeus", socrates: "Platão", arquimedes: "Euclides", argos: "Ártemis", hermes: "Apolo", mnemosine: "Clio", demeter: "Perséfone", hestia: "Hefesto", cerbero: "Hades", prometeu: "Métis", atlas: "Têmis", odisseu: "Atena", nemesis: "Dike", jano: "Hécate" };
+  const N2 = { egide: "Zeus", socrates: "Platão", arquimedes: "Euclides", argos: "Ártemis", hermes: "Apolo", mnemosine: "Clio", demeter: "Perséfone", hestia: "Hefesto", cerbero: "Hades", prometeu: "Métis", atlas: "Têmis", odisseu: "Atena", nemesis: "Dike", jano: "Hécate", caronte: "Érebo" };
   const LUGAR = new Set(["olimpo", "conselho_n2", "oraculo_n3", "tartaro"]), FACE = 24, PORTAL = 42;
   const semAcento = (x) => String(x).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 

@@ -982,7 +982,7 @@ def _bloco_d5(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("agy_n1_all", "100% dos agentes N1 apontam `executor_n2=agy`", all(a.get("executor_n2") == "agy" for a in ctx["enx"]["agentes"] if a["nivel"] == "N1"), "sim", all(a.get("executor_n2") == "agy" for a in ctx["enx"]["agentes"] if a["nivel"] == "N1")),
             ("agy_n2_nome", "Camada N2 registrada como `agy`", ctx["enx"]["camadas"]["N2"]["executor"] == "agy", "agy", ctx["enx"]["camadas"]["N2"]["executor"] == "agy"),
             ("agy_n2_recebe", "Camada N2 recebe apenas de N1", ctx["enx"]["camadas"]["N2"]["recebe_de"] == ["N1"], "['N1']", ctx["enx"]["camadas"]["N2"]["recebe_de"] == ["N1"]),
-            ("agy_13_parceiros", "14 Parceiros Mitológicos N2 definidos", len({a["parceiro_n2_id"] for a in ctx["enx"]["agentes"] if a["categoria"] == "guardiao"}), "= 14", len({a["parceiro_n2_id"] for a in ctx["enx"]["agentes"] if a["categoria"] == "guardiao"}) == 14),
+            ("agy_13_parceiros", "15 Parceiros Mitológicos N2 definidos", len({a["parceiro_n2_id"] for a in ctx["enx"]["agentes"] if a["categoria"] == "guardiao"}), "= 15", len({a["parceiro_n2_id"] for a in ctx["enx"]["agentes"] if a["categoria"] == "guardiao"}) == 15),
         ]),
         ("T45", [
             ("n3_blq_n1", "Nenhum agente N1 tem `pode_escalar_n3=True`", not any(a.get("pode_escalar_n3") for a in ctx["enx"]["agentes"] if a["nivel"] == "N1"), "0 permitidos", not any(a.get("pode_escalar_n3") for a in ctx["enx"]["agentes"] if a["nivel"] == "N1")),
@@ -1111,23 +1111,23 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
     ag_list = enx["agentes"]
     guardioes = [a for a in ag_list if a["categoria"] == "guardiao"]
     t53 = [
-        ("enx_13_g", "14 Guardiões catalogados no Enxoval", len(guardioes), "= 14", len(guardioes) == 14),
-        ("enx_g_nomes", "Guardiões com nome e ícone", all(a["nome"] and a["icone"] for a in guardioes), "14/14", all(a["nome"] and a["icone"] for a in guardioes)),
-        ("enx_g_papeis", "Guardiões com papel descrito", all(a["papel"] for a in guardioes), "14/14", all(a["papel"] for a in guardioes)),
-        ("enx_g_n2", "Guardiões com parceiro N2 nominal", all(a["parceiro_n2_nome"] for a in guardioes), "14/14", all(a["parceiro_n2_nome"] for a in guardioes)),
-        ("enx_g_agy", "Guardiões delegam para `agy` em N2", all(a["executor_n2"] == "agy" for a in guardioes), "14/14", all(a["executor_n2"] == "agy" for a in guardioes)),
-        ("enx_g_no_n3", "Guardiões bloqueados de ir direto ao N3", all(a["pode_escalar_n3"] is False for a in guardioes), "14/14", all(a["pode_escalar_n3"] is False for a in guardioes)),
-        ("enx_g_pb", "Guardiões com arquivo playbook mapeado", all(a["playbook"].endswith(".md") for a in guardioes), "14/14", all(a["playbook"].endswith(".md") for a in guardioes)),
-        ("enx_g_func", "Guardiões com `arma_funcao` definida", all(a["arma_funcao"] for a in guardioes), "14/14", all(a["arma_funcao"] for a in guardioes)),
-        ("enx_g_faixa", "Guardiões com `faixa_ideal` definida", all(a["faixa_ideal"] for a in guardioes), "14/14", all(a["faixa_ideal"] for a in guardioes)),
-        ("enx_g_tart", "Guardiões com `contexto_tartaro_ativo`", all(a["contexto_tartaro_ativo"] for a in guardioes), "14/14", all(a["contexto_tartaro_ativo"] for a in guardioes)),
+        ("enx_13_g", "15 Guardiões catalogados no Enxoval", len(guardioes), "= 15", len(guardioes) == 15),
+        ("enx_g_nomes", "Guardiões com nome e ícone", all(a["nome"] and a["icone"] for a in guardioes), "15/15", all(a["nome"] and a["icone"] for a in guardioes)),
+        ("enx_g_papeis", "Guardiões com papel descrito", all(a["papel"] for a in guardioes), "15/15", all(a["papel"] for a in guardioes)),
+        ("enx_g_n2", "Guardiões com parceiro N2 nominal", all(a["parceiro_n2_nome"] for a in guardioes), "15/15", all(a["parceiro_n2_nome"] for a in guardioes)),
+        ("enx_g_agy", "Guardiões delegam para `agy` em N2", all(a["executor_n2"] == "agy" for a in guardioes), "15/15", all(a["executor_n2"] == "agy" for a in guardioes)),
+        ("enx_g_no_n3", "Guardiões bloqueados de ir direto ao N3", all(a["pode_escalar_n3"] is False for a in guardioes), "15/15", all(a["pode_escalar_n3"] is False for a in guardioes)),
+        ("enx_g_pb", "Guardiões com arquivo playbook mapeado", all(a["playbook"].endswith(".md") for a in guardioes), "15/15", all(a["playbook"].endswith(".md") for a in guardioes)),
+        ("enx_g_func", "Guardiões com `arma_funcao` definida", all(a["arma_funcao"] for a in guardioes), "15/15", all(a["arma_funcao"] for a in guardioes)),
+        ("enx_g_faixa", "Guardiões com `faixa_ideal` definida", all(a["faixa_ideal"] for a in guardioes), "15/15", all(a["faixa_ideal"] for a in guardioes)),
+        ("enx_g_tart", "Guardiões com `contexto_tartaro_ativo`", all(a["contexto_tartaro_ativo"] for a in guardioes), "15/15", all(a["contexto_tartaro_ativo"] for a in guardioes)),
     ]
     for sid, nm, val, meta, ok in t53:
         c.add("T53", f"tar_d06_{sid}", nm, val, meta, ok, f"Enxoval dos Guardiões ({nm}).", "Define identidade, arma, N2 (agy) e bloqueio N3.", "Atualizar `gateway/enxoval.py`.")
 
     semis = [a for a in ag_list if a["categoria"] == "semideus"]
     t54 = [
-        ("enx_tot", "Total de fichas no Enxoval (15 + 6 + N2 + N3)", len(ag_list), "= 23", len(ag_list) == 23),
+        ("enx_tot", "Total de fichas no Enxoval (16 + 6 + N2 + N3)", len(ag_list), "= 24", len(ag_list) == 24),
         ("enx_5_s", "6 Semideuses catalogados no Enxoval", len(semis), "= 6", len(semis) == 6),
         ("enx_s_apps", "Semideuses ligados aos 6 projetos", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"}, "6 apps", {a["app"] for a in semis} == {"falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"}),
         ("enx_s_agy", "Semideuses delegam para `agy`", all(a["executor_n2"] == "agy" for a in semis), "5/5", all(a["executor_n2"] == "agy" for a in semis)),
@@ -1160,13 +1160,13 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
     t58 = [
         ("pb_tam_max", "Maior playbook `.md` (chars)", max((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0), "<= 6000", max((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0) <= 6000),
         ("pb_tam_min", "Menor playbook `.md` (chars)", min((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0), ">= 250", min((pb.get("tamanho_chars", 0) for pb in pbs.values()), default=0) >= 250),
-        ("pb_cabem_ctx", "Playbooks dentro do teto `MAX_CHARS_INJECAO`", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200), "16/16", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200) == 16),
+        ("pb_cabem_ctx", "Playbooks dentro do teto `MAX_CHARS_INJECAO`", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200), "17/17", sum(1 for pb in pbs.values() if pb.get("tamanho_chars", 0) <= playbooks.MAX_CHARS_INJECAO + 1200) == 17),
         ("pb_lic_teto", "Nenhum playbook excede `MAX_LICOES` (12)", all(pb.get("licoes_count", 0) <= playbooks.MAX_LICOES for pb in pbs.values()), "sim", all(pb.get("licoes_count", 0) <= playbooks.MAX_LICOES for pb in pbs.values())),
         ("pb_sem_dup_lic", "Playbooks sem lição repetida idêntica", all(len([l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- ")]) == len(set(l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- "))) for pb in pbs.values()), "sim", all(len([l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- ")]) == len(set(l.strip() for l in pb.get("conteudo", "").splitlines() if l.strip().startswith("- "))) for pb in pbs.values())),
-        ("pb_enxoval_sec", "Playbooks com seção `Enxoval & Cadeia`", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")), "16/16", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")) == 16),
-        ("pb_tartaro_sec", "Playbooks citando 🌋 Tártaro", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")), "16/16", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")) == 16),
-        ("pb_hashes", "Todos os playbooks têm `versao_hash`", all(bool(pb.get("versao_hash")) for pb in pbs.values()), "15/15", all(bool(pb.get("versao_hash")) for pb in pbs.values())),
-        ("pb_contrato", "Todos os playbooks têm Contrato de Saída", sum(1 for pb in pbs.values() if "Contrato de Saída" in pb.get("conteudo", "")), "16/16", sum(1 for pb in pbs.values() if "Contrato de Saída" in pb.get("conteudo", "")) == 16),
+        ("pb_enxoval_sec", "Playbooks com seção `Enxoval & Cadeia`", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")), "17/17", sum(1 for pb in pbs.values() if "## Enxoval" in pb.get("conteudo", "")) == 17),
+        ("pb_tartaro_sec", "Playbooks citando 🌋 Tártaro", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")), "17/17", sum(1 for pb in pbs.values() if "Tártaro" in pb.get("conteudo", "")) == 17),
+        ("pb_hashes", "Todos os playbooks têm `versao_hash`", all(bool(pb.get("versao_hash")) for pb in pbs.values()), "17/17", all(bool(pb.get("versao_hash")) for pb in pbs.values())),
+        ("pb_contrato", "Todos os playbooks têm Contrato de Saída", sum(1 for pb in pbs.values() if "Contrato de Saída" in pb.get("conteudo", "")), "17/17", sum(1 for pb in pbs.values() if "Contrato de Saída" in pb.get("conteudo", "")) == 17),
         ("pb_sync_fn", "Função `sincronizar_enxoval_playbooks` presente", hasattr(playbooks, "sincronizar_enxoval_playbooks"), "sim", hasattr(playbooks, "sincronizar_enxoval_playbooks")),
     ]
     for sid, nm, val, meta, ok in t58:

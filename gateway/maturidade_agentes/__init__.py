@@ -44,6 +44,7 @@ from .inteligencia import (
     avaliar_socrates,
 )
 from .jano import DIMS_JANO, avaliar_jano
+from .caronte import DIMS_CARONTE, avaliar_caronte
 from .nucleo import (
     DIMS_ATLAS,
     DIMS_CERBERO,
@@ -74,6 +75,7 @@ AVALIADORES_AGENTES: dict[str, Callable[..., dict[str, Any]]] = {
     "demeter": avaliar_demeter,
     "socrates": avaliar_socrates,
     "jano": avaliar_jano,
+    "caronte": avaliar_caronte,
 }
 
 DIMENSOES_POR_AGENTE: dict[str, tuple[dict[str, str], ...]] = {
@@ -92,6 +94,7 @@ DIMENSOES_POR_AGENTE: dict[str, tuple[dict[str, str], ...]] = {
     "demeter": DIMS_DEMETER,
     "socrates": DIMS_SOCRATES,
     "jano": DIMS_JANO,
+    "caronte": DIMS_CARONTE,
 }
 
 
