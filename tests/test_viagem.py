@@ -11,10 +11,9 @@ ISSUES = [_i("E", "Em andamento", "Epic"), _i("A", "Tarefas pendentes"), _i("B",
 
 
 def test_cada_card_na_sua_ilha():
-    exe = [{"key": "D", "status": "falhou"}, {"key": "C", "status": "falhou"}, {"key": "C", "status": "aprovado"}]
-    assert viagem.onde(ISSUES, {"B"}, exe, set()) == {"A": "itaca", "B": "troia", "C": "polifemo", "D": "circe",
+    assert viagem.onde(ISSUES, {"B"}, {"D"}, set()) == {"A": "itaca", "B": "troia", "C": "polifemo", "D": "circe",
                                                       "F": "trinacia", "G": "casa"}
-    assert viagem.onde(ISSUES, set(), [], {"A"})["A"] == "trinacia"
+    assert viagem.onde(ISSUES, set(), set(), {"A"})["A"] == "trinacia"
 
 
 def test_rotulo_so_muda_quando_precisa_e_quem_se_mexe_vai_primeiro():
@@ -24,7 +23,7 @@ def test_rotulo_so_muda_quando_precisa_e_quem_se_mexe_vai_primeiro():
         def _req(self, metodo, caminho, corpo):
             enviados.append((caminho.split("/")[-1].split("?")[0], corpo["update"]["labels"]))
 
-    lugares = viagem.onde(ISSUES, set(), [], set())
+    lugares = viagem.onde(ISSUES, set(), set(), set())
     assert viagem.marcar(ISSUES, lugares, J(), lote=2) == 2
     assert enviados == [("F", [{"add": "ilha-trinacia"}]), ("C", [{"remove": "ilha-itaca"}, {"add": "ilha-polifemo"}])]
     enviados.clear()
@@ -44,3 +43,53 @@ def test_metricas_contam_tempo_so_do_que_foi_visto_mudar():
     assert por["circe"]["tempo_medio_h"] == 2.0 and por["circe"]["entraram_7d"] == 1
     assert por["trinacia"]["agora"] == 1 and por["trinacia"]["ficaram"] == 1
     assert m["total"] == 1 and m["erro_pct"] == 0
+
+
+def _c(texto, quando="2026-12-24T11:00:00.000-0300"):
+    return {"created": quando, "body": {"type": "doc", "content": [{"type": "codeBlock", "content": [{"type": "text", "text": texto}]}]}}
+
+
+def test_o_erro_e_o_que_o_atlas_disse_ate_a_esteira_aprovar():
+    atlas = _c("🏛️ [Atlas · P0] Corrigir indentação")
+    assert viagem.erro_do_atlas([atlas]) == {"texto": "Corrigir indentação", "quando": "2026-12-24T11:00:00.000-0300"}
+    assert viagem.erro_do_atlas([_c("Esteira: falhou. Motivo: x"), atlas])["texto"] == "Corrigir indentação"
+    assert viagem.erro_do_atlas([_c("Esteira: aprovado em 2 volta(s)."), atlas]) is None       # mais novo primeiro
+    assert viagem.erro_do_atlas([_c("🚪 Jano: passou no QA e foi para a prod."), atlas]) is None
+    assert viagem.erro_do_atlas([_c("qualquer coisa")]) is None
+
+
+def test_le_os_comentarios_so_dos_cards_mexidos():
+    db.kv_set("viagem_erros", {"VELHO": {"texto": "a", "quando": "x"}, "RESOLVIDO": {"texto": "b", "quando": "x"}})
+    pedidos = []
+
+    class J:
+        def buscar_todos(self, jql, max_total=0):
+            pedidos.append(jql)
+            return [{"key": "NOVO"}, {"key": "RESOLVIDO"}]
+
+        def _req(self, metodo, caminho, corpo=None):
+            texto = "🏛️ [Atlas · P0] quebrou" if "NOVO" in caminho else "Esteira: aprovado em 1 volta(s)."
+            return {"comments": [_c(texto)]}
+
+    erros = viagem.ler_atlas(J())
+    assert set(erros) == {"VELHO", "NOVO"} and erros["NOVO"]["texto"] == "quebrou"
+    assert "updated >= -" in pedidos[0]
+
+
+def test_comenta_no_card_cada_mudanca_de_ilha():
+    db.kv_set("viagem_cards", {})
+    db.kv_set("viagem_trocas", [])
+    assert viagem.anotar({"A": "polifemo"}, agora=1000) == []          # primeira olhada: nada a contar
+    assert viagem.anotar({"A": "circe"}, agora=4600) == [("A", "polifemo", "circe", None)]
+    trocas = viagem.anotar({"A": "polifemo"}, agora=12400)
+    ditos = []
+
+    class J:
+        def comentar(self, chave, texto):
+            ditos.append((chave, texto))
+
+    assert viagem.contar_no_card(trocas, {"A": {"texto": "quebrou"}}, J()) == 1
+    assert ditos == [("A", "🚢 Saiu de Circe depois de 2h10 e chegou em Polifemo.")]
+    ditos.clear()
+    viagem.contar_no_card([("B", "polifemo", "circe", 300)], {"B": {"texto": "quebrou o teste"}}, J())
+    assert ditos == [("B", "🚢 Saiu de Polifemo depois de 0h05 e chegou em Circe. O Atlas apontou: quebrou o teste")]

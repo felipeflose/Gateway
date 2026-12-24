@@ -5,6 +5,7 @@ Os tempos contam a partir do que a ronda viu mudar: o que já estava numa ilha n
 """
 from __future__ import annotations
 
+import re
 import statistics
 import time
 
@@ -13,6 +14,57 @@ from . import db
 ILHAS = ("itaca", "troia", "polifemo", "circe", "trinacia", "casa")
 PRAZO_S = {"polifemo": 3600, "trinacia": 7200}       # passou disso, o card "ficou na ilha"
 LOTE = 100                                           # rótulos por ronda: não afoga o Jira
+FALAS = 30                                           # comentários de mudança por ronda
+NOMES = {"itaca": "Ítaca", "troia": "Troia", "polifemo": "Polifemo", "circe": "Circe", "trinacia": "Trinácia", "casa": "casa"}
+_ATLAS = re.compile(r"\[Atlas[^\]]*\]\s*(.+)", re.S)
+_RESOLVEU = ("Esteira: aprovado", "Jano: passou")
+
+
+def _texto(no: dict) -> str:
+    return no.get("text", "") + "".join(_texto(f) for f in no.get("content", []))
+
+
+def erro_do_atlas(comentarios: list) -> dict | None:
+    """Comentários do mais novo para o mais velho: vale o que vier primeiro, erro do Atlas ou aprovação."""
+    for c in comentarios:
+        texto = _texto(c.get("body") or {})
+        if any(r in texto for r in _RESOLVEU):
+            return None
+        if m := _ATLAS.search(texto):
+            return {"texto": m.group(1).strip()[:300], "quando": c.get("created", "")}
+    return None
+
+
+def ler_atlas(jira) -> dict:
+    """{chave: erro} dos cards com erro em aberto. Só relê quem mudou desde a última leitura."""
+    erros = db.kv_get("viagem_erros") or {}
+    lido = db.kv_get("viagem_lido")
+    minutos = int((time.time() - lido) / 60) + 10 if lido else 7 * 1440
+    inicio = time.time()
+    for i in jira.buscar_todos(f"project = KAN AND updated >= -{minutos}m ORDER BY updated DESC", max_total=500):
+        r = jira._req("GET", f"/rest/api/3/issue/{i['key']}/comment?orderBy=-created&maxResults=20")
+        if erro := erro_do_atlas(r.get("comments", [])):
+            erros[i["key"]] = erro
+        else:
+            erros.pop(i["key"], None)
+    db.kv_set("viagem_erros", erros)
+    db.kv_set("viagem_lido", inicio)
+    return erros
+
+
+def contar_no_card(mudancas: list, erros: dict, jira, limite: int = FALAS) -> int:
+    feitos = 0
+    for chave, de, para, segundos in mudancas[:limite]:
+        tempo = "" if segundos is None else f" depois de {int(segundos // 3600)}h{int(segundos % 3600 // 60):02d}"
+        texto = f"🚢 Saiu de {NOMES[de]}{tempo} e chegou em {NOMES[para]}."
+        if para == "circe" and chave in erros:
+            texto += f" O Atlas apontou: {erros[chave]['texto']}"
+        try:
+            jira.comentar(chave, texto)
+            feitos += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"viagem: não comentei {chave}: {e}")
+    return feitos
 
 
 def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set) -> str:
@@ -29,10 +81,8 @@ def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set) -> 
     return "troia" if chave in refinados else "itaca"
 
 
-def onde(issues: list, refinados: set, execucoes: list, no_qa: set) -> dict:
-    """{chave: ilha} de cada card (épico não é card). Vale a última execução de cada um."""
-    ultimo = {e.get("key"): str(e.get("status", "")) for e in execucoes}
-    com_erro = {k for k, s in ultimo.items() if s.startswith("falhou")}
+def onde(issues: list, refinados: set, com_erro: set, no_qa: set) -> dict:
+    """{chave: ilha} de cada card (épico não é card)."""
     return {i["key"]: ilha(i["fields"]["status"]["name"], i["key"], refinados, com_erro, no_qa)
             for i in issues if i["fields"]["issuetype"]["name"] != "Epic"}
 
@@ -58,7 +108,9 @@ def marcar(issues: list, lugares: dict, jira, lote: int = LOTE) -> int:
     return feitos
 
 
-def anotar(lugares: dict, agora: float | None = None) -> None:
+def anotar(lugares: dict, agora: float | None = None) -> list:
+    """Guarda onde cada um está e devolve as mudanças vistas: (chave, de, para, segundos ou None)."""
+    mudancas = []
     agora = agora or time.time()
     antes = db.kv_get("viagem_cards") or {}
     primeira = not antes
@@ -71,11 +123,14 @@ def anotar(lugares: dict, agora: float | None = None) -> None:
             continue
         depois[chave] = [nova, agora, not primeira]
         if velha:
-            trocas.append([velha[0], nova, agora - velha[1] if velha[2] else None, agora])
+            segundos = agora - velha[1] if velha[2] else None
+            trocas.append([velha[0], nova, segundos, agora])
+            mudancas.append((chave, velha[0], nova, segundos))
         elif not primeira:
             trocas.append(["", nova, None, agora])
     db.kv_set("viagem_cards", depois)
     db.kv_set("viagem_trocas", [t for t in trocas if t[3] >= agora - 30 * 86400][-20000:])
+    return mudancas
 
 
 def metricas(agora: float | None = None) -> dict:
@@ -99,9 +154,11 @@ def metricas(agora: float | None = None) -> dict:
             "ficaram": sum(agora - c[1] > prazo for c in aqui) if prazo else None,
         })
     n = {linha["ilha"]: linha["agora"] for linha in linhas}
+    erros = [{"card": k, **e} for k, e in (db.kv_get("viagem_erros") or {}).items() if cards.get(k, [""])[0] == "circe"]
     ativos = n["polifemo"] + n["circe"] + n["trinacia"]
     return {"ilhas": linhas, "total": len(cards), "em_viagem": ativos,
             "erro_pct": round(100 * n["circe"] / ativos) if ativos else None,
+            "erros": sorted(erros, key=lambda e: e["quando"], reverse=True)[:15],
             "medido_desde": min((c[1] for c in cards.values()), default=None)}
 
 
@@ -114,6 +171,8 @@ def ronda(jira=None) -> dict:
     issues = jira.buscar_todos("project = KAN", max_total=10000)
     refinados = {r["card_key"] for r in db.query("SELECT card_key FROM odisseu_cards")}
     no_qa = {p.get("card") for p in jano_guardiao.fila() if p.get("card")}
-    lugares = onde(issues, refinados, db.kv_get("sdlc_execucoes") or [], no_qa)
-    anotar(lugares)
-    return {"ok": True, "cards": len(lugares), "marcados": marcar(issues, lugares, jira)}
+    erros = ler_atlas(jira)
+    lugares = onde(issues, refinados, set(erros), no_qa)
+    mudancas = anotar(lugares)
+    return {"ok": True, "cards": len(lugares), "marcados": marcar(issues, lugares, jira),
+            "comentados": contar_no_card(mudancas, erros, jira)}
