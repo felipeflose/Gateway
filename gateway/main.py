@@ -1183,6 +1183,15 @@ def _disk_loop():
         time.sleep(300)
 
 
+def _app_parou(nome: str) -> None:
+    """Parada mandada (painel, CLI, Talos abrindo memória) não é queda: só a que ninguém pediu vira erro e aviso."""
+    if db.kv_get(f"intent_stop:{nome}"):
+        audit.record("procs", "app_stopped", app=nome, direction="admin")
+    else:
+        whatsapp.notify_admin(f"💥 App *{nome}* caiu sozinha.", key=f"down:{nome}")
+        audit.record("procs", "app_down", app=nome, status="error")
+
+
 def _watch_loop():
     last_running: dict[str, Optional[bool]] = {}
     last_wa: Optional[bool] = None
@@ -1195,10 +1204,7 @@ def _watch_loop():
                 r = procs.app_health(a)["running"]
                 prev = last_running.get(a["name"])
                 if prev is True and r is False:
-                    # desligada de propósito (painel/CLI) não é problema: só a queda sozinha vira aviso
-                    if not db.kv_get(f"intent_stop:{a['name']}"):
-                        whatsapp.notify_admin(f"💥 App *{a['name']}* caiu sozinha.", key=f"down:{a['name']}")
-                    audit.record("procs", "app_down", app=a["name"], status="error")
+                    _app_parou(a["name"])
                 if prev is False and r is True:
                     audit.record("procs", "app_up", app=a["name"])
                     db.kv_set(f"intent_stop:{a['name']}", None)   # voltou: a próxima queda volta a ser aviso

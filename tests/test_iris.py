@@ -412,11 +412,20 @@ def test_rotas_painel_ecosistema_e_prometeu(tmp_path, monkeypatch):
     assert "iris_cobertura_sla_pct" in prom and "iris_maturidade_pct" in prom
 
 
-def test_card_que_sai_da_fila_perde_a_posicao(tmp_path):
+def test_card_que_sai_da_fila_deixa_de_contar_e_volta(tmp_path):
     _registrar_app(tmp_path, "falador", "KAN-10")
     fica = _issue("KAN-900", summary="fica", labels=["iris/prioridade-total"], created="2026-12-01T00:00:00.000-0300")
     sai = _issue("KAN-901", summary="sai", labels=["iris/prioridade-total"], created="2026-12-02T00:00:00.000-0300")
     iris.rodar_ciclo(jira=_JiraIrisFake([fica, sai]), acionar_odisseu=False)
-    assert iris.obter_card("KAN-901")["ordem_fila"] > 0
-    iris.rodar_ciclo(jira=_JiraIrisFake([fica]), acionar_odisseu=False)
-    assert iris.obter_card("KAN-901")["ordem_fila"] == 0 and iris.obter_card("KAN-900")["ordem_fila"] == 1
+    assert iris.obter_card("KAN-901")["ordem_fila"] > 0 and iris.coletar_saude()["cards_ativos"] == 2
+
+    sem_label = _issue("KAN-901", summary="sai", labels=["sdlc"], created="2026-12-02T00:00:00.000-0300")
+    sem_label["fields"]["parent"] = None
+    sem_label["fields"]["status"] = {"name": "Em andamento"}
+    iris.rodar_ciclo(jira=_JiraIrisFake([fica, sem_label]), acionar_odisseu=False)
+    fora = iris.obter_card("KAN-901")
+    assert (fora["ordem_fila"], fora["odisseu_status"], fora["status_jira"]) == (0, "fora_da_fila", "Em andamento")
+    assert iris.coletar_saude()["cards_ativos"] == 1 and iris.obter_card("KAN-900")["ordem_fila"] == 1
+
+    iris.rodar_ciclo(jira=_JiraIrisFake([fica, sai]), acionar_odisseu=False)
+    assert iris.obter_card("KAN-901")["odisseu_status"] == "pendente" and iris.coletar_saude()["cards_ativos"] == 2

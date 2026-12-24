@@ -139,6 +139,31 @@ def eh_card_iris(issue: dict, epicos_iris: set[str] | None = None) -> bool:
     return bool(parent_key and parent_key in epicos)
 
 
+FORA_DA_FILA = "fora_da_fila"
+
+
+def saiu_da_fila(card: dict) -> bool:
+    """Card que deixou a prioridade sem ser concluído: não é mais trabalho da Íris, não conta nas medidas."""
+    return (card.get("odisseu_status") == FORA_DA_FILA
+            and str(card.get("status_jira") or "").lower() not in ("concluído", "concluido", "done"))
+
+
+def _tirar_da_fila(na_fila: set[str], buscar_fn) -> None:
+    """Quem não voltou na busca perde a posição (ficavam vários no mesmo número) e ganha o status real do Jira."""
+    fora = [c["card_key"] for c in listar_cards(incluir_epicos=False, limit=500)
+            if c["card_key"] not in na_fila and c.get("odisseu_status") != FORA_DA_FILA]
+    if not fora:
+        return
+    try:
+        reais = {str(it.get("key")): it.get("fields") or {} for it in buscar_fn(f"key in ({','.join(fora)})") or []}
+    except Exception:       # um card apagado derruba a busca inteira: saem da fila com o último status conhecido
+        reais = {}
+    for key in fora:
+        st = str(((reais.get(key) or {}).get("status") or {}).get("name") or "")
+        db.execute("UPDATE iris_cards SET ordem_fila=0, odisseu_status=?, status_jira=COALESCE(NULLIF(?, ''), status_jira) "
+                   "WHERE card_key=?", (FORA_DA_FILA, st, key))
+
+
 def extrair_app_execucao(labels: list[str], parent_key: str | None = None) -> str | None:
     """Identifica a app executora a partir de `sdlc/<app>/pronto-para-ia` ou fallback de épico/label."""
     for lb in labels or []:
@@ -400,7 +425,7 @@ def coletar_saude() -> dict[str, Any]:
     _tabela()
     rows = listar_cards(incluir_epicos=True, limit=300)
     epicos = [r for r in rows if r.get("eh_epico")]
-    cards = [r for r in rows if not r.get("eh_epico")]
+    cards = [r for r in rows if not r.get("eh_epico") and not saiu_da_fila(r)]
     ativos = [r for r in cards if str(r.get("status_jira") or "").lower() not in ("concluído", "concluido", "done")]
     concluidos = [r for r in cards if str(r.get("status_jira") or "").lower() in ("concluído", "concluido", "done") or r.get("odisseu_status") == "concluido"]
     aprov_zeus = [r for r in cards if r.get("zeus_decisao") == "aprovado"]
@@ -589,12 +614,11 @@ def rodar_ciclo(
                 zeus_motivo=z.get("motivo"),
                 ciclos_sem_resposta=ciclos_sem,
                 criado_jira_em=f.get("created"),
+                odisseu_status="pendente" if prev.get("odisseu_status") == FORA_DA_FILA else None,
             )
 
-        if cards_ord:       # quem saiu da fila perde a posição (ficavam vários cards no mesmo número)
-            na_fila = [str(it.get("key") or "?") for it in cards_ord]
-            db.execute(f"UPDATE iris_cards SET ordem_fila=0 WHERE eh_epico=0 AND ordem_fila>0 "
-                       f"AND card_key NOT IN ({','.join('?' * len(na_fila))})", tuple(na_fila))
+        if cards_ord:       # busca vazia pode ser falha do Jira: não tira ninguém
+            _tirar_da_fila({str(it.get("key") or "?") for it in cards_ord}, buscar_fn)
 
         despacho_odisseu = None
         if acionar_odisseu and pendentes_despacho > 0:
