@@ -219,7 +219,7 @@ class PgAppReader:
             return default
         try:
             with self._conn.cursor() as cur:
-                cur.execute(sql, params)
+                cur.execute(sql, params or None)
                 row = cur.fetchone()
                 if not row or row[0] is None:
                     return default
@@ -233,7 +233,7 @@ class PgAppReader:
             return {}
         try:
             with self._conn.cursor() as cur:
-                cur.execute(sql, params)
+                cur.execute(sql, params or None)
                 row = cur.fetchone()
                 if not row:
                     return {}
@@ -245,7 +245,7 @@ class PgAppReader:
     def rows(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
         """Todas as linhas. Ao contrário de `one`/`scalar`, a falha aparece: quem lê precisa saber que não leu."""
         with self._conn.cursor() as cur:
-            cur.execute(sql, params)
+            cur.execute(sql, params or None)
             cols = [d[0] for d in cur.description]
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
@@ -258,7 +258,7 @@ class PgAppReader:
             q_obj = sql.SQL("{} WHERE {}").format(q_obj, sql.SQL(where))  # nosec B608 - filtros literais internos
         try:
             with self._conn.cursor() as cur:
-                cur.execute(q_obj, params)
+                cur.execute(q_obj, params or None)   # () faria o % de um LIKE virar parâmetro
                 row = cur.fetchone()
                 return int(row[0] or 0) if row else 0
         except Exception as e:     # sem o aviso, coluna de tipo errado vira zero para sempre
