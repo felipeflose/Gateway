@@ -38,3 +38,21 @@ def test_regua_generica_reconhece_o_tradutor_de_sql_e_a_regra_do_n3():
         assert [m["ok"] for m in metricas if m["nome"].startswith(nome)] == [True], nome
     n3 = [m["ok"] for m in metricas if "Oráculo N3" in m["nome"]]
     assert n3 == [True]
+
+
+def test_orfao_reprova_slo_da_demeter_e_grupo_leva_ao_app():
+    from pathlib import Path
+    from gateway import demeter
+    slos = demeter.slos_agente({"score_bancos_pct": 100.0, "orfaos_total": 3})["slos"]
+    assert [x["id"] for x in slos if not x["ok"]] == ["colunas_sem_fk"]
+    assert all(x["ok"] for x in demeter.slos_agente({"score_bancos_pct": 100.0, "orfaos_total": 0})["slos"])
+    assert infra._roteia_grupo_para_app(Path(__file__).resolve().parents[1])
+
+
+def test_orfao_reprova_slo_da_demeter_e_grupo_leva_ao_app():
+    from pathlib import Path
+    from gateway import demeter
+    slos = demeter.slos_agente({"score_bancos_pct": 100.0, "orfaos_total": 3})["slos"]
+    assert [x["id"] for x in slos if not x["ok"]] == ["colunas_sem_fk"]
+    assert all(x["ok"] for x in demeter.slos_agente({"score_bancos_pct": 100.0, "orfaos_total": 0})["slos"])
+    assert infra._roteia_grupo_para_app(Path(__file__).resolve().parents[1])
