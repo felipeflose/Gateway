@@ -59,3 +59,8 @@ def test_nunca_mata_processo_que_nao_e_o_do_ambiente(tmp_path, monkeypatch):
     assert not limentino._e_meu("qa", 123)
     monkeypatch.setattr(limentino, "_sh", lambda *c: "python -m gateway.main" if c[0] == "ps" else f"n{tmp_path}\n")
     assert limentino._e_meu("qa", 123)
+
+
+def test_acha_o_lsof_com_o_path_curto_do_launchd(monkeypatch):
+    monkeypatch.setenv("PATH", "/opt/homebrew/bin")
+    assert "lsof" in limentino._sh("which", "lsof")
