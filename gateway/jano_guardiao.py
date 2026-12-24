@@ -125,6 +125,11 @@ def rodar_ciclo() -> dict:
     if jano.ativo() and config.ROOT.resolve() == jano.PROD.resolve():       # só a ronda da prod mexe no repositório
         jano_zelo.refazer(historico())
         jano_zelo.limpar({p.get("ramo", "") for p in fila()})
+        from . import viagem
+        try:
+            viagem.ronda()                    # rótulo da ilha no card e tempos (não derruba a ronda)
+        except Exception as e:  # noqa: BLE001
+            log.warning("viagem dos cards: %s", e)
     s = coletar_saude()
     av = slos_agente(s)
     ruins = [x["nome"] for x in av["violados"]]
