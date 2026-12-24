@@ -120,3 +120,11 @@ def quadro(limite: int = 15) -> dict:
     for ped in pedidos:
         ped["orientacao"] = feitas.get(_chave(ped))
     return {"agentes": [N1, N2], "pedidos": pedidos}
+
+
+def resumo() -> dict:
+    """O que o desenho precisa: quantos esperam e como acabou a última entrega."""
+    pedidos = quadro()["pedidos"]
+    fim = next((p for p in pedidos if p["estado"] != "na fila"), None)
+    return {"fila": sum(p["estado"] == "na fila" for p in pedidos),
+            "ultima": {"estado": fim["estado"], "quando": fim["quando"]} if fim else None}

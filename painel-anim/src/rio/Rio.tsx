@@ -253,6 +253,53 @@ const Relogios: React.FC<{ ambientes?: Record<string, Ambiente> }> = ({ ambiente
   );
 };
 
+// Creta: Ariadne segura o fio dos pedidos ao Jano (um nó por pedido na fila, até a Trinácia, onde ele testa)
+// e a Angelia leva a notícia para Ítaca quando uma entrega termina
+type Fio = { fila: number; ultima: { estado: string; quando: number } | null };
+const Creta: React.FC<{ fio?: Fio; testando?: boolean }> = ({ fio, testando }) => {
+  const f = useCurrentFrame();
+  const ini: P = [738, 606], meio: P = [590, 682], fim: P = [500, 566];
+  const ponto = (t: number): P => [0, 1].map((k) => (1 - t) ** 2 * ini[k] + 2 * (1 - t) * t * meio[k] + t * t * fim[k]) as P;
+  const nos = Math.min(8, fio?.fila ?? 0), ultima = fio?.ultima, bem = ultima?.estado === "promovido";
+  const desde = ultima ? Date.now() / 1000 - ultima.quando : Infinity, voo = desde < 120 ? (f % 150) / 150 : null;
+  return (
+    <g>
+      <path d={`M${ini} Q${meio} ${fim}`} fill="none" stroke="#ef4444" strokeWidth={2.5} strokeDasharray={testando ? "9 5" : undefined} strokeDashoffset={-f} />
+      {Array.from({ length: nos }, (_, k) => {
+        const [x, y] = ponto(0.95 - k * 0.11);
+        return <circle key={k} cx={x} cy={y + Math.sin(f / 9 + k) * 2} r={5} fill="#fecaca" stroke="#991b1b" strokeWidth={2} />;
+      })}
+      <path d="M690,622 C700,598 748,592 790,600 C826,594 866,604 868,620 C840,636 796,628 762,636 C730,642 696,638 690,622 Z" fill="#c9a86a" {...L} />
+      <g transform="translate(822,612)" fill="none" stroke="#7c4a21" strokeWidth={2.5}>{/* o labirinto */}
+        <path d="M-16,8 V-14 H16 V8 H-9 V-7 H9 V1 H-2" />
+      </g>
+      <g transform={`translate(746,${602 + Math.sin(f / 14)})`}>{/* Ariadne */}
+        <path d="M-9,18 L-3,-2 H5 L11,18 Z" fill="#7c3aed" {...L} strokeWidth={1.5} />
+        <circle cx={1} cy={-10} r={8} fill="#e8b48a" {...L} strokeWidth={1.5} />
+        <path d="M-8,-11 C-8,-24 11,-24 10,-10 C6,-17 -3,-17 -8,-11 Z" fill="#3b2414" />
+        <path d="M-2,2 L-10,6" stroke="#e8b48a" strokeWidth={3} strokeLinecap="round" />
+        <g transform={`translate(-11,7) rotate(${testando ? f * 9 : 0})`}><circle r={6} fill="#ef4444" {...L} strokeWidth={1.5} /><path d="M-4,-2 Q0,2 4,-1 M-3,3 Q1,0 4,3" fill="none" stroke="#fecaca" /></g>
+      </g>
+      {(() => {                                       // Angelia: parada ao lado dela, ou voando com a notícia
+        const t = voo === null ? 0 : Easing.inOut(Easing.sin)(voo);
+        const x = 778 + (PORTOS[0].x - 778) * t, y = 598 + (PORTOS[0].y - 598) * t - Math.sin(t * Math.PI) * 90;
+        const asa = Math.sin(f / 3) * (voo === null ? 1 : 6);
+        return (
+          <g transform={`translate(${x},${y})`}>
+            <path d={`M-4,0 Q-18,${-12 + asa} -20,${2 + asa} Q-12,2 -4,6 Z M4,0 Q18,${-12 + asa} 20,${2 + asa} Q12,2 4,6 Z`} fill="#f8fafc" {...L} strokeWidth={1.5} />
+            <path d="M-5,16 L-3,0 H4 L6,16 Z" fill="#0ea5e9" {...L} strokeWidth={1.5} />
+            <circle cy={-6} r={6} fill="#e8b48a" {...L} strokeWidth={1.5} />
+            {voo !== null ? <text y={-18} textAnchor="middle" fontSize={15} fontWeight={800} fill={bem ? "#4ade80" : "#f87171"}>{bem ? "✔" : "✘"}</text> : null}
+          </g>
+        );
+      })()}
+      <text x={766} y={652} textAnchor="middle" fill="#fecaca" fontSize={11} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">
+        Creta · Ariadne: {fio?.fila ? `${fio.fila} na fila` : "fila vazia"}{testando ? " · Jano testando" : ultima ? ` · última ${bem ? "aprovada" : "recusada"}` : ""}
+      </text>
+    </g>
+  );
+};
+
 const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
   const amb = nome ? situacao(nome, a) : "";
   return (
@@ -398,6 +445,7 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
         <Berco nascidos={nascidos} agora={vivo?.agora} />
         <Limbos nascidos={nascidos} vivo={vivo} />
+        <Creta fio={(d.ambientes as unknown as { ariadne?: Fio })?.ariadne} testando={d.ambientes?.qa?.ocupado} />
         <Relogios ambientes={d.ambientes} />
         {(() => {
           // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
