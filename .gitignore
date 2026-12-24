@@ -10,3 +10,7 @@ whatsapp/data/
 .DS_Store
 gateway.db
 docs/TARTARO_LLMS.md
+
+# diagramas dos bancos descartáveis de QA e dev
+docs/diagramas/gateway_qa_db.*
+docs/diagramas/gateway_dev_db.*
