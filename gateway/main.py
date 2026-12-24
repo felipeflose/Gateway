@@ -50,6 +50,18 @@ def _q() -> ai_queue.AIQueue:
 
 
 @app.middleware("http")
+async def _so_a_prod_age_no_mac(request: Request, call_next):
+    """No QA e no dev o painel abre com dados reais: botão que mata processo ou apaga arquivo é recusado."""
+    import os
+    from . import ambiente
+    if not ambiente.efeitos_externos(os.environ) and ambiente.mexe_na_maquina(request.method, request.url.path):
+        from fastapi.responses import JSONResponse
+        nome = ambiente.ambiente(os.environ).upper()
+        return JSONResponse({"error": f"{nome} não age no Mac nem no Jira: use a prod (porta 3050)."}, status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def _audit_http_middleware(request: Request, call_next):
     """Log central global: registra toda mutação (POST/PUT/PATCH/DELETE) e todo erro HTTP (>= 400)."""
     path = request.url.path
