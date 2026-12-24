@@ -77,3 +77,11 @@ def test_sem_cota_no_agy_a_angelia_assume(tmp_path, monkeypatch):
 def test_angelia_entra_na_pista_do_claude():
     from gateway import claude_fila
     assert "angelia" in claude_fila.QUEM
+
+
+def test_pedido_de_qualquer_agente_aparece_no_fio(monkeypatch):
+    from gateway import atlas
+    atlas.criar_delegacao(alvo="investigador", titulo="Perseu quer uma síntese", acao_pedida="sintetizar",
+                          origem="semideus")
+    achado = [p for p in ariadne.quadro()["dos_agentes"] if p["pedido"] == "Perseu quer uma síntese"]
+    assert [(p["quem"], p["para"], p["estado"]) for p in achado] == [("semideus", "investigador", "pendente")]
