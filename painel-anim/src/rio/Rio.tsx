@@ -4,11 +4,11 @@ import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
 
 export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number; ambientes?: Record<string, { ligado: boolean; proximo?: number; usos: Record<string, number> }> };
-export const W = 960, H = 520;
+export const W = 960, H = 640;
 export type Evento = { id: string; quando: number; card: string; de: string; para: string; quem: string; ini?: number };
 // uma viagem: embarca em Ítaca, anda porto a porto deixando cada card na sua ilha, e volta
 export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 200, DESENHADOS = 12;
-export const DURA = EMBARQUE + 6 * PERNA + VOLTA;
+export const DURA = EMBARQUE + 6 * PERNA + VOLTA;       // VOLTA: descanso em Ítaca antes de zarpar de novo
 export type Viagem = { ini: number; passageiros: Evento[] };
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
@@ -28,26 +28,22 @@ type P = [number, number];
 const L = { stroke: LINHA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 
 // a vida de um card (o soldado), na ordem em que o Felipe contou
-const PORTOS: { nome: string; x: number; y: number }[] = [
-  { nome: "Ítaca", x: 70, y: 300 },
-  { nome: "Troia", x: 208, y: 185 },
-  { nome: "Polifemo", x: 346, y: 310 },
-  { nome: "Circe", x: 484, y: 185 },
-  { nome: "Trinácia", x: 622, y: 310 },
-  { nome: "Sereias", x: 758, y: 185 },
-  { nome: "Volta a Ítaca", x: 890, y: 300 },
-];
+// Ítaca é uma só: as ilhas ficam em círculo, no sentido do relógio
+const CX = 480, CY = 320;
+const volta_ = (v: number, rx: number, ry: number): [number, number] => {
+  const a = Math.PI + (v * Math.PI) / 3;
+  return [CX + rx * Math.cos(a), CY + ry * Math.sin(a)];
+};
+const PORTOS = ["Ítaca", "Troia", "Polifemo", "Circe", "Trinácia", "Sereias"].map((nome, i) => {
+  const [x, y] = volta_(i, 340, 200);
+  return { nome, x, y };
+});
 const PARADA: Record<string, number> = { itaca: 0, troia: 1, polifemo: 2, circe: 3, trinacia: 4, casa: 6 };
 const NOME: Record<string, string> = { itaca: "Ítaca", troia: "Troia", polifemo: "Polifemo", circe: "Circe", trinacia: "Trinácia", casa: "Ítaca" };
 
-// ponto da rota entre dois portos (curva suave)
-const trecho = (i: number, t: number): P => {
-  const a = PORTOS[i], b = PORTOS[i + 1], s = t * t * (3 - 2 * t);
-  return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * s + 52];
-};
-const linha = (i: number) => "M" + Array.from({ length: 25 }, (_, k) => trecho(i, k / 24).join(",")).join(" L");
-// posição contínua na rota: 2.5 é o meio do caminho entre o porto 2 e o 3
-const naRota = (v: number): P => { const i = Math.min(PORTOS.length - 2, Math.max(0, Math.floor(v))); return trecho(i, Math.min(1, v - i)); };
+// a rota é o círculo de dentro; 2.5 é o meio do caminho entre o porto 2 e o 3
+const naRota = (v: number): P => volta_(v, 255, 128);
+const linha = (i: number) => "M" + Array.from({ length: 25 }, (_, k) => naRota(i + k / 24).join(",")).join(" L");
 
 const Ilha: React.FC<{ x: number; y: number; children: React.ReactNode }> = ({ x, y, children }) => (
   <g transform={`translate(${x},${y}) scale(0.86)`}>
@@ -120,7 +116,6 @@ const cenas = (f: number): React.ReactNode[] => [
     <path d="M-26,-34 C-30,-20 -16,-18 -6,-22 L4,-28 L2,-14 L-8,-20 C-20,-10 -10,-28 -14,-34 Z" fill="#2dd4bf" {...L} strokeWidth={2} />
     {[0, 1].map((k) => <text key={k} x={14 + k * 18 + Math.sin(f / 10 + k) * 4} y={-40 - ((f * 0.6 + k * 24) % 40)} fill="#fde047" fontSize={20}>♪</text>)}
   </g>,
-  <g key="volta">{casa}</g>,
 ];
 
 const Soldado: React.FC<{ x: number; y: number; ouro?: boolean }> = ({ x, y, ouro }) => (
@@ -134,10 +129,10 @@ const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k
 const destino = (e: Evento) => PARADA[e.para] ?? 0;
 // onde o barco está na rota (0 = Ítaca, 6 = Ítaca da chegada) num quadro da viagem
 const posicao = (q: number) => {
-  if (q < EMBARQUE) return 0;
   const ida = q - EMBARQUE;
-  if (ida < 6 * PERNA) return Math.floor(ida / PERNA) + Easing.inOut(Easing.sin)(Math.min(1, (ida % PERNA) / (PERNA - 15)));
-  return interpolate(ida - 6 * PERNA, [15, VOLTA], [6, 0], { ...preso, easing: Easing.inOut(Easing.sin) });
+  if (ida <= 0) return 0;
+  if (ida >= 6 * PERNA) return 6;                     // deu a volta: está em Ítaca de novo
+  return Math.floor(ida / PERNA) + Easing.inOut(Easing.sin)(Math.min(1, (ida % PERNA) / (PERNA - 15)));
 };
 // chegou na ilha dele quando o barco passa por lá
 const chegou = (q: number, e: Evento) => q >= EMBARQUE + destino(e) * PERNA - 10;
@@ -157,14 +152,14 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ v
   return (
     <g>
       {PORTOS.map((porto, i) => {
-        const aqui = [...onde.values()].filter((e) => destino(e) === i);
+        const aqui = [...onde.values()].filter((e) => destino(e) % 6 === i);
         return (
           <g key={porto.nome}>
             {aqui.slice(-8).map((e, k) => <Passageiro key={e.card} e={e} x={porto.x - 33 + (k % 4) * 22} y={porto.y + 2 + Math.floor(k / 4) * 12} />)}
           </g>
         );
       })}
-      {cais > 0 ? <text x={PORTOS[0].x} y={PORTOS[0].y + 40} textAnchor="middle" fill="#fde047" fontSize={12} fontWeight={700}>{cais} no cais, esperando o barco</text> : null}
+      {cais > 0 ? <text x={PORTOS[0].x} y={PORTOS[0].y - 62} textAnchor="middle" fill="#fde047" fontSize={12} fontWeight={700}>{cais} no cais, esperando o barco</text> : null}
       <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
         <path d="M0,-6 V-74" stroke="#7c4a21" strokeWidth={5} strokeLinecap="round" />
         <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
@@ -212,13 +207,13 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
   // a corrente entre os portos tem a largura do que passa por ela
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
   const placas: [number, number, string, number, string, string?][] = [
-    [12, 466, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
-    [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
-    [276, 466, "Polifemo · Em dev", d.dev, "#fb923c"],
-    [414, 60, "Circe · Com erro", d.com_erro, "#c084fc"],
-    [552, 466, "Trinácia · QA", d.qa, "#fde047", "entregas"],
-    [688, 60, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
-    [802, 466, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
+    [78, 396, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [250, 66, "Troia · Refinados", d.refinados, "#38bdf8"],
+    [590, 66, "Polifemo · Em dev", d.dev, "#fb923c"],
+    [758, 396, "Circe · Com erro", d.com_erro, "#c084fc"],
+    [590, 580, "Trinácia · QA", d.qa, "#fde047", "entregas"],
+    [250, 580, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
+    [78, 452, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
   ];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
@@ -234,10 +229,10 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <Portao x={430} y={352} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
-        <Portao x={712} y={352} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
+        <Portao x={405} y={292} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
+        <Portao x={555} y={292} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
         <Frota viagem={viagem} antes={antes} cais={cais} />
-        <Placa x={12} y={60} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
+        <Placa x={78} y={150} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
     </AbsoluteFill>
