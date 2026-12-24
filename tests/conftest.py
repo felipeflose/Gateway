@@ -71,6 +71,7 @@ def nunca_abre_o_qa_nem_o_dev_de_verdade(monkeypatch, tmp_path_factory):
     # o estado dos ambientes mora na pasta da prod: o teste leria (e gravaria) a agenda de verdade
     ambientes = tmp_path_factory.mktemp("ambientes")
     monkeypatch.setattr(limentino, "_arq", lambda amb: ambientes / f"{amb}.json")
+    monkeypatch.setattr(limentino, "_trava", lambda amb: ambientes / f"{amb}.trava")    # nunca a trava da entrega de verdade
 
 
 @pytest.fixture(autouse=True)
