@@ -61,3 +61,9 @@ def test_e_guardiao_como_os_outros():
 def test_nvidia_antiga_diz_quem_pediu_na_propria_mensagem():
     r = _registra(origem="nvidia", agente="prometeu", erro_bruto="NVIDIA nvidia/q/x (codigo, hercules): fora zzz")
     assert r["solicitante"] == "hercules" and "nvidia:codigo" in r["explicacao"]
+
+
+def test_evento_do_proprio_servico_e_de_quem_cuida_dele():
+    assert caronte.quem_pediu("whatsapp", "hermes", None) == "hermes"
+    assert caronte.quem_pediu("ai", "cerbero", None) == "cerbero"
+    assert caronte.quem_pediu("ai", "cerbero", "admin") is None and caronte.quem_pediu("http", "nemesis", None) is None

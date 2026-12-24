@@ -77,7 +77,9 @@ def quem_pediu(origem: str, agente: str | None, app: str | None, task_id: str | 
         if achado:
             return achado
     if origem in CANAIS:
-        return _da_app(app)
+        if app or origem == "http":
+            return _da_app(app)
+        return agente_valido(agente)   # sem app não houve pedido: é o próprio serviço agindo (sessão caiu, faxina)
     return agente_valido(_delegacao(delegacao_id).get("origem")) or agente_valido(agente) or _da_app(app)
 
 
