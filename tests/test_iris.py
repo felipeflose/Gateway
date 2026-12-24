@@ -410,3 +410,13 @@ def test_rotas_painel_ecosistema_e_prometeu(tmp_path, monkeypatch):
 
     prom = sdlc_metricas.exportar_prometheus()
     assert "iris_cobertura_sla_pct" in prom and "iris_maturidade_pct" in prom
+
+
+def test_card_que_sai_da_fila_perde_a_posicao(tmp_path):
+    _registrar_app(tmp_path, "falador", "KAN-10")
+    fica = _issue("KAN-900", summary="fica", labels=["iris/prioridade-total"], created="2026-12-01T00:00:00.000-0300")
+    sai = _issue("KAN-901", summary="sai", labels=["iris/prioridade-total"], created="2026-12-02T00:00:00.000-0300")
+    iris.rodar_ciclo(jira=_JiraIrisFake([fica, sai]), acionar_odisseu=False)
+    assert iris.obter_card("KAN-901")["ordem_fila"] > 0
+    iris.rodar_ciclo(jira=_JiraIrisFake([fica]), acionar_odisseu=False)
+    assert iris.obter_card("KAN-901")["ordem_fila"] == 0 and iris.obter_card("KAN-900")["ordem_fila"] == 1

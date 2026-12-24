@@ -591,6 +591,11 @@ def rodar_ciclo(
                 criado_jira_em=f.get("created"),
             )
 
+        if cards_ord:       # quem saiu da fila perde a posição (ficavam vários cards no mesmo número)
+            na_fila = [str(it.get("key") or "?") for it in cards_ord]
+            db.execute(f"UPDATE iris_cards SET ordem_fila=0 WHERE eh_epico=0 AND ordem_fila>0 "
+                       f"AND card_key NOT IN ({','.join('?' * len(na_fila))})", tuple(na_fila))
+
         despacho_odisseu = None
         if acionar_odisseu and pendentes_despacho > 0:
             from . import odisseu
