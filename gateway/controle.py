@@ -201,6 +201,19 @@ def ambiente_do_jano(amb: str, acao: str, _: str = Depends(auth.require_admin)):
     return {"ok": True}
 
 
+_rio: dict = {"em": 0.0, "dados": None}
+
+
+@router.get("/v1/admin/jano/rio")
+def rio_do_jano(_: str = Depends(auth.require_admin)):
+    """Números do gráfico fluvial do Jano. São milhares de cards no Jira, por isso vale 10 min."""
+    if not _rio["dados"] or time.time() - _rio["em"] > 600:
+        from . import jano_guardiao, rio, sdlc_agente
+        issues = sdlc_agente._jira().buscar_todos("project = KAN", max_total=10000)
+        _rio.update(em=time.time(), dados=rio.contar(issues, jano_guardiao.historico()))
+    return _rio["dados"]
+
+
 @router.get("/v1/admin/jano/ambientes")
 def ambientes_do_jano(_: str = Depends(auth.require_admin)):
     return limentino.status()
