@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from . import auth, config, db, jano, limentino, viagem
+from . import ariadne, auth, config, db, jano, limentino, viagem
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -222,6 +222,11 @@ def rio_do_jano(_: str = Depends(auth.require_admin)):
 def eventos_do_jano(_: str = Depends(auth.require_admin)):
     """O que o barco encena: barato (só banco e histórico), o painel pergunta a cada 10 s."""
     return viagem.eventos()
+
+
+@router.get("/v1/admin/ariadne")
+def quadro_da_ariadne(_: str = Depends(auth.require_admin)):
+    return ariadne.quadro()
 
 
 @router.get("/v1/admin/jano/ambientes")
