@@ -1,4 +1,4 @@
-"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 14 Guardiões + 14 N2s.
+"""Panteão do Gateway — Catálogo mitológico, engine compartilhada e telemetria unificada dos 15 Guardiões + 15 N2s.
 
 Cada guardião N1 roda 24/7 no Mac Mini de 16 GB usando automação segura + LLM local pela fila oficial de IA.
 Quando um problema exige intervenção arquitetural ou código estrutural, o N1 delega para seu parceiro N2
@@ -309,9 +309,26 @@ PANTEAO: dict[str, dict[str, Any]] = {
         ),
         "visual_animacao": "Filósofo humano de túnica carmesim andando sem parar entre os templos com uma lanterna de perguntas ('Por quê?'), acendendo setas luminosas que correm do Olimpo aos N1s e destes aos N2s.",
     },
+    "caronte": {
+        "id": "caronte",
+        "nome": "Caronte",
+        "icone": "⛵",
+        "epiteto": "O Barqueiro dos Erros",
+        "dominio": "Travessia dos erros para o Tártaro: quem pediu e o que pediu",
+        "prioridade": 1,
+        "cor": "#94a3b8",
+        "menu_item": "caronte",
+        "n2_id": "erebo",
+        "n2_nome": "Érebo",
+        "n2_icone": "🌑",
+        "n2_epiteto": "A Escuridão de Onde Tudo Vem",
+        "relacao_n2": "Caronte é filho de Érebo; quando um erro chega sem rosto, o pai, que conhece tudo o que está no escuro, diz de onde ele veio.",
+        "historia": "Só leva na barca quem paga duas moedas: quem pediu e o que pediu. Sem elas o erro espera na margem, à vista, até alguém descobrir.",
+        "visual_animacao": "Barca escura num rio prateado; o barqueiro estende a mão e duas moedas acendem antes de o erro embarcar.",
+    },
 }
 
-ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano")
+ORDEM_PANTEAO = ("cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano", "caronte")
 
 
 def ativo() -> bool:
@@ -720,8 +737,8 @@ def estado_agente_generico(agente: str, worker_ref: Any = None, extra: dict | No
 
 
 def estado_completo_panteao() -> dict:
-    """Snapshot unificado de TODOS os 14 Guardiões N1 + 14 Parceiros N2 + Semideuses + Arsenal de Armas."""
-    from . import argos, arquimedes, cerbero, demeter, egide, hermes, hestia, jano_guardiao, mnemosine, nemesis, odisseu, prometeu, semideuses, socrates
+    """Snapshot unificado de TODOS os 15 Guardiões N1 + 15 Parceiros N2 + Semideuses + Arsenal de Armas."""
+    from . import argos, arquimedes, cerbero, caronte, demeter, egide, hermes, hestia, jano_guardiao, mnemosine, nemesis, odisseu, prometeu, semideuses, socrates
 
     c_st = cerbero.estado_completo()
     o_st = odisseu.estado_completo()
@@ -735,12 +752,13 @@ def estado_completo_panteao() -> dict:
     ne_st = nemesis.estado_completo()
     dm_st = demeter.estado_completo()
     ja_st = jano_guardiao.estado_completo()
+    cr_st = caronte.estado_completo()
     semideuses_lista = semideuses.listar_semideuses()
     armas_inv = arsenal.inventario_arsenal()
     aq_st = arquimedes.estado_completo(estados={
         "cerbero": c_st, "odisseu": o_st, "atlas": a_st, "hestia": h_st, "egide": e_st,
         "hermes": hm_st, "prometeu": p_st, "argos": ar_st, "mnemosine": mn_st, "nemesis": ne_st,
-        "demeter": dm_st, "jano": ja_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
+        "demeter": dm_st, "jano": ja_st, "caronte": cr_st, "semideuses": semideuses_lista, "arsenal": armas_inv,
     })
     modelo_titular = atlas.modelo_preferido()
     armas_por_ag = {x["agente"]: x for x in ((p_st.get("matriz_agentes") or {}).get("agentes") or [])}
@@ -827,6 +845,7 @@ def estado_completo_panteao() -> dict:
     aqm = aq_st["metricas"]
     dmm = dm_st["metricas"]
     jam = ja_st["metricas"]
+    crm = cr_st["metricas"]
 
     agentes = [
         _pack("cerbero", c_st, cm["autocura_cerbero_pct"], cm["delegacao_n2_pct"], cm["solucao_n2_pct"],
@@ -868,6 +887,9 @@ def estado_completo_panteao() -> dict:
         _pack("jano", ja_st, jam["solucao_pct"], jam["delegacao_n2_pct"], jam["solucao_n2_pct"],
               jam["n2_pendentes"], jam["n2_total"], jam["n2_concluidas"],
               f"{'ligado' if ja_st['saude']['ligado'] else 'desligado'} · prod {ja_st['saude']['prod_commit']} · {ja_st['saude']['fila']} na fila"),
+        _pack("caronte", cr_st, crm["solucao_pct"], crm["delegacao_n2_pct"], crm["solucao_n2_pct"],
+              crm["n2_pendentes"], crm["n2_total"], crm["n2_concluidas"],
+              f"{cr_st['saude']['abertos']} abertos · {cr_st['saude']['margem']} na margem sem moeda"),
     ]
 
     todas_del = atlas.listar_delegacoes(limit=60)

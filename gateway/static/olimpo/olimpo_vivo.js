@@ -11,13 +11,13 @@
     ["Tártaro", ["tartaro", "audit", "nemesis"]],
     ["Panteão", ["panteao"]],
     ["Fila e Esteira", ["ai", "cerbero", "modelos", "prometeu", "esteira", "atlas", "jira", "odisseu"]],
-    ["Apps e Dados", ["apps", "argos", "procs", "egide", "disco", "hestia", "bancos", "demeter", "whatsapp", "hermes", "catalog", "mnemosine", "jano"]],
+    ["Apps e Dados", ["apps", "argos", "procs", "egide", "disco", "hestia", "bancos", "demeter", "whatsapp", "hermes", "catalog", "mnemosine", "jano", "caronte"]],
   ];
-  const ROSTOS = new Set(["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano",
+  const ROSTOS = new Set(["cerbero", "odisseu", "atlas", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "jano", "caronte",
     "falador", "investigador", "pilulas", "obsidian-graph", "gateway", "mac-mini"]);
   /** Quem só mora no Ômega: autônomos, camadas, lugares e o N2 de cada guardião. Sem retrato aqui, não entra na constelação. */
   const OMEGA = new Set(["hercules", "hercules_perf", "cura", "iolau", "tartaro", "olimpo", "conselho_n2", "oraculo_n3",
-    "zeus", "platao", "euclides", "artemis", "apolo", "clio", "persefone", "hefesto", "hades", "metis", "temis", "atena", "dike", "hecate"]);
+    "zeus", "platao", "euclides", "artemis", "apolo", "clio", "persefone", "hefesto", "hades", "metis", "temis", "atena", "dike", "hecate", "erebo"]);
   window.temRetrato = (id) => ROSTOS.has(id) || OMEGA.has(id);
 
   window.menuOlimpo = function (tabs) {
@@ -55,7 +55,7 @@
     scrollTo({ top: abre ? (alvo ? no.getBoundingClientRect().top + scrollY - 150 : no.offsetHeight - 60) : 0, behavior: window.Palco.parado() ? "auto" : "smooth" });
   };
   /** Onde a figura está na imagem da cena de cada agente (0 a 1): o nicho e a conversa enquadram por aqui. */
-  const FOCO = { argos: 0.76, arquimedes: 0.74, atlas: 0.7, cerbero: 0.66, demeter: 0.68, egide: 0.71, falador: 0.69, gateway: 0.66, hermes: 0.76, hestia: 0.76, investigador: 0.68, jano: 0.66, "mac-mini": 0.76, mnemosine: 0.7, nemesis: 0.76, "obsidian-graph": 0.76, odisseu: 0.77, pilulas: 0.72, prometeu: 0.78, socrates: 0.77 };
+  const FOCO = { argos: 0.76, arquimedes: 0.74, atlas: 0.7, cerbero: 0.66, demeter: 0.68, egide: 0.71, falador: 0.69, gateway: 0.66, hermes: 0.76, hestia: 0.76, investigador: 0.68, jano: 0.66, caronte: 0.66, "mac-mini": 0.76, mnemosine: 0.7, nemesis: 0.76, "obsidian-graph": 0.76, odisseu: 0.77, pilulas: 0.72, prometeu: 0.78, socrates: 0.77 };
   window.enquadre = (id, larg = 0.33) => `${Math.max(0, Math.min(100, (((FOCO[id] ?? 0.5) - larg / 2) / (1 - larg)) * 100)).toFixed(1)}%`;
   window.focoDe = (id) => `${((FOCO[id] ?? 0.5) * 100).toFixed(0)}%`;
   window.temCena = (id) => ROSTOS.has(id);

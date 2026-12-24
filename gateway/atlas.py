@@ -902,7 +902,7 @@ def criar_delegacao(
 ) -> dict:
     """Cria (idempotente) uma tarefa delegada pelo Atlas ou Cérbero para a fila diária do agente N2."""
     prio = prioridade if prioridade in ("critica", "alta", "media", "baixa") else "media"
-    origens_ok = ("atlas", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "olimpo", "semideus")
+    origens_ok = ("atlas", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "caronte", "olimpo", "semideus")
     org = origem if origem in origens_ok else "atlas"
     did = _delegacao_id(alvo, titulo)
     agora = time.time()

@@ -84,7 +84,10 @@ async def _audit_http_middleware(request: Request, call_next):
         ms = int((time.time() - t0) * 1000)
         st = "denied" if code in (401, 403) else ("error" if code >= 400 else "ok")
         try:
+            # no erro, guarda quem pediu (moeda 1 do Caronte); sem token válido fica sem dono
+            quem = registry.app_for_token(auth._bearer(request.headers.get("authorization"))) if code >= 400 else None
             audit.record("http", f"{method} {path[:100]}", target=path[:120], kind=str(code),
+                         app=(quem or {}).get("name"),
                          status=st, error=(f"HTTP {code}" if code >= 400 else None), latency_ms=ms)
         except Exception:
             pass
@@ -1270,7 +1273,7 @@ def _startup():
                      name="gateway-retomar").start()                   # caiu antes de retomar
     disco.start_worker()            # agente do disco: varre quem ocupa o SSD de hora em hora (fora do Drive)
     dba.start_worker()              # agente de banco: auditoria diária de todos os bancos (gateway/dba.py)
-    from . import argos, arquimedes, atlas, cerbero, demeter, egide, hermes, jano_guardiao, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates, zeus_haiku
+    from . import argos, arquimedes, atlas, caronte, cerbero, demeter, egide, hermes, jano_guardiao, hestia, iris, mnemosine, nemesis, odisseu, playbooks, prometeu, resultado, semideuses, socrates, zeus_haiku
     playbooks.garantir_playbooks()  # garante os 15 Manuais Operacionais (.md) dos agentes em docs/playbooks/
     try:
         playbooks.sincronizar_enxoval_playbooks()
@@ -1289,6 +1292,7 @@ def _startup():
     arquimedes.start_worker()       # agente Arquimedes: valida % dos 8 pilares da arquitetura e N2 offline (N2: Euclides)
     demeter.start_worker()          # agente Deméter: guardiã dos bancos PostgreSQL, FKs, diagramas e backups (N2: Perséfone)
     jano_guardiao.start_worker()     # agente Jano: vigia a porta da prod (N2: Hécate)
+    caronte.start_worker()           # agente Caronte: cobra as moedas dos erros (N2: Érebo)
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2

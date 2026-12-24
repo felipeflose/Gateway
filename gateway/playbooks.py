@@ -34,6 +34,7 @@ AGENTES_PLAYBOOK = (
     "mnemosine",
     "nemesis",
     "jano",
+    "caronte",
     "arquimedes",
     "demeter",
     "olimpo",
@@ -137,6 +138,13 @@ _TEMPLATES_PADRAO: dict[str, dict[str, Any]] = {
             "Verifique se novas tabelas respeitam as FKs obrigatórias do banco.",
         ],
         "anti_n2": "NÃO delegue para Clio (N2) pendências de sincronização que um resync simples resolve.",
+    },
+    "caronte": {
+        "titulo": "⛵ Caronte — Manual de Combate (duas moedas por erro)",
+        "missao": "Levar todo erro ao Tártaro dizendo quem pediu e o que pediu.",
+        "checklist": ["Erro nunca é descartado: sem moeda, espera na margem.", "Moeda 1 é quem pediu ou fez; moeda 2 é o que pediu ou fez.",
+                      "Não invente quem pediu: sem prova, deixe na margem.", "Origem que mais deve vira card para pagar na fonte."],
+        "anti_n2": "Só delegue a Érebo quando a mesma origem ficar mais de um dia sem pagar.",
     },
     "jano": {
         "titulo": "🚪 Jano — Manual de Combate (QA antes da prod)",

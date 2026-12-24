@@ -43,6 +43,7 @@ PREFIXOS_AGENTES: dict[str, str] = {
     "demeter": "DEM",
     "socrates": "SOC",
     "jano": "JAN",
+    "caronte": "CAR",
 }
 
 META_AGENTES: dict[str, dict[str, Any]] = {

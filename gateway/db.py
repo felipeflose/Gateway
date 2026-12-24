@@ -407,7 +407,9 @@ CREATE TABLE IF NOT EXISTS tartaro_erros (
     nivel_atual TEXT NOT NULL DEFAULT 'N1',     -- N1 | N2 | N3
     criado_em REAL NOT NULL,
     atualizado_em REAL NOT NULL,
-    resolvido_em REAL
+    resolvido_em REAL,
+    solicitante TEXT,
+    explicacao TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tartaro_erros_atualizado ON tartaro_erros(atualizado_em DESC);
 CREATE INDEX IF NOT EXISTS idx_tartaro_erros_modelo ON tartaro_erros(modelo);
@@ -917,6 +919,8 @@ def _pg_pool():
                     for ddl in _pg_schema():
                         cur.execute(ddl)
                     cur.execute("ALTER TABLE atlas_delegacoes ADD COLUMN IF NOT EXISTS origem TEXT NOT NULL DEFAULT 'atlas'")
+                    for col in ("solicitante", "explicacao"):
+                        cur.execute(f"ALTER TABLE tartaro_erros ADD COLUMN IF NOT EXISTS {col} TEXT")
                     _pg_migrar_fks(cur)
                 finally:
                     cur.execute("SELECT pg_advisory_unlock(424242)")

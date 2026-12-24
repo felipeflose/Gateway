@@ -190,6 +190,7 @@ def relatar(modelo: str, necessidade: str, quem: str, ok: bool, segundos: float 
         try:
             from . import tartaro
             tartaro.registrar_erro(origem="nvidia", agente="prometeu", modelo=modelo,
+                                   acao_origem=f"nvidia:{necessidade}", solicitante=quem.split(":")[0],
                                    erro_bruto=f"NVIDIA {modelo} ({necessidade}, {quem}): {erro or 'falhou'}",
                                    capturar_infra=False)
         except Exception as e:                  # o Tártaro fora não pode derrubar quem relata
