@@ -210,13 +210,13 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
   const presos = d.com_erro ? Math.min(6, Math.max(1, Math.round((HOMENS * d.com_erro) / (d.dev || 1)))) : 0;
   const placas: [number, number, string, number, string, string?][] = [
-    [12, 440, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [12, 466, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
     [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
-    [276, 440, "Polifemo · Em dev", d.dev, "#fb923c"],
+    [276, 466, "Polifemo · Em dev", d.dev, "#fb923c"],
     [414, 60, "Circe · Com erro", d.com_erro, "#c084fc"],
-    [552, 440, "Trinácia · QA", d.qa, "#fde047", "entregas"],
+    [552, 466, "Trinácia · QA", d.qa, "#fde047", "entregas"],
     [688, 60, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
-    [802, 440, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
+    [802, 466, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
   ];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
