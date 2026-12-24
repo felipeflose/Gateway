@@ -85,3 +85,19 @@ def test_pedido_de_qualquer_agente_aparece_no_fio(monkeypatch):
                           origem="semideus")
     achado = [p for p in ariadne.quadro()["dos_agentes"] if p["pedido"] == "Perseu quer uma síntese"]
     assert [(p["quem"], p["para"], p["estado"]) for p in achado] == [("semideus", "investigador", "pendente")]
+
+
+def test_ariadne_da_dono_e_prazo_e_devolve_a_resposta():
+    from gateway import atlas
+    did = atlas.criar_delegacao(alvo="alvo-conducao", titulo="Cérbero pede ajuda", acao_pedida="ver",
+                                origem="cerbero", prioridade="alta")["delegacao_id"]
+    r = ariadne.resposta(did)
+    assert (r["dono"], r["prazo"] - r["quando"], r["vencido"], r["estado"]) == ("Hades", 4 * 3600, False, "pendente")
+    atlas.atualizar_delegacao(did, "concluida", "feito")
+    assert (ariadne.resposta(did)["estado"], ariadne.resposta(did)["resposta"]) == ("concluida", "feito")
+    assert did in [p["id"] for p in ariadne.dos_agentes(500)]
+
+
+def test_prazo_vencido_e_pedido_sem_n2():
+    assert ariadne.conduzir("ninguem", "critica", 0.0, agora=7200.0) == {"dono": "Felipe", "prazo": 3600.0, "vencido": True}
+    assert ariadne.resposta("nao-existe") is None

@@ -130,12 +130,40 @@ def iniciar() -> None:
         threading.Thread(target=_laco, daemon=True, name="gateway-ariadne").start()
 
 
+PRAZO_H = {"critica": 1, "alta": 4, "media": 24, "baixa": 72}
+
+
+def dono(origem: str) -> str:
+    """Quem resolve o pedido: o N2 de quem pediu; sem N2 no Panteão, sobra para o Felipe."""
+    from .panteao import PANTEAO
+    return (PANTEAO.get(origem) or {}).get("n2_nome") or "Felipe"
+
+
+def conduzir(origem: str, prioridade: str, criado_em: float, agora: float | None = None) -> dict:
+    """Dono e prazo de um pedido, por regra fixa: não chama modelo e não executa nada."""
+    prazo = criado_em + PRAZO_H.get(prioridade, PRAZO_H["media"]) * 3600
+    return {"dono": dono(origem), "prazo": prazo, "vencido": (agora or time.time()) > prazo}
+
+
+def _pedido(d: dict) -> dict:
+    fechado = d["status"] in ("concluida", "rejeitada")
+    c = conduzir(d["origem"], d["prioridade"], d["criado_em"], d.get("concluido_em") if fechado else None)
+    return {"id": d["delegacao_id"], "quem": d["origem"], "para": d["alvo"], "pedido": d["titulo"],
+            "estado": d["status"], "prioridade": d["prioridade"], "quando": d["criado_em"],
+            "resposta": str(d.get("resolucao") or "")[:200], **c}
+
+
+def resposta(delegacao_id: str) -> dict | None:
+    """O que quem pediu consulta: estado, dono, prazo e a resposta."""
+    d = db.one("SELECT * FROM atlas_delegacoes WHERE delegacao_id=?", (delegacao_id,))
+    return _pedido(d) if d else None
+
+
 def dos_agentes(limite: int = 30) -> list[dict]:
-    """Os pedidos abertos entre agentes: todos passam pela tabela de delegações do Atlas."""
-    abertos = db.query("SELECT origem, alvo, titulo, status, prioridade, criado_em FROM atlas_delegacoes "
-                       "WHERE status IN ('pendente','em_andamento') ORDER BY criado_em DESC LIMIT ?", (limite,))
-    return [{"quem": d["origem"], "para": d["alvo"], "pedido": d["titulo"], "estado": d["status"],
-             "prioridade": d["prioridade"], "quando": d["criado_em"]} for d in abertos]
+    """Os pedidos entre agentes (todos passam pela delegação do Atlas): os abertos e os respondidos em 24 h."""
+    linhas = db.query("SELECT * FROM atlas_delegacoes WHERE status IN ('pendente','em_andamento') OR concluido_em>? "
+                      "ORDER BY atualizado_em DESC LIMIT ?", (time.time() - 86400, limite))
+    return [_pedido(d) for d in linhas]
 
 
 def quadro(limite: int = 15) -> dict:
