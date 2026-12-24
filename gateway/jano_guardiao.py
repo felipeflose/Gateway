@@ -96,7 +96,7 @@ def coletar_saude(agora: float | None = None) -> dict:
         "prod_commit": _commit(jano.PROD)[:8],
         "qa_commit": _commit(jano.QA)[:8],
         "fila": len(pendentes),
-        "fila_mais_antiga_s": round(agora - min((p.get("quando", agora) for p in pendentes), default=agora)),
+        "fila_mais_antiga_s": round(agora - min((p.get("quando", agora) for p in pendentes if jano.embarcou(p)), default=agora)),
         "entregas_24h": len(dia),
         "entregas_7d": len(semana),
         "promovidas_7d": sum(h.get("status") == "promovido" for h in semana),

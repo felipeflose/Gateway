@@ -172,19 +172,25 @@ def metricas(agora: float | None = None) -> dict:
             "medido_desde": min((c[1] for c in cards.values()), default=None)}
 
 
+def marca_de_chegada(lugares: dict, desde: dict, na_leva: set, partida: float) -> dict:
+    """Quem embarcou para o QA leva a hora da partida na marca: todos da mesma leva ficam iguais."""
+    return {k: partida if partida and k in na_leva and lugares.get(k) == "trinacia" else v for k, v in desde.items()}
+
+
 def ronda(jira=None) -> dict:
     """Uma passada: descobre onde cada card está, anota a mudança e marca o rótulo."""
-    from . import jano_guardiao, sdlc_agente
+    from . import jano, jano_guardiao, sdlc_agente
     jira = jira or sdlc_agente._jira()
     if not hasattr(jira, "_req"):
         return {"ok": False, "erro": "sem GATEWAY_JIRA_TOKEN: não marco cards"}
     issues = jira.buscar_todos("project = KAN", max_total=10000)
     refinados = {r["card_key"] for r in db.query("SELECT card_key FROM odisseu_cards")}
-    no_qa = {p.get("card") for p in jano_guardiao.fila() if p.get("card")}
+    no_qa = {p.get("card") for p in jano_guardiao.fila() if p.get("card") and jano.embarcou(p)}
     erros = ler_atlas(jira)
     lugares = onde(issues, refinados, set(erros), no_qa)
     mudancas = anotar(lugares)
     desde = {k: v[1] for k, v in (db.kv_get("viagem_cards") or {}).items()}
+    desde = marca_de_chegada(lugares, desde, no_qa, jano.leva())
     commits = {h["ramo"].removeprefix("sdlc:").removeprefix("esteira/"): h["sha"]
                for h in jano_guardiao.historico() if "esteira/" in h.get("ramo", "") and h.get("sha")}
     return {"ok": True, "cards": len(lugares), "marcados": marcar(issues, lugares, jira, desde),
