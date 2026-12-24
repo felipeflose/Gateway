@@ -11,6 +11,8 @@ export type Evento = { id: string; quando: number; card: string; de: string; par
 export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 200, DESENHADOS = 12;
 export const DURA = EMBARQUE + 6 * PERNA + VOLTA;       // VOLTA: descanso em Ítaca antes de zarpar de novo
 export type Viagem = { ini: number; passageiros: Evento[] };
+export type Nascido = { id: string; chegou: number };
+const BERCO = 30 * 120;                                  // por 2 min o recém-nascido fica em destaque
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
   const s = spring({ frame: f - entra, fps, config: { damping: 14 } });
@@ -279,13 +281,31 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number; ambiente
   );
 };
 
-export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?: number }> = ({ d, viagem, antes = [], cais = 0 }) => {
+// os cards novos chegando em Ítaca: entram andando pelo oeste e ficam marcados por um tempo
+const Berco: React.FC<{ nascidos: Nascido[]; agora?: number }> = ({ nascidos, agora }) => {
+  const f = useCurrentFrame(), p0 = PORTOS[0];
+  const novos = nascidos.filter((n) => f - n.chegou < BERCO);
+  return (
+    <g>
+      {novos.slice(-8).map((n, k) => {
+        const p = Math.min(1, Math.max(0, (f - n.chegou - k * 6) / 60));
+        const x = p0.x - 92 + (k % 3) * 17, y = p0.y - 26 + Math.floor(k / 3) * 22;
+        return <Soldado key={n.id} x={x - 90 * (1 - p)} y={y - (p < 1 ? Math.abs(Math.sin(p * Math.PI * 5)) * 7 : 0)} />;
+      })}
+      {novos.length ? <text x={p0.x - 75} y={p0.y - 46} textAnchor="middle" fill="#4ade80" fontSize={13} fontWeight={800} stroke="#071c33" strokeWidth={3} paintOrder="stroke">✨ +{novos.length} {novos.length === 1 ? "nasceu" : "nasceram"}</text> : null}
+      {agora !== undefined ? <text x={p0.x} y={p0.y - 78} textAnchor="middle" fill="#f8fafc" fontSize={12} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{agora} em Ítaca</text> : null}
+    </g>
+  );
+};
+
+export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?: number; nascidos?: Nascido[] }> = ({ d, viagem, antes = [], cais = 0, nascidos = [] }) => {
   const f = useCurrentFrame();
+  const vivo = (d.ambientes as unknown as { itaca?: { agora: number; nascidos: number } })?.itaca;
   const larg = (v: number) => Math.max(5, (16 * v) / (d.cards || 1));
   // a corrente entre os portos tem a largura do que passa por ela
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
   const placas: [number, number, string, number, string, string?][] = [
-    [24, 404, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [24, 404, "Ítaca · Nascidos", vivo?.nascidos ?? d.cards, "#fbbf24", "cards"],
     [628, 44, "Troia · Refinados", d.refinados, "#38bdf8"],
     [770, 406, "Polifemo · Em dev", d.dev, "#fb923c"],
     [756, 548, "Circe · Com erro", d.com_erro, "#c084fc"],
@@ -309,6 +329,7 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
+        <Berco nascidos={nascidos} agora={vivo?.agora} />
         {(() => {
           // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
           const dev = d.ambientes?.dev;

@@ -191,7 +191,17 @@ def eventos(limite: int = 12) -> list[dict]:
     for t in db.kv_get("viagem_trocas") or []:
         if len(t) > 4 and t[0]:
             saida.append(ev(t[3], t[4], t[0], t[1], "ronda do Jano"))
-    return sorted(saida, key=lambda e: e["quando"])[-limite:]
+    # quem nasce não tem ilha de origem; vem em conta separada para o movimento da esteira não o empurrar para fora
+    nascidos = [ev(t[3], t[4], "", "itaca", "nasceu") for t in db.kv_get("viagem_trocas") or []
+                if len(t) > 4 and t[4] and not t[0]]
+    quando = lambda e: e["quando"]  # noqa: E731
+    return sorted(sorted(saida, key=quando)[-limite:] + sorted(nascidos, key=quando)[-limite:], key=quando)
+
+
+def itaca() -> dict:
+    """Quantos cards estão em Ítaca agora e quantos já nasceram: o painel pergunta junto com os ambientes."""
+    cards = db.kv_get("viagem_cards") or {}
+    return {"agora": sum(c[0] == "itaca" for c in cards.values()), "nascidos": len(cards)}
 
 
 def marca_de_chegada(lugares: dict, desde: dict, na_leva: set, partida: float) -> dict:

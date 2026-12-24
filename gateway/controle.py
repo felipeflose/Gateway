@@ -226,7 +226,7 @@ def eventos_do_jano(_: str = Depends(auth.require_admin)):
 
 @router.get("/v1/admin/jano/ambientes")
 def ambientes_do_jano(_: str = Depends(auth.require_admin)):
-    return limentino.status()
+    return {**limentino.status(), "itaca": viagem.itaca()}
 
 
 @router.get("/controle", response_class=HTMLResponse)

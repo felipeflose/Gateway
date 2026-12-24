@@ -121,3 +121,15 @@ def test_os_eventos_saem_dos_logs_em_ordem(monkeypatch):
         ("KAN-9", "itaca", "troia"), ("KAN-2", "polifemo", "trinacia"), ("KAN-2", "trinacia", "casa"),
         ("KAN-1", "polifemo", "circe"), ("claude/x", "trinacia", "circe")]
     assert ev[1]["quem"] == "esteira aprovou" and len(viagem.eventos(limite=2)) == 2
+
+
+def test_o_card_novo_nasce_em_itaca_e_vai_para_a_animacao(monkeypatch):
+    from gateway import jano_guardiao
+    monkeypatch.setattr(jano_guardiao, "historico", lambda: [])
+    db.kv_set("sdlc_execucoes", [])
+    db.kv_set("viagem_cards", {})
+    db.kv_set("viagem_trocas", [])
+    viagem.anotar({"A": "troia"}, agora=1000)                       # primeira olhada: ninguém nasceu agora
+    viagem.anotar({"A": "troia", "B": "itaca"}, agora=2000)
+    assert [(e["card"], e["de"], e["para"]) for e in viagem.eventos()] == [("B", "", "itaca")]
+    assert viagem.itaca() == {"agora": 1, "nascidos": 2}
