@@ -210,6 +210,7 @@ def status() -> dict:
     for amb in AMBS:
         est = _ler(amb)
         out[amb] = {"porta": ambiente.AMBIENTES[amb][0], "ligado": _e_meu(amb, est["pid"]),
+                    "proximo": round(est["agenda"] + AGENDA[amb]) if est.get("agenda") else 0,
                     "usos": {q: round(t) for q, t in est["usos"].items() if t > time.time()}}
     return out
 
