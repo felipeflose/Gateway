@@ -183,12 +183,17 @@ def agendar(agora: float | None = None) -> None:
         r = ligar(amb, "agenda", leva.segundos(amb) if amb == "qa" else USO_S)   # fora da trava: ligar() pega a mesma
         if not r["ok"]:
             print(f"limentino: não abri o {amb}: {r['erro']}")
+    fechar(agora)                # a janela vence na hora dela, mesmo com a fila do Jano cheia
 
 
 def varrer(agora: float | None = None) -> None:
     """Chamado pelo launchd do Jano: uso vencido sai, e ambiente sem uso é desligado."""
     agora = agora or time.time()
     agendar(agora)
+    fechar(agora)
+
+
+def fechar(agora: float) -> None:
     for amb in AMBS:
         with _vez():
             est = _prazo(amb, _ler(amb))

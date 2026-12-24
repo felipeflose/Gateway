@@ -224,7 +224,8 @@ const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> =
 type Ambiente = { leva?: number; janela?: number; ligado: boolean; proximo?: number; usos: Record<string, number> };
 const situacao = (nome: string, a?: Ambiente) => {
   const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
-  return a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
+  const ate = new Date((agora + fecha) * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return a?.ligado ? `${nome} aberto${fecha > 0 ? ` até ${ate} ⏱ ${relogio(fecha)}` : ""}`
     : a?.proximo ? (a.proximo > agora ? `${nome} abre em ⏱ ${relogio(a.proximo - agora)}` : `${nome} na fila`) : `${nome} fechado`;
 };
 const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
