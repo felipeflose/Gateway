@@ -1455,7 +1455,7 @@ function quadroViagem(m){
 async function quadroAmbientes(v){
  v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🚪 Limentino · ambientes</h3><p class="muted small">Liga por 30 min e desliga sozinho. O QA sobe com cópia dos dados da prod (leva alguns minutos). Cada um pede o próprio token.</p><div id="ambs"></div></div>`);
  const el=document.getElementById("ambs");const desenha=async()=>{if(!el.isConnected)return;const s=await api("/v1/admin/jano/ambientes");
-  el.innerHTML=Object.entries(s).map(([a,e])=>`<div class="row" style="justify-content:space-between"><span>${e.ligado?"🟢":"⚪"} <b>${a.toUpperCase()}</b> ${e.ligado?`<a href="http://127.0.0.1:${e.porta}/" target="_blank">127.0.0.1:${e.porta}</a>`:`porta ${e.porta}, desligado`} <span class="muted small">${esc(Object.keys(e.usos).join(", "))}</span></span><span><button onclick="ambiente('${a}','ligar')">Ligar</button> <button onclick="ambiente('${a}','desligar')">Desligar</button></span></div>`).join("");
+  el.innerHTML=Object.entries(s).filter(([,e])=>e.porta).map(([a,e])=>`<div class="row" style="justify-content:space-between"><span>${e.ligado?"🟢":"⚪"} <b>${a.toUpperCase()}</b> ${e.ligado?`<a href="http://127.0.0.1:${e.porta}/" target="_blank">127.0.0.1:${e.porta}</a>`:`porta ${e.porta}, desligado`} <span class="muted small">${esc(Object.keys(e.usos).join(", "))}</span></span><span><button onclick="ambiente('${a}','ligar')">Ligar</button> <button onclick="ambiente('${a}','desligar')">Desligar</button></span></div>`).join("");
   setTimeout(desenha,5000)};
  window.ambiente=async(a,c)=>{await api(`/v1/admin/jano/ambiente/${a}/${c}`,{method:"POST"})};
  await desenha();
