@@ -97,6 +97,20 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
     if "somente o n2" in low or "claude-code" in low or "escalonamento_n3_bloqueado" in (acao or "").lower():
         return "escalonamento_bloqueado", "alta", f"Tentativa bloqueada de acesso direto ao N3 (claude-code): {txt[:180]}"
 
+    # mensagens comuns do próprio Gateway que caíam em "desconhecido" (24/12/2026)
+    if "openmetadata indisponível" in low or "openmetadata desligado" in low:
+        return "rede_http", "media", f"Catálogo (OpenMetadata) fora do ar: {txt[:180]}"
+    if "não está no ssd" in low and "prioridade do zeus" in low:
+        return "download_modelo", "baixa", f"Modelo fora do SSD e o download não foi liberado: {txt[:180]}"
+    if low.startswith("app_down") or "bootstrap failed" in low:
+        return "gateway_reinicio", "media", f"Serviço caiu ou não subiu: {txt[:180]}"
+    if "respondeu vazio" in low:
+        return "json_invalido", "media", f"Modelo respondeu vazio: {txt[:180]}"
+    if "passos sem terminar" in low:
+        return "timeout", "media", f"Modelo não terminou no limite de passos: {txt[:180]}"
+    if "whatsapp não conectado" in low:
+        return "rede_http", "baixa", f"WhatsApp desconectado: {txt[:180]}"
+
     if "does not support chat" in low or "does not support" in low or "ollama 400" in low or "pull model manifest: 412" in low:
         return "modelo_incompativel_400", "alta", f"Modelo incompatível com a chamada (HTTP 400/412): {txt[:180]}"
 
@@ -220,6 +234,27 @@ _PROVAS = ("prometeu_arena:", "prova_codigo:")
 _FALHA_DO_MODELO = re.compile(r"token repeat limit|failed to initialize samplers", re.I)
 
 
+def _identidade(org: str, ag: str, app: str | None, modelo: str | None, cat: str, bruto: str,
+                slot: int) -> tuple[str, str]:
+    """(fingerprint, erro_id) do registro: o mesmo erro na mesma hora soma, não vira linha nova."""
+    fp_base = f"{org}|{ag}|{app or ''}|{modelo or ''}|{cat}|{bruto[:160]}"
+    fp = hashlib.sha256(fp_base.encode("utf-8", errors="ignore")).hexdigest()[:20]
+    return fp, hashlib.sha256(f"{fp}|{slot}".encode("utf-8")).hexdigest()[:16]
+
+
+def reclassificar_desconhecidos() -> int:
+    """Passa as regras de hoje em quem ficou "desconhecido". Só muda categoria, severidade e motivo."""
+    mudou = 0
+    for r in db.query("SELECT erro_id, origem, acao_origem, erro_bruto FROM tartaro_erros "
+                      "WHERE categoria_erro='desconhecido'"):
+        cat, sev, mot = classificar_erro(r["erro_bruto"], r["origem"], r["acao_origem"] or "")
+        if cat != "desconhecido" and sev != "ignorar":
+            db.execute("UPDATE tartaro_erros SET categoria_erro=?, severidade=?, motivo=? WHERE erro_id=?",
+                       (cat, sev, mot[:400], r["erro_id"]))
+            mudou += 1
+    return mudou
+
+
 def registrar_erro(
     *,
     origem: str,
@@ -268,10 +303,8 @@ def registrar_erro(
     ram_gb, swap_gb = _ram_snapshot() if capturar_infra else (None, None)
     ssd_gb = _ssd_snapshot_gb() if capturar_infra else None
 
-    fp_base = f"{org}|{ag}|{app_fk or ''}|{mod_clean or ''}|{cat}|{bruto[:160]}"
-    fp = hashlib.sha256(fp_base.encode("utf-8", errors="ignore")).hexdigest()[:20]
     slot = int(now // 3600)
-    eid = hashlib.sha256(f"{fp}|{slot}".encode("utf-8")).hexdigest()[:16]
+    fp, eid = _identidade(org, ag, app_fk, mod_clean, cat, bruto, slot)
     if _batch_counts is not None:
         _batch_counts[eid] = _batch_counts.get(eid, 0) + 1
         if ocorrencias_alvo is None:
@@ -288,6 +321,13 @@ def registrar_erro(
     ctx_str = json.dumps(ctx_dict, ensure_ascii=False)[:2000] if ctx_dict else None
 
     existente = db.one("SELECT erro_id, ocorrencias, status, resolvido_em FROM tartaro_erros WHERE erro_id=?", (eid,))
+    if not existente and cat != "desconhecido":
+        # a categoria faz parte da identidade: o erro gravado antes da regra nova é este mesmo, não outro
+        fp_antigo, eid_antigo = _identidade(org, ag, app_fk, mod_clean, "desconhecido", bruto, slot)
+        antigo = db.one("SELECT erro_id, ocorrencias, status, resolvido_em FROM tartaro_erros WHERE erro_id=?",
+                        (eid_antigo,))
+        if antigo:
+            existente, fp, eid = antigo, fp_antigo, eid_antigo
     if existente and existente.get("status") in FECHADOS and now <= float(existente.get("resolvido_em") or 0):
         # a sincronização relê o histórico: registro de antes do fechamento não é erro que voltou, segue fechado
         return {"ok": True, "erro_id": eid, "fingerprint": fp, "status": existente["status"], "categoria_erro": cat,
@@ -305,9 +345,11 @@ def registrar_erro(
             "swap_gb=COALESCE(?, swap_gb), ssd_livre_gb=COALESCE(?, ssd_livre_gb), "
             "status=CASE WHEN status IN ('resolvido','ignorado') THEN 'aberto' ELSE status END, "
             "resolvido_em=CASE WHEN status IN ('resolvido','ignorado') THEN NULL ELSE resolvido_em END, "
-            "solicitante=COALESCE(?, solicitante), explicacao=COALESCE(?, explicacao) "
+            "solicitante=COALESCE(?, solicitante), explicacao=COALESCE(?, explicacao), "
+            "categoria_erro=CASE WHEN categoria_erro='desconhecido' THEN ? ELSE categoria_erro END, "
+            "severidade=CASE WHEN categoria_erro='desconhecido' THEN ? ELSE severidade END "
             "WHERE erro_id=?",
-            (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, quem, explicacao, eid),
+            (ocorr, now, mot, bruto, deleg_fk, ram_gb, swap_gb, ssd_gb, quem, explicacao, cat, sev, eid),
         )
     else:
         ocorr = max(1, int(ocorrencias_alvo)) if ocorrencias_alvo is not None else 1

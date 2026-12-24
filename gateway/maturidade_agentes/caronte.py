@@ -34,7 +34,7 @@ def _verificacoes(s: dict) -> dict[str, list[tuple[str, bool]]]:
     dia, semana = s["dia"], s["semana"]
     tartaro, banco, principal = _texto("tartaro.py"), _texto("db.py"), _texto("main.py")
     proprio, forja = _texto("caronte.py"), _texto("forja_nvidia.py")
-    identidade = next((ln for ln in tartaro.splitlines() if "fp_base =" in ln), "")
+    identidade = next((ln for ln in tartaro.splitlines() if "fp_base =" in ln), "")   # dentro de _identidade
     return {
         "CA01": [("todo registro passa por ele", "caronte.cobrar(" in tartaro),
                  ("colunas no esquema", "solicitante TEXT" in banco and "explicacao TEXT" in banco),

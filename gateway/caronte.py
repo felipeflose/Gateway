@@ -179,6 +179,8 @@ def slos_agente(saude: dict | None = None) -> dict:
 
 def rodar_ciclo() -> dict:
     """Ronda: cobra quem ficou na margem e confere as metas."""
+    from . import tartaro   # tardio: o Tártaro chama o Caronte ao registrar
+    tartaro.reclassificar_desconhecidos()
     pagas = atravessar_margem()
     s = coletar_saude()
     av = slos_agente(s)
