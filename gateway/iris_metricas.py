@@ -112,7 +112,7 @@ def _coletar_contexto() -> dict[str, Any]:
     av_slos = iris.slos_agente(saude)
     cards_all = iris.listar_cards(incluir_epicos=True, limit=300)
     epicos = [c for c in cards_all if c.get("eh_epico")]
-    cards = [c for c in cards_all if not c.get("eh_epico")]
+    cards = [c for c in cards_all if not c.get("eh_epico") and not iris.saiu_da_fila(c)]
     ativos = [c for c in cards if str(c.get("status_jira") or "").lower() not in ("concluído", "concluido", "done")]
     concluidos = [c for c in cards if c not in ativos]
 
