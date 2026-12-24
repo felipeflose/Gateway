@@ -4,6 +4,9 @@
     .venv/bin/python -m gateway.jano pedir <ramo> [card]            # na fila (quem roda dentro do Gateway usa este)
     .venv/bin/python -m gateway.jano                                # esvazia a fila (launchd)
 
+A esteira (`~/sdlc`) vai pelo mesmo caminho, com o ramo escrito `sdlc:quem/pedido`: `~/sdlc-qa` (branch qa) é a cópia
+que o QA importa; passando as duas suítes e o QA de pé, o ramo entra na main do `~/sdlc`.
+
 Liga e desliga: o arquivo `data/jano/ativo`. Ligado, a esteira e o Hércules entregam aqui em vez de mexer na prod.
 """
 from __future__ import annotations
@@ -27,6 +30,14 @@ PY = PROD / ".venv" / "bin" / "python"
 ROTAS_QA = ("/health", "/v1/admin/ocioso", "/v1/apps", "/v1/ai/status")
 PROPRIOS = ("gateway/jano.py", "gateway/promover.py")   # mudança no próprio porteiro espera o Felipe
 _FALHA = re.compile(r"^(FAILED|ERROR) (\S+)", re.M)
+
+
+def sdlc_prod() -> Path:
+    return Path(os.environ.get("JANO_SDLC", str(PROD.parent / "sdlc")))
+
+
+def sdlc_qa() -> Path:
+    return Path(os.environ.get("JANO_SDLC_QA", str(PROD.parent / "sdlc-qa")))
 
 
 def _pasta() -> Path:
@@ -70,6 +81,14 @@ def _env_limpo() -> dict:
     return {**env, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
+def _env_de(pasta: Path) -> dict:
+    """No QA a esteira importada é a do `~/sdlc-qa`: o PYTHONPATH ganha da instalação editável, que aponta para a prod."""
+    env = _env_limpo()
+    if pasta in (QA, sdlc_qa()) and sdlc_qa().is_dir():
+        env.update(PYTHONPATH=str(sdlc_qa()), GATEWAY_DIR=str(QA))
+    return env
+
+
 def _env_qa() -> dict:
     linhas = (QA / ".env").read_text(encoding="utf-8").splitlines()
     env = dict(ln.split("=", 1) for ln in linhas if "=" in ln and not ln.startswith("#"))
@@ -80,17 +99,17 @@ def _env_qa() -> dict:
 
 def testes(pasta: Path, alvos=("tests",)) -> set[str]:
     p = subprocess.run([str(PY), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfE", *alvos], cwd=str(pasta),
-                       env=_env_limpo(), capture_output=True, text=True, timeout=1500)
+                       env=_env_de(pasta), capture_output=True, text=True, timeout=1500)
     falhas = {m.group(2) for m in _FALHA.finditer(p.stdout or "")}
     if p.returncode not in (0, 1) and not falhas:
         falhas = {f"<suíte não rodou: código {p.returncode}>"}
     return falhas
 
 
-def _novas_falhas(antes: set[str]) -> set[str]:
-    novas = testes(QA) - antes
+def _novas_falhas(antes: set[str], pasta: Path) -> set[str]:
+    novas = testes(pasta) - antes
     if novas and not any(n.startswith("<") for n in novas):
-        novas &= testes(QA, sorted(novas))      # teste instável: só reprova o que falha duas vezes
+        novas &= testes(pasta, sorted(novas))   # teste instável: só reprova o que falha duas vezes
     return novas
 
 
@@ -105,7 +124,7 @@ def fumaca_qa(prazo_s: float = 90) -> list[str]:
     base, h = f"http://127.0.0.1:{porta}", {"Authorization": "Bearer " + env["ADMIN_TOKEN"]}
     (QA / "logs").mkdir(exist_ok=True)
     with open(QA / "logs" / "qa.log", "w") as log:
-        proc = subprocess.Popen([str(PY), "-m", "gateway.main"], cwd=str(QA), env=_env_limpo(), stdout=log, stderr=log)
+        proc = subprocess.Popen([str(PY), "-m", "gateway.main"], cwd=str(QA), env=_env_de(QA), stdout=log, stderr=log)
         try:
             fim = time.time() + prazo_s
             while time.time() < fim and proc.poll() is None:
@@ -137,13 +156,13 @@ def reiniciar_prod() -> int:
     return subprocess.run([str(PY), "-c", cmd], cwd=str(PROD), env=_env_limpo(), timeout=7800).returncode
 
 
-def _desfazer(candidato: str, anterior: str) -> bool:
+def _desfazer(prod: Path, candidato: str, anterior: str) -> bool:
     """Sem nada por cima, volta a `main`; com commits de outros por cima, reverte só o merge e preserva os deles."""
-    if _head(PROD) == candidato:
-        return _git(PROD, "reset", "--keep", anterior).returncode == 0
-    if _git(PROD, "revert", "--no-edit", "-m", "1", candidato).returncode == 0:
+    if _head(prod) == candidato:
+        return _git(prod, "reset", "--keep", anterior).returncode == 0
+    if _git(prod, "revert", "--no-edit", "-m", "1", candidato).returncode == 0:
         return True
-    _git(PROD, "revert", "--abort")
+    _git(prod, "revert", "--abort")
     return False
 
 
@@ -154,27 +173,41 @@ def _anotar(registro: dict) -> None:
 
 def _zerar_qa() -> bool:
     """O `qa` é descartável: cada entrega parte da `main`, para um candidato reprovado não ir de carona."""
-    if _git(QA, "status", "--porcelain", "--untracked-files=no").stdout.strip():
-        return False
-    return _git(QA, "checkout", "-q", "-B", "qa", "main").returncode == 0
+    for pasta in (QA, sdlc_qa()):
+        if pasta != QA and not pasta.is_dir():
+            continue
+        if _git(pasta, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+            return False
+        if _git(pasta, "checkout", "-q", "-B", "qa", "main").returncode:
+            return False
+    return True
 
 
 def _uma_vez(ramo: str, forcar: bool) -> dict:
     motivo: list[str] = []
     if not _zerar_qa():
-        return {"status": "qa_sujo", "motivo": "~/Gateway-qa tem mudança não salva ou não voltou para a main"}
-    base = _head(QA)
-    mudou = _git(QA, "diff", "--name-only", f"{base}...{ramo}").stdout.split()
-    if not forcar and set(mudou) & set(PROPRIOS):
+        return {"status": "qa_sujo", "motivo": "o QA tem mudança não salva ou não voltou para a main"}
+    esteira = ramo.startswith("sdlc:")
+    ramo = ramo.removeprefix("sdlc:")
+    prod, qa = (sdlc_prod(), sdlc_qa()) if esteira else (PROD, QA)
+    if esteira and not qa.is_dir():
+        return {"status": "sem_qa", "motivo": f"falta a cópia {qa}: git -C {prod} worktree add -B qa {qa} main"}
+    base = _head(qa)
+    mudou = _git(qa, "diff", "--name-only", f"{base}...{ramo}").stdout.split()
+    if not forcar and not esteira and set(mudou) & set(PROPRIOS):
         return {"status": "precisa_do_felipe", "motivo": "mexe no próprio Jano: rode com --eu-mesmo"}
-    antes = testes(QA)
-    junta = juntar_no_qa(QA, ramo)
+    # a esteira roda dentro do Gateway: mudança nela só passa se as duas suítes continuarem passando
+    antes = testes(qa)
+    antes_gw = testes(QA) if esteira else set()
+    junta = juntar_no_qa(qa, ramo)
     if junta["status"] != "juntou":
         return {"status": junta["status"], "motivo": f"não juntou no qa: {ramo}"}
     candidato = junta["sha"]
 
     def sobe_qa(sha):
-        novas = _novas_falhas(antes)
+        novas = _novas_falhas(antes, qa)
+        if esteira:
+            novas |= _novas_falhas(antes_gw, QA)
         if novas:
             motivo.append("testes que passavam agora falham: " + ", ".join(sorted(novas)[:6]))
         return not novas
@@ -190,13 +223,13 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
 
     def sobe_prod(sha):
         if sha == candidato:
-            p = _git(PROD, "merge", "--ff-only", sha)
+            p = _git(prod, "merge", "--ff-only", sha)
             if p.returncode:
                 motivo.append("a prod não avançou: " + (p.stderr or p.stdout).strip()[-200:])
                 return False
-        elif _git(PROD, "merge-base", "--is-ancestor", candidato, "HEAD").returncode:
+        elif _git(prod, "merge-base", "--is-ancestor", candidato, "HEAD").returncode:
             return True                              # o candidato nunca entrou na prod: nada a desfazer
-        elif not _desfazer(candidato, sha):
+        elif not _desfazer(prod, candidato, sha):
             motivo.append("NÃO consegui desfazer: o código novo continua na main")
             return False
         rc = reiniciar_prod()
@@ -205,7 +238,7 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
         return rc == 0
 
     r = promover(candidato, sobe_qa=sobe_qa, saudavel_qa=saudavel_qa, sobe_prod=sobe_prod,
-                 saudavel_prod=lambda: True, sha_prod=lambda: _head(PROD))
+                 saudavel_prod=lambda: True, sha_prod=lambda: _head(prod))
     return {**r, "motivo": "; ".join(motivo)}
 
 
@@ -217,7 +250,8 @@ def entregar(ramo: str, *, forcar: bool = False) -> dict:
             limentino.soltar_qa()                      # quem olhava o QA espera o teste acabar
             r = _uma_vez(ramo, forcar)
             # a main andou durante os testes (outro commit): o candidato ficou velho, testa de novo sobre ela
-            if not (r["status"] == "revertido" and "não avançou" in r.get("motivo", "") and _head(PROD) != r["anterior"]):
+            prod = sdlc_prod() if ramo.startswith("sdlc:") else PROD
+            if not (r["status"] == "revertido" and "não avançou" in r.get("motivo", "") and _head(prod) != r["anterior"]):
                 break
         _zerar_qa()
         limentino.retomar_qa()

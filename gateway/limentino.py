@@ -101,7 +101,7 @@ def _subir(amb: str, est: dict) -> str:
         return f"não copiei os dados da prod: {erro}"
     (pasta(amb) / "logs").mkdir(exist_ok=True)
     with open(pasta(amb) / "logs" / f"{amb}.log", "w") as log:
-        proc = subprocess.Popen([str(jano.PY), "-m", "gateway.main"], cwd=str(pasta(amb)), env=jano._env_limpo(),
+        proc = subprocess.Popen([str(jano.PY), "-m", "gateway.main"], cwd=str(pasta(amb)), env=jano._env_de(pasta(amb)),
                                 stdout=log, stderr=log, start_new_session=True)
     est["pid"] = proc.pid
     for _ in range(90):
