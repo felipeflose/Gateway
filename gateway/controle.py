@@ -231,7 +231,7 @@ def quadro_da_ariadne(_: str = Depends(auth.require_admin)):
 
 @router.get("/v1/admin/jano/ambientes")
 def ambientes_do_jano(_: str = Depends(auth.require_admin)):
-    return {**limentino.status(), "itaca": viagem.itaca()}
+    return {**limentino.status(), "itaca": viagem.itaca(), "ariadne": ariadne.resumo()}
 
 
 @router.get("/controle", response_class=HTMLResponse)

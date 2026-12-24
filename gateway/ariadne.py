@@ -42,3 +42,11 @@ def quadro(limite: int = 15) -> dict:
         if hist.exists() else []
     pedidos = sorted(fila, key=lambda p: p["quando"]) + feitos[::-1][:limite]
     return {"agentes": [N1, N2], "pedidos": pedidos}
+
+
+def resumo() -> dict:
+    """O que o desenho precisa: quantos esperam e como acabou a última entrega."""
+    pedidos = quadro()["pedidos"]
+    fim = next((p for p in pedidos if p["estado"] != "na fila"), None)
+    return {"fila": sum(p["estado"] == "na fila" for p in pedidos),
+            "ultima": {"estado": fim["estado"], "quando": fim["quando"]} if fim else None}
