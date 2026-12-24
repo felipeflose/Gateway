@@ -1,7 +1,8 @@
 // A estada em Polifemo (o DEV), contada em seis atos que se repetem. Tudo sai do quadro `f`.
 import React from "react";
 
-export const ATO = 300;                       // 10 s por ato a 30 fps
+export const ATO = 300;                       // cada cena dura 10 s a 30 fps
+export const JANELA = 1800;                   // o DEV fica aberto 30 min: 5 min por ato, a cena do ato repetindo
 const LINHA = "#0f172a";
 const L = { stroke: LINHA, strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const PELE = "#e8b48a";
@@ -186,8 +187,10 @@ const atos: [string, (t: number, f: number) => React.ReactNode][] = [
   )],
 ];
 
-export const CenaPolifemo: React.FC<{ f: number; dev: number; ambiente: string; aberto?: boolean; x: number; y: number }> = ({ f, dev, ambiente, aberto, x, y }) => {
-  const n = Math.floor(f / ATO) % atos.length, t = f % ATO;
+export const CenaPolifemo: React.FC<{ f: number; dev: number; ambiente: string; aberto?: boolean; resta?: number; x: number; y: number }> = ({ f, dev, ambiente, aberto, resta, x, y }) => {
+  // com o DEV aberto o ato segue o cronômetro; fechado, a história passa em 1 min
+  const n = resta === undefined ? Math.floor(f / ATO) % atos.length : Math.min(atos.length - 1, Math.max(0, Math.floor(((JANELA - resta) * atos.length) / JANELA)));
+  const t = f % ATO;
   const [titulo, cena] = atos[n];
   return (
     <g transform={`translate(${x},${y})`}>

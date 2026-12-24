@@ -7,7 +7,8 @@ const FPS = 30;
 type Mar = { viagem?: Viagem; antes: Evento[]; cais: number };
 
 // o barco só sai de Ítaca: quem está no cais embarca; o que o log trouxer no meio da viagem espera a volta
-const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]> }> = ({ d, buscar }) => {
+const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]>; ver?: () => Promise<Dados["ambientes"]> }> = ({ d, buscar, ver }) => {
+  const [ambientes, setAmbientes] = React.useState(d.ambientes);
   const player = React.useRef<PlayerRef>(null);
   const [mar, setMar] = React.useState<Mar>({ antes: [], cais: 0 });
   React.useEffect(() => {
@@ -24,6 +25,7 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]> }> = ({ d, bus
       setMar({ viagem: atual, antes, cais: cais.length });
     };
     const ler = async () => {
+      ver?.().then(setAmbientes).catch(() => {});
       try {
         let novos = (await buscar()).filter((e) => !vistos.has(e.id));
         novos.forEach((e) => vistos.add(e.id));
@@ -37,13 +39,13 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]> }> = ({ d, bus
     const relogio = setInterval(zarpar, 1000), leitura = setInterval(ler, 10000);
     return () => { clearInterval(relogio); clearInterval(leitura); };
   }, []);
-  return <Player ref={player} component={Rio} inputProps={{ d, ...mar }} durationInFrames={FPS * 3600 * 12} fps={FPS}
+  return <Player ref={player} component={Rio} inputProps={{ d: { ...d, ambientes }, ...mar }} durationInFrames={FPS * 3600 * 12} fps={FPS}
     compositionWidth={W} compositionHeight={H} style={{ width: "100%" }} autoPlay acknowledgeRemotionLicense />;
 };
 
-export const mount = (el: HTMLElement, d: Dados, buscar?: () => Promise<Evento[]>) => {
+export const mount = (el: HTMLElement, d: Dados, buscar?: () => Promise<Evento[]>, ver?: () => Promise<Dados["ambientes"]>) => {
   const raiz = createRoot(el);
-  raiz.render(<Tela d={d} buscar={buscar} />);
+  raiz.render(<Tela d={d} buscar={buscar} ver={ver} />);
   // saiu da aba do Jano: desmonta, para não animar escondido
   const vigia = setInterval(() => { if (!el.isConnected) { clearInterval(vigia); raiz.unmount(); } }, 2000);
 };

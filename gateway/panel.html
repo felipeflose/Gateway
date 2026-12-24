@@ -1443,7 +1443,7 @@ async function quadroRamos(v){
 async function quadroRio(v){
  v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🌊 Rio do trabalho</h3><div id="rio" class="muted">contando os cards…</div></div>`);
  const d=await api("/v1/admin/jano/rio"),el=document.getElementById("rio");
- if(el){el.className="";el.innerHTML="";RioJano.mount(el,d,()=>api("/v1/admin/jano/eventos"));el.insertAdjacentHTML("afterend",quadroViagem(d.metricas))}
+ if(el){el.className="";el.innerHTML="";RioJano.mount(el,d,()=>api("/v1/admin/jano/eventos"),()=>api("/v1/admin/jano/ambientes"));el.insertAdjacentHTML("afterend",quadroViagem(d.metricas))}
 }
 function quadroViagem(m){
  if(!m)return "";
