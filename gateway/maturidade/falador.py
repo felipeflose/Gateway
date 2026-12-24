@@ -51,8 +51,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         scr_tot = pg.count("script_attempts")
         scr_ok = pg.count("script_attempts", "LOWER(COALESCE(outcome,'')) IN ('ok','approved','aprovado','passed','success','valid')")
         scr_texts = pg.count("script_attempt_texts")
-        viol_raw = round(float(pg.scalar("SELECT AVG(violations_raw) FROM script_attempts", default=0) or 0), 2) if pg.table_exists("script_attempts") else 0.0
-        viol_fin = round(float(pg.scalar("SELECT AVG(violations_final) FROM script_attempts", default=0) or 0), 2) if pg.table_exists("script_attempts") else 0.0
+        viol_raw = round(float(pg.scalar("SELECT AVG(CASE WHEN COALESCE(violations_raw,'') = '' THEN 0 ELSE array_length(string_to_array(violations_raw, ' | '), 1) END) FROM script_attempts", default=0) or 0), 2) if pg.table_exists("script_attempts") else 0.0
+        viol_fin = round(float(pg.scalar("SELECT AVG(CASE WHEN COALESCE(violations_final,'') = '' THEN 0 ELSE array_length(string_to_array(violations_final, ' | '), 1) END) FROM script_attempts", default=0) or 0), 2) if pg.table_exists("script_attempts") else 0.0
         scr_dur_med = round(float(pg.scalar("SELECT AVG(seconds) FROM script_attempts WHERE seconds IS NOT NULL", default=0) or 0), 1) if pg.table_exists("script_attempts") else 0.0
         n_champ = pg.count("script_championship_history")
         n_w_exams = pg.count("script_writer_exams") + pg.count("writer_exams")
@@ -66,11 +66,11 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
         # F04 Remotion & Estilos
         rnd_tot = pg.count("render_manifests")
-        rnd_ok = pg.count("render_manifests", "ok IS TRUE")
-        rnd_sec_med = round(float(pg.scalar("SELECT AVG(render_seconds) FROM render_manifests WHERE ok IS TRUE AND render_seconds IS NOT NULL", default=0) or 0), 1) if pg.table_exists("render_manifests") else 0.0
+        rnd_ok = pg.count("render_manifests", "ok::int = 1")
+        rnd_sec_med = round(float(pg.scalar("SELECT AVG(render_seconds) FROM render_manifests WHERE ok::int = 1 AND render_seconds IS NOT NULL", default=0) or 0), 1) if pg.table_exists("render_manifests") else 0.0
         n_anim_dir = pg.count("animation_directions")
         anim_j_tot = pg.count("animation_jury_verdicts")
-        anim_j_ok = pg.count("animation_jury_verdicts", "aprovado IS TRUE")
+        anim_j_ok = pg.count("animation_jury_verdicts", "aprovado::int = 1")
         anim_nota_med = round(float(pg.scalar("SELECT AVG(nota) FROM animation_jury_verdicts WHERE nota IS NOT NULL", default=0) or 0), 1) if pg.table_exists("animation_jury_verdicts") else 0.0
         n_estilos_un = int(pg.scalar("SELECT COUNT(DISTINCT style) FROM video_style_history", default=0) or 0) if pg.table_exists("video_style_history") else 0
         n_style_dec = pg.count("style_decisions")
@@ -89,7 +89,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
         # F06 Copa & Exames
         je_tot = pg.count("jury_exams")
-        je_ok = pg.count("jury_exams", "approved IS TRUE")
+        je_ok = pg.count("jury_exams", "approved::int = 1")
         jv_tot = pg.count("judge_verdicts_ledger")
         jv_ok = pg.count("judge_verdicts_ledger", "is_correct IS TRUE")
         n_copa = pg.count("ds_tournament_matches")
