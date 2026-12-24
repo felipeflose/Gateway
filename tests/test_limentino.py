@@ -84,7 +84,7 @@ def test_manual_regravado_pelo_qa_nao_trava_a_entrega(tmp_path, monkeypatch):
 def test_agenda_abre_dev_de_hora_em_hora_e_qa_a_cada_duas(mundo, tmp_path, monkeypatch):
     monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path / "qa")
     abertos = []
-    monkeypatch.setattr(limentino, "ligar", lambda amb, quem: abertos.append((amb, quem)) or {"ok": True})
+    monkeypatch.setattr(limentino, "ligar", lambda amb, quem, segundos=0: abertos.append((amb, quem)) or {"ok": True})
     for agora in (10_000, 10_060, 13_600, 17_200):
         limentino.agendar(agora)
     assert abertos == [("qa", "agenda"), ("dev", "agenda"), ("dev", "agenda"), ("qa", "agenda"), ("dev", "agenda")]

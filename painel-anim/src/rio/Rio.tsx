@@ -11,6 +11,14 @@ export type Evento = { id: string; quando: number; card: string; de: string; par
 export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 200, DESENHADOS = 12;
 export const DURA = EMBARQUE + 6 * PERNA + VOLTA;       // VOLTA: descanso em Ítaca antes de zarpar de novo
 export type Viagem = { ini: number; passageiros: Evento[] };
+export type Nascido = { id: string; chegou: number; de: string; para: string };
+// fora da rota do barco: quem acabou (Elísios), quem está encurralado (Cila e Caríbdis) e quem não tem solução (Hades)
+export const LIMBOS: Record<string, { nome: string; x: number; y: number; cor: string; conta: string }> = {
+  elisios: { nome: "Campos Elísios", x: 225, y: 140, cor: "#fde68a", conta: "descansando" },
+  cila: { nome: "Cila e Caríbdis", x: 345, y: 522, cor: "#fda4af", conta: "encurralados" },
+  hades: { nome: "Hades", x: 72, y: 508, cor: "#cbd5e1", conta: "sem solução" },
+};
+const BERCO = 30 * 120;                                  // por 2 min o recém-nascido fica em destaque
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
   const s = spring({ frame: f - entra, fps, config: { damping: 14 } });
@@ -60,7 +68,7 @@ const linha = (i: number) => "M" + Array.from({ length: 41 }, (_, k) => curva(PE
 // as outras paradas da Odisseia: desenhadas e sem uso por enquanto
 const RESERVA: [number, number, string, string][] = [
   [692, 132, "Cícones", "⚔"], [330, 625, "Lotófagos", "✿"], [62, 62, "Éolo", "≋"], [196, 70, "Lestrígones", "▲"],
-  [72, 508, "Hades", "☠"], [345, 522, "Cila e Caríbdis", "◎"], [592, 462, "Calipso", "♥"], [68, 325, "Feácios", "⛵"],
+  [592, 462, "Calipso", "♥"], [68, 325, "Feácios", "⛵"],
 ];
 
 const TERRA = { fill: "#7a8f5a", stroke: "#d9c28f", strokeWidth: 5, strokeLinejoin: "round" } as const;
@@ -213,7 +221,7 @@ const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> =
 };
 
 // o letreiro da ilha: o que se faz ali, quantos estão, e o cronômetro do ambiente
-type Ambiente = { ligado: boolean; proximo?: number; usos: Record<string, number> };
+type Ambiente = { leva?: number; janela?: number; ligado: boolean; proximo?: number; usos: Record<string, number> };
 const situacao = (nome: string, a?: Ambiente) => {
   const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
   return a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
@@ -279,19 +287,72 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number; ambiente
   );
 };
 
-export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?: number }> = ({ d, viagem, antes = [], cais = 0 }) => {
+// os cards novos chegando em Ítaca: entram andando pelo oeste e ficam marcados por um tempo
+const Berco: React.FC<{ nascidos: Nascido[]; agora?: number }> = ({ nascidos, agora }) => {
+  const f = useCurrentFrame(), p0 = PORTOS[0];
+  const novos = nascidos.filter((n) => !n.de && f - n.chegou < BERCO);
+  return (
+    <g>
+      {novos.slice(-8).map((n, k) => {
+        const p = Math.min(1, Math.max(0, (f - n.chegou - k * 6) / 60));
+        const x = p0.x - 92 + (k % 3) * 17, y = p0.y - 26 + Math.floor(k / 3) * 22;
+        return <Soldado key={n.id} x={x - 90 * (1 - p)} y={y - (p < 1 ? Math.abs(Math.sin(p * Math.PI * 5)) * 7 : 0)} />;
+      })}
+      {novos.length ? <text x={p0.x - 75} y={p0.y - 46} textAnchor="middle" fill="#4ade80" fontSize={13} fontWeight={800} stroke="#071c33" strokeWidth={3} paintOrder="stroke">✨ +{novos.length} {novos.length === 1 ? "nasceu" : "nasceram"}</text> : null}
+      {agora !== undefined ? <text x={p0.x} y={p0.y - 78} textAnchor="middle" fill="#f8fafc" fontSize={12} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{agora} em Ítaca</text> : null}
+    </g>
+  );
+};
+
+// os três destinos fora da rota e quem está indo para lá
+const Limbos: React.FC<{ nascidos: Nascido[]; vivo?: Record<string, number | undefined> }> = ({ nascidos, vivo }) => {
   const f = useCurrentFrame();
+  return (
+    <g>
+      {Object.entries(LIMBOS).map(([id, l]) => {
+        const n = vivo?.[id] ?? 0;
+        return (
+          <g key={id} transform={`translate(${l.x},${l.y})`}>
+            <ellipse rx={50} ry={17} fill={id === "hades" ? "#475569" : "#c9a86a"} {...L} />
+            <ellipse cy={-3} rx={36} ry={10} fill={id === "elisios" ? "#eab308" : id === "hades" ? "#1e293b" : "#4d7c46"} />
+            {id === "cila" ? (
+              <g>
+                <g transform={`translate(30,-4) rotate(${f * 4})`} fill="none" stroke="#bae6fd" strokeWidth={2.5}><circle r={13} strokeDasharray="20 9" /><circle r={6} strokeDasharray="10 6" /></g>
+                {[-1, 0, 1].map((k) => <path key={k} d={`M-36,-6 q${-8 + k * 12},-22 ${k * 14 + Math.sin(f / 8 + k) * 5},-32`} fill="none" stroke="#e11d48" strokeWidth={4} strokeLinecap="round" />)}
+              </g>
+            ) : null}
+            {Array.from({ length: Math.min(4, n) }, (_, k) => (
+              <g key={k} opacity={id === "hades" ? 0.4 : 1}>
+                <Soldado x={-24 + k * 16} y={-20 + Math.sin(f / (id === "cila" ? 4 : 14) + k * 2) * (id === "elisios" ? 2 : 4)} ouro={id === "elisios"} />
+              </g>
+            ))}
+            <text y={30} textAnchor="middle" fill={l.cor} fontSize={12} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{l.nome}</text>
+            <text y={44} textAnchor="middle" fill="#f8fafc" fontSize={11} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{n.toLocaleString("pt-BR")} {l.conta}</text>
+          </g>
+        );
+      })}
+      {nascidos.filter((x) => x.de && x.para in LIMBOS && f - x.chegou >= 0 && f - x.chegou < 120).slice(-10).map((x, k) => {
+        const origem = PORTOS[(PARADA[x.de] ?? 0) % 6], fim = LIMBOS[x.para], p = Easing.inOut(Easing.sin)(Math.min(1, (f - x.chegou) / 110));
+        return <Soldado key={x.id} x={origem.x + (fim.x - origem.x) * p + k * 9} y={origem.y + (fim.y - 20 - origem.y) * p - Math.sin(p * Math.PI) * 60} ouro={x.para === "elisios"} />;
+      })}
+    </g>
+  );
+};
+
+export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?: number; nascidos?: Nascido[] }> = ({ d, viagem, antes = [], cais = 0, nascidos = [] }) => {
+  const f = useCurrentFrame();
+  const vivo = (d.ambientes as unknown as { itaca?: { agora: number; nascidos: number; elisios?: number; cila?: number; hades?: number } })?.itaca;
   const larg = (v: number) => Math.max(5, (16 * v) / (d.cards || 1));
   // a corrente entre os portos tem a largura do que passa por ela
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
   const placas: [number, number, string, number, string, string?][] = [
-    [24, 404, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [24, 404, "Ítaca · Nascidos", vivo?.nascidos ?? d.cards, "#fbbf24", "cards"],
     [628, 44, "Troia · Refinados", d.refinados, "#38bdf8"],
     [770, 406, "Polifemo · Em dev", d.dev, "#fb923c"],
     [756, 548, "Circe · Com erro", d.com_erro, "#c084fc"],
     [546, 588, "Trinácia · QA", d.qa, "#fde047", "entregas"],
     [46, 590, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
-    [24, 186, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
+    [24, 186, "Concluídos", vivo?.elisios ?? d.feitos, "#34d399", "cards"],
   ];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
@@ -309,12 +370,15 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
+        <Berco nascidos={nascidos} agora={vivo?.agora} />
+        <Limbos nascidos={nascidos} vivo={vivo} />
         {(() => {
           // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
           const dev = d.ambientes?.dev;
           if (!dev?.ligado) return null;
-          const resta = Math.max(0, ...Object.values(dev.usos ?? {})) - Date.now() / 1000;
-          return <CenaPolifemo f={f} q={Math.max(0, JANELA - resta) * 30} cada={(JANELA * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} aberto x={296} y={146} />;
+          const janela = dev.janela ?? JANELA, resta = (dev.usos?.agenda ?? 0) - Date.now() / 1000;
+          if (resta <= 0) return null;                  // aberto fora da agenda não é a hora da história
+          return <CenaPolifemo f={f} q={Math.max(0, janela - resta) * 30} cada={(janela * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} leva={dev.leva} aberto x={296} y={146} />;
         })()}
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}

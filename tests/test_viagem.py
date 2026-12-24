@@ -12,7 +12,7 @@ ISSUES = [_i("E", "Em andamento", "Epic"), _i("A", "Tarefas pendentes"), _i("B",
 
 def test_cada_card_na_sua_ilha():
     assert viagem.onde(ISSUES, {"B"}, {"D"}, set()) == {"A": "itaca", "B": "troia", "C": "polifemo", "D": "circe",
-                                                      "F": "trinacia", "G": "casa"}
+                                                      "F": "trinacia", "G": "elisios"}
     assert viagem.onde(ISSUES, set(), set(), {"A"})["A"] == "trinacia"
 
 
@@ -118,6 +118,32 @@ def test_os_eventos_saem_dos_logs_em_ordem(monkeypatch):
         {"quando": 20, "ramo": "esteira/KAN-2", "status": "promovido"}, {"quando": 40, "ramo": "claude/x", "status": "conflito"}])
     ev = viagem.eventos()
     assert [(e["card"], e["de"], e["para"]) for e in ev] == [
-        ("KAN-9", "itaca", "troia"), ("KAN-2", "polifemo", "trinacia"), ("KAN-2", "trinacia", "casa"),
+        ("KAN-9", "itaca", "troia"), ("KAN-2", "polifemo", "trinacia"), ("KAN-2", "trinacia", "elisios"),
         ("KAN-1", "polifemo", "circe"), ("claude/x", "trinacia", "circe")]
     assert ev[1]["quem"] == "esteira aprovou" and len(viagem.eventos(limite=2)) == 2
+
+
+def test_o_card_novo_nasce_em_itaca_e_vai_para_a_animacao(monkeypatch):
+    from gateway import jano_guardiao
+    monkeypatch.setattr(jano_guardiao, "historico", lambda: [])
+    db.kv_set("sdlc_execucoes", [])
+    db.kv_set("viagem_cards", {})
+    db.kv_set("viagem_trocas", [])
+    viagem.anotar({"A": "troia"}, agora=1000)                       # primeira olhada: ninguém nasceu agora
+    viagem.anotar({"A": "troia", "B": "itaca"}, agora=2000)
+    assert [(e["card"], e["de"], e["para"]) for e in viagem.eventos()] == [("B", "", "itaca")]
+    assert viagem.itaca() == {"agora": 1, "nascidos": 2, "elisios": 0, "cila": 0, "hades": 0}
+
+
+def test_concluido_vai_para_os_elisios_e_quem_falha_demais_para_cila_e_hades():
+    com_erro = {"A", "B", "C", "D"}
+    i = lambda chave, falhas, *labels: viagem.ilha("Tarefas pendentes", chave, set(), com_erro, set(), list(labels), falhas)
+    assert viagem.ilha("Concluído", "A", set(), com_erro, set()) == "elisios"
+    assert (i("A", 1), i("B", 2), i("C", 4), i("D", 8, "pronto-para-ia")) == ("circe", "cila", "hades", "cila")
+    assert i("Z", 0, "hades") == "hades"
+
+
+def test_trocar_o_nome_do_concluido_nao_gera_mudanca():
+    db.kv_set("viagem_cards", {"A": ["casa", 10, False]})
+    db.kv_set("viagem_trocas", [])
+    assert viagem.anotar({"A": "elisios"}, agora=2000) == []

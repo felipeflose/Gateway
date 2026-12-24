@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
-import { CABEM, DURA, H, Rio, W, type Dados, type Evento, type Viagem } from "./Rio";
+import { CABEM, DURA, H, LIMBOS, Rio, W, type Dados, type Evento, type Nascido, type Viagem } from "./Rio";
 
 const FPS = 30;
 type Mar = { viagem?: Viagem; antes: Evento[]; cais: number };
@@ -11,6 +11,7 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]>; ver?: () => P
   const [ambientes, setAmbientes] = React.useState(d.ambientes);
   const player = React.useRef<PlayerRef>(null);
   const [mar, setMar] = React.useState<Mar>({ antes: [], cais: 0 });
+  const [nascidos, setNascidos] = React.useState<Nascido[]>([]);
   React.useEffect(() => {
     if (!buscar) return;
     let primeira = true, cais: Evento[] = [], atual: Viagem | undefined, antes: Evento[] = [];
@@ -31,7 +32,12 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]>; ver?: () => P
         novos.forEach((e) => vistos.add(e.id));
         if (primeira) novos = novos.slice(-CABEM);
         primeira = false;
-        cais = [...cais, ...novos];
+        // quem nasce ou sai da rota (Elísios, Cila, Hades) vai na hora: não embarca nem espera o barco
+        const agora = player.current?.getCurrentFrame() ?? 0;
+        const fora = (e: Evento) => !e.de || e.para in LIMBOS;
+        const berco = novos.filter(fora).map((e) => ({ id: e.id, chegou: agora, de: e.de, para: e.para }));
+        if (berco.length) setNascidos((n) => [...n, ...berco].slice(-60));
+        cais = [...cais, ...novos.filter((e) => !fora(e))];
         zarpar();
       } catch { /* sem resposta: tenta na próxima */ }
     };
@@ -39,7 +45,7 @@ const Tela: React.FC<{ d: Dados; buscar?: () => Promise<Evento[]>; ver?: () => P
     const relogio = setInterval(zarpar, 1000), leitura = setInterval(ler, 10000);
     return () => { clearInterval(relogio); clearInterval(leitura); };
   }, []);
-  return <Player ref={player} component={Rio} inputProps={{ d: { ...d, ambientes }, ...mar }} durationInFrames={FPS * 3600 * 12} fps={FPS}
+  return <Player ref={player} component={Rio} inputProps={{ d: { ...d, ambientes }, ...mar, nascidos }} durationInFrames={FPS * 3600 * 12} fps={FPS}
     compositionWidth={W} compositionHeight={H} style={{ width: "100%" }} autoPlay acknowledgeRemotionLicense />;
 };
 
