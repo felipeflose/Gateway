@@ -454,12 +454,6 @@ def pedir_llm(
         prompt_final = prompt
         opts = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 1200}
         combate = {"playbook_versao": None}
-    from . import zeus_ordem
-    ordem = zeus_ordem.perguntar(agente, titulo)
-    if not ordem["aprova"]:
-        return {"ok": False, "error": f"Zeus: {ordem['porque']}", "response": "", "model": m, "task_id": None, "priority": prio}
-    if ordem["quem"] != "ninguem":
-        prompt_final = f"[ZEUS · ORDEM] {ordem['porque']}\n\n{prompt_final}"
     from . import zeus_haiku
     prompt_final = zeus_haiku.aviso(agente) + prompt_final      # todo agente sabe como pedir prioridade ao Zeus
     payload = {"prompt": prompt_final, "options": opts}

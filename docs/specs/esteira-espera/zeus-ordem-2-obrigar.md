@@ -1,6 +1,6 @@
 # Zeus manda, parte 2: todo agente pergunta (24/12/2026)
 
-**Depois de:** `zeus-ordem-1-perguntar.md`
+**Depois de:** `zeus-ordem-1-perguntar.md` e `zeus-ordem-5-ligar.md`
 
 Felipe (24/12/2026): o Zeus decide tudo. Todo pedido de IA do Panteão pergunta a ele antes de entrar na fila.
 
