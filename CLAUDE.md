@@ -68,11 +68,9 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
 
 ## Reiniciar
 
-- **Melhoria testada (suíte inteira passando): reinicie na hora**, mesmo com tarefa rodando (Felipe, 02/12/2026: "toda
-  vez que é uma melhoria, você pode matar o processo... nada é mais importante do que a saúde da fila").
-  Reiniciar: `launchctl kickstart -k gui/$UID/com.flose.gateway`.
-- Fora isso, espere ocioso: `GET /v1/admin/ocioso` (admin) tem que dar `{"ocioso": true}` (`scripts/reiniciar_ocioso.py`).
-- Depois de mudar proteção, reinicie e confira na hora (`/health` e a rota que mudou).
+**Reiniciar a prod:** quem reinicia é o Jano, depois de promover (ele espera a fila ficar ociosa). Só reinicie por fora
+se a prod estiver caída ou se o Felipe mandar; registre o motivo. Reinício por fora:
+`launchctl kickstart -k gui/$UID/com.flose.gateway`, e confira `/health` e a rota que mudou. (Felipe, 24/12/2026.)
 
 ## Testes
 
