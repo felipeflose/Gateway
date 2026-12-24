@@ -221,13 +221,38 @@ const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> =
 };
 
 // o letreiro da ilha: o que se faz ali, quantos estão, e o cronômetro do ambiente
-type Ambiente = { leva?: number; janela?: number; ligado: boolean; proximo?: number; usos: Record<string, number> };
+type Ambiente = { ocupado?: boolean; leva?: number; janela?: number; ligado: boolean; proximo?: number; usos: Record<string, number> };
 const situacao = (nome: string, a?: Ambiente) => {
   const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
   const ate = new Date((agora + fecha) * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   return a?.ligado ? `${nome} aberto${fecha > 0 ? ` até ${ate} ⏱ ${relogio(fecha)}` : ""}`
     : a?.proximo ? (a.proximo > agora ? `${nome} abre em ⏱ ${relogio(a.proximo - agora)}` : `${nome} na fila`) : `${nome} fechado`;
 };
+// os dois cronômetros grandes: quanto falta para fechar, ou para abrir de novo
+const Relogios: React.FC<{ ambientes?: Record<string, Ambiente> }> = ({ ambientes }) => {
+  const agora = Date.now() / 1000;
+  const hora = (t: number) => new Date(t * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <g transform="translate(294,8)">
+      {["dev", "qa"].map((id, k) => {
+        const a = ambientes?.[id], fim = Math.max(0, ...Object.values(a?.usos ?? {}));
+        const aberto = !!a?.ligado && fim > agora, espera = !aberto && (a?.proximo ?? 0) > agora;
+        const [titulo, valor, sob, cor] = aberto ? ["fecha em", relogio(fim - agora), `aberto até ${hora(fim)}`, "#4ade80"]
+          : espera ? ["abre em", relogio(a!.proximo! - agora), `às ${hora(a!.proximo!)}`, "#fbbf24"]
+          : ["", a?.ocupado ? "com o Jano" : "abrindo…", a?.ocupado ? "testando uma entrega" : "na fila", "#f87171"];
+        return (
+          <g key={id} transform={`translate(${k * 160},0)`}>
+            <rect width={152} height={66} rx={12} fill="#0b1224" stroke={cor} strokeWidth={2.5} />
+            <text x={76} y={17} textAnchor="middle" fill="#cbd5e1" fontSize={11} fontWeight={700} letterSpacing={1}>{id.toUpperCase()} {titulo.toUpperCase()}</text>
+            <text x={76} y={43} textAnchor="middle" fill={cor} fontSize={valor.includes(":") ? 26 : 19} fontWeight={800} fontFamily="ui-monospace, monospace">{valor}</text>
+            <text x={76} y={59} textAnchor="middle" fill="#94a3b8" fontSize={10}>{sob}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
 const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
   const amb = nome ? situacao(nome, a) : "";
   return (
@@ -373,13 +398,14 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
         <Berco nascidos={nascidos} agora={vivo?.agora} />
         <Limbos nascidos={nascidos} vivo={vivo} />
+        <Relogios ambientes={d.ambientes} />
         {(() => {
           // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
           const dev = d.ambientes?.dev;
           if (!dev?.ligado) return null;
           const janela = dev.janela ?? JANELA, resta = (dev.usos?.agenda ?? 0) - Date.now() / 1000;
           if (resta <= 0) return null;                  // aberto fora da agenda não é a hora da história
-          return <CenaPolifemo f={f} q={Math.max(0, janela - resta) * 30} cada={(janela * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} leva={dev.leva} aberto x={296} y={146} />;
+          return <CenaPolifemo f={f} q={Math.max(0, janela - resta) * 30} cada={(janela * 30) / MOMENTOS.length} dev={d.dev} ambiente={`⏱ ${relogio(resta)}`} leva={dev.leva} aberto x={296} y={146} />;
         })()}
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}

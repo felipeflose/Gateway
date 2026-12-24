@@ -100,8 +100,22 @@ def test_a_janela_vencida_fecha_sem_esperar_a_fila_esvaziar(monkeypatch):
     fechados = []
     monkeypatch.setattr(limentino.jano, "QA", limentino.QA_DE_VERDADE)
     monkeypatch.setattr(limentino, "_descer", lambda amb, est: (fechados.append(amb), est.update(pid=0)))
-    monkeypatch.setattr(limentino, "_vez", __import__("contextlib").nullcontext)
     for amb in limentino.AMBS:
         limentino._gravar(amb, {"pid": 1, "usos": {"agenda": 50 if amb == "dev" else 10**10}, "agenda": 10**10})
     limentino.agendar(agora=100)
+    assert fechados == ["dev"]
+
+
+def test_o_dev_nao_espera_a_entrega_do_jano(monkeypatch):
+    """Com o Jano entregando (trava dele presa), o DEV ainda abre e fecha na hora; o QA diz que está ocupado."""
+    import fcntl
+    fechados = []
+    monkeypatch.setattr(limentino.jano, "QA", limentino.QA_DE_VERDADE)
+    monkeypatch.setattr(limentino, "_descer", lambda amb, est: (fechados.append(amb), est.update(pid=0)))
+    limentino._gravar("dev", {"pid": 1, "usos": {"agenda": 1}, "agenda": 10**10})
+    assert not limentino._com_o_jano()
+    with open(limentino._trava("qa"), "w") as entrega:
+        fcntl.flock(entrega, fcntl.LOCK_EX)
+        assert limentino._com_o_jano()
+        limentino.relogio()                   # se pedisse a trava da entrega, ficaria parado aqui
     assert fechados == ["dev"]

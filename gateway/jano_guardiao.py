@@ -187,6 +187,17 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
                 log.warning("Jano erro na ronda: %s", e, exc_info=True)
             time.sleep(max(120, int(intervalo)))
 
+    def _ponteiro():
+        from . import limentino
+        while True:
+            try:
+                if jano.ativo() and config.ROOT.resolve() == jano.PROD.resolve():
+                    limentino.relogio()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Limentino, relógio do DEV: %s", e)
+            time.sleep(30)
+
+    threading.Thread(target=_ponteiro, name="limentino-relogio", daemon=True).start()
     _worker = threading.Thread(target=_laco, name="jano-agente", daemon=True)
     _worker.start()
     return _worker
