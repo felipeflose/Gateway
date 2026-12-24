@@ -1,22 +1,25 @@
-"""OpenMetadata desligado de propósito (22/12/2026, poupar memória do Mac) não é falha."""
-import pytest
+"""Escrita no catálogo com o OpenMetadata desligado de propósito não é erro (Tártaro e Nêmesis não contam)."""
+import httpx
 
-from gateway import atlas, mnemosine
-
-
-@pytest.mark.parametrize("desligado,delegacoes", [(True, 0), (False, 1)])
-def test_so_abre_delegacao_se_caiu_sem_querer(monkeypatch, desligado, delegacoes):
-    pedidos = []
-    monkeypatch.setattr(mnemosine, "desligado_de_proposito", lambda: desligado)
-    monkeypatch.setattr(atlas, "criar_delegacao", lambda **k: pedidos.append(k) or {"delegacao_id": "d1", "duplicada": True})
-    mnemosine.rodar_ciclo(om_override=(False, "connection refused"))
-    assert len(pedidos) == delegacoes
+from gateway import catalog, db, mnemosine
 
 
-def test_slo_do_catalogo_desligado_nao_e_critico(monkeypatch):
-    monkeypatch.setattr(mnemosine, "desligado_de_proposito", lambda: True)
-    ligado = mnemosine.coletar_saude(om_override=(True, "2.0.8"))
-    assert ligado["om_desligado"] is False
-    parado = mnemosine.coletar_saude(om_override=(False, ""))
-    slo = next(x for x in mnemosine.slos_agente(parado)["slos"] if x["id"] == "om_online")
-    assert slo["ok"] is False and slo["severidade"] == "atencao"
+class _Fora:
+    def request(self, *a, **k):
+        raise httpx.ConnectError("sem OpenMetadata")
+
+
+def _escreve(monkeypatch, de_proposito: bool) -> str:
+    monkeypatch.setattr(catalog, "om", lambda: _Fora())
+    monkeypatch.setattr(mnemosine, "desligado_de_proposito", lambda: de_proposito)
+    code, _, _ = catalog.proxy({"name": "falador", "admin": True}, "PUT", "lineage", {}, b"{}")
+    assert code == 503
+    return db.one("SELECT status FROM audit_events WHERE module='catalog' AND action='om_write' ORDER BY id DESC")["status"]
+
+
+def test_desligado_de_proposito_vira_aviso(monkeypatch):
+    assert _escreve(monkeypatch, True) == "warn"
+
+
+def test_queda_de_verdade_continua_erro(monkeypatch):
+    assert _escreve(monkeypatch, False) == "error"
