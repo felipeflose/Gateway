@@ -179,9 +179,14 @@ const Barco: React.FC<{ presos: number; noDev: number; noQa: number }> = ({ pres
 
 // o portão do Limentino: sobe quando o ambiente está no ar
 const hora = (s: number) => new Date(s * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+// cronômetro: 1:05:09 ou 24:59
+const relogio = (s: number) => {
+  const t = Math.max(0, Math.round(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), dois = (v: number) => String(v).padStart(2, "0");
+  return h ? `${h}:${dois(m)}:${dois(t % 60)}` : `${dois(m)}:${dois(t % 60)}`;
+};
 const Portao: React.FC<{ x: number; y: number; nome: string; quando: string; a?: { ligado: boolean; proximo?: number; usos: Record<string, number> } }> = ({ x, y, nome, quando, a }) => {
   const f = useCurrentFrame();
-  const falta = Math.max(0, Math.round((Math.max(0, ...Object.values(a?.usos ?? {})) - Date.now() / 1000) / 60));
+  const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
   const aberto = !!a?.ligado, cor = aberto ? "#4ade80" : "#f87171";
   const grade = aberto ? interpolate(f, [30, 60], [0, -24], preso) : 0;
   return (
@@ -191,7 +196,8 @@ const Portao: React.FC<{ x: number; y: number; nome: string; quando: string; a?:
         {[-10, 0, 10].map((gx) => <path key={gx} d={`M${gx},-12 V18`} stroke="#94a3b8" strokeWidth={3} />)}
       </g>
       <circle cy={-34} r={5} fill={cor} opacity={aberto ? 0.7 + 0.3 * Math.sin(f / 6) : 1} />
-      <text y={36} textAnchor="middle" fill={cor} fontSize={11} fontWeight={700}>{nome} {aberto ? (falta ? `aberto ${falta} min` : "aberto") : a?.proximo ? `abre ${hora(a.proximo)}` : "fechado"}</text>
+      <text y={36} textAnchor="middle" fill={cor} fontSize={11} fontWeight={700}>{nome} {aberto ? "aberto" : "fechado"}{!aberto && a?.proximo ? ` · abre ${hora(a.proximo)}` : ""}</text>
+      <text y={66} textAnchor="middle" fill={cor} fontSize={17} fontWeight={700} fontFamily="ui-monospace, monospace">{aberto ? (fecha > 0 ? `⏱ ${relogio(fecha)}` : "") : a?.proximo ? (a.proximo > agora ? `⏱ ${relogio(a.proximo - agora)}` : "⏱ na fila") : ""}</text>
       <text y={50} textAnchor="middle" fill="#cbd5e1" fontSize={10}>{quando} · fica 30 min</text>
     </g>
   );

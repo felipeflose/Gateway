@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from . import auth, config, db, jano, limentino
+from . import auth, config, db, jano, limentino, viagem
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -213,7 +213,7 @@ def rio_do_jano(_: str = Depends(auth.require_admin)):
         refinados = db.one("SELECT COUNT(*) AS n FROM odisseu_cards")["n"]
         _rio.update(em=time.time(), dados=rio.contar(issues, jano_guardiao.historico(), refinados,
                                                      db.kv_get("sdlc_execucoes") or []))
-    return {**_rio["dados"], "ambientes": limentino.status()}      # os portões são ao vivo
+    return {**_rio["dados"], "ambientes": limentino.status(), "metricas": viagem.metricas()}      # os portões são ao vivo
 
 
 @router.get("/v1/admin/jano/ambientes")

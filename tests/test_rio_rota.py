@@ -13,5 +13,6 @@ def test_rota_conta_e_guarda(monkeypatch):
     monkeypatch.setattr(limentino, "status", lambda: {"dev": {"ligado": True}})
     controle._rio.update(em=0.0, dados=None)
     assert controle.rio_do_jano("x")["epicos"] == 1
-    assert controle.rio_do_jano("x")["ambientes"]["dev"]["ligado"]
+    r = controle.rio_do_jano("x")
+    assert r["ambientes"]["dev"]["ligado"] and len(r["metricas"]["ilhas"]) == 6
     assert chamadas == [("project = KAN", 10000)]
