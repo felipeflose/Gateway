@@ -68,6 +68,9 @@ def nunca_abre_o_qa_nem_o_dev_de_verdade(monkeypatch, tmp_path_factory):
     """A agenda do Limentino só age onde o QA é o de verdade: nos testes, nunca (um teste da fila abriu QA e dev)."""
     from gateway import limentino
     monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path_factory.mktemp("sem-qa") / "nao")
+    # o estado dos ambientes mora na pasta da prod: o teste leria (e gravaria) a agenda de verdade
+    ambientes = tmp_path_factory.mktemp("ambientes")
+    monkeypatch.setattr(limentino, "_arq", lambda amb: ambientes / f"{amb}.json")
 
 
 @pytest.fixture(autouse=True)
