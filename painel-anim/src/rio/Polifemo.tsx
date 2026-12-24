@@ -1,8 +1,7 @@
-// A estada em Polifemo (o DEV), contada em seis atos que se repetem. Tudo sai do quadro `f`.
+// A estada em Polifemo (o DEV): uma história só, do começo ao fim, repartida pelo tempo que o DEV ficar aberto.
 import React from "react";
 
-export const ATO = 300;                       // cada cena dura 10 s a 30 fps
-export const JANELA = 1800;                   // o DEV fica aberto 30 min: 5 min por ato, a cena do ato repetindo
+export const JANELA = 1800;                   // segundos que o DEV fica aberto
 const LINHA = "#0f172a";
 const L = { stroke: LINHA, strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const PELE = "#e8b48a";
@@ -106,104 +105,146 @@ const Caverna: React.FC<{ f: number; porta?: number }> = ({ f, porta = 0 }) => (
   </g>
 );
 
-const atos: [string, (t: number, f: number) => React.ReactNode][] = [
-  ["Desembarcam e exploram a ilha", (t, f) => (
-    <g>
-      <rect width={340} height={220} fill="#f59e0b" /><rect width={340} height={96} fill="#fb923c" />
-      <circle cx={70} cy={mix(70, 96, t / ATO)} r={24} fill="#fde047" />
-      <rect y={150} width={78} height={70} fill="#0ea5e9" />
-      <path d="M56,152 C110,132 170,160 230,140 C270,128 310,140 340,132 V220 H46 Z" fill="#65a30d" {...L} />
-      <path d="M4,166 C16,184 58,184 72,166 Z" fill="#9a5b2e" {...L} /><path d="M38,166 V118 L64,150 H38" fill="#fef3c7" {...L} />
-      {[150, 196].map((x) => <g key={x}><path d={`M${x},150 V118`} stroke="#7c4a21" strokeWidth={6} /><circle cx={x} cy={108} r={17} fill="#3f6212" {...L} /></g>)}
-      <path d="M250,190 V104 Q295,52 340,92 V190 Z" fill="#78716c" {...L} />
-      <path d="M272,190 V140 Q295,108 318,140 V190 Z" fill="#1c1917" />
-      {[0, 1, 2, 3].map((k) => { const p = vai(t, 20 + k * 22, 230 + k * 18); return <Grego key={k} x={mix(50, 262 - k * 24, p)} y={mix(176, 192 - k * 2, p)} f={f + k * 5} gesto={p > 0 && p < 1 ? "anda" : "parado"} chefe={k === 0} />; })}
-      <Balao x={222} y={104} texto="uma caverna!" ver={t > 225} />
-    </g>
-  )],
-  ["Na caverna: queijo e ovelhas", (t, f) => (
-    <g>
-      <Caverna f={f} />
-      {[0, 1, 2].map((k) => <Ovelha key={k} x={172 + k * 40} y={194 - (k % 2) * 8} f={f} />)}
-      {[0, 1, 2].map((k) => { const p = vai(t, 10 + k * 20, 90 + k * 20); return <Grego key={k} x={mix(300, 34 + k * 30, p)} y={194} f={f + k * 9} gesto={p < 1 ? "anda" : "come"} chefe={k === 0} />; })}
-      <Balao x={96} y={140} texto="que queijo bom" ver={t > 130 && t < 260} />
-    </g>
-  )],
-  ["Polifemo chega e fecha a porta", (t, f) => {
-    const chega = vai(t, 0, 110);
-    return (
-      <g>
-        <Caverna f={f} porta={vai(t, 120, 190)} />
-        <g transform={`translate(0,${t < 110 ? Math.abs(Math.sin(f / 5)) * -5 : 0})`}><Ciclope x={mix(380, 206, chega)} y={198} f={f} bravo={t > 190} braco={t > 120 && t < 190 ? 14 : 0} /></g>
-        {[0, 1, 2].map((k) => <Grego key={k} x={mix(150 - k * 24, 26 + k * 20, vai(t, 70, 130))} y={195} f={f + k * 9} gesto={t > 70 && t < 130 ? "anda" : "treme"} chefe={k === 0} />)}
-        <Balao x={214} y={34} texto="QUEM ESTÁ AÍ?" ver={t > 195} />
-      </g>
-    );
-  }],
-  ["Odisseu oferece o vinho", (t, f) => {
-    const bebe = vai(t, 80, 130), dorme = vai(t, 210, 260);
-    return (
-      <g>
-        <Caverna f={f} porta={1} />
-        <Ciclope x={212} y={198 + dorme * 16} f={f} olho={t > 245 ? "fechado" : t > 130 ? "pesado" : "aberto"} gira={dorme * 24} braco={bebe * (1 - dorme) * 10} />
-        <Grego x={mix(36, 140, vai(t, 0, 60))} y={196} f={f} gesto={t < 60 ? "anda" : "empurra"} chefe />
-        {t < 210 ? (
-          <g transform={`translate(${mix(mix(54, 156, vai(t, 0, 60)), 172, bebe)},${mix(176, 118, bebe)}) rotate(${bebe * -40})`}>
-            <path d="M-9,-10 H9 L6,4 Q0,9 -6,4 Z" fill="#d97706" {...L} /><ellipse cy={-10} rx={9} ry={3} fill="#7f1d1d" {...L} />
-          </g>
-        ) : null}
-        {[0, 1].map((k) => <Grego key={k} x={24 + k * 22} y={195} f={f + k * 9} />)}
-        <Balao x={214} y={26} texto="qual é o teu nome?" ver={t > 120 && t < 165} />
-        <Balao x={126} y={140} texto="Ninguém" ver={t > 165 && t < 225} />
-        {t > 245 ? [0, 1, 2].map((k) => { const s = ((t + k * 18) % 54) / 54; return <text key={k} x={262 + s * 26} y={96 - s * 46} fontSize={11 + s * 10} fill="#e0f2fe" fontWeight={700} opacity={1 - s}>Z</text>; }) : null}
-      </g>
-    );
-  }],
-  ["A estaca no olho", (t, f) => {
-    const ergue = vai(t, 70, 130), fura = vai(t, 150, 172), cego = t > 172;
-    const x = mix(mix(96, 92, ergue), 150, fura), y = mix(mix(184, 118, ergue), 92, fura);
-    return (
-      <g transform={cego && t < 240 ? `translate(${Math.sin(f * 1.9) * 4},0)` : undefined}>
-        <Caverna f={f} porta={1} />
-        <Ciclope x={232} y={cego ? 198 : 212} f={f} olho={cego ? "cego" : "fechado"} gira={cego ? 0 : 20} bravo={cego} braco={cego ? 16 + Math.sin(f / 3) * 8 : 0} />
-        <g transform={`translate(${x + (cego ? -vai(t, 190, 230) * 60 : 0)},${y + (cego ? vai(t, 190, 230) * 70 : 0)}) rotate(${mix(0, -8, ergue)})`}>
-          <path d="M-52,0 H34" stroke="#a16207" strokeWidth={8} strokeLinecap="round" />
-          <path d="M30,-5 L52,0 L30,5 Z" fill={t > 30 ? "#f97316" : "#a16207"} {...L} />
-          {t > 30 && !cego ? <circle cx={46} r={9 + Math.sin(f / 2) * 2} fill="#fde047" opacity={0.45} /> : null}
-        </g>
-        {[0, 1, 2].map((k) => <Grego key={k} x={mix(44 + k * 24, 80 + k * 24, fura) - (cego ? vai(t, 180, 230) * 55 : 0)} y={196} f={f + k * 7} gesto={t < 180 ? "empurra" : "treme"} chefe={k === 2} />)}
-        {cego && t < 186 ? <path d="M222,82 l-20,-12 M224,96 l-24,4 M238,76 l2,-22" stroke="#fde047" strokeWidth={4} strokeLinecap="round" /> : null}
-        <Balao x={232} y={34} texto="NINGUÉM me cegou!" ver={t > 200} />
-      </g>
-    );
-  }],
-  ["Fogem agarrados às ovelhas", (t, f) => (
-    <g>
-      <Caverna f={f} porta={1 - vai(t, 0, 50)} />
-      {[0, 1, 2, 3].map((k) => { const p = vai(t, 50 + k * 34, 180 + k * 34); return <Ovelha key={k} x={mix(30 + k * 34, 372, p)} y={198 - (k % 2) * 5} f={f} anda={p > 0 && p < 1} carrega />; })}
-      <Ciclope x={292} y={214} f={f} olho="cego" braco={-8 + Math.sin(f / 9) * 8} />
-      <Balao x={222} y={60} texto="passa, ovelhinha..." ver={t > 90 && t < 230} />
-    </g>
-  )],
+// ── o roteiro ── cada momento diz só o que muda; o resto continua como estava
+type Elenco = [number, number, Gesto][];                 // os 4 gregos (o primeiro é Odisseu): x, y, o que faz
+type Estado = {
+  g: Elenco;
+  praia: boolean;
+  c: [number, number, number, number];                   // ciclope: x, y, inclinação, braço
+  olho: Olho; bravo: boolean; porta: number;
+  estaca?: [number, number]; brasa: boolean; vinho?: [number, number];
+  ov: [number, number][]; levam: boolean; barco: number;
+};
+type Momento = [string, Partial<Estado>, string?, number?, number?];   // legenda, mudança, fala, x e y da fala
+
+const em = (y: number, gesto: Gesto, ...xs: number[]): Elenco => xs.map((x, k) => [x, y - (k % 2) * 3, gesto]);
+const FORA = 420;                                        // fora do palco
+
+const INICIO: Estado = { g: em(178, "parado", 18, 30, 42, 54), praia: true, c: [FORA, 198, 0, 0], olho: "aberto", bravo: false, porta: 0, brasa: false, ov: [[FORA, 194], [FORA, 186], [FORA, 194]], levam: false, barco: 0 };
+
+const ROTEIRO: [string, Momento[]][] = [
+  ["A ilha dos ciclopes", [
+    ["O navio encosta na praia", { barco: 1, g: em(176, "parado", 30, 46, 58, 20) }, "terra!", 60, 140],
+    ["Saltam na areia", { g: em(188, "anda", 108, 90, 74, 58) }],
+    ["Sobem pelo bosque", { g: em(186, "anda", 176, 152, 130, 104) }, "que ilha verde", 150, 120],
+    ["Param à sombra para descansar", { g: em(188, "come", 184, 158, 130, 108) }],
+    ["Acham pegadas enormes", { g: em(190, "treme", 214, 188, 164, 140) }, "que pé é esse?", 190, 130],
+    ["Descobrem uma caverna", { g: em(192, "parado", 268, 242, 218, 194) }, "uma caverna!", 230, 104],
+  ]],
+  ["Dentro da caverna", [
+    ["Entram devagar", { praia: false, g: em(194, "anda", 236, 262, 284, 304), ov: [[180, 194], [222, 186], [160, 184]] }],
+    ["Olham as prateleiras", { g: em(194, "parado", 40, 70, 100, 130) }, "quanto queijo!", 90, 130],
+    ["Acendem o fogo", { g: em(194, "empurra", 86, 66, 150, 40) }],
+    ["Comem o queijo do dono", { g: em(194, "come", 86, 58, 160, 30) }, "que queijo bom", 90, 140],
+    ["Brincam com as ovelhas", { g: em(194, "parado", 156, 196, 236, 60), ov: [[196, 194], [244, 186], [136, 184]] }],
+    ["Odisseu quer conhecer o dono", { g: em(194, "parado", 120, 70, 48, 26) }, "vamos esperar", 122, 140],
+  ]],
+  ["Polifemo chega", [
+    ["O chão treme", { g: em(194, "treme", 100, 70, 48, 26) }, "BUM... BUM...", 280, 120],
+    ["Um gigante aparece na porta", { c: [300, 198, 0, 0], ov: [[232, 194], [262, 186], [200, 184]] }],
+    ["Ele rola a pedra e fecha a saída", { porta: 1, c: [258, 198, 0, 16] }],
+    ["Vai ordenhar as ovelhas", { c: [196, 206, 8, 0], ov: [[150, 194], [244, 186], [176, 184]] }],
+    ["Enxerga os visitantes", { c: [206, 198, 0, 0], bravo: true, g: em(194, "treme", 62, 44, 30, 16) }, "QUEM ESTÁ AÍ?", 214, 34],
+    ["Odisseu responde com cuidado", { bravo: false, g: [[104, 194, "parado"], [44, 191, "treme"], [30, 194, "treme"], [16, 191, "treme"]] }, "viemos em paz", 110, 140],
+  ]],
+  ["O vinho", [
+    ["Odisseu busca o odre", { g: [[40, 194, "anda"], [62, 191, "parado"], [30, 194, "parado"], [16, 191, "parado"]], vinho: [56, 176], c: [214, 198, 0, 0] }],
+    ["Oferece a primeira taça", { g: [[142, 196, "empurra"], [62, 191, "parado"], [30, 194, "parado"], [16, 191, "parado"]], vinho: [160, 172] }, "prove este vinho", 140, 140],
+    ["O ciclope bebe e pede mais", { vinho: [180, 118], c: [214, 198, 0, 8], olho: "pesado" }, "mais!", 214, 34],
+    ["Pergunta o nome do visitante", { vinho: [160, 172] }, "qual é o teu nome?", 214, 34],
+    ["“Ninguém”, responde Odisseu", {}, "Ninguém", 126, 140],
+    ["O gigante cai no sono", { c: [220, 214, 24, 0], olho: "fechado", vinho: undefined }, "Z z z...", 270, 60],
+  ]],
+  ["A estaca", [
+    ["Acham um tronco de oliveira", { estaca: [70, 186], g: [[96, 194, "empurra"], [44, 191, "empurra"], [30, 194, "parado"], [16, 191, "parado"]] }],
+    ["Afiam a ponta", { g: [[128, 194, "empurra"], [44, 191, "empurra"], [76, 196, "empurra"], [16, 191, "parado"]] }, "afiem bem", 90, 140],
+    ["Endurecem a ponta no fogo", { estaca: [82, 182], brasa: true, g: em(196, "empurra", 40, 56, 72, 26) }],
+    ["Erguem a estaca juntos", { estaca: [104, 112], g: em(196, "empurra", 90, 68, 112, 46) }, "um, dois, três...", 100, 76],
+    ["Cravam no olho", { estaca: [172, 96], olho: "cego", bravo: true, c: [232, 198, 0, 22], g: em(196, "empurra", 156, 134, 178, 112) }, "AAAH!", 232, 34],
+    ["Os vizinhos perguntam quem foi", { estaca: undefined, brasa: false, c: [240, 198, -8, 18], g: em(194, "treme", 70, 52, 88, 34) }, "NINGUÉM me cegou!", 232, 34],
+  ]],
+  ["A fuga", [
+    ["Escondem-se e esperam o dia", { bravo: false, c: [248, 210, 10, 0], g: em(194, "parado", 62, 46, 30, 14) }, "amanhã, nas ovelhas", 92, 140],
+    ["Amarram-se por baixo delas", { levam: true, g: em(194, "parado", -40, -40, -40, -40), ov: [[60, 194], [102, 188], [144, 194]] }],
+    ["O ciclope abre a porta", { porta: 0, c: [292, 214, 0, -8] }, "vão pastar", 250, 60],
+    ["Passam por baixo da mão dele", { ov: [[222, 194], [266, 188], [310, 194]] }, "passa, ovelhinha...", 222, 60],
+    ["Correm para a praia", { praia: true, levam: false, c: [FORA, 198, 0, 0], ov: [[FORA, 194], [FORA, 188], [FORA, 194]], g: em(188, "anda", 130, 108, 86, 64) }, "corram!", 130, 130],
+    ["Zarpam: a ilha ficou para trás", { g: em(176, "parado", 30, 46, 58, 20), barco: 0 }, "Ninguém manda lembranças", 120, 100],
+  ]],
 ];
 
-export const CenaPolifemo: React.FC<{ f: number; dev: number; ambiente: string; aberto?: boolean; resta?: number; x: number; y: number }> = ({ f, dev, ambiente, aberto, resta, x, y }) => {
-  // com o DEV aberto o ato segue o cronômetro; fechado, a história passa em 1 min
-  const n = resta === undefined ? Math.floor(f / ATO) % atos.length : Math.min(atos.length - 1, Math.max(0, Math.floor(((JANELA - resta) * atos.length) / JANELA)));
-  const t = f % ATO;
-  const [titulo, cena] = atos[n];
+export const MOMENTOS = ROTEIRO.flatMap(([ato, ms], n) => ms.map((m) => ({ ato, n, m })));
+// o estado no fim de cada momento, acumulando as mudanças
+const ESTADOS = MOMENTOS.reduce<Estado[]>((lista, { m }) => [...lista, { ...lista[lista.length - 1], ...m[1] }], [INICIO]);
+const PASSO = 150;                            // em 5 s todos chegam ao lugar; depois vivem o momento
+
+const Palco: React.FC<{ i: number; t: number; f: number }> = ({ i, t, f }) => {
+  const de = ESTADOS[i], para = ESTADOS[i + 1], p = vai(t, 0, PASSO);
+  const trocou = de.praia !== para.praia;                // mudou de cenário: ninguém desliza de um para o outro
+  const q = trocou ? 1 : p;
+  const par = (a: [number, number] | undefined, b: [number, number]) => [mix((a ?? b)[0], b[0], q), mix((a ?? b)[1], b[1], q)];
+  const cx = mix(de.c[0], para.c[0], q), cy = mix(de.c[1], para.c[1], q);
+  const rebanho = (frente: boolean) => para.praia || para.levam !== frente ? null : para.ov.map((o, k) => { const [x, y] = par(de.ov[k], o); const anda = q < 1 && x !== o[0];
+        return <Ovelha key={k} x={x + (anda ? 0 : Math.sin(f / 40 + k * 2) * 4)} y={y} f={f} anda={anda} carrega={para.levam} />; });
+  return (
+    <g>
+      {para.praia ? (
+        <g>
+          <rect width={340} height={220} fill="#f59e0b" /><rect width={340} height={96} fill="#fb923c" />
+          <circle cx={70} cy={60 + (i < 6 ? i * 7 : 0)} r={24} fill="#fde047" />
+          <rect y={150} width={78} height={70} fill="#0ea5e9" />
+          <path d="M56,152 C110,132 170,160 230,140 C270,128 310,140 340,132 V220 H46 Z" fill="#65a30d" {...L} />
+          <g transform={`translate(${mix(de.barco, para.barco, p) * 50 - 50},${Math.sin(f / 12) * 2})`}><path d="M4,166 C16,184 58,184 72,166 Z" fill="#9a5b2e" {...L} /><path d="M38,166 V118 L64,150 H38" fill="#fef3c7" {...L} /></g>
+          {[150, 196].map((x) => <g key={x}><path d={`M${x},150 V118`} stroke="#7c4a21" strokeWidth={6} /><circle cx={x + Math.sin(f / 30 + x) * 2} cy={108} r={17} fill="#3f6212" {...L} /></g>)}
+          <path d="M250,190 V104 Q295,52 340,92 V190 Z" fill="#78716c" {...L} />
+          <path d="M272,190 V140 Q295,108 318,140 V190 Z" fill="#1c1917" />
+          {[0, 1, 2].map((k) => { const x = (f * 0.5 + k * 130) % 380 - 20; return <path key={k} d={`M${x},${34 + k * 12} q5,${-4 - Math.sin(f / 5 + k) * 3} 10,0 q5,${-4 - Math.sin(f / 5 + k) * 3} 10,0`} fill="none" stroke={LINHA} strokeWidth={1.6} />; })}
+          {i === 4 ? [110, 140, 172, 204].map((x, k) => <ellipse key={x} cx={x} cy={202 + (k % 2) * 8} rx={11} ry={5} fill="#3f6212" />) : null}
+        </g>
+      ) : <Caverna f={f} porta={mix(de.porta, para.porta, q)} />}
+      {rebanho(false)}
+      {para.c[0] < FORA || de.c[0] < FORA ? (
+        <Ciclope x={cx} y={cy} f={f} olho={p > 0.7 ? para.olho : de.olho} bravo={para.bravo} gira={mix(de.c[2], para.c[2], q)} braco={mix(de.c[3], para.c[3], q) + (para.bravo ? Math.sin(f / 3) * 6 : 0)} />
+      ) : null}
+      {rebanho(true)}
+      {para.g.map((g, k) => {
+        const [x, y] = par([de.g[k][0], de.g[k][1]], [g[0], g[1]]);
+        const andando = q < 1 && Math.abs(de.g[k][0] - g[0]) > 3;
+        return <Grego key={k} x={x} y={y} f={f + k * 7} gesto={andando ? "anda" : g[2] === "anda" ? "parado" : g[2]} chefe={k === 0} />;
+      })}
+      {para.estaca ? (() => { const [x, y] = par(de.estaca, para.estaca); return (
+        <g transform={`translate(${x},${y + Math.sin(f / 6) * 1.5})`}>
+          <path d="M-52,0 H34" stroke="#a16207" strokeWidth={8} strokeLinecap="round" />
+          <path d="M30,-5 L52,0 L30,5 Z" fill={para.brasa ? "#f97316" : "#a16207"} {...L} />
+          {para.brasa ? <circle cx={46} r={9 + Math.sin(f / 2) * 2} fill="#fde047" opacity={0.45} /> : null}
+        </g>); })() : null}
+      {para.vinho ? (() => { const [x, y] = par(de.vinho, para.vinho); return (
+        <g transform={`translate(${x},${y}) rotate(${para.vinho![1] < 140 ? -40 + Math.sin(f / 8) * 8 : 0})`}>
+          <path d="M-9,-10 H9 L6,4 Q0,9 -6,4 Z" fill="#d97706" {...L} /><ellipse cy={-10} rx={9} ry={3} fill="#7f1d1d" {...L} />
+        </g>); })() : null}
+    </g>
+  );
+};
+
+// `q` é o quadro dentro da história e `cada` quantos quadros dura um momento
+export const CenaPolifemo: React.FC<{ f: number; q: number; cada: number; dev: number; ambiente: string; aberto?: boolean; x: number; y: number }> = ({ f, q, cada, dev, ambiente, aberto, x, y }) => {
+  const i = Math.min(MOMENTOS.length - 1, Math.max(0, Math.floor(q / cada))), t = Math.max(0, q - i * cada);
+  const { ato, n, m: [legenda, , fala, fx = 170, fy = 40] } = MOMENTOS[i];
   return (
     <g transform={`translate(${x},${y})`}>
-      <rect x={-5} y={-26} width={350} height={272} rx={14} fill="#0b1224" stroke="#d6c3a0" strokeWidth={3} />
+      <rect x={-5} y={-26} width={350} height={276} rx={14} fill="#0b1224" stroke="#d6c3a0" strokeWidth={3} />
       <text x={6} y={-9} fill="#fb923c" fontSize={12} fontWeight={700}>POLIFEMO · {dev.toLocaleString("pt-BR")} em dev</text>
       <text x={334} y={-9} textAnchor="end" fill={aberto ? "#4ade80" : "#f87171"} fontSize={11} fontWeight={700} fontFamily="ui-monospace, monospace">{ambiente}</text>
       <clipPath id="cena-polifemo"><rect width={340} height={220} rx={8} /></clipPath>
       <g clipPath="url(#cena-polifemo)">
-        {cena(t, f)}
-        <rect width={340} height={220} fill="#0b1224" opacity={1 - Math.min(prende(t / 12), prende((ATO - t) / 12))} />
+        <Palco i={i} t={t} f={f} />
+        {/* a fala volta de tempos em tempos enquanto o momento dura */}
+        {fala ? <Balao x={fx} y={fy} texto={fala} ver={t > 60 && (t - 60) % 450 < 210} /> : null}
       </g>
-      <text x={6} y={237} fill="#f8fafc" fontSize={12} fontWeight={700}>{n + 1}. {titulo}</text>
-      {atos.map((_, k) => <circle key={k} cx={264 + k * 14} cy={233} r={4.5} fill={k === n ? "#fbbf24" : "#334155"} />)}
+      <text x={2} y={235} fill="#94a3b8" fontSize={10}>Ato {n + 1} · {ato}</text>
+      <text x={2} y={247} fill="#f8fafc" fontSize={11} fontWeight={700}>{legenda}</text>
+      <rect x={244} y={232} width={96} height={6} rx={3} fill="#334155" />
+      <rect x={244} y={232} width={96 * prende((q + 1) / (cada * MOMENTOS.length))} height={6} rx={3} fill="#fbbf24" />
     </g>
   );
 };

@@ -1,5 +1,5 @@
 import React from "react";
-import { CenaPolifemo } from "./Polifemo";
+import { CenaPolifemo, JANELA, MOMENTOS } from "./Polifemo";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
@@ -308,8 +308,14 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <CenaPolifemo f={f} dev={d.dev} ambiente={situacao("DEV", d.ambientes?.dev)} aberto={d.ambientes?.dev?.ligado}
-          resta={d.ambientes?.dev?.ligado ? Math.max(0, ...Object.values(d.ambientes.dev.usos ?? {})) - Date.now() / 1000 : undefined} x={296} y={146} />
+        {(() => {
+          // com o DEV aberto a história acompanha o cronômetro; fechado, passa uma prévia de 8 s por momento
+          const dev = d.ambientes?.dev, aberto = !!dev?.ligado;
+          const resta = Math.max(0, ...Object.values(dev?.usos ?? {})) - Date.now() / 1000;
+          const cada = aberto ? (JANELA * 30) / MOMENTOS.length : 240;
+          const q = aberto ? Math.max(0, JANELA - resta) * 30 : f % (cada * MOMENTOS.length);
+          return <CenaPolifemo f={f} q={q} cada={cada} dev={d.dev} ambiente={situacao("DEV", dev)} aberto={aberto} x={296} y={146} />;
+        })()}
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
