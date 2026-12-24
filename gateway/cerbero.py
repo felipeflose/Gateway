@@ -148,7 +148,9 @@ def destravar_fila() -> list[dict]:
     destravadas = []
     with q._cond:
         for t in q._heap:
-            if getattr(t, "blocked_reason", None) == "waiting_memory" and ram_ok:
+            precisa = float(t.meta.get("precisa_gb") or 0)
+            passa = precisa <= q.GRANDE_GB or q._cabe_apertado(mem, precisa, q._esperou_memoria(t))
+            if getattr(t, "blocked_reason", None) == "waiting_memory" and ram_ok and passa:
                 t.blocked_reason = None
                 t.meta.pop("mem_retry_at", None)
                 destravadas.append(t.task_id)

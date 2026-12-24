@@ -1125,6 +1125,8 @@ def _mem_loop():
                 talos.olhar(_q(), time.time(), mem)
             except Exception:  # noqa: BLE001
                 log.exception("vigia do Talos falhou")
+            from . import talos
+            talos.cuidar(_q(), time.time(), mem, whatsapp.notify_admin)
             if mem["nivel"] < macmem.CRITICO:
                 critico = False
             if mem["nivel"] >= macmem.CRITICO:
@@ -1133,8 +1135,9 @@ def _mem_loop():
                 # não falha do Gateway. Só vira erro no Tártaro se a autocura não resolveu: fila ocupada (nada
                 # ejetado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não virava linha nova.
                 if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
-                    audit.record("core", "memory_critical", status="error",
-                                 error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
+                    if talos.aperto_novo(time.time()):
+                        audit.record("core", "memory_critical", status="error",
+                                     error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
                     from . import quiron_memoria
                     quiron_memoria.agir(_q(), time.time())
                 critico = True
