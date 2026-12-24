@@ -1,4 +1,5 @@
 import React from "react";
+import { CenaPolifemo } from "./Polifemo";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
@@ -213,10 +214,13 @@ const Trabalhador: React.FC<{ ilha: number; x: number; y: number; f: number }> =
 
 // o letreiro da ilha: o que se faz ali, quantos estão, e o cronômetro do ambiente
 type Ambiente = { ligado: boolean; proximo?: number; usos: Record<string, number> };
-const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
+const situacao = (nome: string, a?: Ambiente) => {
   const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
-  const amb = !nome ? "" : a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
+  return a?.ligado ? `${nome} aberto${fecha > 0 ? ` ⏱ ${relogio(fecha)}` : ""}`
     : a?.proximo ? (a.proximo > agora ? `${nome} abre em ⏱ ${relogio(a.proximo - agora)}` : `${nome} na fila`) : `${nome} fechado`;
+};
+const Letreiro: React.FC<{ x: number; y: number; texto: string; nome?: string; a?: Ambiente }> = ({ x, y, texto, nome, a }) => {
+  const amb = nome ? situacao(nome, a) : "";
   return (
     <g transform={`translate(${x},${y})`}>
       {texto ? <text textAnchor="middle" fill="#f8fafc" fontSize={11} fontWeight={700} stroke="#071c33" strokeWidth={3} paintOrder="stroke">{texto}</text> : null}
@@ -250,7 +254,7 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number; ambiente
                 : <Trabalhador key={e.card} ilha={i} x={x} y={y} f={f + k * 7} />;
             })}
             <Letreiro x={porto.x} y={porto.y + 34} texto={aqui.length ? `${aqui.length} ${FAZ[i]}` : ""}
-              nome={i === 2 ? "DEV" : i === 4 ? "QA" : undefined} a={i === 2 ? ambientes?.dev : i === 4 ? ambientes?.qa : undefined} />
+              nome={i === 4 ? "QA" : undefined} a={i === 4 ? ambientes?.qa : undefined} />
           </g>
         );
       })}
@@ -304,6 +308,7 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
+        <CenaPolifemo f={f} dev={d.dev} ambiente={situacao("DEV", d.ambientes?.dev)} aberto={d.ambientes?.dev?.ligado} x={296} y={146} />
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
