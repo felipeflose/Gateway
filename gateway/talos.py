@@ -176,7 +176,7 @@ def _aliviar(q, teto: bool = False) -> tuple[str, str, str | None]:
     if macmem.ativo():                        # sem modelo para soltar: abre espaço desligando apps
         from . import talos_apps
         dono = getattr(getattr(q, "_active", None), "app", None)
-        if nomes := talos_apps.liberar({dono}):
+        if nomes := talos_apps.liberar({dono}, q):
             return "desligar_apps", f"não havia modelo para soltar: desliguei {', '.join(nomes)}", None
     return "nada", "a fila não tinha o que soltar: a memória está com outros programas ou a tarefa já foi freada 2 vezes", None
 

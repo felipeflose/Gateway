@@ -46,9 +46,9 @@ class Fila:
 
 def test_sem_modelo_para_soltar_desliga_apps(monkeypatch):
     monkeypatch.setattr(macmem, "ativo", lambda: True)
-    monkeypatch.setattr(talos_apps, "liberar", lambda donos: ["investigador"])
+    monkeypatch.setattr(talos_apps, "liberar", lambda donos, q: ["investigador"])
     assert talos._aliviar(Fila())[:2] == ("desligar_apps", "não havia modelo para soltar: desliguei investigador")
-    monkeypatch.setattr(talos_apps, "liberar", lambda donos: [])
+    monkeypatch.setattr(talos_apps, "liberar", lambda donos, q: [])
     assert talos._aliviar(Fila())[0] == "nada"
 
 

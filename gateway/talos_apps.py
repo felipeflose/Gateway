@@ -1,7 +1,9 @@
 """O Talos desliga apps para caber um modelo pesado e religa depois (Felipe, 23/12/2026: "talos pode derrubar sem dó").
 
-O que há para fazer mora no Jira e no banco, então desligar não perde nada. PostgreSQL, Gateway, WhatsApp do Gateway e
-Ollama nunca saem: a lista é de serviços, não de apps. Para parar com isto: kv `talos_apps_pausado` = true (ele religa).
+Felipe, 24/12: "o Talos deve derrubar qualquer processo, menos os processos base". Vale para serviços (launchd);
+programas com janela ficam. Base: Gateway e seus agentes (com o WhatsApp), mac-acordado, PostgreSQL, Ollama e o que
+não é com.flose.* nem sh.brew.* (macOS, sessões do Claude). O trabalho mora no Jira e no banco, então desligar não
+perde nada; o pedido do app derrubado que esperava na fila é cancelado. Parar com isto: kv `talos_apps_pausado` = true.
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ APPS = (("obsidian-graph", ("com.flose.obsidian-flask",)),
         ("investigador", ("com.flose.investigador", "com.flose.investigador-painel")),
         ("infra-dados", ("com.flose.openmetadata", "sh.brew.opensearch")),
         ("falador", ("com.flose.falador",)))
+BASE = ("com.flose.gateway", "com.flose.panteao", "com.flose.mac-acordado", "sh.brew.postgresql", "sh.brew.ollama")
 CHAVE, PAUSADO = "talos_apps_desligados", "talos_apps_pausado"
 CALMA_S = 300
 _PESADO = re.compile(r":(1[0-9]|[2-9][0-9])b")
@@ -38,20 +41,46 @@ def _ligados():
     return {j["label"] for j in procs.launchd_jobs() if j["loaded"]}
 
 
-def liberar(donos=frozenset()) -> list[str]:
-    """Derruba o que está ligado da lista, menos o app que pediu o modelo. Devolve os nomes (vazio: não havia o quê)."""
+def _pesado(t) -> bool:
+    return float(t.meta.get("precisa_gb") or 0) > 5.0 or bool(_PESADO.search(getattr(t, "model", "") or ""))
+
+
+def _donos(q) -> set[str]:
+    """Só o app do pedido pesado que roda (ou do próximo) é poupado: derrubá-lo jogaria fora o que a memória paga."""
+    with q._lock:
+        fila, ativa = sorted(q._heap), q._active
+    t = next((x for x in ([ativa] if ativa else []) + fila if _pesado(x)), None)
+    return {t.app} if t else set()
+
+
+def _alvos(donos) -> list[tuple[str, str]]:
+    """(app, label) do que está de pé e não é base. Serviço que não está na lista só entra se tiver processo."""
+    jobs = [j for j in procs.launchd_jobs() if j["loaded"]]
+    ligados = {j["label"] for j in jobs}
+    listados = [(app, x) for app, labels in APPS for x in labels]
+    conhecidos = {x for _, x in listados} | set(SENTINELAS)
+    outros = [(x.split(".", 2)[-1], x) for x in sorted(j["label"] for j in jobs if j.get("pid"))
+              if x.startswith(("com.flose.", "sh.brew.")) and not x.startswith(BASE) and x not in conhecidos]
+    alvos = outros + [(app, x) for app, x in listados if x in ligados]
+    return ([("vigias", x) for x in SENTINELAS if x in ligados] + [(app, x) for app, x in alvos if app not in donos])
+
+
+def liberar(donos=frozenset(), q=None) -> list[str]:
+    """Derruba tudo que não é base, menos o app que usa o modelo. Devolve os nomes (vazio: não havia o quê)."""
     if db.kv_get(PAUSADO):
         return []
-    ligados = _ligados()
-    alvos = [("vigias", x) for x in SENTINELAS if x in ligados]
-    alvos += [(app, x) for app, labels in APPS if app not in donos for x in labels if x in ligados]
-    feitos = [(app, x) for app, x in alvos if procs.job_stop(x)["ok"]]
-    if feitos:
-        estado = db.kv_get(CHAVE) or {"labels": []}
-        estado["labels"] += [x for _, x in feitos if x not in estado["labels"]]
-        estado["vazio_desde"] = None
-        db.kv_set(CHAVE, estado)
-    return list(dict.fromkeys(app for app, _ in feitos))
+    feitos = [(app, x) for app, x in _alvos(donos) if procs.job_stop(x)["ok"]]
+    if not feitos:
+        return []
+    estado = db.kv_get(CHAVE) or {"labels": []}
+    estado["labels"] += [x for _, x in feitos if x not in estado["labels"]]
+    estado["vazio_desde"] = None
+    db.kv_set(CHAVE, estado)
+    nomes = list(dict.fromkeys(app for app, _ in feitos))
+    if q is not None:
+        for app in nomes:                       # quem pediu morreu junto: não gasta 10 GB para ninguém
+            q.cancel_app(app)
+    return nomes
 
 
 def _anotar(acao, porque, mem, agora):
@@ -64,7 +93,7 @@ def ajustar(q, agora, mem):
         esperando = _esperando(q)
         if not esperando or mem["livre_gb"] >= max(float(t.meta["precisa_gb"]) for t in esperando):
             return None
-        nomes = liberar({t.app for t in esperando})
+        nomes = liberar(_donos(q), q)
         if not nomes:
             return None
         _anotar("desligar_apps", f"desliguei {', '.join(nomes)} para caber um modelo pesado", mem, agora)
@@ -73,11 +102,19 @@ def ajustar(q, agora, mem):
     estado["vazio_desde"] = (estado.get("vazio_desde") or agora) if calmo else None
     db.kv_set(CHAVE, estado)
     if not pausado and (not calmo or agora - estado["vazio_desde"] < CALMA_S):
-        ligados = _ligados()
-        for x in estado["labels"]:
-            if x in ligados:
-                procs.job_stop(x)
-        return None
+        if calmo:                                   # esperando os 5 minutos: o que já caiu continua no chão
+            ligados = _ligados()
+            for x in estado["labels"]:
+                if x in ligados:
+                    procs.job_stop(x)
+            return None
+        antes = set(estado["labels"])               # com pesado na fila, cai também o app novo ou religado por fora
+        liberar(_donos(q), q)
+        novos = [x for x in db.kv_get(CHAVE)["labels"] if x not in antes]
+        if not novos:
+            return None
+        _anotar("desligar_apps", f"desliguei {', '.join(novos)}: há modelo pesado na fila", mem, agora)
+        return "desligou"
     for x in reversed(estado["labels"]):
         procs.job_start(x)
     db.kv_set(CHAVE, None)
