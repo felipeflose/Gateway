@@ -134,10 +134,10 @@ def anotar(lugares: dict, agora: float | None = None) -> list:
         depois[chave] = [nova, agora, not primeira]
         if velha:
             segundos = agora - velha[1] if velha[2] else None
-            trocas.append([velha[0], nova, segundos, agora])
+            trocas.append([velha[0], nova, segundos, agora, chave])
             mudancas.append((chave, velha[0], nova, segundos))
         elif not primeira:
-            trocas.append(["", nova, None, agora])
+            trocas.append(["", nova, None, agora, chave])
     db.kv_set("viagem_cards", depois)
     db.kv_set("viagem_trocas", [t for t in trocas if t[3] >= agora - 30 * 86400][-20000:])
     return mudancas
@@ -170,6 +170,28 @@ def metricas(agora: float | None = None) -> dict:
             "erro_pct": round(100 * n["circe"] / ativos) if ativos else None,
             "erros": sorted(erros, key=lambda e: e["quando"], reverse=True)[:15],
             "medido_desde": min((c[1] for c in cards.values()), default=None)}
+
+
+def eventos(limite: int = 12) -> list[dict]:
+    """O que os logs contam, do mais velho ao mais novo: esteira, Jano e as mudanças vistas pela ronda."""
+    from . import jano_guardiao
+    ev = lambda quando, card, de, para, quem: {"id": f"{card}:{para}:{int(quando)}", "quando": quando, "card": card,  # noqa: E731
+                                              "de": de, "para": para, "quem": quem}
+    saida = []
+    for e in db.kv_get("sdlc_execucoes") or []:
+        s = str(e.get("status", ""))
+        if e.get("fim") and (s == "aprovado" or s.startswith("falhou")):
+            ok = s == "aprovado"
+            saida.append(ev(e["fim"], e["key"], "polifemo", "trinacia" if ok else "circe", "esteira aprovou" if ok else "esteira falhou"))
+    for h in jano_guardiao.historico():
+        ok = h.get("status") == "promovido"
+        card = h.get("ramo", "?").removeprefix("sdlc:").removeprefix("esteira/")
+        saida.append(ev(h.get("quando", 0), card, "trinacia", "casa" if ok else "circe",
+                        "Jano promoveu" if ok else f"Jano: {h.get('status')}"))
+    for t in db.kv_get("viagem_trocas") or []:
+        if len(t) > 4 and t[0]:
+            saida.append(ev(t[3], t[4], t[0], t[1], "ronda do Jano"))
+    return sorted(saida, key=lambda e: e["quando"])[-limite:]
 
 
 def marca_de_chegada(lugares: dict, desde: dict, na_leva: set, partida: float) -> dict:

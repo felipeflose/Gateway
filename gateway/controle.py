@@ -218,6 +218,12 @@ def rio_do_jano(_: str = Depends(auth.require_admin)):
     return {**_rio["dados"], "com_erro": circe, "ambientes": limentino.status(), "metricas": m}      # os portões são ao vivo
 
 
+@router.get("/v1/admin/jano/eventos")
+def eventos_do_jano(_: str = Depends(auth.require_admin)):
+    """O que o barco encena: barato (só banco e histórico), o painel pergunta a cada 10 s."""
+    return viagem.eventos()
+
+
 @router.get("/v1/admin/jano/ambientes")
 def ambientes_do_jano(_: str = Depends(auth.require_admin)):
     return limentino.status()

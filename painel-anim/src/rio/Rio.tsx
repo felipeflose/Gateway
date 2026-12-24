@@ -4,7 +4,12 @@ import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
 
 export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number; ambientes?: Record<string, { ligado: boolean; proximo?: number; usos: Record<string, number> }> };
-export const W = 960, H = 500;
+export const W = 960, H = 590;
+export type Evento = { id: string; quando: number; card: string; de: string; para: string; quem: string; ini?: number };
+// uma viagem: embarca em Ítaca, anda porto a porto deixando cada card na sua ilha, e volta
+export const PERNA = 60, VOLTA = 90, EMBARQUE = 45, CABEM = 8;
+export const DURA = EMBARQUE + 6 * PERNA + VOLTA;
+export type Viagem = { ini: number; passageiros: Evento[] };
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
   const s = spring({ frame: f - entra, fps, config: { damping: 14 } });
@@ -32,10 +37,8 @@ const PORTOS: { nome: string; x: number; y: number }[] = [
   { nome: "Sereias", x: 758, y: 185 },
   { nome: "Volta a Ítaca", x: 890, y: 300 },
 ];
-const TROIA = 1, DEV = 2, CIRCE = 3, QA = 4, HOMENS = 12;
-// quadros parados em cada porto antes de zarpar; nas Sereias ele passa direto
-const PAUSA = [45, 25, 55, 100, 55, 0], VELA = 75;
-const CHEGA = PAUSA.reduce((t, p) => [...t, t[t.length - 1] + p + VELA], [0]);
+const PARADA: Record<string, number> = { itaca: 0, troia: 1, polifemo: 2, circe: 3, trinacia: 4, casa: 6 };
+const NOME: Record<string, string> = { itaca: "Ítaca", troia: "Troia", polifemo: "Polifemo", circe: "Circe", trinacia: "Trinácia", casa: "Ítaca" };
 
 // ponto da rota entre dois portos (curva suave)
 const trecho = (i: number, t: number): P => {
@@ -43,6 +46,8 @@ const trecho = (i: number, t: number): P => {
   return [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * s + 52];
 };
 const linha = (i: number) => "M" + Array.from({ length: 25 }, (_, k) => trecho(i, k / 24).join(",")).join(" L");
+// posição contínua na rota: 2.5 é o meio do caminho entre o porto 2 e o 3
+const naRota = (v: number): P => { const i = Math.min(PORTOS.length - 2, Math.max(0, Math.floor(v))); return trecho(i, Math.min(1, v - i)); };
 
 const Ilha: React.FC<{ x: number; y: number; children: React.ReactNode }> = ({ x, y, children }) => (
   <g transform={`translate(${x},${y}) scale(0.86)`}>
@@ -125,54 +130,62 @@ const Soldado: React.FC<{ x: number; y: number; ouro?: boolean }> = ({ x, y, our
     {ouro ? <path d="M-5,-9 C-2,-17 7,-16 8,-8" fill="none" stroke="#ef4444" strokeWidth={3.5} strokeLinecap="round" /> : null}
   </g>
 );
-// lugar de cada homem no convés: duas fileiras, sem tapar o Odisseu
 const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k % 2 ? 0 : (k % 4) * 3), k % 2 ? -16 : -13];
+const destino = (e: Evento) => PARADA[e.para] ?? 0;
+// onde o barco está na rota (0 = Ítaca, 6 = Ítaca da chegada) num quadro da viagem
+const posicao = (q: number) => {
+  if (q < EMBARQUE) return 0;
+  const ida = q - EMBARQUE;
+  if (ida < 6 * PERNA) return Math.floor(ida / PERNA) + Easing.inOut(Easing.sin)(Math.min(1, (ida % PERNA) / (PERNA - 15)));
+  return interpolate(ida - 6 * PERNA, [15, VOLTA], [6, 0], { ...preso, easing: Easing.inOut(Easing.sin) });
+};
+// chegou na ilha dele quando o barco passa por lá
+const chegou = (q: number, e: Evento) => q >= EMBARQUE + destino(e) * PERNA - 10;
 
-const Barco: React.FC<{ presos: number; noDev: number; noQa: number }> = ({ presos, noDev, noQa }) => {
-  const f = useCurrentFrame(), n = PORTOS.length - 1;
-  const volta = f % (CHEGA[n] + 60);
-  let i = 0;
-  while (i < n - 1 && volta >= CHEGA[i + 1]) i++;
-  const t = interpolate(volta - CHEGA[i], [PAUSA[i], PAUSA[i] + VELA], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
-  const [x, y] = trecho(i, t);
-  // quem está na ilha "porto": pula do convés, fica, e volta antes de zarpar
-  const naIlha = (porto: number, k: number) => {
-    const q = volta - CHEGA[porto] - k * 1.5;
-    return interpolate(q, [0, 14], [0, 1], preso) * interpolate(q, [PAUSA[porto] - 20, PAUSA[porto] - 6], [1, 0], preso);
-  };
-  // quem não fica pronto no tempo da parada fica na ilha: o barco parte sem ele
-  const sobra = (k: number) => (k >= HOMENS - noDev ? DEV : k >= HOMENS - noDev - noQa ? QA : 0);
-  const ficou = (k: number) => {
-    const porto = sobra(k);
-    return porto ? interpolate(volta - CHEGA[porto] - k * 1.5, [0, 14], [0, 1], preso) : 0;
-  };
-  // em Circe os que erraram viram porco, são corrigidos um a um e voltam para o barco
-  const emCirce = volta - CHEGA[CIRCE], ficam = HOMENS - noDev - presos;
-  const porco = (k: number) => k >= ficam && k < HOMENS - noDev && emCirce >= (k - ficam) * 4 && emCirce < 62 + (k - ficam) * 5;
-  const desce = (k: number) => (ficou(k) > 0 && volta >= CHEGA[sobra(k)]
-    ? { porto: sobra(k), q: ficou(k) }
-    : [DEV, QA].map((porto) => ({ porto, q: naIlha(porto, k) })).find((v) => v.q > 0));
+const Passageiro: React.FC<{ e: Evento; x: number; y: number }> = ({ e, x, y }) => (e.para === "circe" ? <Porco x={x} y={y} /> : <Soldado x={x} y={y} ouro={destino(e) >= 1} />);
+
+const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number }> = ({ viagem, antes, cais }) => {
+  const f = useCurrentFrame();
+  const q = viagem ? Math.min(DURA, Math.max(0, f - viagem.ini)) : 0;
+  const vao = viagem?.passageiros ?? [];
+  const [x, y] = naRota(posicao(q));
+  const a_bordo = vao.filter((e) => !chegou(q, e));
+  // em cada ilha: quem desembarcou nesta viagem e quem já estava (vale a última parada de cada card)
+  const onde = new Map<string, Evento>();
+  [...antes, ...vao.filter((e) => chegou(q, e))].forEach((e) => onde.set(e.card, e));
   return (
     <g>
-      {Array.from({ length: HOMENS }, (_, k) => {
-        const v = desce(k);
-        if (!v) return null;
-        const [bx, by] = banco(k), [ox, oy] = trecho(v.porto, 0);
-        const ix = PORTOS[v.porto].x - 55 + k * 10, iy = PORTOS[v.porto].y + 4 + (k % 2) * 9;
-        return <Soldado key={k} ouro x={ox + bx + (ix - ox - bx) * v.q} y={oy + by + (iy - oy - by) * v.q - Math.sin(Math.PI * v.q) * 34} />;
+      {PORTOS.map((porto, i) => {
+        const aqui = [...onde.values()].filter((e) => destino(e) === i);
+        return (
+          <g key={porto.nome}>
+            {aqui.slice(-8).map((e, k) => <Passageiro key={e.card} e={e} x={porto.x - 33 + (k % 4) * 22} y={porto.y + 2 + Math.floor(k / 4) * 12} />)}
+          </g>
+        );
       })}
-      {Array.from({ length: presos }, (_, k) => (porco(ficam + k)
-        ? <Porco key={k} x={PORTOS[CIRCE].x - 34 + (k % 4) * 23} y={PORTOS[CIRCE].y + 2 + Math.floor(k / 4) * 10 + Math.sin(f / 7 + k)} /> : null))}
+      {cais > 0 ? <text x={PORTOS[0].x} y={PORTOS[0].y + 40} textAnchor="middle" fill="#fde047" fontSize={12} fontWeight={700}>{cais} no cais, esperando o barco</text> : null}
       <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
         <path d="M0,-6 V-74" stroke="#7c4a21" strokeWidth={5} strokeLinecap="round" />
         <path d={`M3,-72 C${34 + Math.sin(f / 7) * 5},-62 ${34 + Math.sin(f / 7) * 5},-40 3,-28 Z`} fill="#fef3c7" {...L} />
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
-        {/* os soldados nascem um a um em Ítaca e ganham o elmo de ouro em Troia */}
-        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || desce(k) ? null
-          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= CHEGA[TROIA] + k * 3} />))}
-        <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
+        {a_bordo.map((e, k) => <Soldado key={e.id} x={banco(k)[0]} y={banco(k)[1]} ouro={posicao(q) >= 1} />)}
       </g>
+    </g>
+  );
+};
+
+// o diário de bordo: quem está nesta viagem, pela linha de log
+const Diario: React.FC<{ viagem?: Viagem }> = ({ viagem }) => {
+  const linhas = [...(viagem?.passageiros ?? [])].reverse();
+  return (
+    <g transform="translate(16,520)">
+      {linhas.length === 0 ? <text fill="#94a3b8" fontSize={13}>O barco está em Ítaca, esperando o primeiro log.</text> : null}
+      {linhas.map((e, k) => (
+        <text key={e.id} x={(k >> 2) * 474} y={(k % 4) * 18} fontSize={12} fill="#cbd5e1" fontFamily="ui-monospace, monospace">
+          {hora(e.quando)} {e.card.replace(/^.*\//, "")} {NOME[e.de]}→{NOME[e.para]} · {e.quem.slice(0, 18)}
+        </text>
+      ))}
     </g>
   );
 };
@@ -203,12 +216,11 @@ const Portao: React.FC<{ x: number; y: number; nome: string; quando: string; a?:
   );
 };
 
-export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
+export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?: number }> = ({ d, viagem, antes = [], cais = 0 }) => {
   const f = useCurrentFrame();
   const larg = (v: number) => Math.max(6, (40 * v) / (d.cards || 1));
   // a corrente entre os portos tem a largura do que passa por ela
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
-  const presos = d.com_erro ? Math.min(6, Math.max(1, Math.round((HOMENS * d.com_erro) / (d.dev || 1)))) : 0;
   const placas: [number, number, string, number, string, string?][] = [
     [12, 466, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
     [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
@@ -234,8 +246,8 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
         <Portao x={430} y={352} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
         <Portao x={712} y={352} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
-        <Barco presos={presos} noDev={Math.round((HOMENS * d.dev) / (d.dev + d.feitos || 1))}
-          noQa={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
+        <Frota viagem={viagem} antes={antes} cais={cais} />
+        <Diario viagem={viagem} />
         <Placa x={12} y={60} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
