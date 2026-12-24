@@ -713,8 +713,13 @@ def motivo_para_ficar(model: str) -> Optional[str]:
     """Felipe, 22/12/2026: a Héstia apaga todo modelo que não tem 100% em tudo; quem fica sem isso é escolha do Prometeu
     (testando agora) com o Zeus (prioridade a quem usa). Não há mais modelo base fixo, nem pin que segure."""
     from . import zeus
+    from . import prometeu_leve
+    if model == prometeu_leve.atual():
+        return "arma leve do Prometeu"
     if nota_cheia(model):
         return "100% em todas as provas"
+    if "embed" in model:
+        return "embedding não faz prova"
     if model in fazendo_prova():
         return "fazendo prova"
     if zeus.segura_no_ssd(model):
