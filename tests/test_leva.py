@@ -40,3 +40,10 @@ def test_o_zeus_escolhe_o_tempo_de_cada_ilha(monkeypatch):
     assert leva.embarcar(CARDS, agora=1000 + 44 * 60) == CARDS[:3] and leva.embarcar(CARDS, agora=1000 + 46 * 60) == []
     assert leva.segundos("dev") == 45 * 60 and leva.segundos("qa") == leva.MINUTOS[1] * 60
     assert limentino._prazo("dev", {"usos": {"agenda": 1}})["usos"]["agenda"] == 1000 + 45 * 60
+
+
+def test_a_janela_vence_na_hora(monkeypatch):
+    monkeypatch.setattr(leva, "partida", lambda: 1000)
+    db.kv_set(leva.KV, {"partida": 1000, "minutos_dev": 20, "cards": []})
+    assert not leva.fechou(1000 + 19 * 60) and leva.fechou(1000 + 21 * 60)
+    assert not leva.fechou(1000 + leva.AGENDA_MORTA_S + 1)

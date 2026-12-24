@@ -79,14 +79,23 @@ def atual() -> dict:
     return leva if leva and leva.get("partida") == partida() else {}
 
 
+def fechou(agora: float | None = None) -> bool:
+    """A janela do DEV desta partida já venceu? Sem agenda (ou com ela morta), não há janela que vença."""
+    agora = agora or time.time()
+    saiu = partida()
+    if not saiu or agora - saiu > AGENDA_MORTA_S:
+        return False
+    return agora - saiu > atual().get("minutos_dev", JANELA_S // 60) * 60
+
+
 def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
     agora = agora or time.time()
     saiu = partida()
     if not saiu or agora - saiu > AGENDA_MORTA_S:
         return cards
-    leva = atual()
-    if agora - saiu > leva.get("minutos_dev", JANELA_S // 60) * 60:
+    if fechou(agora):
         return []
+    leva = atual()
     if not leva:
         if not cards:
             return []                       # barco vazio não gasta o Zeus: quem chegar ainda na janela embarca

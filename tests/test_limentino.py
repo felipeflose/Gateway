@@ -93,3 +93,15 @@ def test_agenda_abre_dev_de_hora_em_hora_e_qa_a_cada_duas(mundo, tmp_path, monke
 def test_agenda_fica_quieta_fora_do_qa_de_verdade(mundo, monkeypatch):
     monkeypatch.setattr(limentino, "ligar", lambda *a: pytest.fail("ligou fora da prod"))
     limentino.agendar(10_000)
+
+
+def test_a_janela_vencida_fecha_sem_esperar_a_fila_esvaziar(monkeypatch):
+    """Com o Jano entregando sem parar, o `varrer` não roda: quem fecha é o `agendar`, entre uma entrega e outra."""
+    fechados = []
+    monkeypatch.setattr(limentino.jano, "QA", limentino.QA_DE_VERDADE)
+    monkeypatch.setattr(limentino, "_descer", lambda amb, est: (fechados.append(amb), est.update(pid=0)))
+    monkeypatch.setattr(limentino, "_vez", __import__("contextlib").nullcontext)
+    for amb in limentino.AMBS:
+        limentino._gravar(amb, {"pid": 1, "usos": {"agenda": 50 if amb == "dev" else 10**10}, "agenda": 10**10})
+    limentino.agendar(agora=100)
+    assert fechados == ["dev"]
