@@ -36,3 +36,17 @@ def test_a_marca_do_qa_e_a_hora_da_leva(monkeypatch):
     assert jano.embarcou(PEDIDOS["cedo"]) and not jano.embarcou(PEDIDOS["tarde"])
     assert viagem.marca_de_chegada({"KAN-1": "trinacia", "KAN-9": "circe"}, {"KAN-1": 50, "KAN-9": 60},
                                    {"KAN-1"}, 200) == {"KAN-1": 200, "KAN-9": 60}
+
+
+def test_a_agenda_e_conferida_entre_uma_entrega_e_outra(monkeypatch, tmp_path):
+    from gateway import limentino
+    monkeypatch.setattr(jano, "PROD", tmp_path)
+    fila = jano._pasta() / "fila"
+    fila.mkdir(parents=True, exist_ok=True)
+    assert tmp_path in fila.parents
+    for n in ("a", "b"):
+        (fila / f"{n}.json").write_text('{"ramo": "%s", "card": ""}' % n, encoding="utf-8")
+    passos = []
+    monkeypatch.setattr(limentino, "agendar", lambda *a: passos.append("agenda"))
+    monkeypatch.setattr(jano, "entregar", lambda ramo, **k: passos.append(ramo) or {"status": "promovido"})
+    assert jano.processar() == 2 and passos.count("agenda") == 2 and passos[0] == "agenda"

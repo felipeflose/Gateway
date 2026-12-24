@@ -290,12 +290,14 @@ def embarcou(pedido: dict) -> bool:
 
 
 def processar() -> int:
+    from . import limentino
     feitos = 0
     fila = sorted((_pasta() / "fila").glob("*.json"), key=lambda p: p.stat().st_mtime)
     for arq in fila:
         pedido = json.loads(arq.read_text(encoding="utf-8"))
         if not embarcou(pedido):
             continue                               # fica na ilha até a próxima leva
+        limentino.agendar()                        # com a fila cheia, o DEV e o QA abrem na hora deles
         r = entregar(pedido["ramo"])
         print(pedido["ramo"], r["status"], r.get("motivo", ""))
         try:
