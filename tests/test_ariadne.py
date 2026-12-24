@@ -22,6 +22,38 @@ def test_painel_desenha_ariadne_na_aba_do_jano():
     assert "await quadroAriadne(v)" in html and "async function quadroAriadne" in html
 
 
+def _falha(tmp_path, monkeypatch, aprova=True):
+    import time
+    (tmp_path / "fila").mkdir()
+    (tmp_path / "historico.jsonl").write_text(json.dumps(
+        {"ramo": "claude/z", "status": "revertido", "quando": time.time(),
+         "motivo": "falhou em /Users/fulano/x token=abc123 a@b.com"}) + "\n")
+    monkeypatch.setattr(ariadne.jano, "_pasta", lambda: tmp_path)
+    guardado, pedidos = {}, []
+    monkeypatch.setattr(ariadne.db, "kv_get", lambda k, d=None: guardado.get(k, d))
+    monkeypatch.setattr(ariadne.db, "kv_set", guardado.__setitem__)
+    monkeypatch.setattr(ariadne.audit, "record", lambda *a, **k: None)
+    monkeypatch.setattr(ariadne.zeus_ordem, "perguntar", lambda a, p: {"aprova": aprova, "porque": "não"})
+    monkeypatch.setattr(ariadne.cura, "sem_cota_ate", lambda: None)
+    monkeypatch.setattr(ariadne.cura, "chamar_agy",
+                        lambda texto, s, **k: pedidos.append(texto) or {"dono": "claude", "passo": "refaça"})
+    return pedidos
+
+
+def test_entrega_que_falhou_recebe_orientacao_uma_vez_e_sem_dado_pessoal(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch)
+    assert ariadne.orientar_pendente().startswith("claude/z@")
+    assert ariadne.orientar_pendente() == ""
+    assert len(pedidos) == 1 and not any(x in pedidos[0] for x in ("fulano", "abc123", "a@b.com"))
+    assert ariadne.quadro()["pedidos"][0]["orientacao"]["passo"] == "refaça"
+
+
+def test_sem_autorizacao_do_zeus_o_agy_nao_e_chamado(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch, aprova=False)
+    ariadne.orientar_pendente()
+    assert pedidos == [] and "Zeus" in ariadne.quadro()["pedidos"][0]["orientacao"]["erro"]
+
+
 def test_o_desenho_do_rio_recebe_o_fio_e_a_tabela_sai_do_topo(tmp_path, monkeypatch):
     (tmp_path / "fila").mkdir()
     (tmp_path / "fila" / "a.json").write_text('{"ramo": "claude/a", "quando": 2}')
@@ -31,3 +63,17 @@ def test_o_desenho_do_rio_recebe_o_fio_e_a_tabela_sai_do_topo(tmp_path, monkeypa
     from pathlib import Path
     html = (Path(ariadne.__file__).parent / "panel.html").read_text(encoding="utf-8")
     assert '<details class="card" style="margin-bottom:12px"><summary>🧵' in html
+
+
+def test_sem_cota_no_agy_a_angelia_assume(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch)
+    monkeypatch.setattr(ariadne.cura, "sem_cota_ate", lambda: 9e12)
+    monkeypatch.setattr(ariadne, "_angelia", lambda texto: {"dono": "jano", "passo": "tente de novo"})
+    ariadne.orientar_pendente()
+    o = ariadne.quadro()["pedidos"][0]["orientacao"]
+    assert pedidos == [] and (o["quem"], o["passo"], o["erro"]) == ("angelia", "tente de novo", "")
+
+
+def test_angelia_entra_na_pista_do_claude():
+    from gateway import claude_fila
+    assert "angelia" in claude_fila.QUEM
