@@ -18,6 +18,12 @@ def banco(env) -> str:
     return AMBIENTES[ambiente(env)][1]
 
 
+def copias(env) -> frozenset[str]:
+    """As cópias de QA e de dev (menos a do próprio ambiente): descartáveis, fora da saúde e da auditoria.
+    O banco da prod nunca é cópia."""
+    return frozenset(AMBIENTES[a][1] for a in ("qa", "dev")) - {banco(env)}
+
+
 def efeitos_externos(env) -> bool:
     """WhatsApp, Jira, agentes e Ollama compartilhado: só a prod."""
     return ambiente(env) == "prod"

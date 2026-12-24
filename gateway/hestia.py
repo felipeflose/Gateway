@@ -358,7 +358,18 @@ def garantir_espaco_para_arma(
     limpar_fn: Callable[[float], float] | None = None,
     volume_override: dict | None = None,
 ) -> dict:
-    """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o volume REAL dos modelos (SSD ou pen-drive externo)."""
+    """Chamado pelo 🐺 Cérbero antes de baixar uma arma: 🏺 Héstia confere o volume REAL dos modelos (SSD ou pen-drive externo).
+    Toda decisão, liberou ou recusou, vai para a auditoria: quando precisa limpar, quem grava é `registrar_acao`."""
+    r = _decidir_espaco(modelo, tamanho_gb, margem_gb=margem_gb, livre_override=livre_override,
+                        limpar_fn=limpar_fn, volume_override=volume_override)
+    if not r.get("limpou"):
+        audit.record("hestia", "espaco_para_arma", target=modelo[:100], status="ok" if r.get("ok") else "denied",
+                     error=None if r.get("ok") else str(r.get("detalhe") or "")[:300])
+    return r
+
+
+def _decidir_espaco(modelo: str, tamanho_gb: float, *, margem_gb: float, livre_override: float | None,
+                    limpar_fn: Callable[[float], float] | None, volume_override: dict | None) -> dict:
     from . import ai_queue
 
     # Quando os modelos moram em volume externo (ex.: /Volumes/Opa), valida o espaço NO volume externo!

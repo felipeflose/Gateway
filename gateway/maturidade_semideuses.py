@@ -58,12 +58,26 @@ def _avaliar_generico(app: str, ctx: dict[str, Any], *, persistir: bool = True) 
     """Fallback de 100 métricas somente para apps futuras ainda sem módulo dedicado."""
     c = Coletor(app[:3].upper())
     repo = ctx["repo"]
-    checks = [
-        ("app_reg", "App registrada ativa", ctx["reg"].get("status"), "active", ctx["reg"].get("status") in ("active", "sistema")),
-        ("pasta", "Pasta acessível em disco", repo["existe"], "sim", bool(repo["existe"])),
+    # app de infraestrutura (só serviços, nenhum código próprio): venv, testes e Git não existem para ela
+    infra = bool(ctx.get("procs_cfg")) and not repo.get("py_files") and not repo.get("git_ok")
+    codigo = [
         ("venv", "Runtime/venv presente", repo["tem_venv"], "sim", bool(repo["tem_venv"])),
         ("tests", "Pasta tests/ presente", repo["tem_tests_dir"], "sim", bool(repo["tem_tests_dir"])),
         ("git", "Repositório Git válido", repo["git_ok"], "sim", bool(repo["git_ok"])),
+    ]
+    if infra:
+        banco, bkp = ctx.get("banco_info") or {}, ctx.get("bkp_app") or {}
+        codigo = [
+            ("proc", "Serviços declarados no ar", f"{ctx.get('procs_online', 0)}/{ctx.get('procs_total', 0)}", "todos",
+             ctx.get("procs_total", 0) > 0 and ctx.get("procs_online", 0) >= ctx.get("procs_total", 0)),
+            ("banco", "Banco da infraestrutura respondendo", banco.get("banco") or "não achado", "no PostgreSQL",
+             bool(banco) and not banco.get("erro")),
+            ("bkp", "Backup do banco conferido", "sim" if bkp.get("conferido") else "não", "sim", bool(bkp.get("conferido"))),
+        ]
+    checks = [
+        ("app_reg", "App registrada ativa", ctx["reg"].get("status"), "active", ctx["reg"].get("status") in ("active", "sistema")),
+        ("pasta", "Pasta acessível em disco", repo["existe"], "sim", bool(repo["existe"])),
+        *codigo,
         ("ai24", "Sucesso IA 24h", f"{ctx['taxa_ai_24']}%", ">= 85%", ctx["taxa_ai_24"] >= 85.0),
         ("aud24", "Erro auditoria 24h", f"{ctx['taxa_aud_24']}%", "<= 5%", ctx["taxa_aud_24"] <= 5.0),
         ("wa", "Zero WhatsApp dead", ctx["wa_dead"], "= 0", ctx["wa_dead"] == 0),

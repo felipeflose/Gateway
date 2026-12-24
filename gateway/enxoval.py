@@ -463,8 +463,8 @@ def atualizar_escalonamento_n3(escalonamento_id: str, status: str, resolucao_n3:
         atlas.atualizar_delegacao(row["delegacao_id"], "concluida", f"[N3 claude-code] {resolucao_n3[:1200]}")
         if row.get("erro_id"):
             db.execute(
-                "UPDATE tartaro_erros SET status='resolvido', resolvido_em=?, atualizado_em=? WHERE erro_id=?",
-                (agora, agora, row["erro_id"]),
+                "UPDATE tartaro_erros SET status='resolvido', resolvido_em=? WHERE erro_id=?",
+                (agora, row["erro_id"]),
             )
     audit.record("enxoval", f"n3_{status}", app=row.get("app"), target=escalonamento_id, ref=row["delegacao_id"], status="ok")
     return {"ok": True, "escalonamento_id": escalonamento_id, "status": status}

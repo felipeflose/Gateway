@@ -87,3 +87,20 @@ def test_ignorar_documenta_colunas_nao_fk_gateway_e_falador():
     assert {"atlas_ocorrencias.erro_id", "tartaro_erros.agente", "semideuses_milagres.card_key"} <= dba.IGNORAR["gateway_db"]
     assert {"llm_requests.task_id", "governance_lineage_registry.edge_id", "video_production_runs.filename"} <= dba.IGNORAR["falador_db"]
     assert "ts" in dba.GENERICOS
+
+
+def test_copias_de_qa_e_dev_ficam_fora_da_auditoria_da_prod(monkeypatch):
+    class _Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class _Con(_Cur):
+        def cursor(self): return _Cur()
+
+    monkeypatch.setattr(dba, "_con", lambda nome: _Con())
+    monkeypatch.setattr(dba, "_q", lambda cur, sql, *a: [("gateway_db",), ("gateway_qa_db",), ("gateway_dev_db",), ("falador_db",)])
+    monkeypatch.delenv("GATEWAY_AMBIENTE", raising=False)
+    assert dba.bancos() == ["falador_db", "gateway_db"]
+    monkeypatch.setenv("GATEWAY_AMBIENTE", "qa")
+    assert dba.bancos() == ["falador_db", "gateway_db", "gateway_qa_db"]     # a prod nunca é cópia
+    assert dba._ignorados("gateway_qa_db") == dba.IGNORAR.get("gateway_db", set())

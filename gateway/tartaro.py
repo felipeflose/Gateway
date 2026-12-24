@@ -212,6 +212,12 @@ def _deleg_valida_fk(delegacao_id: str | None) -> str | None:
     return row["delegacao_id"] if row else None
 
 
+# Numa prova, o modelo que entra em repetição ou não monta os amostradores reprovou: é o resultado da prova
+# (o placar guarda), não um incidente do Gateway. Falha de infraestrutura na prova (memória, disco) continua erro.
+_PROVAS = ("prometeu_arena:", "prova_codigo:")
+_FALHA_DO_MODELO = re.compile(r"token repeat limit|failed to initialize samplers", re.I)
+
+
 def registrar_erro(
     *,
     origem: str,
@@ -242,6 +248,8 @@ def registrar_erro(
     bruto = " ".join(str(erro_bruto or motivo or "").split())[:2000]
     cat_auto, sev_auto, mot_auto = classificar_erro(bruto, org, acao_origem or "")
     cat = categoria_erro if categoria_erro in CATEGORIAS_ERRO else cat_auto
+    if str(acao_origem or "").startswith(_PROVAS) and _FALHA_DO_MODELO.search(bruto):
+        return {"ok": True, "ignorado": True, "categoria_erro": cat_auto, "motivo": "modelo reprovado na prova"}
     if cat_auto == "gateway_reinicio" and sev_auto == "ignorar":
         return {"ok": True, "ignorado": True, "categoria_erro": cat_auto, "motivo": mot_auto}   # limpeza de rotina: não é erro
     sev = severidade if severidade in ("critica", "alta", "media", "baixa") else sev_auto
@@ -271,7 +279,11 @@ def registrar_erro(
         ctx_dict.setdefault("app_original", app)
     ctx_str = json.dumps(ctx_dict, ensure_ascii=False)[:2000] if ctx_dict else None
 
-    existente = db.one("SELECT erro_id, ocorrencias FROM tartaro_erros WHERE erro_id=?", (eid,))
+    existente = db.one("SELECT erro_id, ocorrencias, status, resolvido_em FROM tartaro_erros WHERE erro_id=?", (eid,))
+    if existente and existente.get("status") == "resolvido" and now <= float(existente.get("resolvido_em") or 0):
+        # a sincronização relê o histórico: registro de antes da solução não é erro que voltou, segue resolvido
+        return {"ok": True, "erro_id": eid, "fingerprint": fp, "status": "resolvido", "categoria_erro": cat,
+                "severidade": sev, "ocorrencias": int(existente.get("ocorrencias") or 1)}
     if existente:
         if ocorrencias_alvo is not None:
             ocorr = max(int(existente.get("ocorrencias") or 1), int(ocorrencias_alvo))
@@ -739,9 +751,9 @@ def resolver_erro(erro_id: str, resolucao: str = "") -> dict[str, Any]:
         ctx["resolucao"] = res_txt
         ctx_str = json.dumps(ctx, ensure_ascii=False)[:2000]
     db.execute(
-        "UPDATE tartaro_erros SET status='resolvido', resolvido_em=?, atualizado_em=?, "
+        "UPDATE tartaro_erros SET status='resolvido', resolvido_em=?, "
         "contexto_json=COALESCE(?, contexto_json) WHERE erro_id=?",
-        (now, now, ctx_str, erro_id),
+        (now, ctx_str, erro_id),
     )
     return {"ok": True, "erro_id": erro_id, "status": "resolvido"}
 

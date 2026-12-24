@@ -12,10 +12,11 @@ Enxerga o erro por inteiro para alimentar agentes, Prometeu, N2 (agy) e N3 (clau
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any
 
-from . import db, enxoval, playbooks, tartaro
+from . import db, enxoval, panteao, playbooks, tartaro
 from .maturidade.base import classificar_nivel, metrica
 
 CACHE_TTL_S = 60.0
@@ -153,6 +154,22 @@ def limpar_cache() -> None:
     _CACHE.clear()
 
 
+# Contador de ocorrência olha os últimos 30 dias. Somando desde sempre contra um teto fixo, a métrica nunca mais voltava
+# ao verde, mesmo sem erro nenhum. O que é estado (consulta com `status`: aberto, resolvido, falhou) vale para sempre
+# no Tártaro; o histórico continua todo no banco.
+JANELA_HISTORICO_D = 30
+_DE_ERROS = re.compile(r"FROM tartaro_erros\b(?: (?!WHERE\b|GROUP\b|ORDER\b|JOIN\b|LEFT\b|LIMIT\b)([a-z]\w*)\b)?")
+
+
+def _janela(sql: str) -> str:
+    corte = int(time.time() - JANELA_HISTORICO_D * 86400)
+    if "status" not in sql:
+        sql = _DE_ERROS.sub(lambda m: f"FROM (SELECT * FROM tartaro_erros WHERE atualizado_em >= {corte}) AS {m.group(1) or 'tartaro_erros'}", sql)
+    if "created_at" not in sql:       # tarefas da fila não têm expurgo: falha antiga também sai da conta
+        sql = sql.replace("FROM ai_tasks", f"FROM (SELECT * FROM ai_tasks WHERE created_at >= {corte}) AS ai_tasks")
+    return sql
+
+
 def _ler_gw(rel: str) -> str:
     p = tartaro.ROOT_GW / rel
     return p.read_text(encoding="utf-8", errors="ignore") if p.is_file() else ""
@@ -188,7 +205,7 @@ def _rotas_tar() -> set[str]:
 
 def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
     try:
-        r = db.one(sql, params)
+        r = db.one(_janela(sql), params)
         if not r:
             return default
         return next(iter(r.values()))
@@ -198,7 +215,7 @@ def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
 
 def _qall(sql: str, params: tuple = ()) -> list[dict[str, Any]]:
     try:
-        return db.query(sql, params)
+        return db.query(_janela(sql), params)
     except Exception:
         return []
 
@@ -672,6 +689,11 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
     ag_map = ctx["ag_map"]
     st_ag = ctx["ai_ag_stats"]
     tot = ctx["tot_erros"]
+    # quem existe sai do cadastro, não de número fixo (o Jano entrou e as contas de "14" passaram a reprovar)
+    nucleo = {a["id"] for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")}
+    semis = [a for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus"]
+    n_nucleo = 1 + len(panteao.ORDEM_PANTEAO)
+    com_erro_24h = {r["agente"] for r in _qall("SELECT DISTINCT agente FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,))}
 
     # T21..T24: erros por agente (14 agentes + 5 semideuses + extras = 40 métricas)
     grupos_ag = [
@@ -751,11 +773,11 @@ def _bloco_d3(c: _Coletor700, ctx: dict[str, Any]) -> None:
             ("diag_com_mod", "Agentes com diagnóstico de modelo associado", int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(modelo,'')!=''", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(modelo,'')!=''", default=0) or 0) >= 1),
             ("diag_com_app", "Agentes com app associada no Tártaro", int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE COALESCE(app,'')!=''", default=0) or 0) >= 1),
             ("diag_multi_orig", "Agentes com cobertura em múltiplas origens", int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0), ">= 1", tot == 0 or int(_q1("SELECT COUNT(DISTINCT origem) FROM tartaro_erros", default=0) or 0) >= 1),
-            ("diag_panteao_14", "14 agentes do Gateway no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")), "= 14", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] in ("master", "guardiao")) == 14),
-            ("diag_semi_5", "6 Semideuses no Enxoval", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus"), "= 6", sum(1 for a in ctx["enx"]["agentes"] if a["categoria"] == "semideus") == 6),
-            ("diag_pb_15", "15 playbooks .md sincronizados", len(ctx["pbs"]), "= 16", len(ctx["pbs"]) == 16),
+            ("diag_panteao_14", "Guardiões e Master no Enxoval", len(nucleo), f"= {n_nucleo}", len(nucleo) == n_nucleo),
+            ("diag_semi_5", "Semideuses no Enxoval", len(semis), f"= {len(enxoval._SEMIDEUS_META)}", len(semis) == len(enxoval._SEMIDEUS_META)),
+            ("diag_pb_15", "Playbooks .md sincronizados", len(ctx["pbs"]), f"= {len(playbooks.AGENTES_PLAYBOOK)}", len(ctx["pbs"]) == len(playbooks.AGENTES_PLAYBOOK)),
             ("diag_ai_tot", "Agentes usando Fila IA nos últimos 7d", len(st_ag), ">= 1", len(st_ag) >= 1 or ctx["ai_tot_7d"] == 0),
-            ("diag_ag_zero_err24", "Agentes sem nenhum erro nas últimas 24h", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)), ">= 8", max(0, 14 - int(_q1("SELECT COUNT(DISTINCT agente) FROM tartaro_erros WHERE atualizado_em>=?", (ctx["now"] - 86400,), 0) or 0)) >= 8),
+            ("diag_ag_zero_err24", "Agentes sem nenhum erro nas últimas 24h", len(nucleo - com_erro_24h), ">= 8", len(nucleo - com_erro_24h) >= 8),
             ("diag_atlas_trat", "Ocorrências tratadas/resolvidas no Atlas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status IN ('tratado','autocura','resolvido')", default=0) or 0), "monitorado em PG", "atlas_ocorrencias" in db.PKS),
             ("diag_atlas_pend", "Ocorrências pendentes no Atlas", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='pendente'", default=0) or 0), "<= 50", int(_q1("SELECT COUNT(*) FROM atlas_ocorrencias WHERE status='pendente'", default=0) or 0) <= 50),
         ]),
@@ -1136,11 +1158,11 @@ def _bloco_d6(c: _Coletor700, ctx: dict[str, Any]) -> None:
         c.add("T58", f"tar_d06_{sid}", nm, val, meta, ok, f"Higiene de playbooks ({nm}).", "Evita estouro de prompt e instruções duplicadas.", "Manter playbooks enxutos e atualizados.")
 
     from . import prometeu as _prom_t, sdlc_perfil
-    perf_todos = sdlc_perfil.todos() if hasattr(sdlc_perfil, "todos") else {}
+    perf_todos = db.kv_get("sdlc_perfis", {}) or {}   # onde `sdlc_perfil` guarda os perfis
     _mat_ok = callable(getattr(_prom_t, "escolher_arma_para_tarefa", None)) and callable(getattr(_prom_t, "arma_para_agente", None))
     t59_60 = [
         ("T59", [
-            ("prf_mods", "Modelos com perfil em `sdlc_perfil`", len(perf_todos), "monitorado", isinstance(perf_todos, dict) and hasattr(sdlc_perfil, "todos")),
+            ("prf_mods", "Modelos com perfil em `sdlc_perfil`", len(perf_todos), "monitorado", isinstance(perf_todos, dict) and callable(getattr(sdlc_perfil, "perfil", None))),
             ("prf_avisos", "Total de avisos em `sdlc_perfil`", sum(len(v.get("avisos") or []) for v in perf_todos.values()) if isinstance(perf_todos, dict) else 0, "monitorado", isinstance(perf_todos, dict)),
             ("prf_sem_q", "Templates padrão sem palavra 'quarentena'", not any("quarentena" in str(v).lower() for v in playbooks._TEMPLATES_PADRAO.values()), "sim", not any("quarentena" in str(v).lower() for v in playbooks._TEMPLATES_PADRAO.values())),
             ("prf_lim_lic", "Teto de lições por playbook configurado", playbooks.MAX_LICOES, "<= 15", playbooks.MAX_LICOES <= 15),
@@ -1231,16 +1253,17 @@ def _bloco_d7(c: _Coletor700, ctx: dict[str, Any], t0: float, persistir: bool = 
         c.add("T63", f"tar_d07_{suf}", nm, val, f"{ctx['tot_erros']}", ok, f"Obrigatórios de esquema ({nm}).", "Schema forte evita linhas vazias.", "Manter NOT NULL no banco.")
 
     campos_2 = [
-        ("c_ram", "Erros com `ram_livre_gb`", comp.get("c_ram", 0)),
-        ("c_ssd", "Erros com `ssd_livre_gb`", comp.get("c_ssd", 0)),
-        ("c_ctx", "Erros com `num_ctx`", comp.get("c_ctx", 0)),
-        ("c_dur", "Erros com `duracao_s`", comp.get("c_dur", 0)),
+        ("c_ram", "ram_livre_gb"),
+        ("c_ssd", "ssd_livre_gb"),
+        ("c_ctx", "num_ctx"),
+        ("c_dur", "duracao_s"),
     ]
-    for col_k, nm, qtd in campos_2:
+    for col_k, coluna in campos_2:
+        nm, qtd = f"Erros com `{coluna}`", comp.get(col_k, 0)
         v = int(qtd or 0)
         p = _pct(v, tot, 100.0) if ctx["tot_erros"] else 100.0
-        c.add("T64", f"tar_d07_{col_k}_qtd", f"{nm} (qtd)", v, "coluna ativa em PG", col_k in db.SCHEMA, f"Telemetria em `{col_k}`.", "Correlaciona erro com estado do Mac.", "Capturar snapshot em novos erros.")
-        c.add("T64", f"tar_d07_{col_k}_pct", f"{nm} (%)", f"{p}%", "telemetria ativa", col_k in _tar_src, f"Taxa de preenchimento de `{col_k}`.", "Telemetria aumenta ao vivo.", "Manter captura automática na fila.")
+        c.add("T64", f"tar_d07_{col_k}_qtd", f"{nm} (qtd)", v, "coluna ativa em PG", coluna in db.SCHEMA, f"Telemetria em `{col_k}`.", "Correlaciona erro com estado do Mac.", "Capturar snapshot em novos erros.")
+        c.add("T64", f"tar_d07_{col_k}_pct", f"{nm} (%)", f"{p}%", "telemetria ativa", coluna in _tar_src, f"Taxa de preenchimento de `{col_k}`.", "Telemetria aumenta ao vivo.", "Manter captura automática na fila.")
     c.add("T64", "tar_d07_ctx_json_qtd", "Erros com `contexto_json` extra", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE COALESCE(contexto_json,'')!=''", default=0) or 0), "coluna ativa em PG", "contexto_json" in db.SCHEMA, "Metadados livres preservados.", "Guarda detalhes de payload sem quebrar schema.", "Preservar campos auxiliares em JSON.")
     c.add("T64", "tar_d07_pchars_ok", "Erros com `prompt_chars` preenchido", int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE prompt_chars IS NOT NULL", default=0) or 0), "coluna ativa em PG", "prompt_chars" in db.SCHEMA, "Mede tamanho de prompt nos erros.", "Ajuda a detectar estouro de contexto.", "Passar prompt_chars na captura.")
 

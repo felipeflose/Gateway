@@ -1,4 +1,5 @@
 import os
+import shutil
 os.environ["GATEWAY_SDLC"] = "0"
 os.environ["GATEWAY_ATLAS"] = "0"
 os.environ["GATEWAY_CERBERO"] = "0"
@@ -49,6 +50,15 @@ def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
     monkeypatch.setattr(ai_queue, "_queue", None)
     monkeypatch.setattr(mnemosine, "desligado_de_proposito", lambda: False)   # não depende do launchd deste Mac
     monkeypatch.setattr(disco, "TEMP", Path("/nao-existe-nos-testes"), raising=False)   # teste não limpa o temporário real
+
+
+@pytest.fixture(autouse=True)
+def manuais_numa_copia(tmp_path_factory, monkeypatch):
+    """Teste não escreve nos manuais do repositório (uma lição gravada por um teste sujava a árvore do QA)."""
+    from gateway import playbooks
+    copia = tmp_path_factory.mktemp("manuais") / "playbooks"
+    shutil.copytree(playbooks.PLAYBOOKS_DIR, copia)
+    monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", copia)
 
 
 @pytest.fixture(autouse=True)
