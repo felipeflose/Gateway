@@ -3,7 +3,7 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 import { LINHA } from "../mito/Palco";
 import { Rosto } from "../mito/oficios/rostos";
 
-export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number };
+export type Dados = { epicos: number; cards: number; a_fazer: number; dev: number; feitos: number; qa: number; prod: number; recusadas: number; refinados: number; com_erro: number; ambientes?: Record<string, { ligado: boolean; proximo?: number; usos: Record<string, number> }> };
 export const W = 960, H = 500;
 const Placa: React.FC<{ x: number; y: number; nome: string; v: number; cor: string; entra: number; sufixo?: string }> = ({ x, y, nome, v, cor, entra, sufixo }) => {
   const f = useCurrentFrame(), { fps } = useVideoConfig();
@@ -32,8 +32,10 @@ const PORTOS: { nome: string; x: number; y: number }[] = [
   { nome: "Sereias", x: 758, y: 185 },
   { nome: "Volta a Ítaca", x: 890, y: 300 },
 ];
-// cada trecho: PARADA quadros no porto e o resto navegando
-const TROIA = 1, CIRCE = 3, QA = 4, HOMENS = 12, TRECHO = 130, PARADA = 55;
+const TROIA = 1, DEV = 2, CIRCE = 3, QA = 4, HOMENS = 12;
+// quadros parados em cada porto antes de zarpar; nas Sereias ele passa direto
+const PAUSA = [45, 25, 55, 100, 55, 0], VELA = 75;
+const CHEGA = PAUSA.reduce((t, p) => [...t, t[t.length - 1] + p + VELA], [0]);
 
 // ponto da rota entre dois portos (curva suave)
 const trecho = (i: number, t: number): P => {
@@ -126,26 +128,38 @@ const Soldado: React.FC<{ x: number; y: number; ouro?: boolean }> = ({ x, y, our
 // lugar de cada homem no convés: duas fileiras, sem tapar o Odisseu
 const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k % 2 ? 0 : (k % 4) * 3), k % 2 ? -16 : -13];
 
-const Barco: React.FC<{ presos: number }> = ({ presos }) => {
+const Barco: React.FC<{ presos: number; noDev: number; noQa: number }> = ({ presos, noDev, noQa }) => {
   const f = useCurrentFrame(), n = PORTOS.length - 1;
-  // 3 s por trecho, parando um instante em cada porto; na volta a Ítaca, recomeça
-  const volta = f % (n * TRECHO + 60), i = Math.min(n - 1, Math.floor(volta / TRECHO));
-  const t = interpolate(volta - i * TRECHO, [PARADA, TRECHO], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
+  const volta = f % (CHEGA[n] + 60);
+  let i = 0;
+  while (i < n - 1 && volta >= CHEGA[i + 1]) i++;
+  const t = interpolate(volta - CHEGA[i], [PAUSA[i], PAUSA[i] + VELA], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
   const [x, y] = trecho(i, t);
-  // em Circe os que erraram descem e ficam lá: ainda não foram corrigidos
-  const emCirce = volta - CIRCE * TRECHO, ficam = HOMENS - presos;
-  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4;
-  // em Trinácia quem vai para o QA desce na ilha e só volta a bordo na hora de partir
-  const noQa = volta - QA * TRECHO;
-  const fora = (k: number) => interpolate(noQa - k * 1.5, [0, 14], [0, 1], preso) * interpolate(noQa - k * 1.5, [PARADA - 20, PARADA - 6], [1, 0], preso);
-  const [qx, qy] = trecho(QA, 0);
+  // quem está na ilha "porto": pula do convés, fica, e volta antes de zarpar
+  const naIlha = (porto: number, k: number) => {
+    const q = volta - CHEGA[porto] - k * 1.5;
+    return interpolate(q, [0, 14], [0, 1], preso) * interpolate(q, [PAUSA[porto] - 20, PAUSA[porto] - 6], [1, 0], preso);
+  };
+  // quem não fica pronto no tempo da parada fica na ilha: o barco parte sem ele
+  const sobra = (k: number) => (k >= HOMENS - noDev ? DEV : k >= HOMENS - noDev - noQa ? QA : 0);
+  const ficou = (k: number) => {
+    const porto = sobra(k);
+    return porto ? interpolate(volta - CHEGA[porto] - k * 1.5, [0, 14], [0, 1], preso) : 0;
+  };
+  // em Circe os que erraram viram porco, são corrigidos um a um e voltam para o barco
+  const emCirce = volta - CHEGA[CIRCE], ficam = HOMENS - noDev - presos;
+  const porco = (k: number) => k >= ficam && k < HOMENS - noDev && emCirce >= (k - ficam) * 4 && emCirce < 62 + (k - ficam) * 5;
+  const desce = (k: number) => (ficou(k) > 0 && volta >= CHEGA[sobra(k)]
+    ? { porto: sobra(k), q: ficou(k) }
+    : [DEV, QA].map((porto) => ({ porto, q: naIlha(porto, k) })).find((v) => v.q > 0));
   return (
     <g>
       {Array.from({ length: HOMENS }, (_, k) => {
-        const q = porco(k) ? 0 : fora(k);
-        if (q <= 0) return null;
-        const [bx, by] = banco(k), ix = PORTOS[QA].x - 55 + k * 10, iy = PORTOS[QA].y + 4 + (k % 2) * 9;
-        return <Soldado key={k} ouro x={qx + bx + (ix - qx - bx) * q} y={qy + by + (iy - qy - by) * q - Math.sin(Math.PI * q) * 34} />;
+        const v = desce(k);
+        if (!v) return null;
+        const [bx, by] = banco(k), [ox, oy] = trecho(v.porto, 0);
+        const ix = PORTOS[v.porto].x - 55 + k * 10, iy = PORTOS[v.porto].y + 4 + (k % 2) * 9;
+        return <Soldado key={k} ouro x={ox + bx + (ix - ox - bx) * v.q} y={oy + by + (iy - oy - by) * v.q - Math.sin(Math.PI * v.q) * 34} />;
       })}
       {Array.from({ length: presos }, (_, k) => (porco(ficam + k)
         ? <Porco key={k} x={PORTOS[CIRCE].x - 34 + (k % 4) * 23} y={PORTOS[CIRCE].y + 2 + Math.floor(k / 4) * 10 + Math.sin(f / 7 + k)} /> : null))}
@@ -155,10 +169,36 @@ const Barco: React.FC<{ presos: number }> = ({ presos }) => {
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
         {/* os soldados nascem um a um em Ítaca e ganham o elmo de ouro em Troia */}
-        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || fora(k) > 0 ? null
-          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= TROIA * TRECHO + k * 3} />))}
+        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || desce(k) ? null
+          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= CHEGA[TROIA] + k * 3} />))}
         <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
       </g>
+    </g>
+  );
+};
+
+// o portão do Limentino: sobe quando o ambiente está no ar
+const hora = (s: number) => new Date(s * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+// cronômetro: 1:05:09 ou 24:59
+const relogio = (s: number) => {
+  const t = Math.max(0, Math.round(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), dois = (v: number) => String(v).padStart(2, "0");
+  return h ? `${h}:${dois(m)}:${dois(t % 60)}` : `${dois(m)}:${dois(t % 60)}`;
+};
+const Portao: React.FC<{ x: number; y: number; nome: string; quando: string; a?: { ligado: boolean; proximo?: number; usos: Record<string, number> } }> = ({ x, y, nome, quando, a }) => {
+  const f = useCurrentFrame();
+  const agora = Date.now() / 1000, fecha = Math.max(0, ...Object.values(a?.usos ?? {})) - agora;
+  const aberto = !!a?.ligado, cor = aberto ? "#4ade80" : "#f87171";
+  const grade = aberto ? interpolate(f, [30, 60], [0, -24], preso) : 0;
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <path d="M-20,20 V-14 Q0,-34 20,-14 V20" fill="#0b1224" stroke="#d6c3a0" strokeWidth={6} />
+      <g transform={`translate(0,${grade})`} opacity={aberto ? 0.35 : 1}>
+        {[-10, 0, 10].map((gx) => <path key={gx} d={`M${gx},-12 V18`} stroke="#94a3b8" strokeWidth={3} />)}
+      </g>
+      <circle cy={-34} r={5} fill={cor} opacity={aberto ? 0.7 + 0.3 * Math.sin(f / 6) : 1} />
+      <text y={36} textAnchor="middle" fill={cor} fontSize={11} fontWeight={700}>{nome} {aberto ? "aberto" : "fechado"}{!aberto && a?.proximo ? ` · abre ${hora(a.proximo)}` : ""}</text>
+      <text y={66} textAnchor="middle" fill={cor} fontSize={17} fontWeight={700} fontFamily="ui-monospace, monospace">{aberto ? (fecha > 0 ? `⏱ ${relogio(fecha)}` : "") : a?.proximo ? (a.proximo > agora ? `⏱ ${relogio(a.proximo - agora)}` : "⏱ na fila") : ""}</text>
+      <text y={50} textAnchor="middle" fill="#cbd5e1" fontSize={10}>{quando} · fica 30 min</text>
     </g>
   );
 };
@@ -170,13 +210,13 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
   const correntes = [d.cards, d.refinados, d.dev + d.feitos, d.feitos, d.feitos, d.feitos].map(larg);
   const presos = d.com_erro ? Math.min(6, Math.max(1, Math.round((HOMENS * d.com_erro) / (d.dev || 1)))) : 0;
   const placas: [number, number, string, number, string, string?][] = [
-    [12, 440, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
+    [12, 466, "Ítaca · Nascidos", d.cards, "#fbbf24", "cards"],
     [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
-    [276, 440, "Polifemo · Em dev", d.dev, "#fb923c"],
+    [276, 466, "Polifemo · Em dev", d.dev, "#fb923c"],
     [414, 60, "Circe · Com erro", d.com_erro, "#c084fc"],
-    [552, 440, "Trinácia · QA", d.qa, "#fde047", "entregas"],
+    [552, 466, "Trinácia · QA", d.qa, "#fde047", "entregas"],
     [688, 60, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
-    [802, 440, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
+    [802, 466, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
   ];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#10325a 0%, #0b2a4a 45%, #071c33 100%)", borderRadius: 14, fontFamily: "system-ui, sans-serif" }}>
@@ -192,7 +232,10 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        <Barco presos={presos} />
+        <Portao x={430} y={352} nome="DEV" quando="de 1 em 1 h" a={d.ambientes?.dev} />
+        <Portao x={712} y={352} nome="QA" quando="de 2 em 2 h" a={d.ambientes?.qa} />
+        <Barco presos={presos} noDev={Math.round((HOMENS * d.dev) / (d.dev + d.feitos || 1))}
+          noQa={d.qa ? Math.round((HOMENS * d.recusadas) / d.qa) : 0} />
         <Placa x={12} y={60} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
