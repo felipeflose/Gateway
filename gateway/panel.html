@@ -98,7 +98,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=menuOlimpo(TABS);
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega"||k==="jano")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v);if(tab===pedida)telaFalhou(null)}catch(e){if(tab===pedida)telaFalhou(e)}pintarSelo();
  if(tab!==pedida)return render(true)}   // aba lenta que terminou depois da troca: redesenha a aba aberta
@@ -1443,7 +1443,7 @@ async function quadroRamos(v){
 async function quadroRio(v){
  v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🌊 Rio do trabalho</h3><div id="rio" class="muted">contando os cards…</div></div>`);
  const d=await api("/v1/admin/jano/rio"),el=document.getElementById("rio");
- if(el){el.className="";el.innerHTML="";RioJano.mount(el,d);el.insertAdjacentHTML("afterend",quadroViagem(d.metricas))}
+ if(el){el.className="";el.innerHTML="";RioJano.mount(el,d,()=>api("/v1/admin/jano/eventos"),()=>api("/v1/admin/jano/ambientes"));el.insertAdjacentHTML("afterend",quadroViagem(d.metricas))}
 }
 function quadroViagem(m){
  if(!m)return "";

@@ -277,11 +277,25 @@ def _avisar_card(card: str, r: dict) -> None:
         jira.comentar(card, f"🚪 Jano: não foi para a prod ({r['status']}). {r.get('motivo', '')}"[:900])
 
 
+def leva() -> float:
+    """Hora da última abertura do QA pelo Limentino: é quando o barco parte para Trinácia."""
+    from . import limentino
+    return limentino._ler("qa").get("agenda", 0)
+
+
+def embarcou(pedido: dict) -> bool:
+    """Card só vai se já estava pronto quando o barco partiu (Felipe, 24/12/2026). Ramo sem card passa direto."""
+    partida = leva()
+    return not pedido.get("card") or not partida or pedido.get("quando", 0) <= partida
+
+
 def processar() -> int:
     feitos = 0
     fila = sorted((_pasta() / "fila").glob("*.json"), key=lambda p: p.stat().st_mtime)
     for arq in fila:
         pedido = json.loads(arq.read_text(encoding="utf-8"))
+        if not embarcou(pedido):
+            continue                               # fica na ilha até a próxima leva
         r = entregar(pedido["ramo"])
         print(pedido["ramo"], r["status"], r.get("motivo", ""))
         try:

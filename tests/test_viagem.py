@@ -107,3 +107,17 @@ def test_comenta_no_card_cada_mudanca_de_ilha():
     ditos.clear()
     viagem.contar_no_card([("B", "polifemo", "circe", 300)], {"B": {"texto": "quebrou o teste"}}, J())
     assert ditos == [("B", "🚢 Saiu de Polifemo depois de 0h05 e chegou em Circe. O Atlas apontou: quebrou o teste")]
+
+
+def test_os_eventos_saem_dos_logs_em_ordem(monkeypatch):
+    from gateway import jano_guardiao
+    db.kv_set("sdlc_execucoes", [{"key": "KAN-1", "status": "falhou", "fim": 30}, {"key": "KAN-2", "status": "aprovado", "fim": 10},
+                                 {"key": "KAN-3", "status": "infra_adiada", "fim": 50}])
+    db.kv_set("viagem_trocas", [["itaca", "troia", None, 5, "KAN-9"], ["a", "b", None, 6]])   # linha velha sem card
+    monkeypatch.setattr(jano_guardiao, "historico", lambda: [
+        {"quando": 20, "ramo": "esteira/KAN-2", "status": "promovido"}, {"quando": 40, "ramo": "claude/x", "status": "conflito"}])
+    ev = viagem.eventos()
+    assert [(e["card"], e["de"], e["para"]) for e in ev] == [
+        ("KAN-9", "itaca", "troia"), ("KAN-2", "polifemo", "trinacia"), ("KAN-2", "trinacia", "casa"),
+        ("KAN-1", "polifemo", "circe"), ("claude/x", "trinacia", "circe")]
+    assert ev[1]["quem"] == "esteira aprovou" and len(viagem.eventos(limite=2)) == 2
