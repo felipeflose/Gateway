@@ -58,7 +58,7 @@ def test_na_fila_de_verdade_sai_antes_do_zero(monkeypatch):
     from gateway import ai_queue
     _placar(monkeypatch)
     zeus_pedido.pedir("prometeu", "faltam provas")
-    q = ai_queue.AIQueue()
+    q = ai_queue.AIQueue(start_worker=False)      # o trabalhador ligado pegava a tarefa antes da conferência
     monkeypatch.setattr(q, "_ensure_worker", lambda: None)
     monkeypatch.setattr(q, "installed_models", lambda *a, **k: [])
     app = {"name": "admin", "admin": True, "manifest": {}}
