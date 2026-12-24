@@ -233,12 +233,14 @@ def test_tartaro_nichos_liberdade_origem_e_luta_de_hercules():
       [novidades(null,her.trabalhos).length,novidades(new Map([['2','trabalhando'],['3','vencido']]),her.trabalhos).map(x=>x.trabalho_id)],
       [dano({ocorr_antes:9,ocorr_depois:4}),dano({ocorr_antes:9,ocorr_depois:9}),dano({ocorr_antes:9,ocorr_depois:null})],
       [escolher({...her,andamento:{etapa:'trabalhando',desde:100,familia:{categoria:'ram_oom'}}},200).vivo, escolher(her), escolher(null), ultimaLuta(her).revendo, ultimaLuta({trabalhos:[]})],
-      cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1]]))"""
+      cadeia(e('1',{agente:'cerbero',app:'falador',acao_origem:'gerar_roteiro'})).map(x=>x[1]), cadeia(e('1',{agente:'atlas'}))[0][1],
+      cadeia(e('1',{agente:'mnemosine',app:'falador',solicitante:'orfeu',explicacao:'x'})).map(x=>x[1]).filter((x,i)=>i===0||i===4)]))"""
     r = subprocess.run(["node", "-e", prova, str(D / "tartaro_vivo.js")], capture_output=True, text=True, timeout=20)
     assert json.loads(r.stdout or "null") == [
         [["timeout", 7]], [2, "timeout", 100, [["prometeu", 80], ["cerbero", 20]], "desconhecido"], True, [0.09, 0.22, 0.34, 0.3, 0.1, 0.86], True, [8, 22, 14.96], True, [2, True], [True, True, 0],
         [["ram_oom", 70], 14], [1, 2, 3, 1], [["1", 7], ["2", 1]], [0, ["2"]], [5, 0, 0], [1, None, None, 1, None],
-        ["falador", "gerar roteiro", "cerbero", "tempo esgotado, severidade média"], "não registrado no log"], r.stderr
+        ["falador", "gerar roteiro", "cerbero", "tempo esgotado, severidade média", "⛵ na margem, sem explicação"], "não registrado no log",
+        ["orfeu, app falador", "pagas"]], r.stderr
 
 
 def test_tartaro_le_o_log_a_cada_segundo_sem_cache():
