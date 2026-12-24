@@ -52,13 +52,15 @@ def ler_atlas(jira) -> dict:
     return erros
 
 
-def contar_no_card(mudancas: list, erros: dict, jira, limite: int = FALAS) -> int:
+def contar_no_card(mudancas: list, erros: dict, jira, limite: int = FALAS, commits: dict | None = None) -> int:
     feitos = 0
     for chave, de, para, segundos in mudancas[:limite]:
         tempo = "" if segundos is None else f" depois de {int(segundos // 3600)}h{int(segundos % 3600 // 60):02d}"
         texto = f"🚢 Saiu de {NOMES[de]}{tempo} e chegou em {NOMES[para]}."
         if para == "circe" and chave in erros:
             texto += f" O Atlas apontou: {erros[chave]['texto']}"
+        if para in ("trinacia", "casa") and (sha := (commits or {}).get(chave)):
+            texto += f" Commit {sha[:8]}."
         try:
             jira.comentar(chave, texto)
             feitos += 1
@@ -87,14 +89,22 @@ def onde(issues: list, refinados: set, com_erro: set, no_qa: set) -> dict:
             for i in issues if i["fields"]["issuetype"]["name"] != "Epic"}
 
 
-def marcar(issues: list, lugares: dict, jira, lote: int = LOTE) -> int:
-    """Deixa em cada card só o rótulo da ilha atual. Quem está em movimento vai primeiro."""
+_MARCA = re.compile(r"^(ilha-.+|(itaca|troia|polifemo|circe|trinacia|casa)_.+)$")
+
+
+def rotulo(nome: str, desde: float) -> str:
+    """`ilha_data_hora`: quem chegou na mesma leva leva a mesma marca."""
+    return f"{nome}_{time.strftime('%Y-%m-%d_%Hh%M', time.localtime(desde))}"
+
+
+def marcar(issues: list, lugares: dict, jira, desde: dict, lote: int = LOTE) -> int:
+    """Deixa em cada card só a marca da ilha atual. Quem está em movimento vai primeiro."""
     ordem = {"trinacia": 0, "circe": 1, "polifemo": 2, "troia": 3, "itaca": 4, "casa": 5}
     mudar = []
     for i in issues:
         if i["key"] in lugares:
-            certo = "ilha-" + lugares[i["key"]]
-            tem = [r for r in i["fields"].get("labels", []) if r.startswith("ilha-")]
+            certo = rotulo(lugares[i["key"]], desde[i["key"]])
+            tem = [r for r in i["fields"].get("labels", []) if _MARCA.match(r)]
             if tem != [certo]:
                 mudar.append((ordem[lugares[i["key"]]], i["key"], certo, tem))
     feitos = 0
@@ -174,5 +184,8 @@ def ronda(jira=None) -> dict:
     erros = ler_atlas(jira)
     lugares = onde(issues, refinados, set(erros), no_qa)
     mudancas = anotar(lugares)
-    return {"ok": True, "cards": len(lugares), "marcados": marcar(issues, lugares, jira),
-            "comentados": contar_no_card(mudancas, erros, jira)}
+    desde = {k: v[1] for k, v in (db.kv_get("viagem_cards") or {}).items()}
+    commits = {h["ramo"].removeprefix("sdlc:").removeprefix("esteira/"): h["sha"]
+               for h in jano_guardiao.historico() if "esteira/" in h.get("ramo", "") and h.get("sha")}
+    return {"ok": True, "cards": len(lugares), "marcados": marcar(issues, lugares, jira, desde),
+            "comentados": contar_no_card(mudancas, erros, jira, commits=commits)}

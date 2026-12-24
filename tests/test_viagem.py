@@ -16,7 +16,7 @@ def test_cada_card_na_sua_ilha():
     assert viagem.onde(ISSUES, set(), set(), {"A"})["A"] == "trinacia"
 
 
-def test_rotulo_so_muda_quando_precisa_e_quem_se_mexe_vai_primeiro():
+def test_marca_e_ilha_data_hora_e_quem_se_mexe_vai_primeiro():
     enviados = []
 
     class J:
@@ -24,11 +24,25 @@ def test_rotulo_so_muda_quando_precisa_e_quem_se_mexe_vai_primeiro():
             enviados.append((caminho.split("/")[-1].split("?")[0], corpo["update"]["labels"]))
 
     lugares = viagem.onde(ISSUES, set(), set(), set())
-    assert viagem.marcar(ISSUES, lugares, J(), lote=2) == 2
-    assert enviados == [("F", [{"add": "ilha-trinacia"}]), ("C", [{"remove": "ilha-itaca"}, {"add": "ilha-polifemo"}])]
+    desde = {k: 1_798_100_000 for k in lugares}
+    f, c = viagem.rotulo("trinacia", 1_798_100_000), viagem.rotulo("polifemo", 1_798_100_000)
+    assert f.startswith("trinacia_2026-12-24_") and " " not in f
+    assert viagem.marcar(ISSUES, lugares, J(), desde, lote=2) == 2
+    assert enviados == [("F", [{"add": f}]), ("C", [{"remove": "ilha-itaca"}, {"add": c}])]
+    ja = [_i("C", "Em andamento", labels=["sdlc", c])]
     enviados.clear()
-    viagem.marcar(ISSUES, lugares, J())
-    assert "G" not in [k for k, _ in enviados]
+    assert viagem.marcar(ja, {"C": "polifemo"}, J(), desde) == 0 and not enviados
+
+
+def test_commit_vai_no_comentario_de_quem_chega_no_qa():
+    ditos = []
+
+    class J:
+        def comentar(self, chave, texto):
+            ditos.append(texto)
+
+    viagem.contar_no_card([("A", "polifemo", "trinacia", None)], {}, J(), commits={"A": "abcdef123456"})
+    assert ditos == ["🚢 Saiu de Polifemo e chegou em Trinácia. Commit abcdef12."]
 
 
 def test_metricas_contam_tempo_so_do_que_foi_visto_mudar():
