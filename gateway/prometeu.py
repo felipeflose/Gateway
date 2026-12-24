@@ -77,7 +77,7 @@ CANDIDATOS_VISAO: tuple[tuple[str, float], ...] = (("qwen2.5vl:7b", 6.0), ("qwen
 _BONUS_VISAO = (("qwen2.5vl:3b", 8.0), ("qwen2.5vl:7b", 5.0))
 
 # Modelos adequados para raciocínio/código estruturado dos Guardiões e Semideuses no Mac 16 GB
-_EXCLUIR_GUARDIAO = ("embed", "vl", "whisper", "135m", "0.5b", "1.3b", "1.7b", "2b")
+_EXCLUIR_GUARDIAO = ("embed", "vl", "whisper", "135m", "0.5b", "1.3b", "2b")
 _BONUS_FAMILIA = (
     ("qwen2.5-coder:7b", 12.0),   # melhor equilíbrio qualidade × RAM (4,4 GB) nos 16 GB
     ("qwen2.5-coder:14b", 10.0),  # excelente se sem timeouts/swap
@@ -1174,6 +1174,10 @@ def garantir_arsenal_autonomo(
     desejadas: list[tuple[str, str, float]] = [
         (m, fid, sz) for m, fid, sz in ARSENAL_ESSENCIAL if m not in nao_rodam
     ]
+    from . import prometeu_leve
+    leve = prometeu_leve.atual()
+    if leve and leve not in nao_rodam:
+        desejadas.insert(0, (leve, "triagem_json", prometeu_leve.TETO_GB))
     vistos = {m for m, _, _ in desejadas} | nao_rodam
     substitutas: list[tuple[str, str, float]] = []
     try:
