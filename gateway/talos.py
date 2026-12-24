@@ -45,6 +45,8 @@ PROGRAMAS = [("Ollama (IA)", r"ollama|llama-server"), ("Chrome", r"Google Chrome
              ("PostgreSQL", r"postgres"), ("Drive", r"Google Drive"), ("Python", r"python"), ("Node", r"\bnode\b")]
 
 APP = "mac-mini"
+MACMON = "/opt/homebrew/bin/macmon"   # lê os sensores do Apple Silicon sem sudo (brew install macmon)
+TEMP_MAX_C = 85
 MANIFESTO = {"description": "O próprio Mac mini: memória, swap, disco, energia e paradas. O código dele mora no Gateway.",
              "owner": "felipe", "jira_epic": "KAN-1", "epico_emprestado": True,
              "sdlc": {"pasta": "~/Gateway", "testes": ".venv/bin/python -m pytest -q"}}
@@ -123,13 +125,22 @@ def _modelo_ativo(q) -> str | None:
     return getattr(t, "model", None)
 
 
+def temperatura() -> float | None:
+    """Temperatura média da CPU em °C. None quando o sensor não responde."""
+    try:
+        t = json.loads(_sh(MACMON, "pipe", "-s", "1", "-i", "200"))["temp"]["cpu_temp_avg"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return round(t, 1) if t > 0 else None
+
+
 def gravar_leitura(q, agora: float, mem: dict) -> None:
     modelo = _modelo_ativo(q)
     db.garantir_modelo(modelo)
-    db.execute("INSERT OR IGNORE INTO memoria_leituras(ts, nivel, livre_gb, swap_gb, wired_gb, disco_gb, modelo, programas) "
-               "VALUES(?,?,?,?,?,?,?,?)",
+    db.execute("INSERT OR IGNORE INTO memoria_leituras(ts, nivel, livre_gb, swap_gb, wired_gb, disco_gb, modelo, programas, temp_c) "
+               "VALUES(?,?,?,?,?,?,?,?,?)",
                (agora, mem["nivel"], mem["livre_gb"], mem["swap_gb"], mem["wired_gb"], disco.livre_gb(), modelo,
-                json.dumps(somar_programas(_sh("ps", "-Ao", "rss=,command=")), ensure_ascii=False)))
+                json.dumps(somar_programas(_sh("ps", "-Ao", "rss=,command=")), ensure_ascii=False), temperatura()))
     db.execute("DELETE FROM memoria_leituras WHERE ts<?", (agora - GUARDA_DIAS * 86400,))
 
 
@@ -269,14 +280,16 @@ def _energia() -> dict:
 
 def metricas(agora: float) -> list[dict]:
     e, par = _energia(), paradas(agora)
-    ult = db.one("SELECT programas, disco_gb FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
+    ult = db.one("SELECT programas, disco_gb, temp_c FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
     prog = json.loads(ult["programas"]) if ult else {}
     fora = round(sum(v for k, v in prog.items() if k != "Ollama (IA)"), 2)
     ef = db.one("SELECT COUNT(*) AS n, COALESCE(SUM(ajudou),0) AS s FROM memoria_decisoes "
                 "WHERE acao<>'nada' AND quem='regra' AND ajudou IS NOT NULL AND ts>?", (agora - 7 * 86400,))
     sem = db.one("SELECT COUNT(*) AS n FROM memoria_decisoes WHERE acao='nada' AND quem='regra' AND ts>?", (agora - 86400,))
     an = db.kv_get("talos_analise") or {}
+    temp = (ult or {}).get("temp_c")
     linhas = [
+        ("temperatura_c", "Temperatura do chip (°C)", 999 if temp is None else temp, "<=", TEMP_MAX_C, "Quente demais, o chip reduz a velocidade. 999 = sem leitura do sensor."),
         ("mac_acordado", "Mac impedido de dormir (1 = sim)", e["acordado"], ">=", 1, "Dormindo, tudo para por ~15 min de cada vez."),
         ("religa_apos_luz", "Mac religa sozinho após falta de luz (1 = sim)", e["religa"], ">=", 1, "Sem isto, uma queda de luz deixa tudo desligado."),
         ("minutos_parado_7d", "Minutos parado em 7 dias", round(sum(p["min"] for p in par), 1), "<=", 10, "Soma dos buracos sem leitura: queda, sono ou tela de senha."),
@@ -293,7 +306,7 @@ def metricas(agora: float) -> list[dict]:
 
 
 def todas(agora: float) -> list[dict]:
-    """As 18 medidas ao vivo. Guardadas por 20 s: várias telas perguntam ao mesmo tempo."""
+    """As 19 medidas ao vivo. Guardadas por 20 s: várias telas perguntam ao mesmo tempo."""
     if not _cache["v"] or not 0 <= agora - _cache["t"] < 20:
         _cache.update(t=agora, v=[{"porque": PORQUE_MEMORIA.get(m["id"], ""), **m} for m in quiron_memoria.metricas(agora)] + metricas(agora))
     return _cache["v"]
@@ -320,7 +333,7 @@ def slos(agora: float) -> dict:
 
 
 def dossie(agora: float) -> dict:
-    leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
+    leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, temp_c, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
                         (agora - 86400,))
     passo = max(1, len(leituras) // 144)
     ult = db.one("SELECT programas FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
