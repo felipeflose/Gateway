@@ -254,7 +254,7 @@ const Frota: React.FC<{ viagem?: Viagem; antes: Evento[]; cais: number; ambiente
                 : <Trabalhador key={e.card} ilha={i} x={x} y={y} f={f + k * 7} />;
             })}
             <Letreiro x={porto.x} y={porto.y + 34} texto={aqui.length ? `${aqui.length} ${FAZ[i]}` : ""}
-              nome={i === 4 ? "QA" : undefined} a={i === 4 ? ambientes?.qa : undefined} />
+              nome={i === 2 && !ambientes?.dev?.ligado ? "DEV" : i === 4 ? "QA" : undefined} a={i === 2 ? ambientes?.dev : i === 4 ? ambientes?.qa : undefined} />
           </g>
         );
       })}
@@ -308,15 +308,14 @@ export const Rio: React.FC<{ d: Dados; viagem?: Viagem; antes?: Evento[]; cais?:
           </g>
         ))}
         {PORTOS.map((p, i) => <Ilha key={p.nome} x={p.x} y={p.y}>{cenas(f)[i]}</Ilha>)}
-        {(() => {
-          // com o DEV aberto a história acompanha o cronômetro; fechado, passa uma prévia de 8 s por momento
-          const dev = d.ambientes?.dev, aberto = !!dev?.ligado;
-          const resta = Math.max(0, ...Object.values(dev?.usos ?? {})) - Date.now() / 1000;
-          const cada = aberto ? (JANELA * 30) / MOMENTOS.length : 240;
-          const q = aberto ? Math.max(0, JANELA - resta) * 30 : f % (cada * MOMENTOS.length);
-          return <CenaPolifemo f={f} q={q} cada={cada} dev={d.dev} ambiente={situacao("DEV", dev)} aberto={aberto} x={296} y={146} />;
-        })()}
         <Frota viagem={viagem} antes={antes} cais={cais} ambientes={d.ambientes} />
+        {(() => {
+          // a cena é da hora dela: só com o DEV aberto, do começo, seguindo o cronômetro; por cima do mapa e do barco
+          const dev = d.ambientes?.dev;
+          if (!dev?.ligado) return null;
+          const resta = Math.max(0, ...Object.values(dev.usos ?? {})) - Date.now() / 1000;
+          return <CenaPolifemo f={f} q={Math.max(0, JANELA - resta) * 30} cada={(JANELA * 30) / MOMENTOS.length} dev={d.dev} ambiente={situacao("DEV", dev)} aberto x={296} y={146} />;
+        })()}
         <Placa x={24} y={136} nome="Épicos" v={d.epicos} cor="#fbbf24" entra={4} />
         {placas.map(([x, y, nome, v, cor, sufixo], k) => <Placa key={nome} x={x} y={y} nome={nome} v={v} cor={cor} sufixo={sufixo} entra={10 + k * 10} />)}
       </svg>
