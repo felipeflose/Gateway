@@ -160,10 +160,12 @@ def _h(idade, fora=()):
     (_d(), [_h(600)], None),
     (_d(), [_h(6 * 3600)], "ronda de 6 h"),
     (_d(fora=["swap_gb"]), [_h(600, ["swap_gb"])], None),
-    (_d(fora=["swap_gb"]), [_h(600)], "saiu da meta: swap_gb"),
-    (_d(decisoes=[{"quem": "regra", "ts": AGORA - 60}]), [_h(600)], "o vigia precisou agir"),
+    (_d(fora=["swap_gb"]), [_h(3 * 3600)], "saiu da meta: swap_gb"),
+    (_d(decisoes=[{"quem": "regra", "ts": AGORA - 60}]), [_h(3 * 3600)], "o vigia precisou agir"),
+    (_d(fora=["swap_gb"]), [_h(3 * 3600 - 1)], None),                 # menos de 3 h da última: espera
+    (_d(decisoes=[{"quem": "regra", "ts": AGORA - 60}]), [_h(600)], None),
     (_d(decisoes=[{"quem": "claude", "ts": AGORA - 60}]), [_h(600)], None),
-    (_d(fora=["x"]), [_h(600)] * 8, None),
+    (_d(fora=["x"]), [_h(4 * 3600)] * 8, None),                      # teto do dia
 ])
 def test_quando_chamar(d, hist, motivo):
     assert qc.precisa_chamar(d, hist, AGORA) == motivo
