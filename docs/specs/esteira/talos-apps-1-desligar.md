@@ -1,5 +1,7 @@
 # Talos: desligar apps para caber um modelo pesado, parte 1 (Felipe, 23/12/2026)
 
+Reenvio de 23/12 para o começo da fila (autorizado pelo Felipe): substitui o KAN-3251.
+
 O dono decidiu: quando um modelo pesado não cabe na memória, o Talos desliga apps, sem perguntar, e religa depois. O estado
 mora no Jira e no banco, então nada do que há para fazer se perde. É a fila de IA aplicada aos apps.
 O PostgreSQL, o Gateway, o WhatsApp do Gateway e o Ollama NUNCA saem: por isso a lista é de serviços (`label`), não de apps.
