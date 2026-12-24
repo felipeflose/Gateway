@@ -1,5 +1,5 @@
 import logging
-from . import audit, whatsapp, zeus_haiku
+from . import audit, whatsapp, zeus_haiku, zeus_libera, zeus_respostas
 
 log = logging.getLogger("gateway.zeus_ordem")
 
@@ -16,21 +16,25 @@ def perguntar(agente, pergunta):
     if agente == "zeus" or not zeus_haiku.LIGADOS:
         return dict(LIVRE)
 
-    texto = PROMPT.format(agente=agente, pergunta=pergunta[:600])
-    r = {"aprova": False, "porque": "NAO SEI: nenhum juiz respondeu", "quem": "ninguem"}
+    if zeus_libera.liberado(agente):
+        return {"aprova": True, "porque": "liberado pelo Felipe", "quem": "felipe"}
+    r = zeus_respostas.consultar(agente, pergunta)
+    if r is None:
+        texto = PROMPT.format(agente=agente, pergunta=pergunta[:600])
+        r = {"aprova": False, "porque": "NAO SEI: nenhum juiz respondeu", "quem": "ninguem"}
 
-    for quem in zeus_haiku.LIGADOS:
-        try:
-            d = zeus_haiku.JUIZES[quem](texto, agente)
-            if isinstance(d, dict) and isinstance(d.get("aprova"), bool):
-                r = {"aprova": d["aprova"], "porque": str(d.get("porque") or "")[:200], "quem": quem}
-                break
-        except Exception:
-            log.warning("Zeus: %s fora na pergunta de %s", quem, agente)
+        for quem in zeus_haiku.LIGADOS:
+            try:
+                d = zeus_haiku.JUIZES[quem](texto, agente)
+                if isinstance(d, dict) and isinstance(d.get("aprova"), bool):
+                    r = {"aprova": d["aprova"], "porque": str(d.get("porque") or "")[:200], "quem": quem}
+                    break
+            except Exception:
+                log.warning("Zeus: %s fora na pergunta de %s", quem, agente)
 
     if r["porque"].upper().startswith("NAO SEI"):
         r["aprova"] = False
-        whatsapp.notify_admin(f"☤ *Hermes*, a pedido do Zeus: {agente} quer \"{pergunta[:300]}\" e o Zeus não autorizou. {r['porque']}",
+        whatsapp.notify_admin(f"☤ *Hermes*, a pedido do Zeus: {agente} quer \"{pergunta[:300]}\" e o Zeus não autorizou. {r['porque']}\nResponda: Zeus libera {agente}",
                               key=f"zeus-ordem:{agente}", min_interval_s=3600)
 
     audit.record("zeus", "ordem", target=agente, kind=r["quem"], status="ok" if r["aprova"] else "negado")
