@@ -67,3 +67,14 @@ def test_evento_do_proprio_servico_e_de_quem_cuida_dele():
     assert caronte.quem_pediu("whatsapp", "hermes", None) == "hermes"
     assert caronte.quem_pediu("ai", "cerbero", None) == "cerbero"
     assert caronte.quem_pediu("ai", "cerbero", "admin") is None and caronte.quem_pediu("http", "nemesis", None) is None
+
+
+def test_o_historico_fechado_tambem_paga_uma_vez():
+    import time
+    r = _registra(origem="hercules", agente="hercules", acao_origem="hercules:trabalho", erro_bruto="fechado hhh")
+    db.execute("UPDATE tartaro_erros SET status='ignorado', solicitante=NULL, explicacao=NULL WHERE erro_id=?",
+               (r["erro_id"],))
+    caronte.atravessar_margem()
+    assert not _linha(r["erro_id"])["explicacao"]                     # a margem de sempre é só o aberto
+    assert caronte.atravessar_margem(desde=time.time() - 60) >= 1
+    assert _linha(r["erro_id"])["explicacao"] and _linha(r["erro_id"])["status"] == "ignorado"

@@ -115,12 +115,14 @@ def cobrar(*, origem: str, agente: str | None, app: str | None, acao: str | None
         return None, None
 
 
-def atravessar_margem(limite: int = 500) -> int:
-    """Cobra de novo as moedas de quem está na margem (erro aberto sem explicação). Não mexe na data do erro."""
+def atravessar_margem(limite: int = 500, desde: float | None = None) -> int:
+    """Cobra de novo as moedas de quem está na margem (erro aberto sem explicação). Não mexe na data do erro.
+    Com `desde`, cobra também os já fechados que mudaram de lá para cá (o histórico de antes dele)."""
     pagas = 0
+    quais = "atualizado_em>?" if desde is not None else "status NOT IN ('resolvido','ignorado')"
     for r in db.query("SELECT erro_id, origem, agente, app, acao_origem, task_id, delegacao_id, motivo, erro_bruto "
-                      "FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado') AND explicacao IS NULL "
-                      "ORDER BY atualizado_em DESC LIMIT ?", (limite,)):
+                      f"FROM tartaro_erros WHERE {quais} AND explicacao IS NULL ORDER BY atualizado_em DESC LIMIT ?",
+                      (*(() if desde is None else (desde,)), limite)):
         quem, explicacao = cobrar(origem=r["origem"], agente=r["agente"], app=r["app"], acao=r["acao_origem"],
                                   task_id=r["task_id"], delegacao_id=r["delegacao_id"],
                                   motivo=r["motivo"] or r["erro_bruto"] or "")
@@ -189,6 +191,9 @@ def rodar_ciclo() -> dict:
     from . import tartaro   # tardio: o Tártaro chama o Caronte ao registrar
     tartaro.reclassificar_desconhecidos()
     pagas = atravessar_margem()
+    if not db.kv_get("caronte_historico"):     # uma vez só: a semana que passou antes de ele existir
+        pagas += atravessar_margem(20000, desde=time.time() - 7 * JANELA_S)
+        db.kv_set("caronte_historico", time.time())
     s = coletar_saude()
     av = slos_agente(s)
     ruins = [x["nome"] for x in av["violados"]]

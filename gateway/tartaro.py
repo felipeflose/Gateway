@@ -102,8 +102,14 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
         return "rede_http", "media", f"Catálogo (OpenMetadata) fora do ar: {txt[:180]}"
     if "não está no ssd" in low and "prioridade do zeus" in low:
         return "download_modelo", "baixa", f"Modelo fora do SSD e o download não foi liberado: {txt[:180]}"
-    if low.startswith("app_down") or "bootstrap failed" in low:
-        return "gateway_reinicio", "media", f"Serviço caiu ou não subiu: {txt[:180]}"
+    if low.startswith("app_down") or "bootstrap failed" in low:    # serviço de app, não reinício do Gateway
+        return "rede_http", "media", f"Serviço caiu ou não subiu: {txt[:180]}"
+    if "encheu o contexto" in low:
+        return "contexto_estouro", "media", f"Tamanho do prompt/contexto excedeu o limite da GPU: {txt[:180]}"
+    if "is not defined" in low or "not supported between instances" in low or "no module named" in low:
+        return "codigo_teste", "media", f"Erro de código ou dependência: {txt[:180]}"
+    if "model '" in low and "not found" in low:
+        return "download_modelo", "media", f"Modelo pedido não está no Ollama: {txt[:180]}"
     if "respondeu vazio" in low:
         return "json_invalido", "media", f"Modelo respondeu vazio: {txt[:180]}"
     if "passos sem terminar" in low:
