@@ -1,14 +1,15 @@
 """Ariadne (N1) e Angelia (N2): o fio dos pedidos feitos ao Jano, para ver na aba dele.
 
 Quando uma entrega não entra, a Ariadne pede licença ao Zeus e pergunta ao agy qual o próximo passo. Ela só orienta:
-não executa nada. A Angelia (claude-code) ainda não é chamada (KAN-3305)."""
+não executa nada. Se o agy não
+responde (sem cota ou erro), a Angelia assume, pelo claude-code na fila (KAN-3305)."""
 import json
 import logging
 import re
 import threading
 import time
 
-from . import audit, cura, db, jano, zeus_haiku, zeus_ordem
+from . import ai_queue, audit, claude_fila, cura, db, jano, zeus_haiku, zeus_ordem
 
 log = logging.getLogger("gateway.ariadne")
 KV = "ariadne_orientacoes"
@@ -26,7 +27,7 @@ _SEGREDOS = [(r"/Users/[^/\s]+", "~"), (r"[\w.+-]+@[\w-]+\.[\w.]+", "[email]"), 
              (r"\b[A-Za-z0-9_\-]{28,}\b", "[oculto]")]
 
 N1 = {"nome": "Ariadne", "icone": "🧵", "nivel": "N1", "llm": "agy", "ativo": True}
-N2 = {"nome": "Angelia", "icone": "📯", "nivel": "N2", "llm": "claude-code", "ativo": False}
+N2 = {"nome": "Angelia", "icone": "📯", "nivel": "N2", "llm": "claude-code", "ativo": True}
 
 
 def _quem(ramo: str) -> str:
@@ -58,6 +59,37 @@ def _chave(p: dict) -> str:
     return f"{p['ramo']}@{int(p['quando'])}"
 
 
+def _ariadne(texto: str) -> dict:
+    if cura.sem_cota_ate():
+        raise RuntimeError("agy sem cota")
+    return cura.chamar_agy(texto, SCHEMA, timeout_s=90)
+
+
+def _angelia(texto: str) -> dict:
+    """N2: o claude-code da assinatura, pela fila do Gateway (pista expressa, sem ferramenta nenhuma)."""
+    ok, porque = claude_fila.pode_usar()
+    if not ok:
+        raise RuntimeError(f"claude: {porque}")
+    t = ai_queue.get_queue().submit(zeus_haiku.ADMIN, kind="generate", model=zeus_haiku.MODELO,
+                                    payload={"prompt": texto + '\nResponda só com JSON: {"dono": "...", "passo": "..."}'},
+                                    title="Angelia: orienta entrega que não entrou", caller="angelia")
+    bruto = t.future.result(timeout=claude_fila.TEMPO_S)["response"]
+    return json.loads(re.search(r"\{.*\}", bruto, flags=re.S).group(0))
+
+
+def _responder(agente: str, chamar, dados: dict) -> dict:
+    """Pede licença ao Zeus e pergunta. Devolve dono e passo, ou o erro."""
+    ordem = zeus_ordem.perguntar(agente, "Perguntar a um modelo de nuvem o próximo passo de uma entrega que não entrou,"
+                                 f" mandando só ramo, resultado e motivo sem dado pessoal: {dados['ramo']}")
+    if not ordem["aprova"]:
+        return {"erro": f"Zeus não autorizou: {ordem['porque']}"}
+    try:
+        out = chamar(PROMPT.format(**dados))
+        return {"dono": str(out["dono"])[:40], "passo": str(out["passo"])[:300], "quem": agente}
+    except Exception as e:
+        return {"erro": limpar(str(e))[:200]}
+
+
 def orientar_pendente() -> str:
     """Uma orientação por vez (a cota do agy é curta): a falha recente mais nova que ainda não tem. Devolve a chave."""
     feitas = db.kv_get(KV, {}) or {}
@@ -69,20 +101,16 @@ def orientar_pendente() -> str:
         if ja and (ja.get("passo") or agora - ja["quando"] < DE_NOVO_S):
             continue
         dados = {"ramo": limpar(p["ramo"]), "estado": p["estado"], "motivo": limpar(p["motivo"])}
-        r = {"quando": agora, "dono": "", "passo": "", "erro": ""}
-        ordem = zeus_ordem.perguntar("ariadne", "Perguntar ao agy (nuvem) o próximo passo de uma entrega que não entrou,"
-                                     f" mandando só ramo, resultado e motivo sem dado pessoal: {dados['ramo']}")
-        if not ordem["aprova"]:
-            r["erro"] = f"Zeus não autorizou: {ordem['porque']}"
-        else:
-            try:
-                out = cura.chamar_agy(PROMPT.format(**dados), SCHEMA, timeout_s=90)
-                r["dono"], r["passo"] = str(out["dono"])[:40], str(out["passo"])[:300]
-            except Exception as e:
-                r["erro"] = limpar(str(e))[:200]
+        r = {"quando": agora, "dono": "", "passo": "", "erro": "", "quem": ""}
+        r.update(_responder("ariadne", _ariadne, dados))
+        if not r["passo"] and not r["erro"].startswith("Zeus"):
+            n2 = _responder("angelia", _angelia, dados)
+            r.update(n2 if n2.get("passo") else {"erro": f"Ariadne: {r['erro']} · Angelia: {n2['erro']}"})
+            if n2.get("passo"):
+                r["erro"] = ""
         feitas[_chave(p)] = r
         db.kv_set(KV, dict(sorted(feitas.items(), key=lambda kv: kv[1]["quando"])[-GUARDA:]))
-        audit.record("ariadne", "orientar", target=p["ramo"], kind="agy", status="ok" if r["passo"] else "error",
+        audit.record(r["quem"] or "ariadne", "orientar", target=p["ramo"], kind="agy" if r["quem"] == "ariadne" else "claude", status="ok" if r["passo"] else "error",
                      error=r["erro"])
         return _chave(p)
     return ""

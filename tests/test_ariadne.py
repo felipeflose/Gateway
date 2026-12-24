@@ -34,6 +34,7 @@ def _falha(tmp_path, monkeypatch, aprova=True):
     monkeypatch.setattr(ariadne.db, "kv_set", guardado.__setitem__)
     monkeypatch.setattr(ariadne.audit, "record", lambda *a, **k: None)
     monkeypatch.setattr(ariadne.zeus_ordem, "perguntar", lambda a, p: {"aprova": aprova, "porque": "não"})
+    monkeypatch.setattr(ariadne.cura, "sem_cota_ate", lambda: None)
     monkeypatch.setattr(ariadne.cura, "chamar_agy",
                         lambda texto, s, **k: pedidos.append(texto) or {"dono": "claude", "passo": "refaça"})
     return pedidos
@@ -62,3 +63,17 @@ def test_o_desenho_do_rio_recebe_o_fio_e_a_tabela_sai_do_topo(tmp_path, monkeypa
     from pathlib import Path
     html = (Path(ariadne.__file__).parent / "panel.html").read_text(encoding="utf-8")
     assert '<details class="card" style="margin-bottom:12px"><summary>🧵' in html
+
+
+def test_sem_cota_no_agy_a_angelia_assume(tmp_path, monkeypatch):
+    pedidos = _falha(tmp_path, monkeypatch)
+    monkeypatch.setattr(ariadne.cura, "sem_cota_ate", lambda: 9e12)
+    monkeypatch.setattr(ariadne, "_angelia", lambda texto: {"dono": "jano", "passo": "tente de novo"})
+    ariadne.orientar_pendente()
+    o = ariadne.quadro()["pedidos"][0]["orientacao"]
+    assert pedidos == [] and (o["quem"], o["passo"], o["erro"]) == ("angelia", "tente de novo", "")
+
+
+def test_angelia_entra_na_pista_do_claude():
+    from gateway import claude_fila
+    assert "angelia" in claude_fila.QUEM
