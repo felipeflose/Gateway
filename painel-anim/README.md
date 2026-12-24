@@ -6,3 +6,7 @@ Cena "Fila ao Vivo" desenhada com os Pincéis dos estilos da skill video-design-
 Build (gera `../gateway/static/fila.js`, carregado pelo painel):
 
     bash build.sh
+
+## Página do Zeus
+
+`src/zeus/` é a aba ⚡ Zeus do painel (cena do Olimpo + página). Build: `bash build_zeus.sh` → `../gateway/static/zeus.js`.
