@@ -8,6 +8,7 @@ AVISOS_PARA_FREAR = 2
 AVISOS = []
 RELATORIOS = Path("/Library/Logs/DiagnosticReports")
 PADROES = ("configd-*.ips", "WindowServer-*.ips", "panic-full-*.panic")
+MESMO_TRAVAMENTO_S = 600     # um travamento deixa mais de um relatório (21/12: WindowServer e configd, com 8 s)
 
 
 def agir(q, agora):
@@ -37,8 +38,9 @@ def _trocas_1h(agora):
 
 
 def _travamentos_7d(agora, pasta):
-    arquivos = [p for padrao in PADROES for p in Path(pasta).glob(padrao)]
-    return sum(1 for p in arquivos if agora - p.stat().st_mtime <= 7 * 86400)
+    quando = sorted(t for padrao in PADROES for p in Path(pasta).glob(padrao)
+                    if agora - (t := p.stat().st_mtime) <= 7 * 86400)
+    return sum(1 for i, t in enumerate(quando) if not i or t - quando[i - 1] > MESMO_TRAVAMENTO_S)
 
 
 def metricas(agora, pasta=RELATORIOS):

@@ -110,7 +110,16 @@ def test_travamentos_conta_so_watchdog_e_panic_dos_ultimos_7_dias(tmp_path):
         p = tmp_path / nome
         p.write_text("x")
         os.utime(p, (AGORA - idade * 86400, AGORA - idade * 86400))
-    assert _por_id(qm.metricas(AGORA, tmp_path))["travamentos_7d"]["valor"] == 3
+    assert _por_id(qm.metricas(AGORA, tmp_path))["travamentos_7d"]["valor"] == 2   # configd e WindowServer juntos são um só
+
+
+def test_travamentos_separados_contam_cada_um(tmp_path):
+    import os
+    for nome, seg in (("WindowServer-a.ips", 5000), ("configd-a.ips", 4992), ("panic-full-b.panic", 4000)):
+        p = tmp_path / nome
+        p.write_text("x")
+        os.utime(p, (AGORA - seg, AGORA - seg))
+    assert _por_id(qm.metricas(AGORA, tmp_path))["travamentos_7d"]["valor"] == 2
 
 
 def test_metas_dizem_se_esta_dentro(tmp_path, monkeypatch):
