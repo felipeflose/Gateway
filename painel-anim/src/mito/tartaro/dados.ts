@@ -20,7 +20,7 @@ export const MORADORES: Record<string, Ficha> = {
   json_invalido: { nome: "Quimera", erro: "resposta malformada", pena: "A Quimera é leão, cabra e serpente: a resposta veio no formato errado.", grave: 1 },
   git_worktree: { nome: "Hidra", erro: "conflito no git", pena: "Corta uma cabeça da Hidra e nascem duas, como os ramos do git em conflito.", grave: 1 },
   codigo_teste: { nome: "Fúrias", erro: "teste reprovado", pena: "As Fúrias perseguem quem errou. O erro é comum, mas elas vêm em bando.", grave: 1 },
-  rede_http: { nome: "Caronte", erro: "queda de rede", pena: "O barco de Caronte parou no meio do rio, e a mensagem não atravessou.", grave: 1 },
+  rede_http: { nome: "Ocno", erro: "queda de rede", pena: "Ocno trança a corda, o burro come a outra ponta e a ligação nunca chega ao fim.", grave: 1 },
   gateway_reinicio: { nome: "Tício", erro: "tarefa interrompida", pena: "O fígado de Tício renasce e é bicado de novo, como a tarefa que recomeça.", grave: 1 },
   desconhecido: { nome: "Nix", erro: "erro sem nome", pena: "Nix, a noite, esconde o erro que ninguém reconheceu.", grave: 1 },
 };

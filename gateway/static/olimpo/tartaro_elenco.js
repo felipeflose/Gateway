@@ -19,7 +19,7 @@
     json_invalido: { pele: "#b5803c", pano: "#5a3416", cabelo: "#7a3d14", g: 1.24, juba: 1, chifres: 1, focinho: 1, cauda: "cobra", garras: 1 },
     git_worktree: { pele: "#3f8a72", pano: "#1f4a40", cabelo: "#2f6a58", g: 1.28, cabecas: 5, cauda: "lisa", garras: 1, escamas: 1 },
     codigo_teste: { pele: "#a06a78", pano: "#4a1830", cabelo: "#b0202c", g: 0.8, asas: "#4a1428", cobras: 1, saia: 0.3, tunica: 1, arma: "tocha" },
-    rede_http: { pele: "#b9b39c", pano: "#26303a", cabelo: "#26303a", g: 0.86, capuz: 1, caveira: 1, saia: 0.39, tunica: 1, arma: "remo" },
+    rede_http: { pele: "#b9906c", pano: "#7a6a3a", cabelo: "#b8b0a0", g: 0.86, barba: 0.14, saia: 0.33, tunica: 1, arma: "chicote" },
     gateway_reinicio: { pele: "#a87c62", pano: "#5b4a30", cabelo: "#4a3a2c", g: 1.26, barba: 0.07, abutre: 1, ferida: 1 },
     desconhecido: { pele: "#241c3c", pano: "#1c1636", cabelo: "#1c1636", g: 0.95, capuz: 1, saia: 0.4, tunica: 1, estrelas: 1, olhos: "#c9b6ff" },
   };

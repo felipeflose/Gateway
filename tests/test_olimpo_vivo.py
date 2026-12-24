@@ -119,9 +119,7 @@ def test_viloes_do_tartaro_sao_o_elenco_que_o_sistema_ja_tem():
     padrao = r'(\w+): (?:\[|\{ nome: )"([^"]+)", (?:erro: )?"([^"]+)"'
     novo = re.findall(padrao, TARTARO.split("const VILOES = {", 1)[1].split("};", 1)[0])
     antigo = re.findall(padrao, (RAIZ / "painel-anim/src/mito/tartaro/dados.ts").read_text(encoding="utf-8"))
-    # Caronte é agente; no Tártaro quem cuida da queda de rede é Ocno (cada lista muda num card)
-    troca = lambda l: sorted((c, "Ocno" if n == "Caronte" else n, e) for c, n, e in l)
-    assert troca(novo) == troca(antigo)
+    assert sorted(novo) == sorted(antigo)
     assert sorted(c for c, _, _ in novo) == sorted(tartaro.CATEGORIAS_ERRO)
 
 

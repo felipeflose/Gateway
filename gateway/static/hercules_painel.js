@@ -21,7 +21,7 @@
     erro: ["var(--bad)", "🌋 erro", "Deu erro no trabalho e foi para o Tártaro."],
     trabalhando: ["var(--ok)", "⚔️ lutando", "Trabalho em andamento."],
   };
-  const MONSTRO = { ssd_disco: "Cronos", ram_oom: "Tifão", timeout: "Sísifo", loop_repeticao: "Íxion", download_modelo: "Tântalo", modelo_incompativel_400: "Pirítoo", auth_permissao: "Campe", escalonamento_bloqueado: "Alóadas", contexto_estouro: "Danaides", json_invalido: "Quimera", git_worktree: "Hidra", codigo_teste: "Fúrias", rede_http: "Caronte", gateway_reinicio: "Tício" };
+  const MONSTRO = { ssd_disco: "Cronos", ram_oom: "Tifão", timeout: "Sísifo", loop_repeticao: "Íxion", download_modelo: "Tântalo", modelo_incompativel_400: "Pirítoo", auth_permissao: "Campe", escalonamento_bloqueado: "Alóadas", contexto_estouro: "Danaides", json_invalido: "Quimera", git_worktree: "Hidra", codigo_teste: "Fúrias", rede_http: "Ocno", gateway_reinicio: "Tício" };
   const NOMES = { cerbero: "Cérbero", atlas: "Atlas", odisseu: "Odisseu", hestia: "Héstia", egide: "Égide", hermes: "Hermes", argos: "Argos", mnemosine: "Mnemósine", nemesis: "Nêmesis", arquimedes: "Arquimedes", demeter: "Deméter", socrates: "Sócrates", prometeu: "Prometeu", investigador: "Investigador" };
   const nome = (a, o) => NOMES[a] || (a ? a.charAt(0).toUpperCase() + a.slice(1) : o || "-");
   const monstro = (c) => MONSTRO[c] || "Nix";
