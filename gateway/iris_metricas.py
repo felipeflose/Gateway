@@ -14,6 +14,7 @@ Avalia ponta a ponta o papel da Íris (mensageira externa Muse no WhatsApp do Fe
 """
 from __future__ import annotations
 
+import logging
 import json
 import time
 from pathlib import Path
@@ -89,7 +90,8 @@ def _q1(sql: str, params: tuple = (), default: Any = 0) -> Any:
         if not r:
             return default
         return next(iter(r.values()))
-    except Exception:
+    except Exception as e:     # consulta quebrada lida como 0 passa ou reprova sem ninguém ver
+        logging.getLogger(__name__).warning("consulta de métrica falhou: %s | %s", e, sql[:120])
         return default
 
 
@@ -139,8 +141,8 @@ def _coletar_contexto() -> dict[str, Any]:
         "FROM ai_tasks WHERE created_at >= ? AND category IN ('iris', 'odisseu')",
         (h24,),
     ) or {}
-    erros_tartaro_24 = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE agente='iris' AND visto_ultimo >= ?", (h24,), 0) or 0)
-    rec_soc = int(_q1("SELECT COUNT(*) FROM socrates_reclamacoes WHERE alvo_tipo='agente' AND alvo='iris' AND status='aberta'", (), 0) or 0)
+    erros_tartaro_24 = int(_q1("SELECT COUNT(*) FROM tartaro_erros WHERE agente='iris' AND atualizado_em >= ?", (h24,), 0) or 0)
+    rec_soc = int(_q1("SELECT COUNT(*) FROM socrates_interrogatorios WHERE alvo_agente='iris' AND veredito<>'OK' AND status NOT LIKE 'resolvido%'", (), 0) or 0)
     audit_iris = int(_q1("SELECT COUNT(*) FROM audit_events WHERE module='iris' AND ts >= ?", (h24,), 0) or 0)
 
     try:
@@ -608,7 +610,7 @@ def calcular_maturidade_iris(
           int(((prometeu.PERFIS_ARMAS_AGENTE.get("iris") or {}).get("num_ctx") or 4096)) <= 8192,
           "Evita pressão de memória no Mac Mini 16 GB ao rodar prompts da Íris.",
           "Protege a troca de modelos no Ollama.", "Manter num_ctx <= 8192 no Prometeu.", nv=2)
-    banido_cnt = int(_q1("SELECT COUNT(*) FROM modelos_banidos WHERE modelo = ?", (arma_mod,), 0) or 0) if arma_mod else 0
+    banido_cnt = int(_q1("SELECT COUNT(*) FROM tartaro_modelos WHERE model = ? AND status = 'banido'", (arma_mod,), 0) or 0) if arma_mod else 0
     c.add("IR08", "ir08_arma_nao_banida", "Arma atual da Íris livre de banimento no Tártaro", banido_cnt, "= 0 banidos",
           banido_cnt == 0, "Verifica se o modelo atribuído à Íris não está banido no Tártaro.",
           "Uso de modelo banido causaria falhas em série.", "Recalibrar arma no Prometeu.", nv=1)

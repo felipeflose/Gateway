@@ -1,6 +1,7 @@
 """Infraestrutura compartilhada da Maturidade 0–5 (leitor PG seguro, varredura de repo, cálculo e persistência)."""
 from __future__ import annotations
 
+import logging
 import ast
 import importlib.util
 import json
@@ -223,7 +224,8 @@ class PgAppReader:
                 if not row or row[0] is None:
                     return default
                 return row[0]
-        except Exception:
+        except Exception as e:
+            logging.getLogger(__name__).warning("consulta de métrica falhou: %s | %s", e, sql[:120])
             return default
 
     def one(self, sql: str, params: tuple = ()) -> dict[str, Any]:
@@ -259,7 +261,8 @@ class PgAppReader:
                 cur.execute(q_obj, params)
                 row = cur.fetchone()
                 return int(row[0] or 0) if row else 0
-        except Exception:
+        except Exception as e:     # sem o aviso, coluna de tipo errado vira zero para sempre
+            logging.getLogger(__name__).warning("contagem de métrica falhou em %s: %s", tab, e)
             return 0
 
 
