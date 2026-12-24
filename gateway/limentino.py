@@ -174,6 +174,9 @@ def soltar_qa() -> None:
     if est["pid"]:
         _descer("qa", est)
         _gravar("qa", est)
+    if jano.QA == QA_DE_VERDADE:
+        # o Gateway do QA regrava os próprios manuais; é gerado, e sujo o Jano recusaria toda entrega
+        jano._git(jano.QA, "checkout", "-q", "--", "docs/playbooks", "docs/diagramas")
 
 
 def retomar_qa() -> None:

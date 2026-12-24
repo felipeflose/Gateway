@@ -64,3 +64,18 @@ def test_nunca_mata_processo_que_nao_e_o_do_ambiente(tmp_path, monkeypatch):
 def test_acha_o_lsof_com_o_path_curto_do_launchd(monkeypatch):
     monkeypatch.setenv("PATH", "/opt/homebrew/bin")
     assert "lsof" in limentino._sh("which", "lsof")
+
+
+def test_manual_regravado_pelo_qa_nao_trava_a_entrega(tmp_path, monkeypatch):
+    g = lambda *a: jano._git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", *a)  # noqa: E731
+    g("init", "-q", "-b", "main")
+    for d in ("docs/playbooks", "docs/diagramas"):
+        (tmp_path / d).mkdir(parents=True)
+        (tmp_path / d / "x.md").write_text("a\n")
+    g("add", "-A"), g("commit", "-qm", "a")
+    (tmp_path / "docs/playbooks/x.md").write_text("b\n")
+    monkeypatch.setattr(jano, "QA", tmp_path)
+    monkeypatch.setattr(jano, "PROD", tmp_path / "prod")
+    monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path)
+    limentino.soltar_qa()
+    assert g("status", "--porcelain", "--untracked-files=no").stdout == ""
