@@ -28,11 +28,12 @@ const PORTOS: { nome: string; x: number; y: number }[] = [
   { nome: "Troia", x: 208, y: 185 },
   { nome: "Polifemo", x: 346, y: 310 },
   { nome: "Circe", x: 484, y: 185 },
-  { nome: "Gado de Apolo", x: 622, y: 310 },
+  { nome: "Trinácia", x: 622, y: 310 },
   { nome: "Sereias", x: 758, y: 185 },
   { nome: "Volta a Ítaca", x: 890, y: 300 },
 ];
-const TROIA = 1, CIRCE = 3, HOMENS = 12;
+// cada trecho: PARADA quadros no porto e o resto navegando
+const TROIA = 1, CIRCE = 3, QA = 4, HOMENS = 12, TRECHO = 130, PARADA = 55;
 
 // ponto da rota entre dois portos (curva suave)
 const trecho = (i: number, t: number): P => {
@@ -128,15 +129,24 @@ const banco = (k: number): P => [(k % 2 ? 6 : -40) + Math.floor(k / 4) * 11 + (k
 const Barco: React.FC<{ presos: number }> = ({ presos }) => {
   const f = useCurrentFrame(), n = PORTOS.length - 1;
   // 3 s por trecho, parando um instante em cada porto; na volta a Ítaca, recomeça
-  const volta = f % (n * 90 + 60), i = Math.min(n - 1, Math.floor(volta / 90));
-  const t = interpolate(volta - i * 90, [15, 90], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
+  const volta = f % (n * TRECHO + 60), i = Math.min(n - 1, Math.floor(volta / TRECHO));
+  const t = interpolate(volta - i * TRECHO, [PARADA, TRECHO], [0, 1], { ...preso, easing: Easing.inOut(Easing.sin) });
   const [x, y] = trecho(i, t);
-  // em Circe os que erraram descem; um deles é corrigido e volta para o barco antes de partir
-  const emCirce = volta - CIRCE * 90, ficam = HOMENS - presos;
-  const corrigido = presos > 0 && emCirce >= 75;
-  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4 && !(corrigido && k === ficam);
+  // em Circe os que erraram descem e ficam lá: ainda não foram corrigidos
+  const emCirce = volta - CIRCE * TRECHO, ficam = HOMENS - presos;
+  const porco = (k: number) => k >= ficam && emCirce >= (k - ficam) * 4;
+  // em Trinácia quem vai para o QA desce na ilha e só volta a bordo na hora de partir
+  const noQa = volta - QA * TRECHO;
+  const fora = (k: number) => interpolate(noQa - k * 1.5, [0, 14], [0, 1], preso) * interpolate(noQa - k * 1.5, [PARADA - 20, PARADA - 6], [1, 0], preso);
+  const [qx, qy] = trecho(QA, 0);
   return (
     <g>
+      {Array.from({ length: HOMENS }, (_, k) => {
+        const q = porco(k) ? 0 : fora(k);
+        if (q <= 0) return null;
+        const [bx, by] = banco(k), ix = PORTOS[QA].x - 55 + k * 10, iy = PORTOS[QA].y + 4 + (k % 2) * 9;
+        return <Soldado key={k} ouro x={qx + bx + (ix - qx - bx) * q} y={qy + by + (iy - qy - by) * q - Math.sin(Math.PI * q) * 34} />;
+      })}
       {Array.from({ length: presos }, (_, k) => (porco(ficam + k)
         ? <Porco key={k} x={PORTOS[CIRCE].x - 34 + (k % 4) * 23} y={PORTOS[CIRCE].y + 2 + Math.floor(k / 4) * 10 + Math.sin(f / 7 + k)} /> : null))}
       <g transform={`translate(${x},${y + Math.sin(f / 9) * 3}) rotate(${Math.sin(f / 13) * 3})`}>
@@ -145,8 +155,8 @@ const Barco: React.FC<{ presos: number }> = ({ presos }) => {
         <g transform="translate(-16,-30) scale(0.34)"><Rosto id="odisseu" f={f} clip="rio-od" /></g>
         <path d="M-44,-12 C-34,14 34,14 46,-14 L52,-26 L36,-12 L-36,-10 L-50,-24 Z" fill="#9a5b2e" {...L} />
         {/* os soldados nascem um a um em Ítaca e ganham o elmo de ouro em Troia */}
-        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 ? null
-          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= TROIA * 90 + k * 3} />))}
+        {Array.from({ length: HOMENS }, (_, k) => (porco(k) || volta < k * 3 || fora(k) > 0 ? null
+          : <Soldado key={k} x={banco(k)[0]} y={banco(k)[1] + Math.sin(f / 6 + k)} ouro={volta >= TROIA * TRECHO + k * 3} />))}
         <circle cx={28} cy={-4} r={4} fill="#fef3c7" {...L} />
       </g>
     </g>
@@ -164,7 +174,7 @@ export const Rio: React.FC<{ d: Dados }> = ({ d }) => {
     [160, 60, "Troia · Refinados", d.refinados, "#38bdf8"],
     [276, 440, "Polifemo · Em dev", d.dev, "#fb923c"],
     [414, 60, "Circe · Com erro", d.com_erro, "#c084fc"],
-    [552, 440, "Gado de Apolo · QA", d.qa, "#fde047", "entregas"],
+    [552, 440, "Trinácia · QA", d.qa, "#fde047", "entregas"],
     [688, 60, "Sereias · Passaram", d.prod, "#2dd4bf", "entregas"],
     [802, 440, "Ítaca · Concluídos", d.feitos, "#34d399", "cards"],
   ];
