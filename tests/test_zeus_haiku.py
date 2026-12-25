@@ -238,6 +238,8 @@ def test_aprovado_adianta_a_tarefa_que_ja_esperava(fila_real, monkeypatch):
 
 
 def test_vigia_pede_pela_app_parada_e_nao_repete(fila_real, monkeypatch):
+    from gateway import zeus_porta
+    monkeypatch.setattr(zeus_porta, "fila", lambda *a, **k: None)      # aqui o que se testa é a prioridade, não a porta
     import time
     q, por = fila_real
     chamados = _escada(monkeypatch, haiku={"aprova": False, "porque": "não"})

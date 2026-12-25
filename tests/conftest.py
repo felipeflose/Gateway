@@ -7,6 +7,7 @@ os.environ["GATEWAY_CERBERO"] = "0"
 os.environ["GATEWAY_ODISSEU"] = "0"
 os.environ["ODISSEU_MODELO"] = ""      # teste nunca chama o Claude da assinatura
 os.environ["ZEUS_JUIZES"] = ""         # nem o Zeus
+os.environ["GATEWAY_ERROS_LOG"] = "0"   # o coletor de erros do log tem teste próprio
 os.environ["ZEUS_RESPOSTAS"] = ""       # nem a skill de respostas do Felipe
 os.environ["PROMETEU_REGRA"] = "0"     # a fila respeita o modelo do teste; a regra tem teste próprio
 os.environ["GATEWAY_PANTEAO"] = "0"

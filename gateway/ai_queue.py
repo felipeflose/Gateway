@@ -596,6 +596,9 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
+        from . import zeus_porta      # tardio: a porta importa a fila
+        zeus_porta.fila(app, (category or (app.get("manifest") or {}).get("ai", {}).get("category") or app["name"]).lower(),
+                        kind, caller, acao)
         from . import lei
         payload = lei.com_lei((category or (app.get("manifest") or {}).get("ai", {}).get("category")
                                or app["name"]).lower(), payload)
