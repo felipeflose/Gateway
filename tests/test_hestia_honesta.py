@@ -135,3 +135,21 @@ def test_nao_ha_modelo_base_so_a_tarefa_na_fila_protege():
     assert q.is_protected("phi4:14b")[0] is False
     q._active = type("T", (), {"task_id": "t", "status": "running", "model": "qwen2.5-coder:14b"})()
     assert q.is_protected("qwen2.5-coder:14b")[0] is True          # sem provas, mas rodando: a fila protege
+
+
+def test_coletar_saude_exclui_copias_qa_dev_e_testes_do_pg_total_mb(monkeypatch):
+    monkeypatch.delenv("GATEWAY_AMBIENTE", raising=False)
+    linhas = [
+        {"datname": "gateway_db", "sz": 1000 * 1024**2},
+        {"datname": "gateway_qa_db", "sz": 2100 * 1024**2},
+        {"datname": "gateway_dev_db", "sz": 50 * 1024**2},
+        {"datname": "gateway_test", "sz": 25 * 1024**2},
+        {"datname": "ensaio_gateway_db_120000", "sz": 300 * 1024**2},
+        {"datname": "postgres", "sz": 10 * 1024**2},
+        {"datname": "falador_db", "sz": 500 * 1024**2},
+    ]
+    orig_query = db.query
+    monkeypatch.setattr(db, "query", lambda sql, *a, **k: linhas if "pg_database_size" in sql else orig_query(sql, *a, **k))
+    s = hestia.coletar_saude()
+    assert s["pg_total_mb"] == 1500.0
+    assert [b["nome"] for b in s["bancos"]] == ["gateway_db", "falador_db"]

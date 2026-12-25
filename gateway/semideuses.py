@@ -904,7 +904,7 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
             out["jobs_por_status"] = {str(st): int(n) for st, n in cur.fetchall()}
             cur.execute(
                 "SELECT job_id, status, created_at FROM jobs "
-                "WHERE status NOT IN ('concluido','erro','recebido') AND created_at < %s "
+                "WHERE status NOT IN ('concluido','erro','recebido','aguardando_nova_tentativa','com_n2') AND created_at < %s "
                 "ORDER BY created_at DESC LIMIT 10",
                 (agora - 1200,),
             )

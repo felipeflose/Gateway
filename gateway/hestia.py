@@ -89,10 +89,17 @@ def coletar_saude() -> dict:
     pg_total_mb = 0.0
     bancos: list[dict] = []
     try:
-        rows = db.query("SELECT datname, pg_database_size(datname) AS sz FROM pg_database WHERE datistemplate = false ORDER BY sz DESC LIMIT 10")
+        from . import ambiente
+        fora = ambiente.copias(os.environ) | {"postgres"}
+        rows = db.query("SELECT datname, pg_database_size(datname) AS sz FROM pg_database WHERE datistemplate = false ORDER BY sz DESC")
         for r in rows:
+            nome = str(r["datname"])
+            if (nome in fora or nome.endswith("_test")
+                    or nome.startswith(("ensaio_", "dba_teste_", "restauro_"))):
+                continue
             mb = round(float(r["sz"]) / (1024**2), 1)
-            bancos.append({"nome": r["datname"], "mb": mb})
+            if len(bancos) < 10:
+                bancos.append({"nome": nome, "mb": mb})
             pg_total_mb += mb
         pg_total_mb = round(pg_total_mb, 1)
     except Exception:
