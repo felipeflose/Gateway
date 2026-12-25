@@ -5,7 +5,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from . import auth, db, zeus, zeus_codigo, zeus_haiku, zeus_pagina
+from . import auth, db, zeus, zeus_aceite, zeus_codigo, zeus_haiku, zeus_pagina
 
 router = APIRouter()
 
@@ -47,3 +47,9 @@ def sobre_o_codigo(body: dict = Body(...), _: str = Depends(auth.require_admin))
         raise HTTPException(400, "faça uma pergunta")
     return zeus_codigo.perguntar(pergunta)
 
+
+
+@router.get("/v1/admin/zeus/aceite")
+def aceite(_: str = Depends(auth.require_admin)):
+    """Os cards que o Zeus não aplicou e por quê."""
+    return zeus_aceite.estado()

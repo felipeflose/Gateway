@@ -1311,6 +1311,8 @@ def _startup():
     from . import horai
     horai.start_worker()            # agente Hórai: dona da janela, por enquanto só observa e avisa
     zeus_haiku.start()              # Zeus: tarefa de app parada há mais de 10 min vira pedido de prioridade
+    from . import zeus_aceite
+    zeus_aceite.start()             # Zeus aceita o que a esteira aprovou; com dúvida, chama o Felipe
     resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()

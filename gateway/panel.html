@@ -430,11 +430,35 @@ async tartaro(v){
  if(T.sub==="erros")tarAplicarFiltros();
  if(T.sub==="metricas")tarCarregarMetricas(false);
 },
-async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
+async esteira(v){const d=await api("/v1/admin/sdlc");const duv=await api("/v1/admin/zeus/aceite").catch(()=>({}));const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
  const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
+ const G={duvida:["Zeus tem dúvida","#f59e0b"],zeus:["Zeus vai aceitar","#2f81f7"],ok:["Entregue","#2da44e"],suite:["Quebrou outro teste da app","#d1242f"],modelo:["Modelo não conseguiu","#e16f24"],spec:["Card mal escrito: o teste já passava","#8250df"],infra:["Mac sem vaga (memória ou janela)","#848d97"]};
+ const FAZER={suite:"Ver se o teste quebrado já era instável. Se não era, o card precisa citar esse teste.",modelo:"Card grande ou confuso: dividir em cards menores.",spec:"Reescrever o Aceite com um teste que falhe hoje.",infra:"Nada a fazer no card: ele volta quando houver vaga."};
+ const grupo=e=>e.status==="aprovado"?(duv[e.key]?"duvida":"zeus"):e.status==="aplicado"?"ok":e.status==="falhou_suite"?"suite":e.status==="infra_adiada"?"infra":String(e.motivo||"").startsWith("Aceite já passa")?"spec":"modelo";
+ const ult={};d.execucoes.forEach(e=>ult[e.key]=e);const ex=Object.values(ult).sort((a,b)=>(b.fim||0)-(a.fim||0));
+ const n={};ex.forEach(e=>n[grupo(e)]=(n[grupo(e)]||0)+1);const parou=Object.keys(FAZER).reduce((s,k)=>s+(n[k]||0),0);
+ const ponto=k=>`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${G[k][1]};margin-right:6px"></span>`;
+ const jira=k=>`<a style="color:var(--accent)" href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`;
+ const E=window._est||(window._est={abertos:new Set(),filtro:""});
+ const dobra=(id,titulo,corpo)=>`<details ${E.abertos.has(id)?"open":""} ontoggle="window._est.abertos[this.open?'add':'delete']('${esc(id)}')"><summary style="cursor:pointer;padding:6px 0">${titulo}</summary>${corpo}</details>`;
+ const a=d.agora||{};const etapas=[["card","Ler o card"],["coder","Modelo escreve"],["testes","Testes do card"],["techlead","Tech lead revisa"],["suite","Suíte inteira"],["pronto","Zeus aceita"]];const at=etapas.findIndex(x=>x[0]===a.etapa);
+ const frase=rod.length?`Trabalhando no ${jira(a.alvo||"")} (${esc(a.app)})`:esp.length?"Card esperando o modelo entrar":a.alvo?`Nenhum modelo trabalhando. O último card foi o ${jira(a.alvo)} (${esc(a.app)})`:"Nenhum modelo trabalhando.";
+ const fila=(u.demandas||[]).filter(x=>x.situacao==="na fila").length;
+ const num=(q,t,c)=>`<div class="card" style="flex:1;min-width:150px"><div style="font-size:28px;font-weight:700;color:${c}">${q}</div><div class="muted small">${t}</div></div>`;
+ const botao=e=>`<button class="primary small" onclick="act('Aplicar ${esc(e.key)}',()=>post('/v1/admin/sdlc/${esc(e.key)}/aplicar'))">aplicar</button>`;
+ const duvidas=ex.filter(e=>grupo(e)==="duvida");const vai=ex.filter(e=>grupo(e)==="zeus");
  if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-rest"></div>'}
- v.querySelector("#esteira-rest").innerHTML=`<div class="muted small" style="margin:0 0 8px">Código da esteira: <a href="https://github.com/felipeflose/sdlc" target="_blank" rel="noopener">github.com/felipeflose/sdlc</a> (<code>~/sdlc</code>) · o Gateway só roda</div><div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
+ v.querySelector("#esteira-rest").innerHTML=`
+ <div class="card"><b>${frase}</b><div class="muted small">${a.etapa?`Etapa registrada: ${esc(a.etapa)}, há ${ago(a.quando)}${a.modelo?" · "+esc(a.modelo):""}`:""}</div>
+  <div style="display:flex;gap:4px;margin-top:10px">${etapas.map((x,i)=>`<div class="small" style="flex:1;text-align:center;padding-top:6px;border-top:4px solid ${i===at?"#2f81f7":at>=0&&i<at?"#2da44e":"var(--line)"};font-weight:${i===at?700:400}">${x[1]}</div>`).join("")}</div></div>
+ <div class="row" style="margin:10px 0">${num(fila,"cards na fila","inherit")}${num(vai.length,"o Zeus vai aceitar","#2f81f7")}${num(duvidas.length,"o Zeus quer te perguntar","#f59e0b")}${num(n.ok||0,"entregues","#2da44e")}${num(parou,"pararam no caminho","#d1242f")}</div>
+ <div class="card"><h3>⚡ Zeus tem dúvida</h3>${duvidas.map(e=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><div>${jira(e.key)} <span class="muted small">${esc(e.app)}</span><div class="small">${esc((duv[e.key].motivos||[]).join("; "))}</div></div>${botao(e)}</div>`).join("")||'<span class="muted">Nada. O que passa sem sinal de risco ele aplica sozinho.</span>'}</div>
+ <div class="card" style="margin-top:10px"><h3>Por que os cards param</h3>${Object.keys(FAZER).filter(k=>n[k]).sort((x,y)=>n[y]-n[x]).map(k=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${ponto(k)}${G[k][0]}</span><b>${n[k]}</b></div><div style="height:8px;border-radius:4px;background:${G[k][1]};width:${Math.round(100*n[k]/Math.max(1,parou))}%"></div><div class="muted small">${FAZER[k]}</div></div>`).join("")||'<span class="muted">Nada parado.</span>'}</div>
+ <div class="card" style="margin-top:10px"><h3>Card por card <span class="muted small">clique para ver o motivo</span></h3>
+  <div class="row">${Object.keys(G).filter(k=>n[k]).map(k=>`<button class="small ${E.filtro===k?"primary":""}" onclick="window._est.filtro=window._est.filtro==='${k}'?'':'${k}';render(true)">${ponto(k)}${G[k][0]} (${n[k]})</button>`).join("")}</div>
+  ${ex.filter(e=>!E.filtro||grupo(e)===E.filtro).map(e=>dobra(e.key,`${ponto(grupo(e))}${jira(e.key)} <span class="muted small">${esc(e.app)} · ${G[grupo(e)][0]} · ${esc(e.modelo||"-")} · ${esc(e.voltas)} tent. · há ${ago(e.fim)}</span>`,`<pre class="small" style="white-space:pre-wrap">${esc(String(e.motivo||"sem observação").slice(-1500))}</pre>`)).join("")||'<span class="muted">Nenhuma execução ainda.</span>'}</div>
+ <div style="margin-top:10px">${dobra("detalhes","📊 Detalhes técnicos (métricas, modelos, tabelas)",`<div class="muted small" style="margin:0 0 8px">Código da esteira: <a href="https://github.com/felipeflose/sdlc" target="_blank" rel="noopener">github.com/felipeflose/sdlc</a></div><div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
  <div class="card kpi"><div class="muted small">Cards aprovados</div><div class="v">${pc(m.cards_aprovados_pct)} <span class="muted small">de ${m.cards??0}</span></div></div>
  <div class="card kpi"><div class="muted small">Na primeira volta</div><div class="v">${pc(m.cards_primeira_volta_pct)}</div></div>
  <div class="card kpi"><div class="muted small">Tempo médio por card</div><div class="v">${m.cards_minutos_medio??"-"} min</div></div>
@@ -475,7 +499,7 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{}
     </table>
 </div>
  <div class="card"><h3>Partes entregues por modelo</h3><table><tr><th>Modelo</th><th>Entregas</th></tr>${Object.entries(m.partes_por_modelo||{}).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
- <div class="card"><h3>🏛️ Atlas &amp; 🧭 Odisseu <span class="chip" style="color:var(--ok)">Guardiões da Esteira</span></h3><p class="muted small"><b>Odisseu</b> audita e reescreve cards mal escritos no Jira antes da esteira; <b>Atlas (P0)</b> trata erros de execução e propõe melhorias.</p><div class="row"><button class="primary small" onclick="go('odisseu')">🧭 Abrir Odisseu</button><button class="primary small" onclick="go('atlas')">🏛️ Abrir Atlas</button><button class="small" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar Jira</button><button class="small" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar erros</button></div></div></div>`},
+ <div class="card"><h3>🏛️ Atlas &amp; 🧭 Odisseu <span class="chip" style="color:var(--ok)">Guardiões da Esteira</span></h3><p class="muted small"><b>Odisseu</b> audita e reescreve cards mal escritos no Jira antes da esteira; <b>Atlas (P0)</b> trata erros de execução e propõe melhorias.</p><div class="row"><button class="primary small" onclick="go('odisseu')">🧭 Abrir Odisseu</button><button class="primary small" onclick="go('atlas')">🏛️ Abrir Atlas</button><button class="small" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar Jira</button><button class="small" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar erros</button></div></div></div>`)}</div>`},
 async overview(v){const o=await api("/v1/overview");
  v.innerHTML=`<div class="kpis">
   <div class="card kpi"><div class="muted small">Apps</div><div class="v">${o.apps.filter(a=>a.running).length}/${o.apps.length} rodando</div></div>
