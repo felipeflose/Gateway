@@ -19,6 +19,8 @@ from . import dba
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("gateway")
+from . import erros_log      # noqa: E402
+erros_log.ligar()      # todo erro do log vai com o Caronte para o Tártaro
 # cada chamada interna ao Ollama/OpenMetadata virava uma linha INFO (metade do gateway.log de 189 MB, 28/11/2026)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 

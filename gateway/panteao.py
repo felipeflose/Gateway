@@ -480,11 +480,13 @@ def pedir_llm(
                 task = duplicada
             else:
                 app_admin = {"name": "admin", "admin": True, "manifest": {}}
-                task = q.submit(
-                    app_admin, kind="generate", model=m, payload=payload,
-                    category=agente, title=titulo_completo, priority=prio,
-                    caller=agente, acao=f"panteao_{agente}",
-                )
+                from . import zeus_porta
+                with zeus_porta.ja_autorizado():      # o Zeus já respondeu lá em cima, com o título do pedido
+                    task = q.submit(
+                        app_admin, kind="generate", model=m, payload=payload,
+                        category=agente, title=titulo_completo, priority=prio,
+                        caller=agente, acao=f"panteao_{agente}",
+                    )
             res = task.future.result(timeout=timeout)
             texto = (res or {}).get("response", "") if isinstance(res, dict) else str(res or "")
             if not texto.strip():
