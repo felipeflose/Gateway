@@ -69,3 +69,28 @@ def test_quem_age_sem_ia_tambem_pergunta(pergunta):
     assert talos._aliviar(None) == ("nada", "o Zeus não autorizou", None)
     assert talos_apps.liberar() == []
     assert [a for a, _ in pergunta] == ["argos", "talos", "talos"]
+
+
+def test_socrates_nao_entra_na_fila_so_para_ser_derrubado(monkeypatch):
+    from gateway import cerbero, macmem, panteao
+    monkeypatch.setattr(macmem, "ativo", lambda: True)
+    monkeypatch.setattr(cerbero, "memoria_apertada", lambda: True)
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: pytest.fail("não era para chegar na fila"))
+    r = panteao.pedir_llm("socrates", "julgue", "julgar KPI x")
+    assert not r["ok"] and "cancelada" in r["error"]
+
+
+def test_pedido_cancelado_nao_e_reenviado_por_http(monkeypatch):
+    import urllib.request
+    from gateway import panteao
+
+    class Fila:
+        _worker = type("W", (), {"is_alive": lambda self: True})()
+
+        def submit(self, *a, **k):
+            raise RuntimeError("cancelada")
+
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: Fila())
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("reenviou por HTTP"))
+    r = panteao.pedir_llm("argos", "x", "y")
+    assert r == {**r, "ok": False, "error": "cancelada"}

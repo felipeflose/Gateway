@@ -337,8 +337,7 @@ def limpar_zumbis_fila(agora: float | None = None) -> list[dict]:
         outras_esperando = [t for t in q._heap if getattr(t, "category", "") != "socrates" and t.status == "queued"]
         socrates_fila = [t for t in q._heap if getattr(t, "category", "") == "socrates" and t.status == "queued"]
         socrates_ativo = q._active if (q._active and getattr(q._active, "category", "") == "socrates") else None
-    mem_s = macmem.estado(max_age_s=5)
-    pressao_s = int(mem_s.get("nivel") or 0) >= macmem.CRITICO or float(mem_s.get("swap_gb") or 0) >= SWAP_ALERTA_GB
+    pressao_s = memoria_apertada()
     if (outras_esperando or pressao_s) and (socrates_fila or (socrates_ativo and pressao_s)):
         derrubadas = 0
         for st in socrates_fila:
@@ -480,6 +479,12 @@ def _cacar_ollama_runner_orfao(
             except Exception:
                 pass
     return acoes
+
+
+def memoria_apertada() -> bool:
+    """A régua que derruba o Sócrates; quem pergunta antes não entra na fila para ser derrubado."""
+    m = macmem.estado(max_age_s=5)
+    return int(m.get("nivel") or 0) >= macmem.CRITICO or float(m.get("swap_gb") or 0) >= SWAP_ALERTA_GB
 
 
 def _ejetar_modelo_especifico(q, nome: str) -> bool:
