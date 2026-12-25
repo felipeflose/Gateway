@@ -24,11 +24,24 @@ ROTAS = ("/v1/admin/ocioso", "/v1/apps", "/v1/ai/status", "/v1/ai/nao-rodam", "/
 
 
 def pode_reiniciar(resposta: dict, esperou_s: float) -> bool:
-    """Ocioso, ou só IA segurando há 10 min: a fila mora no banco e volta depois do reinício."""
+    """Ocioso, ou só tarefa na fila há 2 min: ela mora no banco e volta. O que está rodando sempre termina."""
     if resposta.get("ocioso"):
         return True
     motivos = resposta.get("motivos") or []
-    return bool(motivos) and esperou_s >= 600 and all("de IA" in m for m in motivos)
+    return bool(motivos) and esperou_s >= 120 and all("na fila" in m for m in motivos)
+
+
+def pode_pausar(resposta: dict, esperou_s: float) -> bool:
+    """Só a IA segura há 2 min: pausa a fila (o que roda termina, nada novo começa)."""
+    motivos = resposta.get("motivos") or []
+    return bool(motivos) and esperou_s >= 120 and all("de IA" in m for m in motivos)
+
+
+def _fila(acao: str, h: dict) -> None:
+    try:
+        requests.post(f"{BASE}/v1/ai/admin/{acao}", headers=h, json={}, timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _codigo(rota: str, h: dict) -> int:
@@ -42,15 +55,21 @@ def main(prazo_s: float = 1800) -> int:
     h = {"Authorization": "Bearer " + config.env("ADMIN_TOKEN")}
     inicio = time.time()
     fim = inicio + prazo_s
+    pausei = False
     while time.time() < fim:
         try:
             resposta = requests.get(BASE + "/v1/admin/ocioso", headers=h, timeout=5).json()
             if pode_reiniciar(resposta, time.time() - inicio):
                 break
+            if not pausei and pode_pausar(resposta, time.time() - inicio):
+                _fila("pause", h)
+                pausei = True
         except Exception:  # noqa: BLE001
             pass
         time.sleep(1)
     else:
+        if pausei:
+            _fila("resume", h)
         print("não ficou ocioso no prazo; não reiniciei")
         return 1
     antes = {rota: _codigo(rota, h) for rota in ROTAS}     # o que já estava fora (ex.: OpenMetadata) não é culpa nossa

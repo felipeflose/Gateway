@@ -2,6 +2,7 @@ import os
 os.environ["GATEWAY_AMBIENTE"] = "prod"   # a suíte roda também na pasta do QA: o .env dele não muda o que se testa
 import shutil
 os.environ["GATEWAY_SDLC"] = "0"
+os.environ["JANELA_INTERVALO_S"] = "0"   # janela de subida sempre aberta; test_janela.py liga
 os.environ["GATEWAY_ATLAS"] = "0"
 os.environ["GATEWAY_CERBERO"] = "0"
 os.environ["GATEWAY_ODISSEU"] = "0"

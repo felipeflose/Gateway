@@ -1,6 +1,8 @@
 """Gateway — núcleo HTTP. Rodar: .venv/bin/python -m gateway.main"""
 from __future__ import annotations
 
+import os
+
 import logging
 import threading
 import time
@@ -11,7 +13,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai_queue, ariadne, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
+from . import ai_queue, ariadne, audit, auth, catalog, config, db, disco, janela, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
 from .ai_queue import MAX_WAIT_S
 from . import backup
 from . import conversas
@@ -871,6 +873,7 @@ def admin_ocioso(_: str = Depends(auth.require_admin)):
         motivos.append("reserva de memória ativa")
     if jira.ocupado():
         motivos.append("pedido de cards no Jira em andamento")
+    motivos += [f"trabalho em andamento: {n}" for n in janela.ocupado()]
     return {"ocioso": not motivos, "motivos": motivos}
 
 
@@ -1290,6 +1293,12 @@ def _startup():
         playbooks.sincronizar_enxoval_playbooks()
     except Exception:
         log.warning("falha ao sincronizar enxoval nos playbooks", exc_info=True)
+    if os.environ.get("GATEWAY_SDLC", "1") != "0":   # a esteira só começa card que cabe antes da janela de subida
+        from . import sdlc_agente
+        if not getattr(sdlc_agente, "_na_janela", False):    # o startup roda mais de uma vez
+            sdlc_agente._rodada = janela.guardar("esteira", sdlc_agente._rodada,
+                                                 {"status": "pulado", "motivo": "janela de subida"})
+            sdlc_agente._na_janela = True
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC

@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ambiente, config
+from . import ambiente, config, janela
 from .promover import promover
 
 PROD = Path(os.environ.get("JANO_PROD", str(Path.home() / "Gateway")))
@@ -300,6 +300,8 @@ def processar() -> int:
         pedido = json.loads(arq.read_text(encoding="utf-8"))
         if not embarcou(pedido):
             continue                               # fica na ilha até a próxima leva
+        if not janela.aberta():
+            break                                  # espera a janela de subida (gateway/janela.py)
         limentino.agendar()                        # com a fila cheia, o DEV e o QA abrem na hora deles
         r = entregar(pedido["ramo"])
         print(pedido["ramo"], r["status"], r.get("motivo", ""))
