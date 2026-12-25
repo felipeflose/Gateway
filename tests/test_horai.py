@@ -61,3 +61,37 @@ def test_rota_e_pagina(monkeypatch):
         assert '["horai","⏳ Hórai"]' in html and "horai:v=>window.VIEW_HORAI(v)" in html
     finally:
         main.app.dependency_overrides.pop(auth.require_admin, None)
+
+
+def _tarefa(i, app, categoria, quando, status="completed"):
+    db.execute("INSERT INTO ai_tasks(task_id, category, status, finished_at, duration_s) VALUES(?,?,?,?,?)",
+               (f"horai-{i}", categoria, status, quando, 36))
+
+
+def test_separa_quem_e_de_quem():
+    assert horai.de_quem("admin", "socrates") == horai.de_quem("gateway", "qualquer") == "gateway"
+    assert horai.de_quem("admin", "sdlc") == "esteira"
+    assert horai.de_quem("falador", "videos") == "apps"
+
+
+def test_total_por_janela_da_atual_para_tras(monkeypatch):
+    monkeypatch.setattr(horai, "_jano", lambda: [{"status": "promovido", "quando": ts(2, 10)}])
+    db.execute("DELETE FROM ai_tasks")
+    db.execute("DELETE FROM memoria_leituras")
+    _tarefa(1, "x", "videos", ts(2, 10))
+    _tarefa(2, "x", "socrates", ts(2, 20))
+    w = horai.janelas(ts(2, 21))
+    assert [x["nome"] for x in w[:2]] == ["Noite", "Dia"]
+    assert w[0]["gateway"]["concluidas"] == 1 and w[1]["apps"]["concluidas"] == 1 and w[1]["jano"] == 1
+
+
+def test_alerta_de_hora_cheia_sem_entrega_uma_vez(monkeypatch):
+    ditos = _zeus(monkeypatch)
+    monkeypatch.setattr(horai, "_jano", lambda: [])
+    db.execute("DELETE FROM ai_tasks")
+    db.kv_set(horai.KV_HORA, {})
+    for i in range(horai.MUITAS):
+        _tarefa(100 + i, "x", "socrates", ts(9, 10, 5))
+    assert horai.alerta_hora(ts(9, 11, 1)) is True
+    assert horai.alerta_hora(ts(9, 11, 2)) is False
+    assert "nenhuma entrega" in ditos[0] and len(ditos) == 1

@@ -22,7 +22,53 @@ CATEGORIAS = ["sdlc", "investigador", "videos", "socrates", "hercules", "asclepi
               "governanca_openmetadata"]
 MODELOS = ["qwen3:1.7b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "granite4.1:8b", "phi4:14b",
            "qwen2.5vl:3b", "nomic-embed-text:latest", "claude/haiku"]
+PERGUNTA_ALERTA = "avisar no grupo do Gateway hora com muita resposta e nenhuma entrega, só com contagens"
+MUITAS, ENTRE_ALERTAS_S, KV_HORA = 50, 3 * 3600, "horai_alerta_hora"
+# Trabalho que o Gateway faz para si mesmo (avaliar, testar, se vigiar), qualquer que seja o app anotado.
+DE_SI = {"socrates", "hercules", "prometeu_arena", "ficha_tecnica", "zeus", "atlas", "cerbero", "odisseu", "asclepio"}
+QUEM = {"apps": "Apps do Felipe", "esteira": "Esteira (cards)", "gateway": "Gateway cuidando de si"}
 _cache: dict = {"t": 0.0, "v": None}
+
+
+def de_quem(app, categoria) -> str:
+    if categoria == "sdlc":
+        return "esteira"
+    return "gateway" if app == "gateway" or categoria in DE_SI else "apps"
+
+
+def totais(ini: float, fim: float) -> dict:
+    """O total de um período. Vetores (embeddings) não contam como resposta."""
+    r = {q: {"concluidas": 0, "canceladas": 0, "falhas": 0, "horas": 0.0} for q in QUEM}
+    for t in db.query("SELECT app, category, model, status, duration_s FROM ai_tasks WHERE finished_at>=? AND finished_at<?", (ini, fim)):
+        if "embed" in (t["model"] or ""):
+            continue
+        x = r[de_quem(t["app"], t["category"])]
+        if t["status"] == "completed":
+            x["concluidas"] += 1
+            x["horas"] += (t["duration_s"] or 0) / 3600
+        elif t["status"] == "cancelled":
+            x["canceladas"] += 1
+        elif t["status"] in ("error", "failed"):
+            x["falhas"] += 1
+    for x in r.values():
+        x["horas"] = round(x["horas"], 2)
+    temps = [x["temp_c"] for x in db.query("SELECT temp_c FROM memoria_leituras WHERE ts>=? AND ts<? AND temp_c IS NOT NULL", (ini, fim))]
+    r["jano"] = sum(x["status"] == "promovido" and ini <= x.get("quando", 0) < fim for x in _jano())
+    r.update(temp_media=_media(temps), temp_pico=max(temps) if temps else None, minutos_quentes=sum(v > talos.TEMP_MAX_C for v in temps))
+    return r
+
+
+def janelas(agora: float, quantas: int = 20) -> list[dict]:
+    """Cada janela com o seu total, da atual para trás, até onde houver dado."""
+    saida, quando = [], agora
+    for _ in range(quantas):
+        nome, ini, fim = janela(quando)
+        t = totais(ini, min(fim, agora + 1))
+        if saida and not (t["jano"] or t["temp_pico"] or any(t[q]["concluidas"] for q in QUEM)):
+            break
+        saida.append({"nome": nome, "ini": ini, "fim": fim, **t})
+        quando = ini - 1
+    return saida
 
 
 def janela(agora: float) -> tuple[str, float, float]:
@@ -162,6 +208,11 @@ def metricas(ini: float, fim: float) -> list[dict]:
         p(g, f"Linhas novas ({repo})", sum(int(x[0]) for x in num if x[0].isdigit()))
         p(g, f"Linhas removidas ({repo})", sum(int(x[1]) for x in num if x[1].isdigit()))
 
+    t = totais(ini, fim)
+    for q, nome in QUEM.items():
+        for chave, rotulo in (("concluidas", "respostas"), ("canceladas", "canceladas"), ("falhas", "falhas"), ("horas", "horas de modelo")):
+            p("Para quem foi o trabalho", f"{nome}: {rotulo}", t[q][chave])
+
     A = db.one("SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status='error') AS erros, "
                "COUNT(*) FILTER (WHERE status='denied') AS negados, COUNT(*) FILTER (WHERE module='http') AS http, "
                "COUNT(*) FILTER (WHERE module='zeus' AND action='ordem') AS zeus, "
@@ -208,7 +259,7 @@ def dossie(agora: float) -> dict:
     antes = {x["id"]: x["valor"] for x in metricas(ini_a, fim_a)}
     v = {"atual": {"nome": nome, "ini": ini, "fim": fim}, "anterior": {"nome": nome_a, "ini": ini_a, "fim": fim_a},
          "metricas": [{**x, "anterior": antes.get(x["id"])} for x in metricas(ini, min(fim, agora + 1))],
-         "por_hora": por_hora(agora - 48 * 3600, agora + 1), "avisos": (db.kv_get(KV_AVISOS) or [])[::-1]}
+         "janelas": janelas(agora), "por_hora": por_hora(agora - 48 * 3600, agora + 1), "avisos": (db.kv_get(KV_AVISOS) or [])[::-1]}
     _cache.update(t=agora, v=v)
     return v
 
@@ -221,6 +272,7 @@ def resumo(ini: float, fim: float) -> str:
     v = {x["id"]: x["valor"] for x in metricas(ini, fim)}
     n = lambda k: "sem dado" if v.get(k) is None else v[k]
     return "\n".join([
+        "• Para quem: " + " · ".join(f"{nome} {n(f'Para quem foi o trabalho/{nome}: respostas')}" for nome in QUEM.values()),
         f"• Respostas de IA: {n('IA: fila/Concluídas')} concluídas, {n('IA: fila/Falhas')} falhas",
         f"• Vetores: {n('IA: fila/Vetores (embeddings)')} · chamadas da esteira: {n('Frente: sdlc/Concluídas')} · do Investigador: {n('Frente: investigador/Concluídas')}",
         f"• Entregas do Jano: {n('Entregas/Promovidas pelo Jano')} (revertidas: {n('Entregas/Revertidas pelo Jano')})",
@@ -229,8 +281,8 @@ def resumo(ini: float, fim: float) -> str:
     ])
 
 
-def _avisar(agora: float, texto: str, chave: str) -> bool:
-    if not zeus_ordem.perguntar("horai", PERGUNTA)["aprova"]:
+def _avisar(agora: float, texto: str, chave: str, pergunta: str = PERGUNTA) -> bool:
+    if not zeus_ordem.perguntar("horai", pergunta)["aprova"]:
         return False
     enviado = whatsapp.notify_admin(f"⏳ *Hórai*\n{texto}", key=chave)
     db.kv_set(KV_AVISOS, ((db.kv_get(KV_AVISOS) or []) + [{"ts": agora, "texto": texto, "enviado": bool(enviado)}])[-60:])
@@ -254,11 +306,30 @@ def ronda(agora: float) -> list[str]:
     return feitos + ["abriu"]
 
 
+def alerta_hora(agora: float) -> bool:
+    """A hora que acabou teve muita resposta e nada entregue? Avisa, no máximo uma vez a cada 3 h."""
+    ini = agora // 3600 * 3600 - 3600
+    estado = db.kv_get(KV_HORA) or {}
+    if estado.get("vista") == ini:
+        return False
+    db.kv_set(KV_HORA, {**estado, "vista": ini})
+    t = totais(ini, ini + 3600)
+    total = sum(t[q]["concluidas"] for q in QUEM)
+    if total < MUITAS or t["jano"] or t["esteira"]["concluidas"] or agora - estado.get("avisou", 0) < ENTRE_ALERTAS_S:
+        return False
+    db.kv_set(KV_HORA, {"vista": ini, "avisou": agora})
+    _avisar(agora, f"Entre {_quando(ini)} e {_quando(ini + 3600)}: {total} respostas de IA e *nenhuma entrega*.\n"
+                   + "• Para quem: " + " · ".join(f"{nome} {t[q]['concluidas']}" for q, nome in QUEM.items()),
+            f"horai-hora-{int(ini)}", PERGUNTA_ALERTA)
+    return True
+
+
 def _laco() -> None:
     while True:
         time.sleep(RONDA_S)
         try:
             ronda(time.time())
+            alerta_hora(time.time())
         except Exception:  # noqa: BLE001
             log.warning("ronda da Hórai falhou", exc_info=True)
 
