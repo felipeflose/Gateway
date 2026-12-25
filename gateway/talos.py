@@ -332,6 +332,17 @@ def slos(agora: float) -> dict:
                                  for m in todas(agora)])
 
 
+def por_modelo(leituras: list[dict]) -> list[dict]:
+    """Temperatura por modelo, do mais quente para o mais frio. Cada leitura vale cerca de um minuto."""
+    grupos: dict[str, list[float]] = {}
+    for x in leituras:
+        if x.get("temp_c") is not None:
+            grupos.setdefault(x.get("modelo") or "nenhum na fila", []).append(x["temp_c"])
+    linhas = [{"modelo": m, "minutos": len(t), "media_c": round(sum(t) / len(t), 1), "pico_c": round(max(t), 1),
+               "quente_pct": round(100 * sum(v > TEMP_MAX_C for v in t) / len(t))} for m, t in grupos.items()]
+    return sorted(linhas, key=lambda x: -x["media_c"])
+
+
 def dossie(agora: float) -> dict:
     leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, temp_c, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
                         (agora - 86400,))
@@ -342,7 +353,7 @@ def dossie(agora: float) -> dict:
         d["antes"], d["depois"] = json.loads(d["antes"]), json.loads(d["depois"]) if d["depois"] else None
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
             "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
-            "leituras": leituras[::-1][::passo][::-1], "decisoes": decisoes, "paradas": paradas(agora),
+            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "decisoes": decisoes, "paradas": paradas(agora),
             "analise": db.kv_get("talos_analise")}
 
 

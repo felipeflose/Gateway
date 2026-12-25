@@ -31,12 +31,15 @@ ${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>'
     const [d, mat] = await Promise.all([api("/v1/talos"), api("/v1/admin/semideuses/mac-mini/maturidade").catch(() => null)]);
     const fora = d.metricas.filter((m) => !m.ok), a = d.analise, m = d.memoria;
     const kpi = (r, val, ok) => `<div class="card kpi"><div class="muted small">${r}</div><div class="v" style="color:${ok ? "var(--ok)" : "var(--bad)"}">${esc(val)}</div></div>`;
+    const t = (d.metricas.find((x) => x.id === "temperatura_c") || {}), temT = t.valor != null && t.valor !== 999;
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid #b45309">
 <h3>🗿 Talos, semideus do Mac mini <button class="small" onclick="window._semiApp='mac-mini';go('semideuses')">💬 Conversar e ver a ficha</button></h3>
 <div class="muted small">Mede a memória a cada 10 segundos, freia a fila antes do travamento, não deixa o Mac dormir e explica cada decisão.</div></div>
-<div class="kpis">${kpi("Pressão", m.nome, m.nivel === 1)}${kpi("Memória livre", m.livre_gb + " GB", m.livre_gb >= 1.5)}${kpi("Swap", m.swap_gb + " GB", m.swap_gb <= 4.5)}
+<div class="kpis">${kpi("Temperatura do chip", temT ? t.valor + " °C" : "sem leitura", temT && t.ok)}${kpi("Pressão", m.nome, m.nivel === 1)}${kpi("Memória livre", m.livre_gb + " GB", m.livre_gb >= 1.5)}${kpi("Swap", m.swap_gb + " GB", m.swap_gb <= 4.5)}
 ${kpi("Medidas ao vivo", d.metricas.length - fora.length + " de " + d.metricas.length + " na meta", !fora.length)}${mat ? kpi("Maturidade", `Nível ${mat.nivel_int} de 5 (${mat.metricas_ok}/100)`, mat.nivel_int >= 4) : ""}</div>
 <div class="card" style="margin-bottom:12px"><h3>Últimas 24 horas</h3>${grafico(d)}</div>
+<div class="card" style="margin-bottom:12px"><h3>🌡️ Temperatura por modelo, 24 h</h3><div class="tbl"><table><tr><th>Modelo</th><th>Minutos</th><th>Média</th><th>Pico</th><th>Tempo acima de 85 °C</th></tr>
+${(d.por_modelo || []).map((x) => `<tr><td>${esc(x.modelo)}</td><td>${x.minutos}</td><td>${x.media_c} °C</td><td>${x.pico_c} °C</td><td>${x.quente_pct}%</td></tr>`).join("") || vazio(5, "Ainda sem leituras de temperatura.")}</table></div></div>
 <div class="card" style="margin-bottom:12px"><h3>🔎 O que o Claude achou</h3>${a ? `<div class="muted small">${dt(a.quando)} · risco ${esc(a.risco)} · chamado porque: ${esc(a.motivo)}</div>
 <p>${esc(a.diagnostico)}</p><p><b>Causa:</b> ${esc(a.causa)}</p>${(a.acoes || []).map((x) => `<p><b>${esc(ACAO[x.acao] || x.acao)}:</b> ${esc(x.resultado)}</p>`).join("")}${a.recomendacao ? `<p><b>Para você:</b> ${esc(a.recomendacao)}</p>` : ""}` : '<p class="muted">Ainda não houve análise.</p>'}</div>
 <h3>📏 Medidas e metas</h3><div class="tbl" style="margin-bottom:12px"><table><tr><th>Medida</th><th>Agora</th><th>Meta</th><th>Situação</th><th>Por que importa</th></tr>
