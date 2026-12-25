@@ -446,6 +446,11 @@ def pedir_llm(
     """Chama a LLM local exclusivamente pela fila oficial de IA do Gateway (arma + manual .md via Prometeu)."""
     meta = PANTEAO.get(agente, {})
     prio = meta.get("prioridade", 3) if prioridade is None else int(prioridade)
+    if agente == "socrates":
+        from . import cerbero, macmem
+        if macmem.ativo() and cerbero.memoria_apertada():      # entraria na fila só para o Cérbero derrubar
+            return {"ok": False, "error": "cancelada: memória apertada, o Sócrates espera", "response": "",
+                    "model": modelo, "task_id": None, "priority": prio}
     try:
         from . import prometeu
         m, prompt_final, opts, combate = prometeu.preparar_combate(agente, prompt, modelo_override=modelo)
@@ -514,7 +519,10 @@ def pedir_llm(
             zeus_haiku.ouvir(agente, texto)
             return {"ok": True, "response": texto, "model": m, "task_id": task.task_id, "priority": task.priority, "playbook_versao": combate.get("playbook_versao")}
     except Exception as e:
-        log.warning("Panteão %s submit in-process falhou, tentando HTTP: %s", agente, e)
+        # sem reenvio por HTTP: cancelado, recusado ou falhado aqui, tenta no próximo ciclo (lei da fila)
+        log.info("Panteão %s: pedido não concluído: %s", agente, e)
+        return {"ok": False, "error": str(e)[:300] or "cancelada", "response": "", "model": m, "task_id": None,
+                "priority": prio}
 
     url = f"http://{config.HOST}:{config.PORT}/v1/ai/generate"
     headers = {"Authorization": f"Bearer {config.env('ADMIN_TOKEN')}", "Content-Type": "application/json"}
