@@ -242,6 +242,11 @@ def _identidade(org: str, ag: str, app: str | None, modelo: str | None, cat: str
     return fp, hashlib.sha256(f"{fp}|{slot}".encode("utf-8")).hexdigest()[:16]
 
 
+# A fila recusa cada pedido pela mesma falta de espaço com um texto diferente (GB livres do momento; "cooldown" nas
+# repetições): sem isto cada recusa vira uma linha crítica nova (25/12/2026, família ssd_disco de ai_queue).
+_SEM_ESPACO = re.compile(r"(o download falhou: faxina do SSD) .*", re.I)
+
+
 def reclassificar_desconhecidos() -> int:
     """Passa as regras de hoje em quem ficou "desconhecido". Só muda categoria, severidade e motivo."""
     mudou = 0
@@ -304,7 +309,13 @@ def registrar_erro(
     ssd_gb = _ssd_snapshot_gb() if capturar_infra else None
 
     slot = int(now // 3600)
-    fp, eid = _identidade(org, ag, app_fk, mod_clean, cat, bruto, slot)
+    chave = _SEM_ESPACO.sub(r"\1", bruto)
+    fp, eid = _identidade(org, ag, app_fk, mod_clean, cat, chave, slot)
+    if chave != bruto:
+        # registro feito com o texto inteiro continua sendo ele: a sincronização relê o histórico e não pode duplicar
+        fp_exato, eid_exato = _identidade(org, ag, app_fk, mod_clean, cat, bruto, slot)
+        if db.one("SELECT 1 AS n FROM tartaro_erros WHERE erro_id=?", (eid_exato,)):
+            fp, eid = fp_exato, eid_exato
     if _batch_counts is not None:
         _batch_counts[eid] = _batch_counts.get(eid, 0) + 1
         if ocorrencias_alvo is None:
