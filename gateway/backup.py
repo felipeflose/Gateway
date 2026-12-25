@@ -50,8 +50,10 @@ def _listar_bancos() -> list[str]:
 
 
 def bancos() -> list[str]:
+    from . import ambiente
+    fora = ambiente.copias(os.environ) | {"postgres"}   # as cópias de QA/dev são descartáveis (mesma regra de dba.bancos)
     return sorted(b for b in _listar_bancos()
-                  if b not in ("postgres",) and not b.startswith("template") and not b.endswith("_test"))
+                  if b not in fora and not b.startswith("template") and not b.endswith("_test"))
 
 
 def _dump(banco: str, arq: Path) -> None:
