@@ -1108,6 +1108,12 @@ def quiron_memoria_estado(a: dict = Depends(auth.require_app)):
     return {"metricas": quiron_memoria.metricas(time.time()), "historico": db.kv_get("quiron_memoria_hist") or []}
 
 
+@app.get("/v1/horai")
+def horai_estado(_: str = Depends(auth.require_admin)):
+    from . import horai
+    return horai.dossie(time.time())
+
+
 @app.get("/v1/talos")
 def talos_estado(_: str = Depends(auth.require_admin)):
     from . import talos
@@ -1300,6 +1306,8 @@ def _startup():
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
     ariadne.iniciar()               # Ariadne: entrega que não entrou vira orientação (agy)
+    from . import horai
+    horai.start_worker()            # agente Hórai: dona da janela, por enquanto só observa e avisa
     zeus_haiku.start()              # Zeus: tarefa de app parada há mais de 10 min vira pedido de prioridade
     resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
