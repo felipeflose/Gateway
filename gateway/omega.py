@@ -28,6 +28,7 @@ from . import (
     hercules_metricas,
     maturidade_agentes,
     maturidade_semideuses,
+    omega_vivo,
     panteao,
     playbooks,
     prometeu,
@@ -984,6 +985,10 @@ def calcular_omega(
             persistir=persistir,
             forcar=forcar,
         )
+
+    itens_vivos = omega_vivo.novas()
+    for ent in entidades:
+        resultados[ent["id"]] = omega_vivo.aplicar(ent, resultados[ent["id"]], itens_vivos)
 
     # Normalização exata de pesos -> soma = 100.00%
     soma_crit = sum(max(0.5, float(e["criticidade"])) for e in entidades) or 1.0
