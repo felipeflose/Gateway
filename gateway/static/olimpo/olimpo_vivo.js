@@ -6,7 +6,7 @@
   // Cada aba mora em uma área, ao lado do guardião dela. Aba nova fora daqui cai em "Mais".
   const AREAS = [
     ["Ômega", ["omega", "aovivo", "overview", "arquitetura", "relacoes", "arquimedes"]],
-    ["Olimpo", ["zeus", "olimpo", "socrates", "iris", "cura", "hercules"]],
+    ["Olimpo", ["horai", "zeus", "olimpo", "socrates", "iris", "cura", "hercules"]],
     ["Semideuses", ["semideuses", "talos"]],
     ["Tártaro", ["tartaro", "audit", "nemesis"]],
     ["Panteão", ["panteao"]],

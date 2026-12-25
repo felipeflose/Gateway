@@ -1,0 +1,21 @@
+// ⏳ Hórai: a janela e as métricas dela. Só leitura.
+(function () {
+  "use strict";
+  const dt = (t) => new Date(t * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const val = (x) => (x == null ? '<span class="muted">sem dado</span>' : esc(x));
+  const vazio = (n, t) => `<tr><td colspan="${n}" class="muted">${t}</td></tr>`;
+  const periodo = (j) => `${esc(j.nome)} (${dt(j.ini)} até ${dt(j.fim)})`;
+
+  window.VIEW_HORAI = async (v) => {
+    const d = await api("/v1/horai"), grupos = {};
+    d.metricas.forEach((m) => (grupos[m.grupo] = grupos[m.grupo] || []).push(m));
+    v.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid #7c3aed">
+<h3>⏳ Hórai, dona da janela</h3><div class="muted small">Agora: <b>${periodo(d.atual)}</b>. Anterior: ${periodo(d.anterior)}. Por enquanto só observa e avisa no grupo.</div>
+<div class="muted small">${d.metricas.length} métricas.</div></div>
+<div class="card" style="margin-bottom:12px"><h3>🕐 Entregas por hora, últimas 48 h</h3><div class="tbl"><table><tr><th>Hora</th><th>Temp. média</th><th>Pico</th><th>Respostas de IA</th><th>Da esteira</th><th>Entregas do Jano</th></tr>
+${d.por_hora.map((h) => `<tr><td>${dt(h.hora)}</td><td style="color:${h.temp_media > 80 ? "var(--bad)" : "inherit"}">${val(h.temp_media)}</td><td>${val(h.temp_pico)}</td><td>${h.respostas}</td><td>${h.esteira}</td><td>${h.jano}</td></tr>`).join("") || vazio(6, "Sem dado.")}</table></div></div>
+<div class="card" style="margin-bottom:12px"><h3>📣 Avisos no grupo</h3><table>${d.avisos.map((a) => `<tr><td>${dt(a.ts)}</td><td style="white-space:pre-line">${esc(a.texto)}</td><td>${a.enviado ? "enviado" : "não enviado"}</td></tr>`).join("") || vazio(3, "Nenhum ainda: o primeiro sai na próxima ronda.")}</table></div>
+<div class="grid">${Object.entries(grupos).map(([g, ms]) => `<div class="card"><h3>${esc(g)}</h3><table><tr><th>Métrica</th><th>Janela atual</th><th>Anterior</th></tr>
+${ms.map((m) => `<tr><td>${esc(m.nome)}</td><td>${val(m.valor)}</td><td class="muted">${val(m.anterior)}</td></tr>`).join("")}</table></div>`).join("")}</div>`;
+  };
+})();
