@@ -28,8 +28,19 @@ _worker: threading.Thread | None = None
 _om_cache: dict = {"ts": 0.0, "val": None}
 
 
+def _parado_pelo_talos() -> bool:
+    """O Talos desligou o OpenMetadata temporariamente para caber um modelo pesado na RAM?"""
+    try:
+        estado = db.kv_get("talos_apps_desligados") or {}
+        return "com.flose.openmetadata" in (estado.get("labels") or ())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def desligado_de_proposito() -> bool:
-    """O Felipe desligou o OpenMetadata para poupar memória (22/12/2026)? Quem diz é o launchd."""
+    """O Felipe ou o Talos desligou o OpenMetadata para poupar memória? Quem diz é o Talos (kv) e o launchd."""
+    if _parado_pelo_talos():
+        return True
     try:
         r = subprocess.run(["launchctl", "print-disabled", f"gui/{os.getuid()}"], capture_output=True, text=True, timeout=5)
         return '"com.flose.openmetadata" => disabled' in r.stdout
