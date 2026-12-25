@@ -1311,6 +1311,19 @@ class AIQueue:
         for t in self._heap:
             if getattr(t, "blocked_reason", None) == "waiting_memory":
                 if t.mem_wait_start and (agora - t.mem_wait_start) > MAX_WAIT_S:
+                    # Tártaro (25/12/2026, família ram_oom/ai_queue): os 5 "timeout esperando memória" tinham
+                    # 3,1–6,9 GB livres e pressão normal — a RAM voltou, mas a porta de reentrada nunca reabriu
+                    # (precisa_gb > 5 GB exige swap previsto < 7 GB; com swap alto a tarefa esperava 30 min e virava
+                    # erro crítica). Antes de expirar, uma última chance: se a RAM já está de volta, destrava em vez
+                    # de falhar; só expira se ainda não couber.
+                    e = macmem.estado()
+                    precisa = float(t.meta.get("precisa_gb") or 0)
+                    if e.get("nivel", 0) < macmem.CRITICO and e.get("livre_gb", 0) >= 4.0 and (
+                            precisa <= self.GRANDE_GB or self._cabe_apertado(e, precisa, self._esperou_memoria(t))):
+                        t.blocked_reason = None
+                        t.meta.pop("mem_retry_at", None)
+                        vivas.append(t)
+                        continue
                     expiradas.append(t)
                     continue
                 retry_at = float(t.meta.get("mem_retry_at") or 0)
