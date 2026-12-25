@@ -1749,6 +1749,12 @@ class AIQueue:
         ejetaveis.sort(key=lambda x: x["ultimo_uso"])
         return ejetaveis
 
+    def ocupada_local(self) -> bool:
+        """Há tarefa rodando no Mac agora (nuvem não conta: não ocupa a RAM daqui)."""
+        with self._lock:
+            t = self._active
+        return t is not None and not nvidia_api.eh_remoto(t.model)
+
     def aliviar_memoria(self) -> int:
         """Pressão alta e fila ociosa: tira modelos da RAM."""
         with self._lock:

@@ -2,17 +2,23 @@
 Só vira erro no Tártaro quando a autocura não resolveu (fila ocupada, nada ejetado, RAM baixa e swap pesado)."""
 import threading
 import time
+from types import SimpleNamespace
+
+import pytest
 
 from gateway import ai_queue, audit, macmem, main, tartaro
+from gateway import talos as main_talos
 
 
 def _erros_ram_core():
     return [e for e in tartaro.listar_erros(categoria="ram_oom") if e["origem"] == "core"]
 
 
-def _roda_uma_rodada(monkeypatch, nivel, livre_gb, swap_gb, ejetados):
+def _roda_uma_rodada(monkeypatch, nivel, livre_gb, swap_gb, ejetados, rodando="qwen3:1.7b"):
     """Roda uma iteração do guardião de memória (_mem_loop) com tudo falso."""
     q = ai_queue.AIQueue(ollama_url="http://ollama.test:11434", start_worker=False)
+    q._active = SimpleNamespace(model=rodando) if rodando else None
+    main_talos.zerar()   # aperto_novo lembra o aperto anterior por 120 s
     monkeypatch.setattr(ai_queue, "get_queue", lambda: q)
     monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {
         "nivel": nivel, "nome": "crítico", "total_gb": 16.0,
@@ -55,3 +61,10 @@ def test_fila_ocupada_sem_alivio_com_swap_pesado_vira_erro(monkeypatch):
     assert len(evs) == 1 and evs[0]["status"] == "error"
     # sem números no bruto: a mesma rajada não vira linha nova no Tártaro a cada hora
     assert "#" not in erros[0]["erro_bruto"]
+
+@pytest.mark.parametrize("rodando", [None, "nvidia/meta/llama"])
+def test_sem_tarefa_local_o_aperto_nao_e_erro_do_gateway(monkeypatch, rodando):
+    # Fila parada (ou só nuvem) e nada para ejetar: swap que sobrou e outros programas, não "fila ocupada"
+    _roda_uma_rodada(monkeypatch, macmem.CRITICO, livre_gb=0.85, swap_gb=7.5, ejetados=0, rodando=rodando)
+    assert _erros_ram_core() == []
+    assert [e for e in audit.list_events(module="core") if e["action"] == "memory_critical"] == []
