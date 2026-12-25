@@ -182,8 +182,19 @@ def _grupos(agora: float) -> list[dict]:
 
 
 def decisoes(agora: float, n: int = 60) -> list[dict]:
-    return [{"ts": x["ts"], "agente": x["target"], "quem": QUEM.get(x["kind"], x["kind"]), "aprova": x["status"] == "ok"}
-            for x in reversed(_ordens(agora - DIA)[-n:])]
+    """As últimas ordens, com o pedido e a justificativa. Ordem sem anotação (de antes) sai da auditoria, sem os dois."""
+    anotadas = [x for x in _kv("zeus_ordens", []) if x.get("ts", 0) > agora - DIA]
+    desde = anotadas[0]["ts"] - 2 if anotadas else agora
+    velhas = [{"ts": x["ts"], "agente": x["target"], "quem": x["kind"], "aprova": x["status"] == "ok"}
+              for x in _ordens(agora - DIA) if x["ts"] < desde]
+    saida = []
+    for x in reversed((velhas + anotadas)[-n:]):
+        porque = x.get("porque") or "não registrada (decisão de antes desta mudança)"
+        if x.get("regra"):
+            porque = f"{porque} — regra: {x['regra']}"
+        saida.append({"ts": x["ts"], "agente": x["agente"], "quem": QUEM.get(x["quem"], x["quem"]),
+                      "aprova": x["aprova"], "pergunta": x.get("pergunta") or "", "porque": porque})
+    return saida
 
 
 def tabuleiro(agora: float, maximo: int = 8) -> dict:
@@ -225,9 +236,9 @@ def tabuleiro(agora: float, maximo: int = 8) -> dict:
                       "esperado_s": esperado, "parado_s": parado,
                       "atrasada": not acabou and parado > max(300, 2 * (esperado or 300))})
     lances = sorted(lances, key=lambda x: x["ts"])[-44:]      # as ordens são muitas: não podem afogar os passos
-    for x in _ordens(agora - 3600)[-14:]:
-        lances.append({"ts": x["ts"], "zeus": True, "agente": x["target"], "aprova": x["status"] == "ok",
-                       "quem": QUEM.get(x["kind"], x["kind"])})
+    for x in reversed(decisoes(agora, 14)):
+        if x["ts"] > agora - 3600:
+            lances.append({"zeus": True, **x})
     lances.sort(key=lambda x: x["ts"])
     return {"casas": CASAS, "pecas": pecas, "lances": lances}
 

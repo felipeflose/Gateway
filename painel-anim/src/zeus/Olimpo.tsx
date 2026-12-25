@@ -5,7 +5,7 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 
 export const W = 1280, H = 900, PASSO = 40, INTRO = 36, FIM = 110;
 export type Peca = { id: string; app: string; linha: number; casa: number; falhou: boolean; feita: boolean; proxima: number | null; esperado_s: number | null; parado_s: number; atrasada: boolean };
-export type Lance = { ts: number; peca?: string; de?: number; para?: number; falhou?: boolean; texto?: string; modelo?: string; zeus?: boolean; agente?: string; aprova?: boolean; quem?: string };
+export type Lance = { ts: number; peca?: string; de?: number; para?: number; falhou?: boolean; texto?: string; modelo?: string; zeus?: boolean; agente?: string; aprova?: boolean; quem?: string; pergunta?: string; porque?: string };
 export type Dados = { casas: string[]; pecas: Peca[]; lances: Lance[]; sim: number; nao: number; skill: number };
 export const duracao = (d: Dados) => INTRO + Math.max(1, d.lances.length) * PASSO + FIM;
 
@@ -150,7 +150,7 @@ export const Olimpo: React.FC<Dados> = (d) => {
   const furia = ordem && !ordem.aprova ? golpe : 0;
   const entra = spring({ frame: f, fps, config: { damping: 14 } });
 
-  const fala = ordem ? `${hora(ordem.ts)}  ·  ${ordem.agente} pergunta  →  ${ordem.aprova ? "autorizado" : "negado"} (${ordem.quem})`
+  const fala = ordem ? `${hora(ordem.ts)}  ·  ${ordem.agente} pergunta  →  ${ordem.aprova ? "autorizado" : "negado"}: ${ordem.porque || ordem.quem}`
     : !acabou && lance?.peca ? `${hora(lance.ts)}  ·  ${lance.peca}: ${d.casas[lance.de!]} → ${lance.falhou ? "caiu" : d.casas[lance.para!]}${lance.modelo ? "  ·  " + lance.modelo : ""}  ·  ${lance.texto || ""}`
       : acabou ? `Vejo ${d.pecas.filter((p) => p.proxima !== null).length} lances esperados e ${d.pecas.filter((p) => p.atrasada).length} atrasados.` : "Do alto do Olimpo, a linha inteira.";
 
