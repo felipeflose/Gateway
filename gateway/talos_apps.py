@@ -67,6 +67,9 @@ def _alvos(donos) -> list[tuple[str, str]]:
 
 def liberar(donos=frozenset(), q=None) -> list[str]:
     """Derruba tudo que não é base, menos o app que usa o modelo. Devolve os nomes (vazio: não havia o quê)."""
+    from . import zeus_porta
+    if not zeus_porta.pode("talos", "derrubar app: abrir memória para o modelo"):
+        return []
     if db.kv_get(PAUSADO):
         return []
     feitos = [(app, x) for app, x in _alvos(donos) if procs.job_stop(x)["ok"]]

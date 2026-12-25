@@ -23,6 +23,14 @@ def _excecao(r: logging.LogRecord):
     return next((a for a in args if isinstance(a, BaseException)), None)
 
 
+def _quem(r: logging.LogRecord) -> str:
+    """A moeda que o Caronte cobra: o agente citado na mensagem, o do módulo, ou o próprio Gateway."""
+    from . import caronte
+    args = r.args if isinstance(r.args, tuple) else (r.args,)
+    citados = [a for a in args if isinstance(a, str)] + [r.name.split(".")[-1].split("_")[0]]
+    return next((q for q in map(caronte.agente_valido, citados) if q), "gateway")
+
+
 class ParaOCaronte(logging.Handler):
     def emit(self, r: logging.LogRecord) -> None:
         if getattr(_dentro, "sim", False) or not r.name.startswith(("gateway", "sdlc", "uvicorn.error")):
@@ -43,7 +51,7 @@ class ParaOCaronte(logging.Handler):
                 onde = traceback.extract_tb(e.__traceback__)[-1:] if e.__traceback__ else []
                 motivo += f" [{type(e).__name__}: {e}" + "".join(f" em {os.path.basename(f.filename)}:{f.lineno}" for f in onde) + "]"
             modulo = r.name.split(".")[-1]
-            tartaro.registrar_erro(origem=modulo, agente=modulo.split("_")[0], erro_bruto=motivo,
+            tartaro.registrar_erro(origem=modulo, agente=_quem(r), erro_bruto=motivo, solicitante=_quem(r),
                                    acao_origem=f"{r.module}.{r.funcName}:{r.lineno}")
         except Exception:      # noqa: BLE001 — o coletor nunca derruba quem estava logando
             pass

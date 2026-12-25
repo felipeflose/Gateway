@@ -116,7 +116,8 @@ def _subir(amb: str, est: dict) -> str:
 
 def _descer(amb: str, est: dict) -> None:
     pid = est.get("pid", 0)
-    if _e_meu(amb, pid):
+    from . import zeus_porta
+    if _e_meu(amb, pid) and zeus_porta.pode("limentino", f"desligar o ambiente {amb}"):
         os.kill(pid, signal.SIGTERM)
         for _ in range(20):
             if not _e_meu(amb, pid):

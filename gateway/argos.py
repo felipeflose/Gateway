@@ -92,6 +92,9 @@ def slos_agente(saude: dict | None = None) -> dict:
 
 
 def _tentar_religar_app(nome: str) -> tuple[bool, str]:
+    from . import zeus_porta
+    if not zeus_porta.pode("argos", f"religar app: {nome}"):
+        return (False, "o Zeus não autorizou")
     try:
         a = registry.get(nome)
         if not a:

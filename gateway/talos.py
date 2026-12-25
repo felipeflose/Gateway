@@ -176,6 +176,9 @@ def registrar(quem: str, regra: str, acao: str, porque: str, resultado: str, mem
 
 
 def _aliviar(q, teto: bool = False) -> tuple[str, str, str | None]:
+    from . import zeus_porta
+    if not zeus_porta.pode("talos", "soltar modelo: aliviar a memória"):
+        return ("nada", "o Zeus não autorizou", None)
     ref = q.frear(teto=True) if teto else q.frear()
     if ref:
         quiron_memoria.AVISOS.clear()          # a regra antiga não puxa outro freio em cima deste
@@ -367,6 +370,8 @@ def aplicar_analise(q, analise: dict, agora: float) -> dict:
             continue
         if acao not in ACOES_CLAUDE:
             resultado = "recusada: fora da lista de ações permitidas"
+        elif acao == "soltar_modelos" and not __import__("gateway.zeus_porta", fromlist=["pode"]).pode("talos", "soltar modelo: análise do Claude"):
+            resultado = "o Zeus não autorizou"
         elif acao == "soltar_modelos":
             resultado = f"{q.aliviar_memoria()} modelo(s) saíram da memória"
         else:

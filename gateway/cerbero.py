@@ -462,7 +462,8 @@ def _cacar_ollama_runner_orfao(
             continue
         if PROTEGIDOS_RE.search(cmd) or not rx_runner.search(cmd):
             continue
-        if rss_gb >= 1.0 and idade_s >= 120 and kill_ativo():
+        from . import zeus_porta
+        if rss_gb >= 1.0 and idade_s >= 120 and kill_ativo() and zeus_porta.pode("cerbero", "matar processo zumbi: runner órfão do Ollama"):
             try:
                 killer(pid, signal.SIGTERM)
                 msg = f"Encerrou runner Ollama órfão PID {pid} ({rss_gb:.2f} GB, há {idade_s // 60} min)"
@@ -483,6 +484,9 @@ def _cacar_ollama_runner_orfao(
 
 def _ejetar_modelo_especifico(q, nome: str) -> bool:
     """Descarrega um único modelo específico do Ollama (`keep_alive=0`) sem tocar no modelo ativo."""
+    from . import zeus_porta
+    if not zeus_porta.pode("cerbero", f"liberar RAM: ejetar {nome}"):
+        return False
     try:
         if hasattr(q, "_evict"):
             q._evict(nome)
@@ -716,6 +720,9 @@ def cacar_processos_zumbis(
                 acao_tomada="Dry-run (CERBERO_KILL_ATIVO=0): kill não enviado",
                 status="info",
             ))
+            continue
+        from . import zeus_porta
+        if not zeus_porta.pode("cerbero", f"matar processo zumbi: {c['motivo']}"):
             continue
         try:
             killer(pid, signal.SIGTERM)

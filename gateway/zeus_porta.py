@@ -1,11 +1,13 @@
 """Porta do Zeus: app pergunta antes de usar a fila de IA; o "sim" vale 1 hora (24/12/2026)."""
 import contextlib
+import logging
 import subprocess
 import threading
 import time
 
 from . import ai_queue, zeus_ordem
 
+log = logging.getLogger("gateway.zeus_porta")
 VALE_S = 3600.0
 _cache = {}
 _aqui = threading.local()
@@ -32,6 +34,25 @@ def fila(app, category, kind, caller, acao=None):
     agente = str(agente).strip().lower()
     if agente != "zeus":      # o juiz do Zeus também usa a fila: sem isto ele perguntaria a si mesmo sem fim
         passa(agente, category, acao)
+
+
+def pode(agente, pergunta, agora=None):
+    """Para quem age sem usar IA (matar processo, ejetar, apagar, reiniciar): sem o "sim" do Zeus, não age.
+
+    O "sim" vale 10 minutos para o mesmo pedido: o Talos olha a cada 10 s e não pode encher o registro.
+    """
+    agora = time.time() if agora is None else agora
+    chave = (agente, "ação:" + pergunta)
+    if _cache.get(chave, 0) > agora:
+        return True
+    try:
+        r = zeus_ordem.perguntar(agente, pergunta)
+    except Exception:      # noqa: BLE001 — sem resposta do Zeus, não age
+        log.exception("o Zeus não respondeu a %s: %s", agente, pergunta)
+        return False
+    if r["aprova"]:
+        _cache[chave] = agora + 600
+    return bool(r["aprova"])
 
 
 def quente():

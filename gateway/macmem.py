@@ -80,6 +80,9 @@ def encerrar_modelos() -> int:
     abre outro no próximo pedido. Usado só pelo freio, quando o corte normal não respondeu."""
     if not ativo():
         return 0          # nos testes, nunca toca no Ollama de verdade
+    from . import zeus_porta
+    if not zeus_porta.pode("talos", "soltar modelo: o corte normal não respondeu"):
+        return 0
     n = 0
     try:
         linhas = subprocess.run(["ps", "-Ao", "pid=,ppid=,command="], capture_output=True, text=True, timeout=10).stdout.splitlines()

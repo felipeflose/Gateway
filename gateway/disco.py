@@ -273,6 +273,9 @@ def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
     """Último recurso (Felipe, 02/12/2026: "precisamos ter espaço em disco SEMPRE! pode deletar todos e fazer o download
     se necessário"): apaga na ordem de `plano_modelos` QUALQUER modelo — de manifesto e, por último, com pin —
     porque o Gateway baixa de novo sob demanda quando uma app pede."""
+    from . import zeus_porta
+    if not zeus_porta.pode("hestia", "limpar disco: apagar modelo de reserva"):
+        return (0, [])
     if q is None:
         return 0, []
     feito, apagados = 0, []
@@ -287,6 +290,9 @@ def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
 
 
 def _modelos_parados(q, precisa_bytes: int) -> tuple[int, list[str]]:
+    from . import zeus_porta
+    if not zeus_porta.pode("hestia", "limpar disco: apagar modelo parado"):
+        return (0, [])
     if q is None:
         return 0, []
     pedidos = set()
@@ -750,6 +756,9 @@ def pode_apagar_depois_de_usar(model: str, q=None) -> bool:
 def apagar_modelos_ociosos(q) -> list[str]:
     """Abaixo de MANTER_MODELOS_GB livres, tira do disco todo modelo que não está carregado nem na fila (a fila recusa
     core e modelo com tarefa esperando ou rodando). Baixa de novo quando uma app pedir."""
+    from . import zeus_porta
+    if not zeus_porta.pode("hestia", "limpar disco: apagar modelo ocioso"):
+        return []
     if q is None or guardar_modelos():
         return []
     if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):

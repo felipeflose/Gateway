@@ -266,7 +266,8 @@ def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
     if motivo:
         status = "mantido"
     else:
-        apagado, why = q.delete_model(model)
+        from . import zeus_porta
+        apagado, why = q.delete_model(model) if zeus_porta.pode("prometeu", f"apagar modelo: {model}") else (False, "o Zeus não autorizou")
         status, motivo = ("apagado", "não foi o melhor em nenhuma qualidade") if apagado else ("mantido", f"protegido: {why}")
     _marca(model, status=status, motivo=motivo, aptidao=card.get("aptidao"), tipo=card.get("tipo"),
            notas=json.dumps(notas) if notas else None)

@@ -152,6 +152,9 @@ def fumaca_qa(prazo_s: float = 90) -> list[str]:
 
 def reiniciar_prod() -> int:
     """0 = voltou saudável; 1 = não deu para reiniciar; 2 = voltou doente."""
+    from . import zeus_porta
+    if not zeus_porta.pode("jano", "reiniciar a prod: depois de promover"):
+        return 1
     cmd = "import runpy,sys; g=runpy.run_path('scripts/reiniciar_ocioso.py'); sys.exit(g['main'](7200))"
     return subprocess.run([str(PY), "-c", cmd], cwd=str(PROD), env=_env_limpo(), timeout=7800).returncode
 

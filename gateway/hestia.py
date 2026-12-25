@@ -135,6 +135,9 @@ def tirar_sem_provas(q) -> list[dict]:
             continue
         if disco.motivo_para_ficar(nome):
             continue
+        from . import zeus_porta
+        if not zeus_porta.pode("hestia", f"apagar modelo: {nome}"):
+            continue
         ok, _why = q.delete_model(nome, forcar=True)
         if ok:
             acoes.append(panteao.registrar_acao(

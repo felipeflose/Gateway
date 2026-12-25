@@ -58,5 +58,14 @@ def test_erro_que_so_ia_para_o_log_chega_ao_tartaro_com_o_motivo():
             log.warning("garimpo: %s", e)
     finally:
         log.removeHandler(h)
-    linhas = db.query("SELECT erro_bruto, origem FROM tartaro_erros")
+    linhas = db.query("SELECT erro_bruto, explicacao, solicitante FROM tartaro_erros")
     assert len(linhas) == 1 and "disco sumiu" in linhas[0]["erro_bruto"] and "ValueError" in linhas[0]["erro_bruto"]
+    assert linhas[0]["solicitante"] and "deu errado" in linhas[0]["explicacao"]      # as duas moedas pagas
+
+
+def test_quem_age_sem_ia_tambem_pergunta(pergunta):
+    from gateway import argos, talos, talos_apps
+    assert argos._tentar_religar_app("falador") == (False, "o Zeus não autorizou")
+    assert talos._aliviar(None) == ("nada", "o Zeus não autorizou", None)
+    assert talos_apps.liberar() == []
+    assert [a for a, _ in pergunta] == ["argos", "talos", "talos"]
