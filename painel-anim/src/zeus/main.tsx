@@ -6,7 +6,7 @@ import { duracao, H, INTRO, Olimpo, W, type Dados, type Lance, type Peca } from 
 
 type Api = (p: string, o?: RequestInit) => Promise<any>;
 type Item = { nome: string; valor: number | string; unidade: string; explica: string };
-type Pag = { agora: number; total_metricas: number; metricas: { grupo: string; icone: string; itens: Item[] }[]; decisoes: { ts: number; agente: string; quem: string; aprova: boolean }[]; tabuleiro: { casas: string[]; pecas: Peca[]; lances: Lance[] }; liberacoes: { agente: string; resta_s: number }[] };
+type Pag = { agora: number; total_metricas: number; metricas: { grupo: string; icone: string; itens: Item[] }[]; decisoes: { ts: number; agente: string; quem: string; aprova: boolean; pergunta: string; porque: string }[]; tabuleiro: { casas: string[]; pecas: Peca[]; lances: Lance[] }; liberacoes: { agente: string; resta_s: number }[] };
 type Resp = { ok: boolean; resposta: string; fontes: { arquivo: string; linha: number; funcao: string; ifs: { linha: number; se: string }[] }[] };
 
 const CSS = `
@@ -101,11 +101,11 @@ const Pagina: React.FC<{ api: Api; quadro?: number }> = ({ api, quadro }) => {
             {cena.pecas.map((x) => <tr key={x.id}><td><b>{x.id}</b></td><td>{x.app}</td><td>{cena.casas[x.casa]}{x.falhou ? " (caiu)" : ""}</td><td>{x.proxima == null ? "–" : cena.casas[x.proxima]}</td><td style={{ color: x.atrasada ? "var(--bad)" : undefined }}>{tempo(x.parado_s)}</td><td>{tempo(x.esperado_s)}</td></tr>)}
           </tbody></table></div>
         </div>
-        <div className="card">
+        <div className="card" style={{ gridColumn: "1 / -1" }}>
           <h3>⚡ O que ele decidiu {p.liberacoes.map((l) => <span className="chip" key={l.agente}>{l.agente} liberado · {tempo(l.resta_s)}</span>)}</h3>
           <div className="tbl zs-rol"><table><tbody>
-            <tr><th>Hora</th><th>Quem pediu</th><th>Ordem</th><th>Como decidiu</th></tr>
-            {p.decisoes.map((x, i) => <tr key={i}><td>{hora(x.ts)}</td><td>{x.agente}</td><td style={{ color: x.aprova ? "var(--ok)" : "var(--bad)" }}>{x.aprova ? "autorizado" : "negado"}</td><td className="muted">{x.quem}</td></tr>)}
+            <tr><th>Hora</th><th>Quem pediu</th><th>O que pediu</th><th>Ordem</th><th>Justificativa</th></tr>
+            {p.decisoes.map((x, i) => <tr key={i}><td>{hora(x.ts)}</td><td>{x.agente}</td><td>{x.pergunta || "–"}</td><td style={{ color: x.aprova ? "var(--ok)" : "var(--bad)" }}>{x.aprova ? "autorizado" : "negado"}</td><td>{x.porque}<div className="muted small">{x.quem}</div></td></tr>)}
           </tbody></table></div>
         </div>
       </div>

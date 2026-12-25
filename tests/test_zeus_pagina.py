@@ -1,7 +1,7 @@
 """Página do Zeus: medidas, tabuleiro pelos logs e perguntas sobre o código (24/12/2026)."""
 from fastapi.testclient import TestClient
 
-from gateway import audit, db, main, zeus_codigo, zeus_pagina
+from gateway import audit, db, main, zeus_codigo, zeus_haiku, zeus_ordem, zeus_pagina
 
 ADM = {"Authorization": "Bearer admin-test"}
 
@@ -54,3 +54,19 @@ def test_as_rotas_so_respondem_ao_admin():
         assert c.get("/v1/zeus/pagina").status_code in (401, 403)
         assert c.get("/v1/zeus/pagina", headers=ADM).json()["tabuleiro"]["casas"][0] == "Spec"
         assert c.post("/v1/zeus/codigo", json={}, headers=ADM).status_code == 400
+
+
+def test_cada_decisao_guarda_o_pedido_e_a_justificativa(monkeypatch, tmp_path):
+    skill = tmp_path / "SKILL.md"
+    skill.write_text("- socrates | julgar KPI * => SIM | julgue | código\n", encoding="utf-8")
+    monkeypatch.setenv("ZEUS_RESPOSTAS", str(skill))
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
+    monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"aprova": False, "porque": "espere a fila"})
+    zeus_ordem.perguntar("socrates", "julgar KPI x")
+    zeus_ordem.perguntar("argos", "outra coisa")
+    db.kv_set("zeus_liberados", {"argos": 9e12})
+    zeus_ordem.perguntar("argos", "outra coisa")
+    d = zeus_pagina.pagina()["decisoes"]
+    assert [x["quem"] for x in d] == ["liberação do Felipe", "haiku", "pela skill"]
+    assert d[2]["pergunta"] == "julgar KPI x" and d[2]["porque"] == "julgue — regra: socrates | julgar KPI * (código)"
+    assert d[1]["porque"] == "espere a fila" and not d[1]["aprova"]
