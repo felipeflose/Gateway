@@ -1450,7 +1450,8 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
         while True:
             try:
                 if not pausado():
-                    rodar_ciclo()
+                    from . import janela
+                    janela.guardar("atlas", rodar_ciclo)()
                     agora = time.time()
                     if _deve_analisar_melhorias(agora):
                         db.kv_set(KV_MELHORIAS_TENTATIVA, agora)

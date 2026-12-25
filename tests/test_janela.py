@@ -1,0 +1,60 @@
+from gateway import janela
+
+H = 3600 * 1000        # uma hora cheia
+
+
+def _ligar(monkeypatch, duracoes=None):
+    monkeypatch.setenv("JANELA_INTERVALO_S", "3600")
+    monkeypatch.setenv("JANELA_LARGURA_S", "900")
+    kv = {janela.KV: duracoes or {}}
+    monkeypatch.setattr(janela.db, "kv_get", lambda k: kv.get(k))
+    monkeypatch.setattr(janela.db, "kv_set", kv.__setitem__)
+    return kv
+
+
+def test_abre_na_hora_cheia(monkeypatch):
+    _ligar(monkeypatch)
+    assert janela.aberta(H) and janela.aberta(H + 899) and not janela.aberta(H + 900)
+    assert janela.proxima(H + 900) == H + 3600
+
+
+def test_so_comeca_o_que_cabe(monkeypatch):
+    _ligar(monkeypatch, {"esteira": [1500]})
+    assert janela.cabe("esteira", H + 2000)          # faltam 1600 s
+    assert not janela.cabe("esteira", H + 2200)      # faltam 1400 s
+    assert not janela.cabe("esteira", H + 10)        # janela aberta: ninguém começa
+
+
+def test_trabalho_maior_que_o_vao_comeca_depois_da_janela(monkeypatch):
+    _ligar(monkeypatch, {"esteira": [9000]})
+    assert janela.cabe("esteira", H + 901) and not janela.cabe("esteira", H + 1500)
+
+
+def test_guardar_marca_ocupado_e_anota_o_tempo(monkeypatch):
+    kv = _ligar(monkeypatch)
+    relogio = [H + 1000.0]
+    monkeypatch.setattr(janela.time, "time", lambda: relogio[0])
+    vistos = []
+
+    def rodada():
+        vistos.extend(janela.ocupado())
+        relogio[0] += 300
+        return "feito"
+
+    assert janela.guardar("atlas", rodada)() == "feito"
+    assert vistos == ["atlas"] and janela.ocupado() == [] and kv[janela.KV]["atlas"] == [300]
+    relogio[0] = H + 3600
+    assert janela.guardar("atlas", rodada, "fora")() == "fora"
+
+
+def test_jano_so_entrega_com_a_janela_aberta(monkeypatch, tmp_path):
+    from gateway import jano, limentino
+    monkeypatch.setattr(jano, "PROD", tmp_path)
+    (jano._pasta() / "fila" / "a.json").write_text('{"ramo": "a", "card": ""}', encoding="utf-8")
+    entregues = []
+    monkeypatch.setattr(limentino, "agendar", lambda *a: None)
+    monkeypatch.setattr(jano, "entregar", lambda ramo, **k: entregues.append(ramo) or {"status": "promovido"})
+    monkeypatch.setattr(jano.janela, "aberta", lambda *a: False)
+    assert jano.processar() == 0 and entregues == []
+    monkeypatch.setattr(jano.janela, "aberta", lambda *a: True)
+    assert jano.processar() == 1 and entregues == ["a"]

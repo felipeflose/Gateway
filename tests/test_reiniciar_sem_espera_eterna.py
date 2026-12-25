@@ -13,7 +13,8 @@ def carregar():
 
 
 @pytest.mark.parametrize("motivos,esperou,pode", [
-    ([], 0, True), (IA, 0, False), (IA, 599, False), (IA, 600, True),
+    ([], 0, True), (IA, 9999, False), (IA[1:], 119, False), (IA[1:], 120, True),
+    (["trabalho em andamento: esteira"], 9999, False),
     (IA + ["pedido de cards no Jira em andamento"], 9999, False),
     (["reserva de memória ativa"], 9999, False),
 ])
@@ -29,11 +30,14 @@ def test_main_reinicia_com_fila_sempre_cheia():
         relogio[0] += s
 
     def get(url, **kw):
-        return SimpleNamespace(status_code=200, text="ok", json=lambda: {"ocioso": False, "motivos": IA})
+        motivos = IA[1:] if pausas else IA          # pausada, a que roda termina e sobra só a fila
+        return SimpleNamespace(status_code=200, text="ok", json=lambda: {"ocioso": False, "motivos": motivos})
+
+    pausas = []
 
     g["time"] = SimpleNamespace(time=lambda: relogio[0], sleep=sleep, strftime=lambda f: "00:00:00")
-    g["requests"] = SimpleNamespace(get=get)
+    g["requests"] = SimpleNamespace(get=get, post=lambda url, **k: pausas.append(url))
     g["subprocess"] = SimpleNamespace(run=lambda *a, **k: chamadas.append(a[0]))
     assert g["main"](7200) == 0
     assert chamadas and chamadas[0][:2] == ["launchctl", "kickstart"]
-    assert relogio[0] - 1000 < 700
+    assert pausas == [g["BASE"] + "/v1/ai/admin/pause"] and relogio[0] - 1000 < 200
