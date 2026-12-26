@@ -8,7 +8,10 @@ from gateway import db, tartaro
     ("om_write: OpenMetadata indisponível (ConnectError)", "rede_http"),
     ("modelo 'x:1b' não está no SSD, não tem as 6 provas e quem pediu não tem prioridade do Zeus para baixar",
      "download_modelo"),
-    ("app_down: sem detalhe", "gateway_reinicio"),
+    ("app_down: sem detalhe", "rede_http"),
+    ("o pedido encheu o contexto de 4096 tokens", "contexto_estouro"),
+    ("GET /v1/admin/omega: name 'conex_tot' is not defined", "codigo_teste"),
+    ("Ollama 404: model 'phi:1b' not found", "download_modelo"),
     ("NVIDIA respondeu vazio (fim: length)", "json_invalido"),
     ("NVIDIA passou de 40 passos sem terminar", "timeout"),
     ('send_failed: {"error":"WhatsApp não conectado (status=starting)"}', "rede_http"),
@@ -39,4 +42,4 @@ def test_reclassifica_o_que_ja_estava_gravado_sem_mudar_a_identidade():
     texto = "app_down: sem detalhe ww"
     eid = _antigo(texto)
     assert tartaro.reclassificar_desconhecidos() >= 1
-    assert [(r["erro_id"], r["categoria_erro"]) for r in _linhas(texto)] == [(eid, "gateway_reinicio")]
+    assert [(r["erro_id"], r["categoria_erro"]) for r in _linhas(texto)] == [(eid, "rede_http")]
