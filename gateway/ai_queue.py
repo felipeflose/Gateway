@@ -826,12 +826,19 @@ class AIQueue:
         else:
             return
         subprocess.run(["osascript", "-e", 'tell application "Ollama" to quit'], capture_output=True, timeout=15)
-        for _ in range(20):
+        for _ in range(12):
             if not self.ollama_up():
                 break
             time.sleep(0.5)
-        else:
-            subprocess.run(["pkill", "-TERM", "-f", "Ollama.app/Contents/Resources/ollama serve"], capture_output=True)
+        if self.ollama_up():
+            subprocess.run(["pkill", "-TERM", "-f", "/Applications/Ollama.app/"], capture_output=True)
+            for _ in range(6):
+                if not self.ollama_up():
+                    break
+                time.sleep(0.5)
+        if self.ollama_up():
+            subprocess.run(["pkill", "-KILL", "-f", "/Applications/Ollama.app/"], capture_output=True)
+            time.sleep(0.5)
         self._ollama_closed = not self.ollama_up()
         audit.record("ai", "ollama_closed", direction="admin", status="ok" if self._ollama_closed else "error")
 

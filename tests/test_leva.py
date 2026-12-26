@@ -77,3 +77,11 @@ def test_dreno_horai_amplia_leva_so_fora_do_dia(monkeypatch):
     assert m_calor["modo_calor"] is True and m_calor["cabem_na_janela"] >= 10
     r = leva._perguntar(m_calor)
     assert r["minutos_dev"] == 45 and r["quantos"] == m_calor["cabem_na_janela"]
+
+
+def test_modo_calor_nao_bloqueia_agy_por_agenda_dev_expirada(monkeypatch):
+    _partida(monkeypatch, 1000)
+    monkeypatch.setattr(leva, "_modo_calor_ativo", lambda: True)
+    # 50 min depois da partida (> 30 min): sem calor fecharia, mas em modo calor (agy na nuvem) segue liberado
+    assert leva.fechou(1000 + 50 * 60) is False
+    assert leva.embarcar(CARDS, agora=1000 + 50 * 60) == CARDS
