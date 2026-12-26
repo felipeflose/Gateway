@@ -1164,7 +1164,8 @@ def _mem_loop():
                 # não falha do Gateway. Só vira erro no Tártaro se a autocura não resolveu: fila ocupada (nada
                 # ejetado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não virava linha nova.
                 if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
-                    if talos.aperto_novo(time.time()):
+                    # aliviar_memoria também dá 0 com a fila parada e nada nosso na RAM: aí o aperto é de fora
+                    if _q().ocupada_local() and talos.aperto_novo(time.time()):
                         audit.record("core", "memory_critical", status="error",
                                      error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
                     from . import quiron_memoria
