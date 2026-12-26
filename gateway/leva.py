@@ -42,11 +42,15 @@ def _janela_horai(agora: float | None = None) -> str:
 
 
 def _em_dreno_horai(agora: float | None = None) -> bool:
-    flag = db.kv_get(CHAVE_DRENO)
-    ligado = bool(flag.get("ativo")) if isinstance(flag, dict) else bool(flag)
-    if not ligado:
-        return False
     return _janela_horai(agora) in JANELAS_DRENO
+
+
+def _modo_calor_ativo() -> bool:
+    try:
+        from . import talos_calor
+        return talos_calor.ativo()
+    except Exception:
+        return False
 
 
 def _medidas(prontos: int, agora: float | None = None) -> dict:
@@ -57,14 +61,15 @@ def _medidas(prontos: int, agora: float | None = None) -> dict:
                 if e.get("inicio") and e.get("fim", 0) > desde]
     mediana = statistics.median(duracoes) if duracoes else 900
     dreno = _em_dreno_horai(agora)
+    calor = _modo_calor_ativo()
     janela_s = JANELA_DRENO_S if dreno else JANELA_S
     min_card = round(mediana / 60)
-    if dreno:
-        min_card = max(2, min(min_card, 4))  # no dreno com agy, cards de gateway/sdlc/mac-mini rodam em ~3 min
-    cabem = max(1, round(janela_s / (min_card * 60))) if dreno else max(1, round(janela_s / mediana))
+    if calor:
+        min_card = max(2, min(min_card, 4))  # só com Talos no modo calor (Ollama fechado) a esteira usa agy (~3 min)
+    cabem = max(1, round(janela_s / (min_card * 60))) if calor else max(1, round(janela_s / mediana))
     medidas = {"cards_prontos": prontos, "minutos_por_card": min_card, "cabem_em_30_min": max(1, round(JANELA_S / mediana)),
-               "cabem_na_janela": min(cabem, MAXIMO_DRENO if dreno else MAXIMO),
-               "janela_horai": _janela_horai(agora), "dreno_horai": dreno}
+               "cabem_na_janela": min(cabem, MAXIMO_DRENO if (dreno or calor) else MAXIMO),
+               "janela_horai": _janela_horai(agora), "dreno_horai": dreno, "modo_calor": calor}
     try:
         fila = zeus_metricas._fila("esteira", agora)
         medidas.update({k: fila[k] for k in ("fila_toda_esperando", "videos_esperando", "video_mais_antigo_s")})
