@@ -155,6 +155,7 @@
 
   /** Faixa do Gateway: quem está usando a fila agora. */
   window.renderFaixaOmega = () => (agendar(), `<div class="om-faixa" id="omFaixa">
+      <button type="button" onclick="omConstelacao()"><span><b>✨ Constelação</b><span class="small">céu de métricas do Ω</span></span></button>
       <button type="button" onclick="go('ai')"><span><b>Fila de IA</b><span class="small" data-campo="fila">carregando…</span></span></button></div>`);
 
   /** Estado com o que já chegou: a fila responde antes do Panteão; até ele vir, o resto está "carregando…". */
