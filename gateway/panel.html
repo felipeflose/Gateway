@@ -453,6 +453,7 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const duv=await api("/v1/ad
  <div class="card"><b>${frase}</b><div class="muted small">${a.etapa?`Etapa registrada: ${esc(a.etapa)}, há ${ago(a.quando)}${a.modelo?" · "+esc(a.modelo):""}`:""}</div>
   <div style="display:flex;gap:4px;margin-top:10px">${etapas.map((x,i)=>`<div class="small" style="flex:1;text-align:center;padding-top:6px;border-top:4px solid ${i===at?"#2f81f7":at>=0&&i<at?"#2da44e":"var(--line)"};font-weight:${i===at?700:400}">${x[1]}</div>`).join("")}</div></div>
  <div class="row" style="margin:10px 0">${num(fila,"cards na fila","inherit")}${num(vai.length,"o Zeus vai aceitar","#2f81f7")}${num(duvidas.length,"o Zeus quer te perguntar","#f59e0b")}${num(n.ok||0,"entregues","#2da44e")}${num(parou,"pararam no caminho","#d1242f")}</div>
+ ${graficoPerformanceCards(m.performance_por_origem,d.execucoes)}
  <div class="card"><h3>⚡ Zeus tem dúvida</h3>${duvidas.map(e=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><div>${jira(e.key)} <span class="muted small">${esc(e.app)}</span><div class="small">${esc((duv[e.key].motivos||[]).join("; "))}</div></div><div>${botao(e)} <button class="small" onclick="act('Recusar ${esc(e.key)}',()=>post('/v1/admin/zeus/aceite/${esc(e.key)}/recusar'),'Recusar ${esc(e.key)}? Ele não entra na app.')">recusar</button></div></div>`).join("")||'<span class="muted">Nada. O que passa sem sinal de risco ele aplica sozinho.</span>'}</div>
  <div class="card" style="margin-top:10px"><h3>Por que os cards param</h3>${Object.keys(FAZER).filter(k=>n[k]).sort((x,y)=>n[y]-n[x]).map(k=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${ponto(k)}${G[k][0]}</span><b>${n[k]}</b></div><div style="height:8px;border-radius:4px;background:${G[k][1]};width:${Math.round(100*n[k]/Math.max(1,parou))}%"></div><div class="muted small">${FAZER[k]}</div></div>`).join("")||'<span class="muted">Nada parado.</span>'}</div>
  <div class="card" style="margin-top:10px"><h3>Card por card <span class="muted small">clique para ver o motivo</span></h3>
@@ -1863,6 +1864,71 @@ async function tarVerContextoAgente(){
   window._tar.ctxTxt=r.bloco_contexto||"(vazio)";
   if(pre)pre.textContent=window._tar.ctxTxt;
  }catch(e){if(pre)pre.textContent="Erro: "+e.message}
+}
+function graficoPerformanceCards(perf,execucoes){
+ const E=window._est||(window._est={abertos:new Set(),filtro:""});
+ const modo=E.perf||"aprovados";
+ const dados=(perf&&Array.isArray(perf.dias)&&perf.dias.length)?perf:(()=>{
+  const dias=14,hoje=new Date();hoje.setHours(0,0,0,0);
+  const mk=()=>({cards:0,aprovados:0,seg:0,n:0});
+  const map={},ord=[];
+  for(let i=dias-1;i>=0;i--){const dt=new Date(hoje.getTime()-i*86400000);const k=dt.toISOString().slice(0,10);map[k]={local:mk(),agy:mk()};ord.push(k);}
+  const tot={local:mk(),agy:mk()};
+  (execucoes||[]).forEach(e=>{
+   const st=String(e.status||"");
+   const ok=st==="aprovado"||st==="aplicado";
+   if(!(ok||st==="reprovado"||st.startsWith("falhou")))return;
+   const q=e.fim||e.inicio;if(!q)return;
+   const d=new Date(q*1000).toISOString().slice(0,10);if(!map[d])return;
+   const o=String(e.modelo||"").startsWith("agy/")?"agy":"local";
+   const dur=(e.fim!=null&&e.inicio!=null&&e.fim>=e.inicio)?(e.fim-e.inicio):null;
+   [map[d][o],tot[o]].forEach(b=>{b.cards++;if(ok)b.aprovados++;if(dur!=null){b.seg+=dur;b.n++;}});
+  });
+  const fin=b=>({cards:b.cards,aprovados:b.aprovados,ok_pct:b.cards?Math.round(100*b.aprovados/b.cards):null,minutos_medio:b.n?Math.round(b.seg/60/b.n*10)/10:null});
+  return {janela_dias:dias,dias:ord.map(d=>({dia:d,local:fin(map[d].local),agy:fin(map[d].agy)})),resumo:{local:fin(tot.local),agy:fin(tot.agy)}};
+ })();
+ const L=dados.dias||[],res=dados.resumo||{};
+ const COR_LOCAL="#2a78d6",COR_AGY="#eb6834";
+ const modos=[["aprovados","Aprovados/dia"],["ok_pct","Taxa de aprovação (%)"],["minutos_medio","Tempo médio (min)"]];
+ const val=(b,m)=>m==="aprovados"?(b.aprovados||0):m==="ok_pct"?b.ok_pct:b.minutos_medio;
+ const vals=L.flatMap(d=>[val(d.local,modo),val(d.agy,modo)]).filter(v=>v!=null);
+ const mx=modo==="ok_pct"?100:Math.max(modo==="aprovados"?4:10,...vals,1);
+ const W=1000,H=185,PL=46,PR=20,PT=14,PB=28,UW=W-PL-PR,UH=H-PT-PB;
+ const x=i=>L.length>1?(PL+i*UW/(L.length-1)):(PL+UW/2);
+ const y=v=>PT+UH-(Math.max(0,v)/mx)*UH;
+ const dBR=s=>s?s.slice(8,10)+"/"+s.slice(5,7):"";
+ const grade=[0,0.5,1].map(f=>{
+  const v=mx*f,yy=y(v).toFixed(1);
+  const lbl=modo==="ok_pct"?Math.round(v)+"%":modo==="minutos_medio"?v.toFixed(0)+"m":Math.round(v);
+  return `<line x1="${PL}" x2="${W-PR}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-dasharray="${f===0?"":"4 4"}"/><text x="${PL-6}" y="${(+yy+4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${lbl}</text>`;
+ }).join("");
+ const eixoX=L.map((d,i)=>{
+  if(L.length>10&&i%2===1&&i!==L.length-1)return "";
+  return `<text x="${x(i).toFixed(1)}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(dBR(d.dia))}</text>`;
+ }).join("");
+ const serie=(orig,cor,nome)=>{
+  const pts=[];
+  L.forEach((d,i)=>{const v=val(d[orig],modo);if(v!=null)pts.push({i,v,b:d[orig],dia:d.dia});});
+  const poly=pts.length>=2?`<polyline fill="none" stroke="${cor}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p=>`${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}"/>`:"";
+  const dots=pts.map(p=>{
+   const b=p.b,tip=`${dBR(p.dia)} · ${nome}: ${b.aprovados}/${b.cards} aprovados${b.ok_pct!=null?" ("+b.ok_pct+"%)":""}${b.minutos_medio!=null?" · "+b.minutos_medio+" min/card":""}`;
+   const r=(modo==="aprovados"&&p.v===0)?2.5:4.5;
+   return `<circle cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${r}" fill="${cor}" stroke="var(--card)" stroke-width="1.5"><title>${esc(tip)}</title></circle>`;
+  }).join("");
+  return poly+dots;
+ };
+ const resumoTxt=(orig,cor,nome)=>{
+  const r=res[orig]||{};
+  return `<span><span style="color:${cor}">■</span> <b>${nome}:</b> ${r.aprovados??0}/${r.cards??0} aprovados (${r.ok_pct==null?"-":r.ok_pct+"%"}) · ${r.minutos_medio==null?"-":r.minutos_medio+" min/card"}</span>`;
+ };
+ return `<div class="card" id="esteira-perf-grafico" style="margin:10px 0">
+  <h3><span>📈 Performance de cards — Modelos locais × agy <span class="muted small">últimos ${dados.janela_dias||L.length} dias</span></span>
+   <span class="row" style="margin:0">${modos.map(([k,lbl])=>`<button class="small ${modo===k?"primary":""}" onclick="window._est.perf='${k}';render(true)">${lbl}</button>`).join("")}</span></h3>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:185px;display:block" role="img" aria-label="Performance de cards: modelos locais versus agy">
+   ${grade}${eixoX}${serie("local",COR_LOCAL,"Modelos locais")}${serie("agy",COR_AGY,"agy")}
+  </svg>
+  <div class="row small muted" style="justify-content:space-between;margin-top:4px">${resumoTxt("local",COR_LOCAL,"Modelos locais")}${resumoTxt("agy",COR_AGY,"agy")}</div>
+ </div>`;
 }
 function doraBloco(d7,d30){
  const x=d7||{};const y=d30||null;
