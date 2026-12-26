@@ -18,7 +18,7 @@
   }
 
   function grafico(d) {
-    const L = d.leituras, mc = d.modo_calor || {}, sairC = mc.sair_c ?? 55;
+    const L = d.leituras, mc = d.modo_calor || {}, sairC = mc.sair_c ?? 45;
     if (L.length < 2) return '<p class="muted small">Ainda sem leituras suficientes.</p>';
     const mx = Math.max(8, ...L.map((x) => Math.max(x.swap_gb, x.livre_gb)));
     const Q = L.filter((l) => l.temp_c != null);
@@ -30,7 +30,8 @@ ${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>'
 
   function blocoCalor(mc) {
     if (!mc) return "";
-    const entrar = mc.entrar_c ?? 85, sair = mc.sair_c ?? 55, sw = mc.swap_sair_gb ?? 3, lv = mc.livre_sair_gb ?? 6;
+    const entrar = mc.entrar_c ?? 85, sair = mc.sair_c ?? 45, sw = mc.swap_sair_gb ?? 3, lv = mc.livre_sair_gb ?? 6;
+    const refMin = mc.menor_temp_c != null ? ` (menor registrada ${mc.menor_temp_c} °C + ${mc.margem_frio_c ?? 2} °C, sempre desce)` : "";
     const cor = mc.ativo ? "var(--warn)" : mc.pausado ? "var(--muted)" : "var(--ok)";
     const estadoTxt = mc.pausado ? "Proteção térmica pausada" : mc.ativo
       ? `ATIVO desde ${dt(mc.desde)} — Ollama fechado; esteira usa agy (só gateway/sdlc/mac-mini)${mc.frio_desde ? " · esfriando estável desde " + dt(mc.frio_desde) : ""}`
@@ -38,7 +39,7 @@ ${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>'
     return `<div class="card" style="margin-bottom:12px;border-left:4px solid ${cor}">
 <h3>🌡️ Modo calor (Ollama → agy) <span class="chip" style="color:${cor}">${mc.pausado ? "pausado" : mc.ativo ? "ativo (agy)" : "locais ativos"}</span></h3>
 <div>${esc(estadoTxt)}</div>
-<div class="muted small" style="margin-top:4px">Fecha Ollama em <b>&ge; ${entrar} °C</b> por 2 min · religa só com <b>&le; ${sair} °C</b>, swap <b>&le; ${sw} GB</b>, livre <b>&ge; ${lv} GB</b> e pressão <b>normal</b> por 5 min seguidos.</div></div>`;
+<div class="muted small" style="margin-top:4px">Fecha Ollama em <b>&ge; ${entrar} °C</b> por 2 min · religa só com <b>&le; ${sair} °C</b>${esc(refMin)}, swap <b>&le; ${sw} GB</b>, livre <b>&ge; ${lv} GB</b> e pressão <b>normal</b> por 5 min seguidos.</div></div>`;
   }
 
   window.VIEW_TALOS = async (v) => {

@@ -39,11 +39,14 @@ class FilaFake:
 def _limpo(monkeypatch):
     talos_calor.zerar()
     db.kv_set(talos_calor.CHAVE, None)
+    db.kv_set(talos_calor.CHAVE_MIN, None)
     db.kv_set(talos_calor.PAUSADO, None)
+    db.execute("DELETE FROM memoria_leituras")
     monkeypatch.setattr(zeus_porta, "pode", lambda *a, **k: True)
     yield
     talos_calor.zerar()
     db.kv_set(talos_calor.CHAVE, None)
+    db.kv_set(talos_calor.CHAVE_MIN, None)
     db.kv_set(talos_calor.PAUSADO, None)
 
 
@@ -66,23 +69,27 @@ def test_calor_sustentado_fecha_ollama_e_frio_sustentado_religa():
     assert talos_calor.ativo()
     assert q.acoes == [("frear", True), ("aliviar",), ("pause", True)]
 
-    # 60 °C ainda não é frio o suficiente (teto de saída é 55 °C)
-    assert talos_calor.ajustar(q, 1500.0, MEM, ler_temp=lambda: 60.0) is None
+    # Sem histórico prévio, menor registrada começa em 85 °C (fallback -> 45 °C quando registrada é 43 °C):
+    # fixa menor registrada em 43.0 °C (alvo de saída = 45.0 °C)
+    db.kv_set(talos_calor.CHAVE_MIN, 43.0)
+
+    # 50 °C ainda não é frio o suficiente (alvo = 43.0 + 2.0 = 45.0 °C)
+    assert talos_calor.ajustar(q, 1500.0, MEM, ler_temp=lambda: 50.0) is None
     assert talos_calor.ativo()
 
-    # Cai para <= 55 °C (com swap <= 3, livre >= 6 e pressão normal), mas precisa segurar 5 min (300 s)
-    assert talos_calor.ajustar(q, 2000.0, MEM, ler_temp=lambda: 55.0) is None
-    assert talos_calor.ajustar(q, 2200.0, MEM, ler_temp=lambda: 53.0) is None
+    # Cai para <= 45 °C (com swap <= 3, livre >= 6 e pressão normal), mas precisa segurar 5 min (300 s)
+    assert talos_calor.ajustar(q, 2000.0, MEM, ler_temp=lambda: 45.0) is None
+    assert talos_calor.ajustar(q, 2200.0, MEM, ler_temp=lambda: 44.0) is None
     assert talos_calor.ativo()
 
-    # Sobe para 58 °C -> zera cronômetro de resfriamento
-    assert talos_calor.ajustar(q, 2250.0, MEM, ler_temp=lambda: 58.0) is None
-    assert talos_calor.ajustar(q, 2300.0, MEM, ler_temp=lambda: 52.0) is None
-    assert talos_calor.ajustar(q, 2500.0, MEM, ler_temp=lambda: 51.0) is None
+    # Sobe para 48 °C -> zera cronômetro de resfriamento
+    assert talos_calor.ajustar(q, 2250.0, MEM, ler_temp=lambda: 48.0) is None
+    assert talos_calor.ajustar(q, 2300.0, MEM, ler_temp=lambda: 44.0) is None
+    assert talos_calor.ajustar(q, 2500.0, MEM, ler_temp=lambda: 43.5) is None
     assert talos_calor.ativo()
 
     # 300 s depois de 2300.0 -> religa Ollama
-    assert talos_calor.ajustar(q, 2600.0, MEM, ler_temp=lambda: 50.0) == "religou_ollama"
+    assert talos_calor.ajustar(q, 2600.0, MEM, ler_temp=lambda: 43.0) == "religou_ollama"
     assert not talos_calor.ativo()
     assert ("resume", True) in q.acoes
 
@@ -94,34 +101,37 @@ def test_calor_sustentado_fecha_ollama_e_frio_sustentado_religa():
 ])
 def test_nao_religa_enquanto_memoria_ou_swap_nao_normalizar(campo, valor_ruim):
     q = FilaFake()
-    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 52.0, "frio_desde": 1000.0, "fechou_ollama": True})
+    db.kv_set(talos_calor.CHAVE_MIN, 43.0)
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 44.0, "frio_desde": 1000.0, "fechou_ollama": True})
     mem_ruim = {**MEM, campo: valor_ruim}
 
-    # Mesmo frio (<= 55 °C) e já passados 5 min, condição ruim zera frio_desde e mantém modo calor
-    assert talos_calor.ajustar(q, 1400.0, mem_ruim, ler_temp=lambda: 50.0) is None
+    # Mesmo frio (<= 45 °C) e já passados 5 min, condição ruim zera frio_desde e mantém modo calor
+    assert talos_calor.ajustar(q, 1400.0, mem_ruim, ler_temp=lambda: 44.0) is None
     assert talos_calor.ativo()
     assert talos_calor.estado()["frio_desde"] is None
 
     # Quando normaliza, precisa segurar mais 5 min inteiros antes de religar
-    assert talos_calor.ajustar(q, 1500.0, MEM, ler_temp=lambda: 50.0) is None
-    assert talos_calor.ajustar(q, 1799.0, MEM, ler_temp=lambda: 50.0) is None
+    assert talos_calor.ajustar(q, 1500.0, MEM, ler_temp=lambda: 44.0) is None
+    assert talos_calor.ajustar(q, 1799.0, MEM, ler_temp=lambda: 44.0) is None
     assert talos_calor.ativo()
-    assert talos_calor.ajustar(q, 1800.0, MEM, ler_temp=lambda: 50.0) == "religou_ollama"
+    assert talos_calor.ajustar(q, 1800.0, MEM, ler_temp=lambda: 44.0) == "religou_ollama"
     assert not talos_calor.ativo()
 
 
 def test_memoria_incompleta_nao_religa():
     q = FilaFake()
-    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 50.0, "frio_desde": 1000.0, "fechou_ollama": True})
-    assert talos_calor.ajustar(q, 1500.0, {}, ler_temp=lambda: 50.0) is None
+    db.kv_set(talos_calor.CHAVE_MIN, 43.0)
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 44.0, "frio_desde": 1000.0, "fechou_ollama": True})
+    assert talos_calor.ajustar(q, 1500.0, {}, ler_temp=lambda: 44.0) is None
     assert talos_calor.ativo()
 
 
 def test_religa_ollama_mesmo_apos_reinicio_do_gateway():
     # Simula Gateway reiniciado com modo calor salvo no banco e _ollama_closed=False na fila nova
     q = FilaFake(ollama_online=False)
-    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 52.0, "frio_desde": 1000.0, "fechou_ollama": True})
-    assert talos_calor.ajustar(q, 1300.0, MEM, ler_temp=lambda: 52.0) == "religou_ollama"
+    db.kv_set(talos_calor.CHAVE_MIN, 43.0)
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 44.0, "frio_desde": 1000.0, "fechou_ollama": True})
+    assert talos_calor.ajustar(q, 1300.0, MEM, ler_temp=lambda: 44.0) == "religou_ollama"
     assert ("resume", True) in q.acoes
     assert not talos_calor.ativo()
 
@@ -130,6 +140,7 @@ def test_apos_reinicio_em_modo_calor_reforca_fechamento_do_ollama():
     # Simula Gateway reiniciado: modo calor ainda ativo no banco, mas fila voltou despausada e Ollama aberto
     q = FilaFake(ollama_online=True)
     q._paused = False
+    db.kv_set(talos_calor.CHAVE_MIN, 43.0)
     db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 88.0, "frio_desde": None, "fechou_ollama": True})
     assert talos_calor.ajustar(q, 1000.0, MEM, ler_temp=lambda: 88.0) is None
     assert ("pause", True) in q.acoes
@@ -144,12 +155,28 @@ def test_apos_reinicio_em_modo_calor_reforca_fechamento_do_ollama():
     assert ("pause", True) in q.acoes
 
 
-def test_estado_expoe_limites_de_saida():
+def test_menor_temperatura_registrada_so_desce_e_estado_sempre_atual():
+    # Sem histórico: usa fallback de 45 °C
     st = talos_calor.estado()
-    assert st["sair_c"] == 55.0
+    assert st["sair_c"] == 45.0
     assert st["swap_sair_gb"] == 3.0
     assert st["livre_sair_gb"] == 6.0
     assert st["nivel_sair_max"] == 1
+
+    # Com leitura de 43.3 °C no histórico: alvo vira 45.3 °C
+    db.execute("INSERT INTO memoria_leituras(ts, nivel, livre_gb, wired_gb, swap_gb, programas, temp_c) VALUES(1000, 1, 7.0, 2.0, 2.0, '{}', 43.3)")
+    assert talos_calor.min_registrada() == 43.3
+    assert talos_calor.temp_sair_c() == 45.3
+
+    # Nova leitura mais baixa (40.5 °C) abaixa o piso para sempre (nunca sobe mesmo se ler 70 °C depois)
+    assert talos_calor.min_registrada(40.5) == 40.5
+    assert talos_calor.min_registrada(70.0) == 40.5
+    assert talos_calor.temp_sair_c() == 42.5
+
+    # Mesmo com kv antigo gravado com sair_c=65.0, estado() devolve sempre o alvo atual (42.5 °C)
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 60.0, "sair_c": 65.0, "fechou_ollama": True})
+    st_ativo = talos_calor.estado()
+    assert st_ativo["sair_c"] == 42.5 and st_ativo["menor_temp_c"] == 40.5
 
 
 def test_zeus_negado_bloqueia_fechar_ollama(monkeypatch):
