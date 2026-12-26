@@ -56,9 +56,11 @@ def test_rota_e_pagina(monkeypatch):
         c = TestClient(main.app)
         d = c.get("/v1/horai").json()
         assert len(d["metricas"]) >= 100 and d["atual"]["nome"] and "por_hora" in d
-        assert "VIEW_HORAI" in c.get("/static/horai_painel.js").text
+        js = c.get("/static/horai_painel.js").text
+        assert "VIEW_HORAI" in js and "Horários pré-definidos" in js and "06:30 às 18:30" in js
         html = (horai.RAIZ / "gateway" / "panel.html").read_text(encoding="utf-8")
         assert '["horai","⏳ Hórai"]' in html and "horai:v=>window.VIEW_HORAI(v)" in html
+        assert "/static/horai_painel.js?v=" in html and "/static/talos_painel.js?v=" in html
     finally:
         main.app.dependency_overrides.pop(auth.require_admin, None)
 
