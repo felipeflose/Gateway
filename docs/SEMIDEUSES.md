@@ -1,6 +1,6 @@
 # ⚔️ Os Semideuses — Assistentes dos Projetos Locais
 
-> Na mitologia do Gateway, os **7 Guardiões N1 ↔ 7 Parceiros N2** governam o Olimpo (infraestrutura, fila de IA, segurança e esteira SDLC). Os projetos reais do Mac do Felipe são os **Semideuses**: heróis que vivem no mundo mortal do código, ouvem ideias — mesmo vagas — em um chat interativo e transformam cada desejo em um **Milagre** (card SDD completo no Jira).
+> Na mitologia do Gateway, os **13 Guardiões N1 ↔ 13 Parceiros N2** governam o Olimpo (infraestrutura, fila de IA, segurança e esteira SDLC). Os projetos reais do Mac do Felipe são os **Semideuses**: heróis que vivem no mundo mortal do código, ouvem ideias — mesmo vagas — em um chat interativo e transformam cada desejo em um **Milagre** (card SDD completo no Jira).
 
 ## Os 5 Semideuses
 
