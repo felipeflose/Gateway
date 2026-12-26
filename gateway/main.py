@@ -65,6 +65,22 @@ async def _so_a_prod_age_no_mac(request: Request, call_next):
     return await call_next(request)
 
 
+def _app_da_req_http(request: Request) -> Optional[str]:
+    """Identifica o dono da requisição HTTP (moeda 1 do Caronte); sem token válido retorna None."""
+    tok = auth._bearer(request.headers.get("authorization"))
+    quem = registry.app_for_token(tok)
+    if quem:
+        return quem.get("name")
+    if auth.is_admin_token(tok or request.cookies.get("gw_admin", "")):
+        return "gateway"
+    interno = request.headers.get("x-internal-token") or ""
+    if config.INTERNAL_TOKEN and interno:
+        import hmac
+        if hmac.compare_digest(interno, config.INTERNAL_TOKEN):
+            return "gateway"
+    return None
+
+
 @app.middleware("http")
 async def _audit_http_middleware(request: Request, call_next):
     """Log central global: registra toda mutação (POST/PUT/PATCH/DELETE) e todo erro HTTP (>= 400)."""
@@ -79,19 +95,28 @@ async def _audit_http_middleware(request: Request, call_next):
         ms = int((time.time() - t0) * 1000)
         if not pular:
             try:
-                audit.record("http", f"{method} {path[:100]}", target=path[:120], kind="500",
+                audit.record("http", f"{method} {path[:100]}", app=_app_da_req_http(request),
+                             target=path[:120], kind="500",
                              status="error", error=str(exc)[:240], latency_ms=ms)
             except Exception:
                 pass
         raise
     if not pular and (method in ("POST", "PUT", "PATCH", "DELETE") or code >= 400):
         ms = int((time.time() - t0) * 1000)
-        st = "denied" if code in (401, 403) else ("error" if code >= 400 else "ok")
+        if code in (401, 403):
+            st = "denied"
+        elif code == 503 and path.startswith("/v1/catalog/"):
+            from . import mnemosine
+            st = "warn" if mnemosine.desligado_de_proposito() else "error"
+        elif code >= 400:
+            st = "error"
+        else:
+            st = "ok"
         try:
             # no erro, guarda quem pediu (moeda 1 do Caronte); sem token válido fica sem dono
-            quem = registry.app_for_token(auth._bearer(request.headers.get("authorization"))) if code >= 400 else None
+            app_nome = _app_da_req_http(request) if code >= 400 else None
             audit.record("http", f"{method} {path[:100]}", target=path[:120], kind=str(code),
-                         app=(quem or {}).get("name"),
+                         app=app_nome,
                          status=st, error=(f"HTTP {code}" if code >= 400 else None), latency_ms=ms)
         except Exception:
             pass

@@ -141,9 +141,9 @@ def _eh_candidato_guardiao(nome: str) -> bool:
 
 # Falha que não é do modelo: disco, memória, reinício ou pedido que quem chamou montou errado
 ERROS_SEM_CULPA_DO_MODELO = (
-    "faxina do ssd", "espaço suficiente", "não instalado e o download falhou", "memória do mac insuficiente",
-    "esperando memória", "gateway reiniciado", "server is shutting down", "does not support tools", "does not support chat",
-    "não cabe em", "exceeds the available context", "ssd com ",
+    "faxina do ssd", "espaço suficiente", "não instalado e o download falhou", "não está no ssd",
+    "memória do mac insuficiente", "esperando memória", "gateway reiniciado", "server is shutting down",
+    "does not support tools", "does not support chat", "não cabe em", "exceeds the available context", "ssd com ",
 )
 
 
