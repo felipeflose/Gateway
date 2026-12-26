@@ -458,6 +458,7 @@
           <div class="row" style="margin-top:0">
             ${spark}
             <button class="small" onclick="act('Recalcular Ω Ômega (${data.total_metricas} métricas)',async()=>{window._om.detalhes={};window._om.grafoMetCache={};return await post('/v1/admin/omega/recalcular')})">Recalcular</button>
+            <button class="small primary" onclick="omConstelacao()">✨ Constelação</button>
             <button class="small" onclick="window._om.mostrarForm=!window._om.mostrarForm;render(true)">Embarcar agente</button>
           </div>
         </div>
