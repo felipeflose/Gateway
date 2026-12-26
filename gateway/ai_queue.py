@@ -1026,9 +1026,35 @@ class AIQueue:
 
     PULL_TENTATIVAS = 4
     PULL_ESPERA_S = 15.0
+    OLLAMA_AUTO_COOLDOWN_S = 60.0
+
+    def _garantir_ollama_vivo(self) -> bool:
+        """Se o Ollama caiu sozinho (não fechado por pausa nem modo calor), tenta religar antes de falhar/baixar."""
+        if getattr(self, "_paused", False) or getattr(self, "_ollama_closed", False):
+            return False
+        if self.ollama_up():
+            return True
+        from . import talos_calor
+        if talos_calor.ativo():
+            return False
+        agora = time.time()
+        ultimo = float(self.__dict__.get("_ollama_auto_ts", 0.0))
+        if agora - ultimo < self.OLLAMA_AUTO_COOLDOWN_S:
+            return False
+        self._ollama_auto_ts = agora
+        if not macmem.ativo():
+            return False
+        audit.record("ai", "ollama_autorestart", direction="admin", status="ok")
+        self._start_ollama()
+        return self.ollama_up()
 
     def _ensure_model(self, t: Task) -> str:
         names = {m["name"] for m in self.installed_models()}
+        if not names and getattr(self, "_http", None) is not None and not self.ollama_up():
+            if self._garantir_ollama_vivo():
+                names = {m["name"] for m in self.installed_models()}
+            if not names and not self.ollama_up():
+                raise RuntimeError("Ollama fora do ar (Connection refused); abortando download falso")
         if t.model in names:
             return t.model
         if f"{t.model}:latest" in names:
