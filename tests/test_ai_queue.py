@@ -878,6 +878,36 @@ def test_download_que_cai_por_rede_tenta_de_novo(monkeypatch):
     assert len(chamadas) == 1                                       # erro de verdade não insiste
 
 
+def test_ollama_caido_sozinho_tenta_religar_e_aborta_pull_falso(monkeypatch):
+    """26/12/2026: se o Ollama cair sozinho (fora do modo calor), tenta religar em vez de tentar 4 pulls falsos."""
+    from gateway import macmem, talos_calor
+    q = make_queue(FakeOllama(), start=False)
+    estado = {"up": False, "religou": 0, "pulls": 0}
+    monkeypatch.setattr(macmem, "ativo", lambda: True)
+    monkeypatch.setattr(talos_calor, "ativo", lambda: False)
+    monkeypatch.setattr(q, "ollama_up", lambda: estado["up"])
+    monkeypatch.setattr(q, "installed_models", lambda: [{"name": "nomic-embed-text:latest", "size_gb": 0.3}] if estado["up"] else [])
+    monkeypatch.setattr(q, "pull", lambda m: (estado.__setitem__("pulls", estado["pulls"] + 1) or (False, "Connection refused")))
+
+    def _fake_start():
+        estado["religou"] += 1
+        estado["up"] = True
+
+    monkeypatch.setattr(q, "_start_ollama", _fake_start)
+    t = ai_queue.Task(priority=1, seq=0, task_id="e1", app="falador", model="nomic-embed-text:latest",
+                      category="governanca", title="", kind="embed")
+    assert q._ensure_model(t) == "nomic-embed-text:latest"
+    assert estado["religou"] == 1 and estado["pulls"] == 0
+
+    # Em modo calor ativo: NÃO religa Ollama e aborta sem tentar pull falso
+    estado["up"] = False
+    q._ollama_auto_ts = 0.0
+    monkeypatch.setattr(talos_calor, "ativo", lambda: True)
+    with pytest.raises(RuntimeError, match="Ollama fora do ar"):
+        q._ensure_model(t)
+    assert estado["religou"] == 1 and estado["pulls"] == 0
+
+
 def test_nao_ha_mais_modelo_base_fixo_no_ssd():
     """22/12/2026 (Felipe): quem fica é escolha do Prometeu com o Zeus (disco.motivo_para_ficar), não uma lista."""
     q = make_queue(FakeOllama())
