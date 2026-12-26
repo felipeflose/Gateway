@@ -1,6 +1,7 @@
 // ✨ Constelação do Ω (Felipe, 26/12/2026): cada agente é uma constelação, cada métrica uma estrela. Abre por cima da aba Ω.
 (function () {
   const CSS = `#ceu{position:fixed;inset:0;z-index:2000;background:#05070f;color:#dbe4f5;font:13px system-ui;text-align:left;overflow:hidden}
+#ceu.em-aba{top:var(--topo,110px);z-index:5}
 #ceu canvas{display:block;cursor:grab}#ceu .topo{position:absolute;left:14px;top:12px;width:330px}#ceu h1{font-size:16px;margin:0 0 6px;color:#dbe4f5}
 #ceu button{background:#121a2e;color:#dbe4f5;border:1px solid #2b3a5e;border-radius:6px;padding:5px 9px;cursor:pointer;margin:0 4px 0 0}#ceu button.on{background:#2b3a5e}
 #ceu select{width:100%;padding:6px;margin:8px 0;background:#121a2e;color:#dbe4f5;border:1px solid #2b3a5e;border-radius:6px}
@@ -185,7 +186,8 @@
     });
     q(".res").textContent = `${stars.length} métricas · ${stars.filter((s) => !s.m.ok).length} fora da meta · ${stars.filter((s) => s.m.nova).length} novas`;
 
-    const mundo = (e) => [(e.clientX - ox) / z, (e.clientY - oy) / z];
+    const pt = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const mundo = (e) => { const [px, py] = pt(e); return [(px - ox) / z, (py - oy) / z]; };
     const perto = (e, folga) => {
       const [x, y] = mundo(e);
       let melhor = null, menor = folga;
@@ -195,17 +197,18 @@
       }
       return melhor;
     };
-    cv.onmousedown = (e) => { drag = [e.clientX - ox, e.clientY - oy]; andou = 0; };
+    cv.onmousedown = (e) => { const [px, py] = pt(e); drag = [px - ox, py - oy]; andou = 0; };
     const soltar = () => { drag = null; };
     cv.onmousemove = (e) => {
-      if (drag) { andou++; ox = e.clientX - drag[0]; oy = e.clientY - drag[1]; tip.style.display = "none"; return draw(); }
+      const [px, py] = pt(e);
+      if (drag) { andou++; ox = px - drag[0]; oy = py - drag[1]; tip.style.display = "none"; return draw(); }
       hov = perto(e, Math.max(6, 8 / z));
       draw();
       if (!hov) { tip.style.display = "none"; return; }
       tip.innerHTML = `<b>${txt(hov.m.nome)}</b><br><span class="s">${txt(nomeDe(hov.r))} · clique para os detalhes</span><br>valor <b>${txt(hov.m.valor)}</b> · meta ${txt(hov.m.meta)}`;
       tip.style.display = "block";
-      tip.style.left = Math.min(e.clientX + 14, raiz.clientWidth - 340) + "px";
-      tip.style.top = Math.min(e.clientY + 14, raiz.clientHeight - 110) + "px";
+      tip.style.left = Math.min(px + 14, raiz.clientWidth - 340) + "px";
+      tip.style.top = Math.min(py + 14, raiz.clientHeight - 110) + "px";
     };
     cv.onclick = (e) => {
       if (andou > 3) return;
@@ -217,8 +220,8 @@
     };
     cv.onwheel = (e) => {
       e.preventDefault();
-      const k = Math.exp(-e.deltaY * 0.0015);
-      ox = e.clientX - (e.clientX - ox) * k; oy = e.clientY - (e.clientY - oy) * k; z *= k;
+      const [px, py] = pt(e), k = Math.exp(-e.deltaY * 0.0015);
+      ox = px - (px - ox) * k; oy = py - (py - oy) * k; z *= k;
       draw();
     };
     addEventListener("mouseup", soltar);
@@ -228,29 +231,35 @@
   }
 
   let aberto = null;
-  function fechar() {
+  function fechar(voltar) {
     if (!aberto) return;
+    const eraAba = aberto.emAba;
     aberto.ceu?.fim();
     aberto.raiz.remove();
-    removeEventListener("hashchange", fechar);
+    removeEventListener("hashchange", aoTrocarHash);
     removeEventListener("keydown", tecla);
     aberto = null;
+    if (voltar && eraAba && typeof go === "function") go("omega");
   }
-  function tecla(e) { if (e.key === "Escape") fechar(); }
+  function aoTrocarHash() {
+    if (!aberto || !aberto.emAba || location.hash.slice(1).split("?")[0] !== "constelacao") fechar(false);
+  }
+  function tecla(e) { if (e.key === "Escape") fechar(true); }
 
-  window.omConstelacao = async function () {
-    fechar();
+  async function abrir(emAba) {
+    fechar(false);
     const raiz = document.createElement("div");
     raiz.id = "ceu";
+    if (emAba) raiz.className = "em-aba";
     raiz.innerHTML = `<style>${CSS}</style><canvas></canvas><div class="topo"><h1>Ω constelação</h1><div class="s res">Carregando as métricas…</div>
-<select></select><button data-f="" class="on">Todas</button><button data-f="fora">Fora da meta</button><button data-f="novas">Novas</button><button class="sair">Fechar</button>
+<select></select><button data-f="" class="on">Todas</button><button data-f="fora">Fora da meta</button><button data-f="novas">Novas</button><button class="sair">${emAba ? "Voltar ao Ω" : "Fechar"}</button>
 <p class="s">Cada agente é uma constelação; cada braço, uma dimensão. Cada estrela é uma métrica.<br><b>Tamanho e brilho</b>: importância (peso no Ω).<br>
 <span style="color:#dfe8ff">●</span> na meta &nbsp;<span style="color:#ffc14d">●</span> atenção &nbsp;<span style="color:#ff6b6b">●</span> fora &nbsp;<span style="color:#8dffb0">●</span> nova<br>
 Clique numa estrela para os detalhes. Role para aproximar.</p></div><div class="tip"></div><div class="lista"></div><div class="det"></div>`;
     document.body.appendChild(raiz);
-    raiz.querySelector(".sair").onclick = fechar;
-    const eu = (aberto = { raiz, ceu: null });
-    addEventListener("hashchange", fechar);
+    raiz.querySelector(".sair").onclick = () => fechar(true);
+    const eu = (aberto = { raiz, ceu: null, emAba: Boolean(emAba) });
+    addEventListener("hashchange", aoTrocarHash);
     addEventListener("keydown", tecla);
     try {
       const D = await dados();
@@ -259,5 +268,16 @@ Clique numa estrela para os detalhes. Role para aproximar.</p></div><div class="
       raiz.querySelector(".res").textContent = "Não consegui ler o Ω: " + e.message;
     }
     return eu;
+  }
+
+  window.VIEW_CONSTELACAO = async function (v) {
+    if (v) v.innerHTML = "";
+    if (typeof window.limparRodape === "function") window.limparRodape();
+    return abrir(true);
+  };
+
+  window.omConstelacao = function () {
+    if (typeof go === "function") return go("constelacao");
+    return abrir(false);
   };
 })();
