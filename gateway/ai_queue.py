@@ -1358,12 +1358,21 @@ class AIQueue:
         if not self._heap:
             return None
         if not self._segurado(self._heap[0]):
-            return heapq.heappop(self._heap)
-        # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
-        ordenadas = sorted(self._heap)
-        escolhida = next((t for t in ordenadas if not self._segurado(t)), None)
-        if escolhida is None:
-            return None
+            escolhida = self._heap[0]
+        else:
+            # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
+            ordenadas = sorted(self._heap)
+            escolhida = next((t for t in ordenadas if not self._segurado(t)), None)
+            if escolhida is None:
+                return None
+        # Afinidade de modelo na mesma prioridade: evita ping-pong (ex. embed vs 14b em P-1) sem furar prioridades
+        if self._last_model and escolhida.model != self._last_model:
+            mesmo_modelo = [
+                t for t in self._heap
+                if t.priority == escolhida.priority and t.model == self._last_model and not self._segurado(t)
+            ]
+            if mesmo_modelo:
+                escolhida = min(mesmo_modelo)
         self._heap.remove(escolhida)
         heapq.heapify(self._heap)
         return escolhida

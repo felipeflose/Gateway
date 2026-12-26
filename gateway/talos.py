@@ -2,8 +2,9 @@
 
 Em 21/12 o swap chegou a 8,38 GB nove minutos antes da queda e o primeiro aviso "crítico" veio dois minutos depois.
 Por isso a regra olha o swap e a velocidade dele, sem esperar o macOS dizer "crítico".
-O que ele faz sozinho: frear a fila, soltar modelos, desligar os apps da lista para caber um modelo pesado (talos_apps) e
-reiniciar o fseventsd inchado (talos_cura). Nunca apaga arquivo nem reinicia o Mac.
+O que ele faz sozinho: frear a fila, soltar modelos, desligar os apps da lista para caber um modelo pesado (talos_apps),
+fechar o Ollama se o chip esquentar demais e religar ao esfriar (talos_calor), e reiniciar o fseventsd inchado (talos_cura).
+Nunca apaga arquivo nem reinicia o Mac.
 """
 from __future__ import annotations
 
@@ -242,8 +243,9 @@ def cuidar(q, agora: float, mem: dict, avisar) -> None:
     """O que o Talos faz além do freio. Um passo que falha não para os outros. Guardião desligado (testes): nada."""
     if not macmem.ativo():
         return
-    from . import pegada, talos_apps, talos_cura
+    from . import pegada, talos_apps, talos_calor, talos_cura
     for nome, passo in (("apps", lambda: talos_apps.ajustar(q, agora, mem)),
+                        ("calor", lambda: talos_calor.ajustar(q, agora, mem)),
                         ("limite", lambda: ajustar_limite(agora, mem)),
                         ("medida", lambda: pegada.vigiar(agora, avisar)),
                         ("cura", lambda: talos_cura.curar(agora, mem, avisar))):
@@ -354,7 +356,9 @@ def dossie(agora: float) -> dict:
     decisoes = db.query("SELECT * FROM memoria_decisoes ORDER BY ts DESC LIMIT 60")
     for d in decisoes:
         d["antes"], d["depois"] = json.loads(d["antes"]), json.loads(d["depois"]) if d["depois"] else None
+    from . import talos_calor
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
+            "modo_calor": talos_calor.estado(),
             "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
             "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "decisoes": decisoes, "paradas": paradas(agora),
             "analise": db.kv_get("talos_analise")}

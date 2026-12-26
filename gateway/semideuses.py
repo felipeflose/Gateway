@@ -934,6 +934,20 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
     return out
 
 
+def _app_parada_pelo_talos(app: str) -> bool:
+    """True quando o Talos desligou de propósito os serviços da app para abrir memória a um modelo pesado."""
+    try:
+        from . import talos_apps
+        estado = db.kv_get(talos_apps.CHAVE) or {}
+        desligados = set(estado.get("labels") or ())
+        if not desligados:
+            return False
+        labels_app = dict(talos_apps.APPS).get(app) or ()
+        return any(lb in desligados for lb in labels_app)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = None) -> dict[str, Any]:
     """Inspeciona erros reais da app no Gateway (`ai_tasks`, `audit_events`, `wa_outbox`) e no banco próprio."""
     now = time.time() if agora is None else float(agora)
@@ -1018,19 +1032,22 @@ def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = Non
         })
 
     # 3. Fila acumulada / job travado na app ou tarefa presa >20 min na fila de IA
-    if jobs_recebido >= 5 or jobs_travados or ai_presas:
+    parada_talos = _app_parada_pelo_talos(app)
+    jobs_recebido_ef = 0 if parada_talos else jobs_recebido
+    jobs_travados_ef = [] if parada_talos else jobs_travados
+    if jobs_recebido_ef >= 5 or jobs_travados_ef or ai_presas:
         partes = []
-        if jobs_recebido:
-            partes.append(f"{jobs_recebido} jobs em 'recebido'")
-        if jobs_travados:
-            partes.append(f"{len(jobs_travados)} travado(s) ({jobs_travados[0]['job_id']}:{jobs_travados[0]['status']} há {jobs_travados[0]['idade_min']} min)")
+        if jobs_recebido_ef:
+            partes.append(f"{jobs_recebido_ef} jobs em 'recebido'")
+        if jobs_travados_ef:
+            partes.append(f"{len(jobs_travados_ef)} travado(s) ({jobs_travados_ef[0]['job_id']}:{jobs_travados_ef[0]['status']} há {jobs_travados_ef[0]['idade_min']} min)")
         if ai_presas:
             partes.append(f"{len(ai_presas)} tarefa(s) de IA presa(s) há >20 min")
         achados.append({
             "tipo": "fila_app_acumulada",
-            "severidade": "alta" if (jobs_travados or ai_presas or jobs_recebido >= 10) else "media",
+            "severidade": "alta" if (jobs_travados_ef or ai_presas or jobs_recebido_ef >= 10) else "media",
             "autocura_possivel": True,
-            "exige_n2": bool(jobs_travados and jobs_recebido >= 8),
+            "exige_n2": bool(jobs_travados_ef and jobs_recebido_ef >= 8),
             "titulo": f"{app}: fila represada ({', '.join(partes)})",
             "detalhe": "A fila de processamento da app está represada enquanto uma etapa lenta ou travada segura o worker.",
             "arquivos_sugeridos": "app/main.py, app/analyzer.py" if app == "investigador" else "",

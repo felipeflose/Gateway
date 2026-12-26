@@ -14,28 +14,59 @@ log = logging.getLogger("gateway.leva")
 
 KV = "viagem_leva"
 JANELA_S = 1800            # sem o Zeus dizer, cada ilha fica 30 min
+JANELA_DRENO_S = 2700      # em Noite/Fim de semana (vão :15–:60 entre janelas de subida): 45 min
 MINUTOS = (10, 55)         # o que ele pode escolher: cabe entre uma partida e a seguinte
 AGENDA_MORTA_S = 7200      # duas horas sem partida: o Limentino parou, não segure ninguém
 MAXIMO = 10
+MAXIMO_DRENO = 20          # teto maior fora do Dia da Hórai para zerar backlog no vão de 45 min
+CHAVE_DRENO = "sdlc_dreno_horai"
+JANELAS_DRENO = frozenset({"Noite", "Fim de semana"})
 PROMPT = """Você é o Zeus. O barco vai partir: decida quantos cards a esteira leva, quantos minutos o DEV fica aberto para
 eles e quantos minutos o QA fica aberto para testar ({minimo} a {maximo} minutos cada).
 A esteira faz um card por vez, numa fila de IA compartilhada. Aprove só o que dá para terminar; com vídeo esperando ou fila
-cheia, aprove menos. Zero só se a fila não aguenta nada agora.
+cheia, aprove menos. Quando `dreno_horai` for true (Noite ou Fim de semana da Hórai) e não houver vídeo esperando, aprove
+até `cabem_na_janela` cards e até 45 minutos para drenar o backlog respeitando a janela de subida horária.
+Zero só se a fila não aguenta nada agora.
 
 Medidas: {medidas}
 
 Responda só com JSON: {{"quantos": número inteiro, "minutos_dev": número, "minutos_qa": número, "porque": "até 15 palavras, citando a medida que decidiu"}}"""
 
 
-def _medidas(prontos: int) -> dict:
+def _janela_horai(agora: float | None = None) -> str:
+    try:
+        from . import horai
+        return str(horai.janela(time.time() if agora is None else agora)[0])
+    except Exception:
+        return ""
+
+
+def _em_dreno_horai(agora: float | None = None) -> bool:
+    flag = db.kv_get(CHAVE_DRENO)
+    ligado = bool(flag.get("ativo")) if isinstance(flag, dict) else bool(flag)
+    if not ligado:
+        return False
+    return _janela_horai(agora) in JANELAS_DRENO
+
+
+def _medidas(prontos: int, agora: float | None = None) -> dict:
     from . import zeus_metricas
-    desde = time.time() - 2 * 86400
+    agora = time.time() if agora is None else agora
+    desde = agora - 2 * 86400
     duracoes = [e["fim"] - e["inicio"] for e in db.kv_get("sdlc_execucoes") or []
                 if e.get("inicio") and e.get("fim", 0) > desde]
     mediana = statistics.median(duracoes) if duracoes else 900
-    medidas = {"cards_prontos": prontos, "minutos_por_card": round(mediana / 60), "cabem_em_30_min": max(1, round(JANELA_S / mediana))}
+    dreno = _em_dreno_horai(agora)
+    janela_s = JANELA_DRENO_S if dreno else JANELA_S
+    min_card = round(mediana / 60)
+    if dreno:
+        min_card = max(2, min(min_card, 4))  # no dreno com agy, cards de gateway/sdlc/mac-mini rodam em ~3 min
+    cabem = max(1, round(janela_s / (min_card * 60))) if dreno else max(1, round(janela_s / mediana))
+    medidas = {"cards_prontos": prontos, "minutos_por_card": min_card, "cabem_em_30_min": max(1, round(JANELA_S / mediana)),
+               "cabem_na_janela": min(cabem, MAXIMO_DRENO if dreno else MAXIMO),
+               "janela_horai": _janela_horai(agora), "dreno_horai": dreno}
     try:
-        fila = zeus_metricas._fila("esteira", time.time())
+        fila = zeus_metricas._fila("esteira", agora)
         medidas.update({k: fila[k] for k in ("fila_toda_esperando", "videos_esperando", "video_mais_antigo_s")})
     except Exception:
         log.exception("leva: não medi a fila")
@@ -53,8 +84,11 @@ def _perguntar(medidas: dict) -> dict:
             return {"quantos": int(dados["quantos"]), **tempo, "porque": str(dados.get("porque") or "")[:200], "quem": quem}
         except Exception as e:
             log.warning("leva: %s não disse quantos: %s", quem, str(e)[:200])
-    return {"quantos": medidas["cabem_em_30_min"], "minutos_dev": JANELA_S // 60, "minutos_qa": JANELA_S // 60,
-            "porque": "ninguém da escada respondeu; vale o que cabe em 30 min", "quem": "conta"}
+    dreno = bool(medidas.get("dreno_horai"))
+    padrao_min = (JANELA_DRENO_S if dreno else JANELA_S) // 60
+    quantos = medidas.get("cabem_na_janela") if dreno else medidas["cabem_em_30_min"]
+    return {"quantos": quantos, "minutos_dev": padrao_min, "minutos_qa": padrao_min,
+            "porque": f"ninguém da escada respondeu; vale o que cabe em {padrao_min} min", "quem": "conta"}
 
 
 def _minutos(dito) -> int:
@@ -99,8 +133,10 @@ def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
     if not leva:
         if not cards:
             return []                       # barco vazio não gasta o Zeus: quem chegar ainda na janela embarca
-        dito = _perguntar(_medidas(len(cards)))
-        quantos = max(0, min(dito["quantos"], len(cards), MAXIMO))
+        medidas = _medidas(len(cards), agora)
+        dito = _perguntar(medidas)
+        teto = MAXIMO_DRENO if medidas.get("dreno_horai") else MAXIMO
+        quantos = max(0, min(dito["quantos"], len(cards), teto))
         leva = {**dito, "quantos": quantos, "partida": saiu, "cards": [c["key"] for c in cards[:quantos]]}
         db.kv_set(KV, leva)
         audit.record("zeus", "leva", target=",".join(leva["cards"]) or "ninguem", kind=leva["quem"], status="ok")

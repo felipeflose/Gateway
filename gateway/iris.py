@@ -432,7 +432,12 @@ def coletar_saude() -> dict[str, Any]:
     reb_zeus = [r for r in cards if r.get("zeus_decisao") == "rebaixado"]
     assumidos = [r for r in cards if r.get("comentario_assumido")]
     com_resposta = [r for r in cards if r.get("comentario_assumido") or r.get("comentario_rebaixado")]
-    sem_resposta_sla = [r for r in ativos if not (r.get("comentario_assumido") or r.get("comentario_rebaixado")) and int(r.get("ciclos_sem_resposta") or 0) >= 1]
+    sem_resposta_sla = [
+        r for r in ativos
+        if not (r.get("comentario_assumido") or r.get("comentario_rebaixado"))
+        and r.get("odisseu_status") != "aguardando_fatia"
+        and int(r.get("ciclos_sem_resposta") or 0) >= 1
+    ]
     sem_app = [r for r in ativos if not r.get("app")]
     delegados = [r for r in ativos if r.get("odisseu_status") == "delegado"]
 
@@ -585,6 +590,23 @@ def rodar_ciclo(
         cards_filtrados = [it for it in cards_raw if eh_card_iris(it, epico_keys) and not eh_epico_iris(it)]
         cards_ord = ordenar_cards_iris(cards_filtrados)
 
+        from . import odisseu_fatias
+        abertos_iris = {str(it.get("key") or "?") for it in cards_raw}
+        deps_extras: set[str] = set()
+        for it in cards_ord:
+            f_it = it.get("fields") or {}
+            if odisseu_fatias.LABEL_FATIA in (f_it.get("labels") or []):
+                m_dep = odisseu_fatias._DEPENDE_RE.search(sdlc.adf_to_text(f_it.get("description")) or "")
+                if m_dep and m_dep.group(1) not in abertos_iris:
+                    deps_extras.add(m_dep.group(1))
+        if deps_extras:
+            try:
+                for d_it in buscar_fn(f"key in ({','.join(sorted(deps_extras))}) AND statusCategory != Done") or []:
+                    if d_it.get("key"):
+                        abertos_iris.add(str(d_it["key"]))
+            except Exception:
+                pass
+
         pendentes_despacho = 0
         for idx, it in enumerate(cards_ord, 1):
             key = str(it.get("key") or "?")
@@ -596,10 +618,22 @@ def rodar_ciclo(
             prev = obter_card(key) or {}
             z = zeus.confirmar_prioridade_iris(it, app=app_exec)
 
+            esperando_fatia = odisseu_fatias.espera_outra(it, abertos_iris)
             ja_resp = bool(prev.get("comentario_assumido") or prev.get("comentario_rebaixado"))
-            ciclos_sem = int(prev.get("ciclos_sem_resposta") or 0) + (0 if ja_resp else 1)
-            if not ja_resp:
-                pendentes_despacho += 1
+            if esperando_fatia:
+                ciclos_sem = 0
+            else:
+                ciclos_sem = int(prev.get("ciclos_sem_resposta") or 0) + (0 if ja_resp else 1)
+                if not ja_resp:
+                    pendentes_despacho += 1
+
+            st_prev = prev.get("odisseu_status")
+            if esperando_fatia and not ja_resp:
+                novo_od_st = "aguardando_fatia"
+            elif not esperando_fatia and st_prev in (FORA_DA_FILA, "aguardando_fatia"):
+                novo_od_st = "pendente"
+            else:
+                novo_od_st = None
 
             registrar_card(
                 card_key=key,
@@ -614,7 +648,7 @@ def rodar_ciclo(
                 zeus_motivo=z.get("motivo"),
                 ciclos_sem_resposta=ciclos_sem,
                 criado_jira_em=f.get("created"),
-                odisseu_status="pendente" if prev.get("odisseu_status") == FORA_DA_FILA else None,
+                odisseu_status=novo_od_st,
             )
 
         if cards_ord:       # busca vazia pode ser falha do Jira: não tira ninguém
