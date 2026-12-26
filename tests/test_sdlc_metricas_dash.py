@@ -108,5 +108,6 @@ def test_o_painel_mostra_as_metricas_novas():
     html = (Path(__file__).resolve().parent.parent / "gateway/panel.html").read_text()
     for txt in ("Cards aprovados", "Na primeira volta", "Tempo médio por card", "Partes ok",
                 "ROI da esteira", "Nota da esteira", "Modelos trabalhando",
-                "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco"):
+                "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco",
+                "graficoPerformanceCards", "Performance de cards — Modelos locais × agy"):
         assert txt in html
