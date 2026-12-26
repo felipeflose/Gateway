@@ -10,9 +10,12 @@ from __future__ import annotations
 from . import audit, db, talos
 
 TEMP_ENTRAR_C = 85.0        # fecha Ollama se ficar >= isto por ENTRAR_S seguidos
-TEMP_SAIR_C = 65.0          # só religa Ollama se ficar <= isto por SAIR_S seguidos
+TEMP_SAIR_C = 55.0          # só religa Ollama se ficar <= isto por SAIR_S seguidos...
+SWAP_SAIR_GB = 3.0          # ... com swap <= isto
+LIVRE_SAIR_GB = 6.0         # ... memória livre >= isto
+NIVEL_SAIR_MAX = 1          # ... e pressão normal (macmem.NORMAL = 1)
 ENTRAR_S = 120.0            # 2 min quentes evitam disparar em pico isolado
-SAIR_S = 300.0              # 5 min frios evitam efeito sanfona (liga/desliga)
+SAIR_S = 300.0              # 5 min estáveis evitam efeito sanfona (liga/desliga)
 INTERVALO_LEITURA_S = 30.0
 CHAVE = "talos_modo_calor"
 PAUSADO = "talos_calor_pausado"
@@ -29,6 +32,21 @@ def ativo() -> bool:
     return bool(isinstance(st, dict) and st.get("ativo"))
 
 
+def _pode_voltar(temp: float, mem: dict) -> bool:
+    """Só volta aos modelos locais quando chip esfriou, swap baixou, há memória livre e pressão está normal."""
+    if not isinstance(mem, dict):
+        return False
+    nivel, swap, livre = mem.get("nivel"), mem.get("swap_gb"), mem.get("livre_gb")
+    if nivel is None or swap is None or livre is None:
+        return False
+    return (
+        temp <= TEMP_SAIR_C
+        and float(swap) <= SWAP_SAIR_GB
+        and float(livre) >= LIVRE_SAIR_GB
+        and int(nivel) <= NIVEL_SAIR_MAX
+    )
+
+
 def estado() -> dict:
     st = db.kv_get(CHAVE)
     if isinstance(st, dict) and st.get("ativo"):
@@ -39,6 +57,9 @@ def estado() -> dict:
         "quente_desde": _estado.get("quente_desde"),
         "entrar_c": TEMP_ENTRAR_C,
         "sair_c": TEMP_SAIR_C,
+        "swap_sair_gb": SWAP_SAIR_GB,
+        "livre_sair_gb": LIVRE_SAIR_GB,
+        "nivel_sair_max": NIVEL_SAIR_MAX,
         "pausado": bool(db.kv_get(PAUSADO)),
     }
 
@@ -80,6 +101,9 @@ def _entrar(q, agora: float, mem: dict, temp: float) -> str | None:
         "fechou_ollama": True,
         "entrar_c": TEMP_ENTRAR_C,
         "sair_c": TEMP_SAIR_C,
+        "swap_sair_gb": SWAP_SAIR_GB,
+        "livre_sair_gb": LIVRE_SAIR_GB,
+        "nivel_sair_max": NIVEL_SAIR_MAX,
     })
     _estado["quente_desde"] = None
     porque = f"chip a {temp:.1f} °C (>= {TEMP_ENTRAR_C:.0f} °C por {int(ENTRAR_S // 60)} min)"
@@ -101,7 +125,12 @@ def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pa
         regra = "calor_pausado"
         kind = "pausado"
     else:
-        porque = f"chip a {temp:.1f} °C (<= {TEMP_SAIR_C:.0f} °C por {int(SAIR_S // 60)} min)"
+        porque = (
+            f"chip a {temp:.1f} °C (<= {TEMP_SAIR_C:.0f} °C), "
+            f"swap {float(mem.get('swap_gb', 0.0)):.2f} GB (<= {SWAP_SAIR_GB:.1f} GB), "
+            f"livre {float(mem.get('livre_gb', 0.0)):.2f} GB (>= {LIVRE_SAIR_GB:.1f} GB) "
+            f"e pressão {mem.get('nome', mem.get('nivel'))} por {int(SAIR_S // 60)} min"
+        )
         regra = "mac_esfriou"
         kind = f"{temp:.1f}C"
     resultado = "Ollama religado e modelos locais retomados"
@@ -134,7 +163,11 @@ def ajustar(q, agora: float, mem: dict, *, ler_temp=None) -> str | None:
         return None
 
     st["temp_c"] = temp
-    if temp <= TEMP_SAIR_C:
+    if isinstance(mem, dict):
+        st["swap_gb"] = mem.get("swap_gb")
+        st["livre_gb"] = mem.get("livre_gb")
+        st["nivel"] = mem.get("nivel")
+    if _pode_voltar(temp, mem):
         st["frio_desde"] = st.get("frio_desde") or agora
         db.kv_set(CHAVE, st)
         if agora - st["frio_desde"] < SAIR_S:
