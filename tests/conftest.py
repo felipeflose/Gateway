@@ -58,6 +58,14 @@ def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def jano_de_verdade_fora(monkeypatch):
+    """Na pasta da prod o Jano está ligado: teste que o enxergava entrava na fila real de entrega e travava nela."""
+    from gateway import jano
+    real, ativo = config.DATA_DIR, jano.ativo
+    monkeypatch.setattr(jano, "ativo", lambda: config.DATA_DIR != real and ativo())
+
+
+@pytest.fixture(autouse=True)
 def manuais_numa_copia(tmp_path_factory, monkeypatch):
     """Teste não escreve nos manuais do repositório (uma lição gravada por um teste sujava a árvore do QA)."""
     from gateway import playbooks

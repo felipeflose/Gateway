@@ -104,3 +104,26 @@ def test_o_que_foi_para_o_jano_nao_e_pedido_de_novo(app, monkeypatch):
     zeus_aceite.ronda(aplicar=aplicar, pasta=lambda a: app)
     zeus_aceite.ronda(aplicar=aplicar, pasta=lambda a: app)
     assert vezes == ["K-1"] and zeus_aceite.estado() == {}
+
+
+def test_recusar_tira_da_espera_e_da_esteira():
+    db.kv_set("sdlc_execucoes", [ex("K-1")])
+    feito = []
+
+    class Jira:
+        def __getattr__(self, nome):
+            return lambda *a: feito.append(nome)
+
+    zeus_aceite.recusar("K-1", "apaga o parser", jira=Jira())
+    assert db.kv_get("sdlc_execucoes")[0]["status"] == "reprovado"
+    assert feito == ["tirar_label", "mover", "comentar"]
+    with pytest.raises(ValueError):
+        zeus_aceite.recusar("K-1", jira=Jira())
+
+
+def test_teste_nao_enxerga_o_jano_de_verdade(monkeypatch):
+    from pathlib import Path
+
+    from gateway import jano
+    monkeypatch.setattr(Path, "exists", lambda self: True)
+    assert not jano.ativo()

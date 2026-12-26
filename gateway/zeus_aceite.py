@@ -91,6 +91,27 @@ def estado() -> dict:
     return {k: v for k, v in (db.kv_get(KV) or {}).items() if v.get("motivos")}
 
 
+def recusar(key: str, porque: str = "", jira=None) -> dict:
+    """O card aprovado que não vai entrar: sai da espera e volta para as pendentes. O ramo fica guardado."""
+    with _trava:
+        lista = db.kv_get("sdlc_execucoes") or []
+        ex = next((e for e in lista if e["key"] == key and e.get("status") == "aprovado"), None)
+        if not ex:
+            raise ValueError(f"{key} não está aprovado")
+        if jira is None:
+            from . import sdlc_agente
+            jira = sdlc_agente._jira()
+        porque = porque or "; ".join((estado().get(key) or {}).get("motivos") or []) or "recusado na revisão"
+        ex.update(status="reprovado", motivo=f"Recusado: {porque}")
+        db.kv_set("sdlc_execucoes", lista)
+        db.kv_set(KV, {k: v for k, v in (db.kv_get(KV) or {}).items() if k != key})
+        audit.record("zeus", "recusa", app=ex.get("app"), target=key)
+        jira.tirar_label(key, "pronto-para-ia")          # sem isso a esteira pega o mesmo card de novo
+        jira.mover(key, "Tarefas pendentes")
+        jira.comentar(key, f"Zeus: recusado, não foi aplicado. Motivo: {porque}. O ramo esteira/{key} fica guardado.")
+        return ex
+
+
 def ronda(aplicar=None, pasta=None) -> dict:
     """Uma passada pelos aprovados. Devolve o que aplicou e as dúvidas novas."""
     with _trava:
