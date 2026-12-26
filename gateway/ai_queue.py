@@ -1030,7 +1030,7 @@ class AIQueue:
 
     def _garantir_ollama_vivo(self) -> bool:
         """Se o Ollama caiu sozinho (não fechado por pausa nem modo calor), tenta religar antes de falhar/baixar."""
-        if self._paused or self._ollama_closed:
+        if getattr(self, "_paused", False) or getattr(self, "_ollama_closed", False):
             return False
         if self.ollama_up():
             return True
@@ -1050,7 +1050,7 @@ class AIQueue:
 
     def _ensure_model(self, t: Task) -> str:
         names = {m["name"] for m in self.installed_models()}
-        if not names and not self.ollama_up():
+        if not names and getattr(self, "_http", None) is not None and not self.ollama_up():
             if self._garantir_ollama_vivo():
                 names = {m["name"] for m in self.installed_models()}
             if not names and not self.ollama_up():
