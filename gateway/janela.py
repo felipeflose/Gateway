@@ -13,9 +13,21 @@ import time
 from . import db
 
 KV = "janela_duracoes"
-PADRAO_S = 1200      # sem histórico
+PADRAO_S = 1200      # sem histórico (modelos locais)
+PADRAO_AGY_S = 240   # sem histórico no modo calor (agy ~1-4 min/card)
 MINIMO_S = 60        # rodada curta é rodada sem trabalho: não entra na conta
 _ativos: dict[str, float] = {}
+
+
+def _chave_duracao(nome: str) -> str:
+    if nome == "esteira":
+        try:
+            from . import talos_calor
+            if talos_calor.ativo():
+                return "esteira_agy"
+        except Exception:  # noqa: BLE001
+            pass
+    return nome
 
 
 def intervalo() -> int:
@@ -48,15 +60,18 @@ def agenda(agora: float | None = None, quantas: int = 6) -> dict:
 
 
 def prevista(nome: str) -> float:
-    d = sorted((db.kv_get(KV) or {}).get(nome) or [])
-    return d[int(0.9 * (len(d) - 1) + 0.5)] if d else PADRAO_S
+    chave = _chave_duracao(nome)
+    d = sorted((db.kv_get(KV) or {}).get(chave) or [])
+    padrao = PADRAO_AGY_S if chave == "esteira_agy" else PADRAO_S
+    return d[int(0.9 * (len(d) - 1) + 0.5)] if d else padrao
 
 
 def registrar(nome: str, segundos: float) -> None:
     if segundos < MINIMO_S:
         return
+    chave = _chave_duracao(nome)
     todas = db.kv_get(KV) or {}
-    todas[nome] = (todas.get(nome, []) + [round(segundos)])[-20:]
+    todas[chave] = (todas.get(chave, []) + [round(segundos)])[-20:]
     db.kv_set(KV, todas)
 
 

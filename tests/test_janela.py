@@ -65,3 +65,15 @@ def test_agenda_mostra_a_janela_de_agora_e_as_proximas(monkeypatch):
     a = janela.agenda(H + 420, 2)
     assert a["aberta"] and a["horarios"] == [{"abre": H, "fecha": H + 900}, {"abre": H + 3600, "fecha": H + 4500}]
     assert janela.agenda(H + 1000, 1)["horarios"] == [{"abre": H + 3600, "fecha": H + 4500}]
+
+
+def test_modo_calor_usa_historico_proprio_esteira_agy(monkeypatch):
+    kv = _ligar(monkeypatch, {"esteira": [1872]})
+    # Sem modo calor: faltando 10 min (600 s), local de 31 min não cabe
+    assert not janela.cabe("esteira", H + 3000)
+    # Com modo calor ativo: usa esteira_agy (padrão 240 s) e cabe folgado faltando 10 min!
+    kv["talos_modo_calor"] = {"ativo": True}
+    assert janela.prevista("esteira") == janela.PADRAO_AGY_S
+    assert janela.cabe("esteira", H + 3000)
+    janela.registrar("esteira", 120)
+    assert kv[janela.KV]["esteira_agy"] == [120] and kv[janela.KV]["esteira"] == [1872]

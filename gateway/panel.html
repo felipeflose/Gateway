@@ -1925,7 +1925,8 @@ function graficoPerformanceCards(perf,execucoes){
  const somar=orig=>{
   let cards=0,aprov=0,seg=0,n=0;
   L.forEach(d=>{const b=d[orig]||{};cards+=b.cards||0;aprov+=b.aprovados||0;if(b.minutos_medio!=null&&b.cards){seg+=b.minutos_medio*b.cards;n+=b.cards;}});
-  return {cards,aprovados:aprov,ok_pct:cards?Math.round(100*aprov/cards):null,minutos_medio:n?Math.round(seg/n*10)/10:null};
+  const rOrig=(dados.resumo&&dados.resumo[orig])||{};
+  return {cards,aprovados:aprov,ok_pct:cards?Math.round(100*aprov/cards):null,minutos_medio:n?Math.round(seg/n*10)/10:null,temp_media_c:rOrig.temp_media_c??null};
  };
  const res={local:somar("local"),agy:somar("agy")};
  const COR_LOCAL="#2563eb",COR_AGY="#ea580c";
@@ -1935,15 +1936,29 @@ function graficoPerformanceCards(perf,execucoes){
  const vals=L.flatMap(d=>[val(d.local,modo),val(d.agy,modo)]).filter(v=>v!=null);
  const bruto=Math.max(modo==="aprovados"?4:10,...vals,1);
  const mx=modo==="ok_pct"?100:Math.ceil(bruto/4)*4;
- const W=960,H=225,PL=52,PR=28,PT=24,PB=32,UW=W-PL-PR,UH=H-PT-PB;
+ const temTemp=L.some(d=>d.temp_media_c!=null);
+ const W=960,H=235,PL=52,PR=temTemp?52:28,PT=24,PB=32,UW=W-PL-PR,UH=H-PT-PB;
  const x=i=>L.length>1?(PL+i*UW/(L.length-1)):(PL+UW/2);
  const y=v=>PT+UH-(Math.max(0,v)/mx)*UH;
+ const yT=t=>PT+UH-(Math.min(100,Math.max(0,t))/100)*UH;
  const dBR=s=>s?s.slice(8,10)+"/"+s.slice(5,7):"";
  const grade=[0,0.25,0.5,0.75,1].map(f=>{
   const v=mx*f,yy=y(v).toFixed(1);
   const lbl=modo==="ok_pct"?Math.round(v)+"%":modo==="minutos_medio"?(v>=60?(v/60).toFixed(1)+"h":Math.round(v)+"m"):Math.round(v);
-  return `<line x1="${PL}" x2="${W-PR}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1" stroke-dasharray="${f===0?"":"4 4"}"/><text x="${PL-8}" y="${(+yy+4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${lbl}</text>`;
+  const dir=temTemp?`<text x="${W-PR+8}" y="${(+yy+4).toFixed(1)}" text-anchor="start" font-size="11" fill="var(--muted)">${Math.round(f*100)}°C</text>`:"";
+  return `<line x1="${PL}" x2="${W-PR}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1" stroke-dasharray="${f===0?"":"4 4"}"/><text x="${PL-8}" y="${(+yy+4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${lbl}</text>${dir}`;
  }).join("");
+ const barW=Math.max(14,Math.min(36,Math.floor(UW/Math.max(L.length,1)*0.45)));
+ const barrasTemp=temTemp?L.map((d,i)=>{
+  if(d.temp_media_c==null)return "";
+  const t=Number(d.temp_media_c),pk=d.temp_pico_c!=null?Number(d.temp_pico_c):null;
+  const cx=x(i),top=yT(t),h=Math.max(2,PT+UH-top);
+  const corB=t>=80?"#ef4444":t>=65?"#f59e0b":"#10b981";
+  const tip=`${dBR(d.dia)} · Temperatura do Mac: média ${t.toFixed(1)} °C${pk!=null?" · pico "+pk.toFixed(1)+" °C":""}`;
+  const pico=pk!=null?`<line x1="${(cx-barW/2).toFixed(1)}" x2="${(cx+barW/2).toFixed(1)}" y1="${yT(pk).toFixed(1)}" y2="${yT(pk).toFixed(1)}" stroke="${corB}" stroke-width="2" stroke-opacity="0.7"><title>${esc(tip)}</title></line>`:"";
+  const lblT=h>=18?`<text x="${cx.toFixed(1)}" y="${(PT+UH-5).toFixed(1)}" text-anchor="middle" font-size="10" fill="${corB}" opacity="0.9">${Math.round(t)}°</text>`:"";
+  return `<rect x="${(cx-barW/2).toFixed(1)}" y="${top.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="4" fill="${corB}" fill-opacity="0.18" stroke="${corB}" stroke-opacity="0.35"><title>${esc(tip)}</title></rect>${pico}${lblT}`;
+ }).join(""):"";
  const eixoX=L.map((d,i)=>{
   if(L.length>9&&i%2===1&&i!==L.length-1)return "";
   return `<text x="${x(i).toFixed(1)}" y="${H-10}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(dBR(d.dia))}</text>`;
@@ -1968,7 +1983,8 @@ function graficoPerformanceCards(perf,execucoes){
  const cardResumo=(orig,cor,ico,nome)=>{
   const r=res[orig]||{};
   const princ=modo==="ok_pct"?(r.ok_pct==null?"—":r.ok_pct+"%"):modo==="minutos_medio"?(r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")):`${r.aprovados??0} aprov.`;
-  const det=r.cards?`${r.aprovados}/${r.cards} cards (${r.ok_pct==null?"—":r.ok_pct+"%"}) · média ${r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")}/card`:(orig==="agy"?"Nenhum card executado no agy neste período":"Nenhum card neste período");
+  const tempTxt=r.temp_media_c!=null?` · 🌡️ ${r.temp_media_c}°C`:"";
+  const det=r.cards?`${r.aprovados}/${r.cards} cards (${r.ok_pct==null?"—":r.ok_pct+"%"}) · média ${r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")}/card${tempTxt}`:(orig==="agy"?"Nenhum card executado no agy neste período":"Nenhum card neste período");
   return `<div style="flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid ${cor};border-radius:10px;background:var(--bg)">
    <div class="row" style="justify-content:space-between;margin:0"><span class="small" style="font-weight:600;color:${cor}">${ico} ${nome}</span><b style="font-size:18px;color:${cor}">${princ}</b></div>
    <div class="muted small" style="margin-top:3px">${esc(det)}</div></div>`;
@@ -1977,14 +1993,15 @@ function graficoPerformanceCards(perf,execucoes){
   <h3><span>📈 Performance de cards — Modelos locais × agy</span>
    <span class="row" style="margin:0">${[7,14].map(n=>`<button class="small ${jan===n?"primary":""}" onclick="window._est.perfJan=${n};render(true)">${n}d</button>`).join("")}
     ${modos.map(([k,lbl])=>`<button class="small ${modo===k?"primary":""}" onclick="window._est.perf='${k}';render(true)">${lbl}</button>`).join("")}</span></h3>
-  <div class="row" style="margin:8px 0 10px">${cardResumo("local",COR_LOCAL,"🖥️","Modelos locais")}${cardResumo("agy",COR_AGY,"☁️","agy (Orquestrador)")}</div>
-  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:225px;display:block" role="img" aria-label="Performance de cards: modelos locais versus agy">
+  <div class="row" style="margin:8px 0 10px">${cardResumo("local",COR_LOCAL,"🖥️","Modelos locais")}${cardResumo("agy",COR_AGY,"☁️","agy (Claude / Gemini)")}</div>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:235px;display:block" role="img" aria-label="Performance de cards: modelos locais versus agy com barras de temperatura">
    <defs>
-    <linearGradient id="gLocal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_LOCAL}" stop-opacity="0.22"/><stop offset="100%" stop-color="${COR_LOCAL}" stop-opacity="0.01"/></linearGradient>
-    <linearGradient id="gAgy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_AGY}" stop-opacity="0.24"/><stop offset="100%" stop-color="${COR_AGY}" stop-opacity="0.01"/></linearGradient>
+    <linearGradient id="gLocal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_LOCAL}" stop-opacity="0.20"/><stop offset="100%" stop-color="${COR_LOCAL}" stop-opacity="0.01"/></linearGradient>
+    <linearGradient id="gAgy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_AGY}" stop-opacity="0.22"/><stop offset="100%" stop-color="${COR_AGY}" stop-opacity="0.01"/></linearGradient>
    </defs>
-   ${grade}${eixoX}${serie("local",COR_LOCAL,"Modelos locais","gLocal",-10)}${serie("agy",COR_AGY,"agy","gAgy",-22)}
+   ${grade}${barrasTemp}${eixoX}${serie("local",COR_LOCAL,"Modelos locais","gLocal",-10)}${serie("agy",COR_AGY,"agy","gAgy",-22)}
   </svg>
+  <div class="row small muted" style="justify-content:space-between;margin-top:4px"><span><span style="color:${COR_LOCAL}">━</span> Modelos locais &nbsp; <span style="color:${COR_AGY}">━</span> agy</span><span>▮ Barras: temp. média do Mac (°C, eixo direito · traço = pico · verde &lt;65° · âmbar 65–79° · vermelho ≥80°)</span></div>
  </div>`;
 }
 function doraBloco(d7,d30){
