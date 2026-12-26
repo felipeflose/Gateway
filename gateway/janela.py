@@ -36,6 +36,17 @@ def proxima(agora: float | None = None) -> float:
     return (agora // intervalo() + 1) * intervalo() if intervalo() else agora
 
 
+def agenda(agora: float | None = None, quantas: int = 6) -> dict:
+    """Os horários combinados, para a tela: a janela de agora (se aberta) e as próximas."""
+    agora = time.time() if agora is None else agora
+    if not intervalo():
+        return {"ligada": False, "aberta": True, "horarios": []}
+    primeira = agora // intervalo() * intervalo() if aberta(agora) else proxima(agora)
+    return {"ligada": True, "aberta": aberta(agora), "ocupado": ocupado(),
+            "horarios": [{"abre": primeira + i * intervalo(), "fecha": primeira + i * intervalo() + largura()}
+                         for i in range(quantas)]}
+
+
 def prevista(nome: str) -> float:
     d = sorted((db.kv_get(KV) or {}).get(nome) or [])
     return d[int(0.9 * (len(d) - 1) + 0.5)] if d else PADRAO_S

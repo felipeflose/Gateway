@@ -58,3 +58,10 @@ def test_jano_so_entrega_com_a_janela_aberta(monkeypatch, tmp_path):
     assert jano.processar() == 0 and entregues == []
     monkeypatch.setattr(jano.janela, "aberta", lambda *a: True)
     assert jano.processar() == 1 and entregues == ["a"]
+
+
+def test_agenda_mostra_a_janela_de_agora_e_as_proximas(monkeypatch):
+    _ligar(monkeypatch)
+    a = janela.agenda(H + 420, 2)
+    assert a["aberta"] and a["horarios"] == [{"abre": H, "fecha": H + 900}, {"abre": H + 3600, "fecha": H + 4500}]
+    assert janela.agenda(H + 1000, 1)["horarios"] == [{"abre": H + 3600, "fecha": H + 4500}]
