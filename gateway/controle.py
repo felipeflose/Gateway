@@ -4,7 +4,10 @@ Cada grupo é uma consulta agrupada; o que não tem dado sai como `None` ("sem d
 """
 from __future__ import annotations
 
+import fcntl
 import json
+import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -12,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from . import ariadne, auth, config, db, jano, limentino, viagem
+from . import ariadne, auth, config, db, janela, jano, limentino, viagem
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -227,6 +230,122 @@ def eventos_do_jano(_: str = Depends(auth.require_admin)):
 @router.get("/v1/admin/ariadne")
 def quadro_da_ariadne(_: str = Depends(auth.require_admin)):
     return ariadne.quadro()
+
+
+_MERGE_QA = re.compile(r"^Merge branch '([^']+)' into qa\b")
+
+
+def _trava_jano_ocupada(arq: Path) -> bool:
+    if not arq.exists():
+        return False
+    try:
+        with open(arq, "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def _processo_jano() -> dict | None:
+    try:
+        out = subprocess.run(["ps", "-eo", "pid=,ppid=,etime=,command="], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    procs = []
+    for ln in out.splitlines():
+        p = ln.strip().split(None, 3)
+        if len(p) == 4 and p[0].isdigit() and p[1].isdigit():
+            procs.append((int(p[0]), int(p[1]), p[2], p[3]))
+    raiz = next((x for x in procs if "gateway.jano" in x[3] and "jano_ramo" not in x[3]), None)
+    if not raiz:
+        return None
+    arvore = {raiz[0]}
+    mudou = True
+    while mudou:
+        mudou = False
+        for pid, ppid, _, _ in procs:
+            if ppid in arvore and pid not in arvore:
+                arvore.add(pid)
+                mudou = True
+    filhos = [cmd for pid, _, _, cmd in procs if pid in arvore and pid != raiz[0]]
+    return {"pid": raiz[0], "tempo": raiz[2], "filhos": filhos}
+
+
+def _ramo_no_qa(qa: Path, prod: Path, prefixo: str = "") -> str:
+    if not qa.is_dir() or not prod.is_dir():
+        return ""
+    h_qa, h_prod = jano._head(qa), jano._head(prod)
+    if not h_qa or h_qa == h_prod:
+        return ""
+    msg = jano._git(qa, "log", "-1", "--format=%s").stdout.strip()
+    m = _MERGE_QA.match(msg)
+    return f"{prefixo}{m.group(1)}" if m else ""
+
+
+def _ultimas_linhas_jano_log(n: int = 12) -> list[str]:
+    arq = jano.PROD / "logs" / "jano.log"
+    try:
+        linhas = [ln for ln in arq.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+        return linhas[-n:]
+    except OSError:
+        return []
+
+
+def jano_agora(*, proc_fn=None, trava_fn=None, ramo_qa_fn=None) -> dict:
+    """Estado ao vivo da subida do Jano: etapa atual, ramo em andamento, fila na ordem de execução e log recente."""
+    pasta = config.DATA_DIR / "jano"
+    fila = []
+    fila_dir = pasta / "fila"
+    if fila_dir.is_dir():
+        for arq in sorted(fila_dir.glob("*.json"), key=lambda p: p.stat().st_mtime):
+            try:
+                fila.append(json.loads(arq.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                pass
+    trava = trava_fn() if trava_fn is not None else _trava_jano_ocupada(pasta / "trava")
+    proc = proc_fn() if proc_fn is not None else _processo_jano()
+    trabalhando = bool(trava or proc)
+    if ramo_qa_fn is not None:
+        ramo_qa = ramo_qa_fn() or ""
+    else:
+        ramo_qa = _ramo_no_qa(jano.QA, jano.PROD) or _ramo_no_qa(jano.sdlc_qa(), jano.sdlc_prod(), "sdlc:")
+    ramo_atual = ramo_qa or (fila[0].get("ramo", "") if trabalhando and fila else "")
+    filhos_txt = " ".join((proc or {}).get("filhos") or [])
+    if not trabalhando:
+        etapa, etapa_label, etapa_idx = "ocioso", "Aguardando próxima janela ou pedido", -1
+    elif "reiniciar_ocioso" in filhos_txt or "launchctl" in filhos_txt:
+        etapa, etapa_label, etapa_idx = "promovendo", "Promovendo para prod e reiniciando ocioso", 4
+    elif any(k in filhos_txt for k in ("pg_dump", "pg_restore", "Gateway-qa")):
+        etapa, etapa_label, etapa_idx = "fumaca_qa", "Copiando dados e fumaça no QA (:3060)", 3
+    elif "pytest" in filhos_txt:
+        if ramo_qa:
+            etapa, etapa_label, etapa_idx = "testes_qa", "Rodando suíte pytest no QA com a mudança", 2
+        else:
+            etapa, etapa_label, etapa_idx = "baseline", "Rodando suíte pytest baseline no QA", 1
+    else:
+        etapa, etapa_label, etapa_idx = "preparando", "Preparando ramo no QA", 1
+    return {
+        "ligado": jano.ativo(),
+        "trabalhando": trabalhando,
+        "ramo_atual": ramo_atual,
+        "etapa": etapa,
+        "etapa_label": etapa_label,
+        "etapa_idx": etapa_idx,
+        "tempo": (proc or {}).get("tempo", ""),
+        "pid": (proc or {}).get("pid"),
+        "janela": janela.agenda(quantas=2),
+        "fila": fila,
+        "entregas_recentes": _jano_historico()[-8:][::-1],
+        "log": _ultimas_linhas_jano_log(12),
+    }
+
+
+@router.get("/v1/admin/jano/agora")
+def jano_ao_vivo(_: str = Depends(auth.require_admin)):
+    return jano_agora()
 
 
 @router.get("/v1/admin/jano/ambientes")

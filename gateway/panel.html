@@ -1123,7 +1123,7 @@ async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
 async caronte(v){await renderGuardiao(v,"caronte")},
-async jano(v){await renderGuardiao(v,"jano");await quadroRamos(v);await quadroAmbientes(v);await quadroRio(v);await quadroAriadne(v)},
+async jano(v){await renderGuardiao(v,"jano");await quadroRamos(v);await quadroAmbientes(v);await quadroRio(v);await quadroJanoAoVivo(v);await quadroAriadne(v)},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
 async demeter(v){await renderGuardiao(v,"demeter")},
 async socrates(v){await renderGuardiao(v,"socrates")},
@@ -1456,6 +1456,37 @@ async function olimpoEnviar(){
  try{const r=await post("/v1/admin/olimpo/comando",{mensagem:txt,canal:"painel"});
   toast("👑 Olimpo: "+r.acao+" → "+r.destino);await render(true);
  }catch(e){toast("Olimpo: "+e.message);if(btn)btn.disabled=false;if(inp)inp.disabled=false;if(st)st.textContent="Erro: "+e.message}}
+async function quadroJanoAoVivo(v){
+ v.insertAdjacentHTML("afterbegin",`<div id="jano-aovivo" class="card" style="margin-bottom:12px"><span class="muted small">carregando estado ao vivo do Jano…</span></div>`);
+ const etapas=[["fila","Na fila"],["baseline","Baseline QA"],["testes_qa","Testes no QA"],["fumaca_qa","Fumaça QA (:3060)"],["promovendo","Prod (:3050)"]];
+ const hhmm=t=>t?new Date(t*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"-";
+ const pintar=async()=>{
+  const el=document.getElementById("jano-aovivo");if(!el||tab!=="jano")return;
+  try{
+   const d=await api("/v1/admin/jano/agora");
+   const j=d.janela||{},hs=j.horarios||[],h0=hs[0];
+   const aberta=!!j.aberta,trab=!!d.trabalhando,fila=d.fila||[];
+   const cor=trab?"var(--ok)":aberta?"var(--accent)":"var(--muted)";
+   const badge=trab?"Subindo agora":aberta?"Janela aberta":"Janela fechada";
+   const janTxt=j.ligada?(aberta&&h0?`Janela aberta até ${hhmm(h0.fecha)}`:h0?`Próxima janela: ${hhmm(h0.abre)}–${hhmm(h0.fecha)}`:""):"Sem restrição de janela";
+   const idx=d.etapa_idx??-1;
+   const barra=trab?`<div style="display:flex;gap:4px;margin-top:10px">${etapas.map((x,i)=>`<div class="small" style="flex:1;text-align:center;padding-top:6px;border-top:4px solid ${i===idx?"#2f81f7":i<idx?"#2da44e":"var(--line)"};font-weight:${i===idx?700:400}">${x[1]}</div>`).join("")}</div>`:"";
+   const listaFila=fila.length?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="muted small" style="margin-bottom:4px">Fila de subida (${fila.length} ${fila.length===1?"ramo":"ramos"}):</div>${fila.map((f,i)=>{
+    const ativo=trab&&d.ramo_atual&&f.ramo===d.ramo_atual;
+    return `<div class="row small" style="justify-content:space-between;margin:3px 0;padding:3px 6px;border-radius:6px;background:${ativo?"var(--chip)":"transparent"}"><span><b>${i+1}.</b> <code>${esc(f.ramo)}</code>${f.card?` <span class="muted">(${esc(f.card)})</span>`:""} ${ativo?'<span class="chip" style="color:var(--ok)">em andamento</span>':""}</span><span class="muted">na fila há ${ago(f.quando)}</span></div>`;
+   }).join("")}</div>`:`<div class="muted small" style="margin-top:8px">Fila vazia — nada aguardando subida.</div>`;
+   const logTxt=(d.log||[]).length?`<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">📄 Últimas linhas de logs/jano.log</summary><pre class="small" style="margin:6px 0 0;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;max-height:180px;overflow:auto">${esc(d.log.join("\n"))}</pre></details>`:"";
+   el.style.borderLeft=`4px solid ${cor}`;
+   el.innerHTML=`<h3><span><span class="dot ${trab?"ok pulse":aberta?"warn":""}"></span>🚪 AO VIVO — Processo de subida do Jano</span><span><span class="chip" style="color:${cor}">${badge}</span>${d.ligado?"":' <span class="chip" style="color:var(--bad)">desligado</span>'}</span></h3>
+    <div style="margin-top:4px">${trab?`<b>Ramo atual:</b> <code>${esc(d.ramo_atual||"-")}</code> · <b>Etapa:</b> ${esc(d.etapa_label)}${d.tempo?` <span class="muted small">(há ${esc(d.tempo)})</span>`:""}`:`<span class="muted">${esc(d.etapa_label)}</span>`}</div>
+    <div class="muted small" style="margin-top:2px">${esc(janTxt)}${(j.ocupado||[]).length?" · trabalhando antes do reinício: "+esc(j.ocupado.join(", ")):""}</div>
+    ${barra}${listaFila}${logTxt}`;
+  }catch(e){el.innerHTML=`<span class="muted small">Não consegui ler /v1/admin/jano/agora: ${esc(e.message)}</span>`;}
+ };
+ await pintar();
+ clearInterval(window._janoLiveT);
+ window._janoLiveT=setInterval(()=>{if(tab!=="jano"){clearInterval(window._janoLiveT);return;}pintar();},5000);
+}
 async function quadroRamos(v){
  const r=(await api("/v1/admin/panteao/jano")).ramos; if(!r)return;
  const n=x=>Number(x).toLocaleString("pt-BR"),dia=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
