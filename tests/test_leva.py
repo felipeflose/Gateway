@@ -47,3 +47,29 @@ def test_a_janela_vence_na_hora(monkeypatch):
     db.kv_set(leva.KV, {"partida": 1000, "minutos_dev": 20, "cards": []})
     assert not leva.fechou(1000 + 19 * 60) and leva.fechou(1000 + 21 * 60)
     assert not leva.fechou(1000 + leva.AGENDA_MORTA_S + 1)
+
+
+def test_dreno_horai_amplia_leva_so_fora_do_dia(monkeypatch):
+    from gateway import zeus_haiku
+    muitos = [{"key": f"KAN-{n}"} for n in range(1, 25)]
+    db.kv_set(leva.CHAVE_DRENO, True)
+    _partida(monkeypatch, 1000)
+
+    # Dia (seg-sex): mantém conservador (MAXIMO=10, janela 30 min)
+    monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: "Dia")
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
+    monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"quantos": 18, "minutos_dev": 45, "minutos_qa": 45, "porque": "tudo"})
+    assert len(leva.embarcar(muitos, agora=1100)) == leva.MAXIMO
+
+    # Fim de semana: aceita até MAXIMO_DRENO=20 e no fallback usa 45 min
+    db.kv_set(leva.KV, None)
+    monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: "Fim de semana")
+    embarcados = leva.embarcar(muitos, agora=1100)
+    assert len(embarcados) == 18
+
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ())
+    m = leva._medidas(100, agora=1100)
+    assert m["dreno_horai"] is True and m["janela_horai"] == "Fim de semana"
+    assert m["cabem_na_janela"] >= 10
+    r = leva._perguntar(m)
+    assert r["minutos_dev"] == 45 and r["quantos"] == m["cabem_na_janela"]
