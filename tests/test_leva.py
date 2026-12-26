@@ -1,0 +1,75 @@
+from gateway import db, leva
+
+CARDS = [{"key": f"KAN-{n}"} for n in range(1, 6)]
+
+
+def _partida(monkeypatch, quando):
+    monkeypatch.setattr(leva, "partida", lambda: quando)
+
+
+def test_so_vai_quem_o_zeus_aprovou_na_partida(monkeypatch):
+    _partida(monkeypatch, 1000)
+    pedidos = []
+    monkeypatch.setattr(leva, "_perguntar", lambda m: pedidos.append(m) or {"quantos": 2, "porque": "cabem 2", "quem": "haiku"})
+    assert leva.embarcar(CARDS, agora=1100) == CARDS[:2]
+    novo = [{"key": "KAN-9"}, *CARDS]
+    assert leva.embarcar(novo, agora=1200) == CARDS[:2] and len(pedidos) == 1      # chegou depois: espera o barco voltar
+    assert leva.embarcar(CARDS, agora=1000 + leva.JANELA_S + 1) == []
+    assert db.kv_get(leva.KV)["cards"] == ["KAN-1", "KAN-2"]
+
+
+def test_sem_agenda_ou_com_ela_parada_ninguem_fica_preso(monkeypatch):
+    _partida(monkeypatch, 0)
+    assert leva.embarcar(CARDS, agora=5000) == CARDS
+    _partida(monkeypatch, 1000)
+    assert leva.embarcar(CARDS, agora=1000 + leva.AGENDA_MORTA_S + 1) == CARDS
+
+
+def test_escada_calada_vale_o_que_cabe_na_janela(monkeypatch):
+    from gateway import zeus_haiku
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ())
+    assert leva._perguntar({"cabem_em_30_min": 2})["quantos"] == 2
+
+
+def test_o_zeus_escolhe_o_tempo_de_cada_ilha(monkeypatch):
+    from gateway import limentino, zeus_haiku
+    _partida(monkeypatch, 1000)
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
+    monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"quantos": 3, "minutos_dev": 45, "minutos_qa": 999, "porque": "fila vazia"})
+    assert leva.embarcar(CARDS, agora=1100) == CARDS[:3]
+    assert leva.embarcar(CARDS, agora=1000 + 44 * 60) == CARDS[:3] and leva.embarcar(CARDS, agora=1000 + 46 * 60) == []
+    assert leva.segundos("dev") == 45 * 60 and leva.segundos("qa") == leva.MINUTOS[1] * 60
+    assert limentino._prazo("dev", {"usos": {"agenda": 1}})["usos"]["agenda"] == 1000 + 45 * 60
+
+
+def test_a_janela_vence_na_hora(monkeypatch):
+    monkeypatch.setattr(leva, "partida", lambda: 1000)
+    db.kv_set(leva.KV, {"partida": 1000, "minutos_dev": 20, "cards": []})
+    assert not leva.fechou(1000 + 19 * 60) and leva.fechou(1000 + 21 * 60)
+    assert not leva.fechou(1000 + leva.AGENDA_MORTA_S + 1)
+
+
+def test_dreno_horai_amplia_leva_so_fora_do_dia(monkeypatch):
+    from gateway import zeus_haiku
+    muitos = [{"key": f"KAN-{n}"} for n in range(1, 25)]
+    db.kv_set(leva.CHAVE_DRENO, True)
+    _partida(monkeypatch, 1000)
+
+    # Dia (seg-sex): mantém conservador (MAXIMO=10, janela 30 min)
+    monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: "Dia")
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
+    monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"quantos": 18, "minutos_dev": 45, "minutos_qa": 45, "porque": "tudo"})
+    assert len(leva.embarcar(muitos, agora=1100)) == leva.MAXIMO
+
+    # Fim de semana: aceita até MAXIMO_DRENO=20 e no fallback usa 45 min
+    db.kv_set(leva.KV, None)
+    monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: "Fim de semana")
+    embarcados = leva.embarcar(muitos, agora=1100)
+    assert len(embarcados) == 18
+
+    monkeypatch.setattr(zeus_haiku, "LIGADOS", ())
+    m = leva._medidas(100, agora=1100)
+    assert m["dreno_horai"] is True and m["janela_horai"] == "Fim de semana"
+    assert m["cabem_na_janela"] >= 10
+    r = leva._perguntar(m)
+    assert r["minutos_dev"] == 45 and r["quantos"] == m["cabem_na_janela"]

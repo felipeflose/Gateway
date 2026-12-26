@@ -37,6 +37,9 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
   quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
   segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.
 - **Prioridade na fila se pede ao Zeus** (Felipe, 22/12/2026): o Haiku escolhe, com as medidas na mão. Como pedir: `docs/ZEUS_PEDIDO.md`.
+- **O Zeus autoriza tudo** (Felipe, 24/12/2026): todo agente e toda app pergunta ao Zeus antes de agir; sem autorização,
+  não age. Se o Zeus não souber decidir, o Hermes avisa o Felipe no grupo do Gateway. Código novo já nasce perguntando
+  (`gateway/zeus_ordem.py`, specs `zeus-ordem-*`; enquanto o arquivo não existir, a lei ainda não é cobrada).
 - **Tudo que mexe com modelo passa pela fila**: gerar, baixar, apagar, ejetar. Nada de `ollama` ou `:11434` direto
   fora de `gateway/ai_queue.py`. Sem fallback "direto" quando a fila falha: falhou, tenta depois.
 - **Nunca mostrar token** (ADMIN_TOKEN, INTERNAL_TOKEN, token de app). Ler com `config.env(...)` dentro do script e
@@ -68,11 +71,9 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
 
 ## Reiniciar
 
-- **Melhoria testada (suíte inteira passando): reinicie na hora**, mesmo com tarefa rodando (Felipe, 02/12/2026: "toda
-  vez que é uma melhoria, você pode matar o processo... nada é mais importante do que a saúde da fila").
-  Reiniciar: `launchctl kickstart -k gui/$UID/com.flose.gateway`.
-- Fora isso, espere ocioso: `GET /v1/admin/ocioso` (admin) tem que dar `{"ocioso": true}` (`scripts/reiniciar_ocioso.py`).
-- Depois de mudar proteção, reinicie e confira na hora (`/health` e a rota que mudou).
+**Reiniciar a prod:** quem reinicia é o Jano, depois de promover (ele espera a fila ficar ociosa). Só reinicie por fora
+se a prod estiver caída ou se o Felipe mandar; registre o motivo. Reinício por fora:
+`launchctl kickstart -k gui/$UID/com.flose.gateway`, e confira `/health` e a rota que mudou. (Felipe, 24/12/2026.)
 
 ## Testes
 

@@ -23,3 +23,15 @@ def test_desligado_de_proposito_vira_aviso(monkeypatch):
 
 def test_queda_de_verdade_continua_erro(monkeypatch):
     assert _escreve(monkeypatch, False) == "error"
+
+
+def test_openmetadata_parado_pelo_talos_conta_como_desligado_de_proposito(monkeypatch):
+    db.kv_set("talos_apps_desligados", {"labels": ["com.flose.openmetadata"], "vazio_desde": None})
+    assert mnemosine._parado_pelo_talos() is True
+    monkeypatch.setattr(mnemosine, "desligado_de_proposito", mnemosine._parado_pelo_talos)
+    parado = mnemosine.coletar_saude(om_override=(False, "connection refused"))
+    assert parado["om_desligado"] is True
+    slo = next(x for x in mnemosine.slos_agente(parado)["slos"] if x["id"] == "om_online")
+    assert slo["severidade"] == "atencao"
+    db.kv_set("talos_apps_desligados", None)
+    assert mnemosine._parado_pelo_talos() is False

@@ -2,8 +2,9 @@
 
 Em 21/12 o swap chegou a 8,38 GB nove minutos antes da queda e o primeiro aviso "crítico" veio dois minutos depois.
 Por isso a regra olha o swap e a velocidade dele, sem esperar o macOS dizer "crítico".
-O que ele faz sozinho: frear a fila, soltar modelos, desligar os apps da lista para caber um modelo pesado (talos_apps) e
-reiniciar o fseventsd inchado (talos_cura). Nunca apaga arquivo nem reinicia o Mac.
+O que ele faz sozinho: frear a fila, soltar modelos, desligar os apps da lista para caber um modelo pesado (talos_apps),
+fechar o Ollama se o chip esquentar demais e religar ao esfriar (talos_calor), e reiniciar o fseventsd inchado (talos_cura).
+Nunca apaga arquivo nem reinicia o Mac.
 """
 from __future__ import annotations
 
@@ -45,6 +46,8 @@ PROGRAMAS = [("Ollama (IA)", r"ollama|llama-server"), ("Chrome", r"Google Chrome
              ("PostgreSQL", r"postgres"), ("Drive", r"Google Drive"), ("Python", r"python"), ("Node", r"\bnode\b")]
 
 APP = "mac-mini"
+MACMON = "/opt/homebrew/bin/macmon"   # lê os sensores do Apple Silicon sem sudo (brew install macmon)
+TEMP_MAX_C = 85
 MANIFESTO = {"description": "O próprio Mac mini: memória, swap, disco, energia e paradas. O código dele mora no Gateway.",
              "owner": "felipe", "jira_epic": "KAN-1", "epico_emprestado": True,
              "sdlc": {"pasta": "~/Gateway", "testes": ".venv/bin/python -m pytest -q"}}
@@ -123,13 +126,22 @@ def _modelo_ativo(q) -> str | None:
     return getattr(t, "model", None)
 
 
+def temperatura() -> float | None:
+    """Temperatura média da CPU em °C. None quando o sensor não responde."""
+    try:
+        t = json.loads(_sh(MACMON, "pipe", "-s", "1", "-i", "200"))["temp"]["cpu_temp_avg"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return round(t, 1) if t > 0 else None
+
+
 def gravar_leitura(q, agora: float, mem: dict) -> None:
     modelo = _modelo_ativo(q)
     db.garantir_modelo(modelo)
-    db.execute("INSERT OR IGNORE INTO memoria_leituras(ts, nivel, livre_gb, swap_gb, wired_gb, disco_gb, modelo, programas) "
-               "VALUES(?,?,?,?,?,?,?,?)",
+    db.execute("INSERT OR IGNORE INTO memoria_leituras(ts, nivel, livre_gb, swap_gb, wired_gb, disco_gb, modelo, programas, temp_c) "
+               "VALUES(?,?,?,?,?,?,?,?,?)",
                (agora, mem["nivel"], mem["livre_gb"], mem["swap_gb"], mem["wired_gb"], disco.livre_gb(), modelo,
-                json.dumps(somar_programas(_sh("ps", "-Ao", "rss=,command=")), ensure_ascii=False)))
+                json.dumps(somar_programas(_sh("ps", "-Ao", "rss=,command=")), ensure_ascii=False), temperatura()))
     db.execute("DELETE FROM memoria_leituras WHERE ts<?", (agora - GUARDA_DIAS * 86400,))
 
 
@@ -165,6 +177,9 @@ def registrar(quem: str, regra: str, acao: str, porque: str, resultado: str, mem
 
 
 def _aliviar(q, teto: bool = False) -> tuple[str, str, str | None]:
+    from . import zeus_porta
+    if not zeus_porta.pode("talos", "soltar modelo: aliviar a memória"):
+        return ("nada", "o Zeus não autorizou", None)
     ref = q.frear(teto=True) if teto else q.frear()
     if ref:
         quiron_memoria.AVISOS.clear()          # a regra antiga não puxa outro freio em cima deste
@@ -228,8 +243,9 @@ def cuidar(q, agora: float, mem: dict, avisar) -> None:
     """O que o Talos faz além do freio. Um passo que falha não para os outros. Guardião desligado (testes): nada."""
     if not macmem.ativo():
         return
-    from . import pegada, talos_apps, talos_cura
+    from . import pegada, talos_apps, talos_calor, talos_cura
     for nome, passo in (("apps", lambda: talos_apps.ajustar(q, agora, mem)),
+                        ("calor", lambda: talos_calor.ajustar(q, agora, mem)),
                         ("limite", lambda: ajustar_limite(agora, mem)),
                         ("medida", lambda: pegada.vigiar(agora, avisar)),
                         ("cura", lambda: talos_cura.curar(agora, mem, avisar))):
@@ -269,14 +285,16 @@ def _energia() -> dict:
 
 def metricas(agora: float) -> list[dict]:
     e, par = _energia(), paradas(agora)
-    ult = db.one("SELECT programas, disco_gb FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
+    ult = db.one("SELECT programas, disco_gb, temp_c FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
     prog = json.loads(ult["programas"]) if ult else {}
     fora = round(sum(v for k, v in prog.items() if k != "Ollama (IA)"), 2)
     ef = db.one("SELECT COUNT(*) AS n, COALESCE(SUM(ajudou),0) AS s FROM memoria_decisoes "
                 "WHERE acao<>'nada' AND quem='regra' AND ajudou IS NOT NULL AND ts>?", (agora - 7 * 86400,))
     sem = db.one("SELECT COUNT(*) AS n FROM memoria_decisoes WHERE acao='nada' AND quem='regra' AND ts>?", (agora - 86400,))
     an = db.kv_get("talos_analise") or {}
+    temp = (ult or {}).get("temp_c")
     linhas = [
+        ("temperatura_c", "Temperatura do chip (°C)", 999 if temp is None else temp, "<=", TEMP_MAX_C, "Quente demais, o chip reduz a velocidade. 999 = sem leitura do sensor."),
         ("mac_acordado", "Mac impedido de dormir (1 = sim)", e["acordado"], ">=", 1, "Dormindo, tudo para por ~15 min de cada vez."),
         ("religa_apos_luz", "Mac religa sozinho após falta de luz (1 = sim)", e["religa"], ">=", 1, "Sem isto, uma queda de luz deixa tudo desligado."),
         ("minutos_parado_7d", "Minutos parado em 7 dias", round(sum(p["min"] for p in par), 1), "<=", 10, "Soma dos buracos sem leitura: queda, sono ou tela de senha."),
@@ -293,7 +311,7 @@ def metricas(agora: float) -> list[dict]:
 
 
 def todas(agora: float) -> list[dict]:
-    """As 18 medidas ao vivo. Guardadas por 20 s: várias telas perguntam ao mesmo tempo."""
+    """As 19 medidas ao vivo. Guardadas por 20 s: várias telas perguntam ao mesmo tempo."""
     if not _cache["v"] or not 0 <= agora - _cache["t"] < 20:
         _cache.update(t=agora, v=[{"porque": PORQUE_MEMORIA.get(m["id"], ""), **m} for m in quiron_memoria.metricas(agora)] + metricas(agora))
     return _cache["v"]
@@ -319,17 +337,30 @@ def slos(agora: float) -> dict:
                                  for m in todas(agora)])
 
 
+def por_modelo(leituras: list[dict]) -> list[dict]:
+    """Temperatura por modelo, do mais quente para o mais frio. Cada leitura vale cerca de um minuto."""
+    grupos: dict[str, list[float]] = {}
+    for x in leituras:
+        if x.get("temp_c") is not None:
+            grupos.setdefault(x.get("modelo") or "nenhum na fila", []).append(x["temp_c"])
+    linhas = [{"modelo": m, "minutos": len(t), "media_c": round(sum(t) / len(t), 1), "pico_c": round(max(t), 1),
+               "quente_pct": round(100 * sum(v > TEMP_MAX_C for v in t) / len(t))} for m, t in grupos.items()]
+    return sorted(linhas, key=lambda x: -x["media_c"])
+
+
 def dossie(agora: float) -> dict:
-    leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
+    leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, temp_c, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
                         (agora - 86400,))
     passo = max(1, len(leituras) // 144)
     ult = db.one("SELECT programas FROM memoria_leituras ORDER BY ts DESC LIMIT 1")
     decisoes = db.query("SELECT * FROM memoria_decisoes ORDER BY ts DESC LIMIT 60")
     for d in decisoes:
         d["antes"], d["depois"] = json.loads(d["antes"]), json.loads(d["depois"]) if d["depois"] else None
+    from . import talos_calor
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
+            "modo_calor": talos_calor.estado(),
             "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
-            "leituras": leituras[::-1][::passo][::-1], "decisoes": decisoes, "paradas": paradas(agora),
+            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "decisoes": decisoes, "paradas": paradas(agora),
             "analise": db.kv_get("talos_analise")}
 
 
@@ -343,6 +374,8 @@ def aplicar_analise(q, analise: dict, agora: float) -> dict:
             continue
         if acao not in ACOES_CLAUDE:
             resultado = "recusada: fora da lista de ações permitidas"
+        elif acao == "soltar_modelos" and not __import__("gateway.zeus_porta", fromlist=["pode"]).pode("talos", "soltar modelo: análise do Claude"):
+            resultado = "o Zeus não autorizou"
         elif acao == "soltar_modelos":
             resultado = f"{q.aliviar_memoria()} modelo(s) saíram da memória"
         else:

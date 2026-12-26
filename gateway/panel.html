@@ -40,7 +40,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 
 @media (max-width:640px){td.cmd{max-width:180px}header{gap:6px}}
 </style>
-<link rel="stylesheet" href="/static/olimpo/olimpo_vivo.css?v=16">
+<link rel="stylesheet" href="/static/olimpo/olimpo_vivo.css?v=17">
 </head>
 <body>
 <div id="login" class="card" style="display:none">
@@ -65,21 +65,23 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/hercules_painel.js"></script>
 <script src="/static/iris_painel.js"></script>
 <script src="/static/talos_painel.js"></script>
+<script src="/static/horai_painel.js"></script>
+<script src="/static/rio.js"></script>
 <script src="/static/relacoes_painel.js"></script>
-<script src="/static/omega_painel.js?v=16"></script>
-<script src="/static/olimpo/olimpo_vivo.js?v=16"></script><script src="/static/olimpo/vida.js?v=16"></script><script src="/static/olimpo/cenas.js?v=16"></script>
-<script src="/static/olimpo/palco_vivo.js?v=16"></script>
-<script src="/static/olimpo/assinaturas.js?v=16"></script>
-<script src="/static/olimpo/iris.js?v=16"></script><script src="/static/olimpo/omega_cena.js?v=16"></script>
-<script src="/static/olimpo/conselho.js?v=16"></script>
-<script src="/static/olimpo/tartaro_elenco.js?v=16"></script>
-<script src="/static/olimpo/tartaro_vivo.js?v=16"></script>
-<script src="/static/olimpo/panteao_vivo.js?v=16"></script>
-<script src="/static/olimpo/semideuses_casa.js?v=16"></script>
-<script src="/static/olimpo/conversa.js?v=16"></script>
+<script src="/static/omega_painel.js?v=17"></script>
+<script src="/static/olimpo/olimpo_vivo.js?v=17"></script><script src="/static/olimpo/vida.js?v=17"></script><script src="/static/olimpo/cenas.js?v=17"></script>
+<script src="/static/olimpo/palco_vivo.js?v=17"></script>
+<script src="/static/olimpo/assinaturas.js?v=17"></script>
+<script src="/static/olimpo/iris.js?v=17"></script><script src="/static/olimpo/omega_cena.js?v=17"></script>
+<script src="/static/olimpo/conselho.js?v=17"></script>
+<script src="/static/olimpo/tartaro_elenco.js?v=17"></script>
+<script src="/static/olimpo/tartaro_vivo.js?v=17"></script>
+<script src="/static/olimpo/panteao_vivo.js?v=17"></script>
+<script src="/static/olimpo/semideuses_casa.js?v=17"></script>
+<script src="/static/olimpo/conversa.js?v=17"></script>
 <script>
-const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["relacoes","🔗 Relações"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["jano","🚪 Jano"],["caronte","⛵ Caronte"],["conversar","Conversar com os agentes"]];
-const GUARD_TABS=new Set(["talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis","jano","caronte"]);
+const TABS=[["aovivo","📡 Ao Vivo"],["omega","Ω Ômega"],["tartaro","🌋 Tártaro"],["zeus","⚡ Zeus"],["horai","⏳ Hórai"],["overview","Visão geral"],["olimpo","👑 Olimpo"],["socrates","🗣️ Sócrates"],["cura","⚕️ Asclépio"],["hercules","💪 Hércules"],["iris","🌈 Íris"],["panteao","⚡ Panteão"],["relacoes","🔗 Relações"],["semideuses","⚔️ Semideuses"],["talos","🗿 Talos (Mac)"],["arquitetura","🏛️ Arquitetura"],["arquimedes","📐 Arquimedes"],["apps","Apps"],["argos","👁️ Argos"],["procs","Processos"],["egide","🛡️ Égide"],["ai","Fila de IA"],["cerbero","🐺 Cérbero"],["esteira","Esteira SDLC"],["atlas","🏛️ Atlas"],["modelos","Modelos"],["prometeu","🔥 Prometeu"],["disco","Disco"],["hestia","🏺 Héstia"],["bancos","🗄️ Bancos"],["demeter","🌿 Deméter"],["whatsapp","WhatsApp"],["hermes","⚡ Hermes"],["catalog","Catálogo"],["mnemosine","📜 Mnemosine"],["jira","Jira"],["odisseu","🧭 Odisseu"],["audit","Auditoria"],["nemesis","⚖️ Nêmesis"],["jano","🚪 Jano"],["caronte","⛵ Caronte"],["conversar","Conversar com os agentes"]];
+const GUARD_TABS=new Set(["horai","talos","omega","tartaro","iris","cura","hercules","olimpo","socrates","semideuses","arquimedes","demeter","argos","egide","cerbero","atlas","prometeu","hestia","hermes","mnemosine","odisseu","nemesis","jano","caronte"]);
 const APP_LINKS=[["falador","🎵 Falador :8051","http://127.0.0.1:8051/","Orfeu"],["investigador","🔭 Investigador :8052","http://127.0.0.1:8052/","Perseu"],["obsidian-graph","🕸️ Obsidian :8091","http://127.0.0.1:8091/","Dédalo"],["pilulas","🪽 Pílulas :8060","http://127.0.0.1:8060/","Pégaso"],["gateway","🏹 Quíron :3050","/semideus","Gateway"],["sdlc","🏛️ SDLC (esteira)","/#esteira","Atlas · código em github.com/felipeflose/sdlc"]];
 let TOKEN="";try{TOKEN=localStorage.getItem("gw_admin")||""}catch(e){}
 let tab=(location.hash||"#overview").slice(1).split("?")[0];let timer=null;
@@ -97,17 +99,19 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=menuOlimpo(TABS);
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
+function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="zeus"||k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega"||k==="jano")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v);if(tab===pedida)telaFalhou(null)}catch(e){if(tab===pedida)telaFalhou(e)}pintarSelo();
  if(tab!==pedida)return render(true)}   // aba lenta que terminou depois da troca: redesenha a aba aberta
 const dot=b=>`<span class="dot ${b===true?"ok":b===false?"bad":""}"></span>`;
 
 const VIEWS={
+zeus:v=>montarZeus(v),   // ⚡ a página do Zeus: /static/zeus.js, fonte em painel-anim/src/zeus
 relacoes:v=>window.VIEW_RELACOES(v),   // 🔗 /static/relacoes_painel.js
 omega:v=>window.VIEW_OMEGA(v),
 iris:v=>window.VIEW_IRIS(v),
 conversar:v=>window.VIEW_CONVERSAR(v),   // /static/olimpo/conversa.js
+horai:v=>window.VIEW_HORAI(v),   // ⏳ Hórai: /static/horai_painel.js
 talos:v=>window.VIEW_TALOS(v),   // 🗿 Talos: /static/talos_painel.js
 cura:v=>window.VIEW_CURA(v),
 hercules:v=>window.VIEW_HERCULES(v),   // 💪 Hércules: /static/hercules_painel.js   // ⚕️ Templo de Asclépio: /static/cura_painel.js
@@ -426,11 +430,35 @@ async tartaro(v){
  if(T.sub==="erros")tarAplicarFiltros();
  if(T.sub==="metricas")tarCarregarMetricas(false);
 },
-async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
+async esteira(v){const d=await api("/v1/admin/sdlc");const duv=await api("/v1/admin/zeus/aceite").catch(()=>({}));const u=d.ultima_rodada||{};const m=d.metricas||{};const pc=x=>x==null?"-":x+"%";
  const rod=d.tarefas.filter(t=>t.status==="running"),esp=d.tarefas.filter(t=>t.status==="queued");
  const cor={aprovado:"var(--ok)",aplicado:"var(--ok)",reprovado:"var(--warn)",falhou:"var(--bad)"};
+ const G={duvida:["Zeus tem dúvida","#f59e0b"],zeus:["Zeus vai aceitar","#2f81f7"],ok:["Entregue","#2da44e"],suite:["Quebrou outro teste da app","#d1242f"],modelo:["Modelo não conseguiu","#e16f24"],spec:["Card mal escrito: o teste já passava","#8250df"],infra:["Mac sem vaga (memória ou janela)","#848d97"],recusado:["Recusado na revisão","#a16207"]};
+ const FAZER={suite:"Ver se o teste quebrado já era instável. Se não era, o card precisa citar esse teste.",modelo:"Card grande ou confuso: dividir em cards menores.",spec:"Reescrever o Aceite com um teste que falhe hoje.",infra:"Nada a fazer no card: ele volta quando houver vaga.",recusado:"Reescrever o card antes de mandar de novo."};
+ const grupo=e=>e.status==="aprovado"?(duv[e.key]?"duvida":"zeus"):e.status==="aplicado"?"ok":e.status==="reprovado"?"recusado":e.status==="falhou_suite"?"suite":e.status==="infra_adiada"?"infra":String(e.motivo||"").startsWith("Aceite já passa")?"spec":"modelo";
+ const ult={};d.execucoes.forEach(e=>ult[e.key]=e);const ex=Object.values(ult).sort((a,b)=>(b.fim||0)-(a.fim||0));
+ const n={};ex.forEach(e=>n[grupo(e)]=(n[grupo(e)]||0)+1);const parou=Object.keys(FAZER).reduce((s,k)=>s+(n[k]||0),0);
+ const ponto=k=>`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${G[k][1]};margin-right:6px"></span>`;
+ const jira=k=>`<a style="color:var(--accent)" href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`;
+ const E=window._est||(window._est={abertos:new Set(),filtro:""});
+ const dobra=(id,titulo,corpo)=>`<details ${E.abertos.has(id)?"open":""} ontoggle="window._est.abertos[this.open?'add':'delete']('${esc(id)}')"><summary style="cursor:pointer;padding:6px 0">${titulo}</summary>${corpo}</details>`;
+ const a=d.agora||{};const etapas=[["card","Ler o card"],["coder","Modelo escreve"],["testes","Testes do card"],["techlead","Tech lead revisa"],["suite","Suíte inteira"],["pronto","Zeus aceita"]];const at=etapas.findIndex(x=>x[0]===a.etapa);
+ const frase=rod.length?`Trabalhando no ${jira(a.alvo||"")} (${esc(a.app)})`:esp.length?"Card esperando o modelo entrar":a.alvo?`Nenhum modelo trabalhando. O último card foi o ${jira(a.alvo)} (${esc(a.app)})`:"Nenhum modelo trabalhando.";
+ const fila=(u.demandas||[]).filter(x=>x.situacao==="na fila").length;
+ const num=(q,t,c)=>`<div class="card" style="flex:1;min-width:150px"><div style="font-size:28px;font-weight:700;color:${c}">${q}</div><div class="muted small">${t}</div></div>`;
+ const botao=e=>`<button class="primary small" onclick="act('Aplicar ${esc(e.key)}',()=>post('/v1/admin/sdlc/${esc(e.key)}/aplicar'))">aplicar</button>`;
+ const duvidas=ex.filter(e=>grupo(e)==="duvida");const vai=ex.filter(e=>grupo(e)==="zeus");
  if(!v.querySelector("#esteira-rest")){v.innerHTML='<div id="esteira-rest"></div>'}
- v.querySelector("#esteira-rest").innerHTML=`<div class="muted small" style="margin:0 0 8px">Código da esteira: <a href="https://github.com/felipeflose/sdlc" target="_blank" rel="noopener">github.com/felipeflose/sdlc</a> (<code>~/sdlc</code>) · o Gateway só roda</div><div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
+ v.querySelector("#esteira-rest").innerHTML=`
+ <div class="card"><b>${frase}</b><div class="muted small">${a.etapa?`Etapa registrada: ${esc(a.etapa)}, há ${ago(a.quando)}${a.modelo?" · "+esc(a.modelo):""}`:""}</div>
+  <div style="display:flex;gap:4px;margin-top:10px">${etapas.map((x,i)=>`<div class="small" style="flex:1;text-align:center;padding-top:6px;border-top:4px solid ${i===at?"#2f81f7":at>=0&&i<at?"#2da44e":"var(--line)"};font-weight:${i===at?700:400}">${x[1]}</div>`).join("")}</div></div>
+ <div class="row" style="margin:10px 0">${num(fila,"cards na fila","inherit")}${num(vai.length,"o Zeus vai aceitar","#2f81f7")}${num(duvidas.length,"o Zeus quer te perguntar","#f59e0b")}${num(n.ok||0,"entregues","#2da44e")}${num(parou,"pararam no caminho","#d1242f")}</div>
+ <div class="card"><h3>⚡ Zeus tem dúvida</h3>${duvidas.map(e=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><div>${jira(e.key)} <span class="muted small">${esc(e.app)}</span><div class="small">${esc((duv[e.key].motivos||[]).join("; "))}</div></div><div>${botao(e)} <button class="small" onclick="act('Recusar ${esc(e.key)}',()=>post('/v1/admin/zeus/aceite/${esc(e.key)}/recusar'),'Recusar ${esc(e.key)}? Ele não entra na app.')">recusar</button></div></div>`).join("")||'<span class="muted">Nada. O que passa sem sinal de risco ele aplica sozinho.</span>'}</div>
+ <div class="card" style="margin-top:10px"><h3>Por que os cards param</h3>${Object.keys(FAZER).filter(k=>n[k]).sort((x,y)=>n[y]-n[x]).map(k=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${ponto(k)}${G[k][0]}</span><b>${n[k]}</b></div><div style="height:8px;border-radius:4px;background:${G[k][1]};width:${Math.round(100*n[k]/Math.max(1,parou))}%"></div><div class="muted small">${FAZER[k]}</div></div>`).join("")||'<span class="muted">Nada parado.</span>'}</div>
+ <div class="card" style="margin-top:10px"><h3>Card por card <span class="muted small">clique para ver o motivo</span></h3>
+  <div class="row">${Object.keys(G).filter(k=>n[k]).map(k=>`<button class="small ${E.filtro===k?"primary":""}" onclick="window._est.filtro=window._est.filtro==='${k}'?'':'${k}';render(true)">${ponto(k)}${G[k][0]} (${n[k]})</button>`).join("")}</div>
+  ${ex.filter(e=>!E.filtro||grupo(e)===E.filtro).map(e=>dobra(e.key,`${ponto(grupo(e))}${jira(e.key)} <span class="muted small">${esc(e.app)} · ${G[grupo(e)][0]} · ${esc(e.modelo||"-")} · ${esc(e.voltas)} tent. · há ${ago(e.fim)}</span>`,`<pre class="small" style="white-space:pre-wrap">${esc(String(e.motivo||"sem observação").slice(-1500))}</pre>`)).join("")||'<span class="muted">Nenhuma execução ainda.</span>'}</div>
+ <div style="margin-top:10px">${dobra("detalhes","📊 Detalhes técnicos (métricas, modelos, tabelas)",`<div class="muted small" style="margin:0 0 8px">Código da esteira: <a href="https://github.com/felipeflose/sdlc" target="_blank" rel="noopener">github.com/felipeflose/sdlc</a></div><div class="kpis"><div class="card kpi"><div class="muted small">Agente</div><div class="v">${dot(!!u.quando)}${u.quando?"rodou há "+ago(u.quando):"sem rodada"}</div></div>
  <div class="card kpi"><div class="muted small">Cards aprovados</div><div class="v">${pc(m.cards_aprovados_pct)} <span class="muted small">de ${m.cards??0}</span></div></div>
  <div class="card kpi"><div class="muted small">Na primeira volta</div><div class="v">${pc(m.cards_primeira_volta_pct)}</div></div>
  <div class="card kpi"><div class="muted small">Tempo médio por card</div><div class="v">${m.cards_minutos_medio??"-"} min</div></div>
@@ -471,7 +499,7 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const u=d.ultima_rodada||{}
     </table>
 </div>
  <div class="card"><h3>Partes entregues por modelo</h3><table><tr><th>Modelo</th><th>Entregas</th></tr>${Object.entries(m.partes_por_modelo||{}).map(([k,n])=>`<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">nada ainda</td></tr>'}</table></div>
- <div class="card"><h3>🏛️ Atlas &amp; 🧭 Odisseu <span class="chip" style="color:var(--ok)">Guardiões da Esteira</span></h3><p class="muted small"><b>Odisseu</b> audita e reescreve cards mal escritos no Jira antes da esteira; <b>Atlas (P0)</b> trata erros de execução e propõe melhorias.</p><div class="row"><button class="primary small" onclick="go('odisseu')">🧭 Abrir Odisseu</button><button class="primary small" onclick="go('atlas')">🏛️ Abrir Atlas</button><button class="small" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar Jira</button><button class="small" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar erros</button></div></div></div>`},
+ <div class="card"><h3>🏛️ Atlas &amp; 🧭 Odisseu <span class="chip" style="color:var(--ok)">Guardiões da Esteira</span></h3><p class="muted small"><b>Odisseu</b> audita e reescreve cards mal escritos no Jira antes da esteira; <b>Atlas (P0)</b> trata erros de execução e propõe melhorias.</p><div class="row"><button class="primary small" onclick="go('odisseu')">🧭 Abrir Odisseu</button><button class="primary small" onclick="go('atlas')">🏛️ Abrir Atlas</button><button class="small" onclick="act('Odisseu auditar Jira',()=>post('/v1/admin/odisseu/rodar'))">▶ Auditar Jira</button><button class="small" onclick="act('Atlas analisar agora',()=>post('/v1/admin/atlas/rodar'))">▶ Analisar erros</button></div></div></div>`)}</div>`},
 async overview(v){const o=await api("/v1/overview");
  v.innerHTML=`<div class="kpis">
   <div class="card kpi"><div class="muted small">Apps</div><div class="v">${o.apps.filter(a=>a.running).length}/${o.apps.length} rodando</div></div>
@@ -1094,7 +1122,7 @@ async hermes(v){await renderGuardiao(v,"hermes")},
 async mnemosine(v){await renderGuardiao(v,"mnemosine")},
 async nemesis(v){await renderGuardiao(v,"nemesis")},
 async caronte(v){await renderGuardiao(v,"caronte")},
-async jano(v){await renderGuardiao(v,"jano");await quadroRamos(v);await quadroAmbientes(v)},
+async jano(v){await renderGuardiao(v,"jano");await quadroRamos(v);await quadroAmbientes(v);await quadroRio(v);await quadroAriadne(v)},
 async arquimedes(v){await renderGuardiao(v,"arquimedes")},
 async demeter(v){await renderGuardiao(v,"demeter")},
 async socrates(v){await renderGuardiao(v,"socrates")},
@@ -1439,10 +1467,29 @@ async function quadroRamos(v){
   <div class="card" style="margin-bottom:12px"><h3>Aprovações (entregas pelo QA)</h3>${tab(["quando","ramo","resultado","motivo"],r.entregas.map(e=>`<tr><td>${dia(e.quando)}</td><td>${esc(e.ramo)}</td><td>${e.status==="promovido"?"✅ aprovada":"❌ "+esc(e.status)}</td><td>${esc(e.motivo||"")}</td></tr>`))}</div>
   <div class="card" style="margin-bottom:12px"><h3>Ramos fora da main</h3>${tab(["ramo","último commit","commits","linhas"],r.ramos_fora.map(b=>`<tr><td>${esc(b.ramo)}</td><td>${dia(b.quando)}</td><td>${b.commits}</td><td>+${n(b.somadas)} −${n(b.tiradas)}</td></tr>`))}</div>`);
 }
+async function quadroAriadne(v){
+ const d=await api("/v1/admin/ariadne"),dia=t=>new Date(t*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+ const ag=d.agentes.map(a=>`<span class="chip">${a.icone} <b>${a.nome}</b> · ${a.nivel} · ${a.llm}${a.ativo?"":" (ainda não é chamado)"}</span>`).join(" ");
+ v.insertAdjacentHTML("beforeend",`<details class="card" style="margin-bottom:12px"><summary>🧵 O fio da Ariadne: pedidos entre agentes e ao Jano</summary><div class="row">${ag}</div>
+  <p class="muted small">O fio dos pedidos feitos ao Jano. Quando uma entrega não entra, a Ariadne pergunta ao agy o próximo passo; sem resposta dele, a Angelia pergunta ao claude-code. Elas orientam, não executam (KAN-3305).</p>
+  <div style="overflow-x:auto"><table><tr><th>quando</th><th>quem pediu</th><th>para</th><th>ramo</th><th>estado</th><th>motivo</th><th>Ariadne orienta</th></tr>${d.pedidos.map(p=>`<tr><td>${dia(p.quando)}</td><td>${esc(p.quem)}</td><td>${p.para}</td><td>${esc(p.ramo)}</td><td>${esc(p.estado)}</td><td class="muted small">${esc(p.motivo)}</td><td class="small">${p.orientacao?(p.orientacao.passo?`${p.orientacao.quem==="angelia"?"📯":"🧵"} <b>${esc(p.orientacao.dono)}</b>: ${esc(p.orientacao.passo)}`:`<span class="muted">${esc(p.orientacao.erro)}</span>`):""}</td></tr>`).join("")||'<tr><td colspan="7" class="muted">nada</td></tr>'}</table></div><h4>Pedidos entre agentes (a Ariadne dá dono e prazo; não executa)</h4><div style="overflow-x:auto"><table><tr><th>quando</th><th>quem pediu</th><th>sobre</th><th>pedido</th><th>quem resolve</th><th>prazo</th><th>estado</th><th>resposta</th></tr>${d.dos_agentes.map(p=>`<tr><td>${dia(p.quando)}</td><td>${esc(p.quem)}</td><td>${esc(p.para)}</td><td>${esc(p.pedido)}</td><td>${esc(p.dono)}</td><td>${p.vencido?"⚠️ ":""}${dia(p.prazo)}</td><td>${esc(p.estado)}</td><td class="muted small">${esc(p.resposta)}</td></tr>`).join("")||'<tr><td colspan="8" class="muted">nada</td></tr>'}</table></div></details>`);
+}
+async function quadroRio(v){
+ v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🌊 Rio do trabalho</h3><div id="rio" class="muted">contando os cards…</div></div>`);
+ const d=await api("/v1/admin/jano/rio"),el=document.getElementById("rio");
+ if(el){el.className="";el.innerHTML="";RioJano.mount(el,d,()=>api("/v1/admin/jano/eventos"),()=>api("/v1/admin/jano/ambientes"));el.insertAdjacentHTML("afterend",quadroViagem(d.metricas))}
+}
+function quadroViagem(m){
+ if(!m)return "";
+ const nome={itaca:"Ítaca (nasceu)",troia:"Troia (refinado)",polifemo:"Polifemo (em dev)",circe:"Circe (com erro)",cila:"Cila e Caríbdis (falhou 2+ vezes)",hades:"Hades (sem solução)",trinacia:"Trinácia (QA)",elisios:"Campos Elísios (concluído)"};
+ const v=x=>x==null?"-":Number(x).toLocaleString("pt-BR");
+ const cols=["ilha","agora","entraram 24h","entraram 7d","saíram 24h","saíram 7d","tempo médio (h)","mediana (h)","máximo (h)","ficaram na ilha"];
+ return `<h3 style="margin-top:12px">📏 Controle da viagem</h3><p class="muted small">${v(m.total)} cards · ${v(m.em_viagem)} em viagem · ${v(m.erro_pct)}% deles com erro · medido desde ${m.medido_desde?new Date(m.medido_desde*1000).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"a primeira ronda"}</p><div style="overflow-x:auto"><table><tr>${cols.map(c=>`<th>${c}</th>`).join("")}</tr>${m.ilhas.map(l=>`<tr><td>${nome[l.ilha]}</td>${["agora","entraram_24h","entraram_7d","sairam_24h","sairam_7d","tempo_medio_h","tempo_mediano_h","tempo_maximo_h","ficaram"].map(k=>`<td>${v(l[k])}</td>`).join("")}</tr>`).join("")}</table></div>`+((m.erros||[]).length?`<h3 style="margin-top:12px">🏛️ Erros apontados pelo Atlas</h3><div style="overflow-x:auto"><table><tr><th>card</th><th>quando</th><th>o que o Atlas disse</th></tr>${m.erros.map(e=>`<tr><td>${esc(e.card)}</td><td>${esc((e.quando||"").slice(0,16).replace("T"," "))}</td><td class="small">${esc(e.texto)}</td></tr>`).join("")}</table></div>`:"");
+}
 async function quadroAmbientes(v){
  v.insertAdjacentHTML("afterbegin",`<div class="card" style="margin-bottom:12px"><h3>🚪 Limentino · ambientes</h3><p class="muted small">Liga por 30 min e desliga sozinho. O QA sobe com cópia dos dados da prod (leva alguns minutos). Cada um pede o próprio token.</p><div id="ambs"></div></div>`);
  const el=document.getElementById("ambs");const desenha=async()=>{if(!el.isConnected)return;const s=await api("/v1/admin/jano/ambientes");
-  el.innerHTML=Object.entries(s).map(([a,e])=>`<div class="row" style="justify-content:space-between"><span>${e.ligado?"🟢":"⚪"} <b>${a.toUpperCase()}</b> ${e.ligado?`<a href="http://127.0.0.1:${e.porta}/" target="_blank">127.0.0.1:${e.porta}</a>`:`porta ${e.porta}, desligado`} <span class="muted small">${esc(Object.keys(e.usos).join(", "))}</span></span><span><button onclick="ambiente('${a}','ligar')">Ligar</button> <button onclick="ambiente('${a}','desligar')">Desligar</button></span></div>`).join("");
+  el.innerHTML=Object.entries(s).filter(([,e])=>e.porta).map(([a,e])=>`<div class="row" style="justify-content:space-between"><span>${e.ligado?"🟢":"⚪"} <b>${a.toUpperCase()}</b> ${e.ligado?`<a href="http://127.0.0.1:${e.porta}/" target="_blank">127.0.0.1:${e.porta}</a>`:`porta ${e.porta}, desligado`} <span class="muted small">${esc(Object.keys(e.usos).join(", "))}</span></span><span><button onclick="ambiente('${a}','ligar')">Ligar</button> <button onclick="ambiente('${a}','desligar')">Desligar</button></span></div>`).join("");
   setTimeout(desenha,5000)};
  window.ambiente=async(a,c)=>{await api(`/v1/admin/jano/ambiente/${a}/${c}`,{method:"POST"})};
  await desenha();
@@ -1856,6 +1903,11 @@ let _filaJs=null;
 function montarFila(el){if(!el)return;
  _filaJs=_filaJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/fila.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
  _filaJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.FilaAoVivo.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/fila.js). Rode painel-anim/build.sh.</div>'})}
+// Página do Zeus (ela se atualiza sozinha: o render de tempos em tempos apagaria a cena e a pergunta digitada).
+let _zeusJs=null;
+function montarZeus(v){
+ _zeusJs=_zeusJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/zeus.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
+ return _zeusJs.then(()=>{if(tab!=="zeus")return;v.innerHTML="<div></div>";const el=v.firstChild;el._desmontar=window.ZeusPagina.mount(el,{api})}).catch(()=>{_zeusJs=null;v.innerHTML='<div class="alert">Não carregou a página do Zeus (/static/zeus.js). Rode painel-anim/build_zeus.sh.</div>'})}
 // Palco mitológico de cada aba (o guardião dela), no formato da Fila: /static/mito_anim.js, fonte em painel-anim/src/mito.
 // Montado uma vez, depois do login, fora do #view (o render das abas não apaga); segue a aba pelo hash e some na Fila.
 // Na Esteira, o palco é o Atlas carregando o card (painel-anim/src/mito/esteira, 22/12/2026).

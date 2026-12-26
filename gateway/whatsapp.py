@@ -373,6 +373,12 @@ def inbound(raw: dict, *, upsert_type: str, self_jid: Optional[str] = None, self
         return {"routed": 0, "skipped": "duplicada"}
     message = unwrap(raw.get("message") or {})
     mtype = msg_type(raw.get("message") or {})
+    if chat == admin_group():
+        from . import zeus_libera
+        resposta = zeus_libera.ouvir(message.get("conversation") or (message.get("extendedTextMessage") or {}).get("text"))
+        if resposta:
+            notify_admin(resposta, key=f"zeus-libera:{mid}")
+            return {"routed": 0, "zeus": True}
     apps = receivers(chat, _self_ids(self_jid, self_lid))
     if not apps:
         day = time.strftime("%Y-%m-%d")

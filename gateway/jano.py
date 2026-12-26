@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import ambiente, config
+from . import ambiente, config, janela
 from .promover import promover
 
 PROD = Path(os.environ.get("JANO_PROD", str(Path.home() / "Gateway")))
@@ -152,6 +152,9 @@ def fumaca_qa(prazo_s: float = 90) -> list[str]:
 
 def reiniciar_prod() -> int:
     """0 = voltou saudável; 1 = não deu para reiniciar; 2 = voltou doente."""
+    from . import zeus_porta
+    if not zeus_porta.pode("jano", "reiniciar a prod: depois de promover"):
+        return 1
     cmd = "import runpy,sys; g=runpy.run_path('scripts/reiniciar_ocioso.py'); sys.exit(g['main'](7200))"
     return subprocess.run([str(PY), "-c", cmd], cwd=str(PROD), env=_env_limpo(), timeout=7800).returncode
 
@@ -277,11 +280,29 @@ def _avisar_card(card: str, r: dict) -> None:
         jira.comentar(card, f"🚪 Jano: não foi para a prod ({r['status']}). {r.get('motivo', '')}"[:900])
 
 
+def leva() -> float:
+    """Hora da última abertura do QA pelo Limentino: é quando o barco parte para Trinácia."""
+    from . import limentino
+    return limentino._ler("qa").get("agenda", 0)
+
+
+def embarcou(pedido: dict) -> bool:
+    """Card só vai se já estava pronto quando o barco partiu (Felipe, 24/12/2026). Ramo sem card passa direto."""
+    partida = leva()
+    return not pedido.get("card") or not partida or pedido.get("quando", 0) <= partida
+
+
 def processar() -> int:
+    from . import limentino
     feitos = 0
     fila = sorted((_pasta() / "fila").glob("*.json"), key=lambda p: p.stat().st_mtime)
     for arq in fila:
         pedido = json.loads(arq.read_text(encoding="utf-8"))
+        if not embarcou(pedido):
+            continue                               # fica na ilha até a próxima leva
+        if not janela.aberta():
+            break                                  # espera a janela de subida (gateway/janela.py)
+        limentino.agendar()                        # com a fila cheia, o DEV e o QA abrem na hora deles
         r = entregar(pedido["ramo"])
         print(pedido["ramo"], r["status"], r.get("motivo", ""))
         try:

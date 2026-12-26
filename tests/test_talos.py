@@ -35,6 +35,7 @@ def limpo(monkeypatch):
     qm.AVISOS.clear()
     monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: mem())
     monkeypatch.setattr(qv, "_sh", lambda *c: {
+        qv.MACMON: '{"temp": {"cpu_temp_avg": 68.44}}',
         "launchctl": "100\t0\tcom.flose.mac-acordado\n-\t0\tcom.flose.gateway-talos",
         "sysctl": "{ sec = 1799900000, usec = 0 }",
         "ps": "1048576 /Applications/Ollama.app/llama-server\n524288 /Applications/Google Chrome.app/x\n524288 /usr/bin/coisa\n",
@@ -203,7 +204,7 @@ def test_rotas_pedem_token_e_a_analise_fica_guardada(monkeypatch):
     r = c.post("/v1/talos/analise", json={"risco": "alto", "diagnostico": "d", "acoes": []}, headers=ADM)
     assert r.status_code == 200 and len(avisos) == 1
     d = c.get("/v1/talos", headers=ADM).json()
-    assert d["analise"]["risco"] == "alto" and len(d["historico"]) == 1 and len(d["metricas"]) == 18
+    assert d["analise"]["risco"] == "alto" and len(d["historico"]) == 1 and len(d["metricas"]) == 19
 
 
 @pytest.mark.parametrize("livre,swap,precisa,cabe", [
@@ -230,7 +231,7 @@ def test_talos_aparece_entre_os_semideuses_com_as_medidas_dele():
     qv.cadastrar()
     qv.cadastrar()                                  # ligar o Gateway duas vezes não duplica
     s = [x for x in semideuses.listar_semideuses() if x["app"] == "mac-mini"]
-    assert len(s) == 1 and s[0]["nome"] == "Talos" and len(s[0]["slos"]) == 18
+    assert len(s) == 1 and s[0]["nome"] == "Talos" and len(s[0]["slos"]) == 19
     assert "swap_gb" in {m["id"] for m in s[0]["slos"]}
 
 
@@ -362,3 +363,16 @@ def test_no_teto_o_freio_e_forcado_e_explicado():
     qv.zerar()
     qv._serie.append((AGORA + 400, 5.0))
     assert qv.olhar(q, AGORA + 500, mem(livre=0.9, swap=6.5)) is True and q.teto is False
+
+
+def test_temperatura_entra_na_leitura_e_na_medida():
+    qv.gravar_leitura(Fila(), 1_800_000_000, mem())
+    assert db.one("SELECT temp_c FROM memoria_leituras")["temp_c"] == 68.4
+    m = next(x for x in qv.metricas(1_800_000_000) if x["id"] == "temperatura_c")
+    assert m["valor"] == 68.4 and m["ok"]
+
+
+def test_sem_sensor_a_temperatura_nao_conta_como_boa(monkeypatch):
+    monkeypatch.setattr(qv, "_sh", lambda *c: "")
+    assert qv.temperatura() is None
+    assert not next(x for x in qv.metricas(1_800_000_000) if x["id"] == "temperatura_c")["ok"]

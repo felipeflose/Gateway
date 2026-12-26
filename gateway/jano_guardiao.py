@@ -96,7 +96,7 @@ def coletar_saude(agora: float | None = None) -> dict:
         "prod_commit": _commit(jano.PROD)[:8],
         "qa_commit": _commit(jano.QA)[:8],
         "fila": len(pendentes),
-        "fila_mais_antiga_s": round(agora - min((p.get("quando", agora) for p in pendentes), default=agora)),
+        "fila_mais_antiga_s": round(agora - min((p.get("quando", agora) for p in pendentes if jano.embarcou(p)), default=agora)),
         "entregas_24h": len(dia),
         "entregas_7d": len(semana),
         "promovidas_7d": sum(h.get("status") == "promovido" for h in semana),
@@ -125,6 +125,11 @@ def rodar_ciclo() -> dict:
     if jano.ativo() and config.ROOT.resolve() == jano.PROD.resolve():       # só a ronda da prod mexe no repositório
         jano_zelo.refazer(historico())
         jano_zelo.limpar({p.get("ramo", "") for p in fila()})
+        from . import viagem
+        try:
+            viagem.ronda()                    # rótulo da ilha no card e tempos (não derruba a ronda)
+        except Exception as e:  # noqa: BLE001
+            log.warning("viagem dos cards: %s", e)
     s = coletar_saude()
     av = slos_agente(s)
     ruins = [x["nome"] for x in av["violados"]]
@@ -182,6 +187,17 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
                 log.warning("Jano erro na ronda: %s", e, exc_info=True)
             time.sleep(max(120, int(intervalo)))
 
+    def _ponteiro():
+        from . import limentino
+        while True:
+            try:
+                if jano.ativo() and config.ROOT.resolve() == jano.PROD.resolve():
+                    limentino.relogio()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Limentino, relógio do DEV: %s", e)
+            time.sleep(30)
+
+    threading.Thread(target=_ponteiro, name="limentino-relogio", daemon=True).start()
     _worker = threading.Thread(target=_laco, name="jano-agente", daemon=True)
     _worker.start()
     return _worker

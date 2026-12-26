@@ -18,7 +18,9 @@ CHAMAR_NVIDIA = hercules.chamar_nvidia          # o de verdade (com nvidia.traba
 
 
 def _estado_real():
-    return _git(REAL, "rev-parse", "HEAD"), _git(REAL, "branch", "--list", "hercules/*"), _git(REAL, "worktree", "list")
+    # HEAD e worktrees dos outros mudam a toda hora (Jano, esteira, sessões): só conta o rastro que um teste deixaria
+    arvores = [l for l in str(_git(REAL, "worktree", "list")).splitlines() if "hercules" in l]
+    return _git(REAL, "log", "--all", "--author=t@t", "--format=%H"), _git(REAL, "branch", "--list", "hercules/*"), arvores
 
 
 @pytest.fixture(autouse=True)

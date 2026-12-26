@@ -5,28 +5,41 @@
   const est = (e) => (e ? `livre ${e.livre_gb} · swap ${e.swap_gb}` : "medindo…");
   const vazio = (n, t) => `<tr><td colspan="${n}" class="muted">${t}</td></tr>`;
 
+  const AZUL = "#2a78d6", LARANJA = "#eb6834";   // par validado para claro, escuro e daltonismo
+
+  function svg(L, series, mx, limite, rotulo) {
+    const t0 = L[0].ts, t1 = L[L.length - 1].ts;
+    const x = (t) => (((t - t0) / (t1 - t0)) * 1000).toFixed(1), y = (v) => (156 - (v / mx) * 150).toFixed(1);
+    const linha = ([c, cor]) => `<polyline fill="none" stroke="${cor}" stroke-width="2" vector-effect="non-scaling-stroke" points="${L.filter((l) => l[c] != null).map((l) => x(l.ts) + "," + y(l[c])).join(" ")}"/>`;
+    return `<svg viewBox="0 0 1000 160" preserveAspectRatio="none" style="width:100%;height:160px;display:block" role="img" aria-label="${rotulo}">${series.map(linha).join("")}
+<line x1="0" x2="1000" y1="${y(limite)}" y2="${y(limite)}" stroke="var(--muted)" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/></svg>
+<div class="small muted">${dt(t0)} até ${dt(t1)} · escala de 0 a ${mx.toFixed(0)}</div>`;
+  }
+
   function grafico(d) {
     const L = d.leituras;
     if (L.length < 2) return '<p class="muted small">Ainda sem leituras suficientes.</p>';
-    const t0 = L[0].ts, t1 = L[L.length - 1].ts, mx = Math.max(8, ...L.map((x) => Math.max(x.swap_gb, x.livre_gb)));
-    const x = (t) => (((t - t0) / (t1 - t0)) * 1000).toFixed(1), y = (v) => (156 - (v / mx) * 150).toFixed(1);
-    const linha = (c, cor) => `<polyline fill="none" stroke="${cor}" stroke-width="2" vector-effect="non-scaling-stroke" points="${L.map((l) => x(l.ts) + "," + y(l[c])).join(" ")}"/>`;
-    return `<div class="small muted"><span style="color:var(--warn)">■</span> Swap &nbsp; <span style="color:var(--accent)">■</span> Memória livre (GB) &nbsp; tracejado: limite do freio, ${d.limite_swap_gb} GB</div>
-<svg viewBox="0 0 1000 160" preserveAspectRatio="none" style="width:100%;height:160px;display:block" role="img" aria-label="Swap e memória livre">${linha("swap_gb", "var(--warn)")}${linha("livre_gb", "var(--accent)")}
-<line x1="0" x2="1000" y1="${y(d.limite_swap_gb)}" y2="${y(d.limite_swap_gb)}" stroke="var(--bad)" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/></svg>
-<div class="small muted">${dt(t0)} até ${dt(t1)} · escala de 0 a ${mx.toFixed(1)} GB</div>`;
+    const mx = Math.max(8, ...L.map((x) => Math.max(x.swap_gb, x.livre_gb)));
+    const Q = L.filter((l) => l.temp_c != null);
+    return `<div class="small muted"><span style="color:${LARANJA}">■</span> Swap &nbsp; <span style="color:${AZUL}">■</span> Memória livre (GB) &nbsp; tracejado: limite do freio, ${d.limite_swap_gb} GB</div>
+${svg(L, [["swap_gb", LARANJA], ["livre_gb", AZUL]], mx, d.limite_swap_gb, "Swap e memória livre")}
+<div class="small muted" style="margin-top:12px">Temperatura do chip (°C)${Q.length ? `, agora ${Q[Q.length - 1].temp_c} · tracejado: 85 °C` : ""}</div>
+${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>' : svg(Q, [["temp_c", LARANJA]], Math.max(100, ...Q.map((l) => l.temp_c)), 85, "Temperatura do chip")}`;
   }
 
   window.VIEW_TALOS = async (v) => {
     const [d, mat] = await Promise.all([api("/v1/talos"), api("/v1/admin/semideuses/mac-mini/maturidade").catch(() => null)]);
     const fora = d.metricas.filter((m) => !m.ok), a = d.analise, m = d.memoria;
     const kpi = (r, val, ok) => `<div class="card kpi"><div class="muted small">${r}</div><div class="v" style="color:${ok ? "var(--ok)" : "var(--bad)"}">${esc(val)}</div></div>`;
+    const t = (d.metricas.find((x) => x.id === "temperatura_c") || {}), temT = t.valor != null && t.valor !== 999;
     v.innerHTML = `<div class="card" style="margin-bottom:12px;border-left:4px solid #b45309">
 <h3>🗿 Talos, semideus do Mac mini <button class="small" onclick="window._semiApp='mac-mini';go('semideuses')">💬 Conversar e ver a ficha</button></h3>
 <div class="muted small">Mede a memória a cada 10 segundos, freia a fila antes do travamento, não deixa o Mac dormir e explica cada decisão.</div></div>
-<div class="kpis">${kpi("Pressão", m.nome, m.nivel === 1)}${kpi("Memória livre", m.livre_gb + " GB", m.livre_gb >= 1.5)}${kpi("Swap", m.swap_gb + " GB", m.swap_gb <= 4.5)}
+<div class="kpis">${kpi("Temperatura do chip", temT ? t.valor + " °C" : "sem leitura", temT && t.ok)}${kpi("Pressão", m.nome, m.nivel === 1)}${kpi("Memória livre", m.livre_gb + " GB", m.livre_gb >= 1.5)}${kpi("Swap", m.swap_gb + " GB", m.swap_gb <= 4.5)}
 ${kpi("Medidas ao vivo", d.metricas.length - fora.length + " de " + d.metricas.length + " na meta", !fora.length)}${mat ? kpi("Maturidade", `Nível ${mat.nivel_int} de 5 (${mat.metricas_ok}/100)`, mat.nivel_int >= 4) : ""}</div>
 <div class="card" style="margin-bottom:12px"><h3>Últimas 24 horas</h3>${grafico(d)}</div>
+<div class="card" style="margin-bottom:12px"><h3>🌡️ Temperatura por modelo, 24 h</h3><div class="tbl"><table><tr><th>Modelo</th><th>Minutos</th><th>Média</th><th>Pico</th><th>Tempo acima de 85 °C</th></tr>
+${(d.por_modelo || []).map((x) => `<tr><td>${esc(x.modelo)}</td><td>${x.minutos}</td><td>${x.media_c} °C</td><td>${x.pico_c} °C</td><td>${x.quente_pct}%</td></tr>`).join("") || vazio(5, "Ainda sem leituras de temperatura.")}</table></div></div>
 <div class="card" style="margin-bottom:12px"><h3>🔎 O que o Claude achou</h3>${a ? `<div class="muted small">${dt(a.quando)} · risco ${esc(a.risco)} · chamado porque: ${esc(a.motivo)}</div>
 <p>${esc(a.diagnostico)}</p><p><b>Causa:</b> ${esc(a.causa)}</p>${(a.acoes || []).map((x) => `<p><b>${esc(ACAO[x.acao] || x.acao)}:</b> ${esc(x.resultado)}</p>`).join("")}${a.recomendacao ? `<p><b>Para você:</b> ${esc(a.recomendacao)}</p>` : ""}` : '<p class="muted">Ainda não houve análise.</p>'}</div>
 <h3>📏 Medidas e metas</h3><div class="tbl" style="margin-bottom:12px"><table><tr><th>Medida</th><th>Agora</th><th>Meta</th><th>Situação</th><th>Por que importa</th></tr>

@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from . import auth, config, db, jano, limentino
+from . import ariadne, auth, config, db, jano, limentino, viagem
 
 router = APIRouter()
 PAGINA = Path(__file__).with_name("controle.html")
@@ -201,9 +201,37 @@ def ambiente_do_jano(amb: str, acao: str, _: str = Depends(auth.require_admin)):
     return {"ok": True}
 
 
+_rio: dict = {"em": 0.0, "dados": None}
+
+
+@router.get("/v1/admin/jano/rio")
+def rio_do_jano(_: str = Depends(auth.require_admin)):
+    """Números do gráfico fluvial do Jano. São milhares de cards no Jira, por isso vale 10 min."""
+    if not _rio["dados"] or time.time() - _rio["em"] > 600:
+        from . import jano_guardiao, rio, sdlc_agente
+        issues = sdlc_agente._jira().buscar_todos("project = KAN", max_total=10000)
+        refinados = db.one("SELECT COUNT(*) AS n FROM odisseu_cards")["n"]
+        _rio.update(em=time.time(), dados=rio.contar(issues, jano_guardiao.historico(), refinados,
+                                                     db.kv_get("sdlc_execucoes") or []))
+    m = viagem.metricas()
+    circe = next(x["agora"] for x in m["ilhas"] if x["ilha"] == "circe")
+    return {**_rio["dados"], "com_erro": circe, "ambientes": limentino.status(), "metricas": m}      # os portões são ao vivo
+
+
+@router.get("/v1/admin/jano/eventos")
+def eventos_do_jano(_: str = Depends(auth.require_admin)):
+    """O que o barco encena: barato (só banco e histórico), o painel pergunta a cada 10 s."""
+    return viagem.eventos()
+
+
+@router.get("/v1/admin/ariadne")
+def quadro_da_ariadne(_: str = Depends(auth.require_admin)):
+    return ariadne.quadro()
+
+
 @router.get("/v1/admin/jano/ambientes")
 def ambientes_do_jano(_: str = Depends(auth.require_admin)):
-    return limentino.status()
+    return {**limentino.status(), "itaca": viagem.itaca(), "ariadne": ariadne.resumo()}
 
 
 @router.get("/controle", response_class=HTMLResponse)

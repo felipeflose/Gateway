@@ -596,6 +596,9 @@ class AIQueue:
         model = (model or "").split(" ")[0].strip()
         if not model:
             raise QueueDenied("modelo obrigatório")
+        from . import zeus_porta      # tardio: a porta importa a fila
+        zeus_porta.fila(app, (category or (app.get("manifest") or {}).get("ai", {}).get("category") or app["name"]).lower(),
+                        kind, caller, acao)
         from . import lei
         payload = lei.com_lei((category or (app.get("manifest") or {}).get("ai", {}).get("category")
                                or app["name"]).lower(), payload)
@@ -1355,12 +1358,21 @@ class AIQueue:
         if not self._heap:
             return None
         if not self._segurado(self._heap[0]):
-            return heapq.heappop(self._heap)
-        # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
-        ordenadas = sorted(self._heap)
-        escolhida = next((t for t in ordenadas if not self._segurado(t)), None)
-        if escolhida is None:
-            return None
+            escolhida = self._heap[0]
+        else:
+            # Anti head-of-line blocking: procura tarefa de maior prioridade que não esteja bloqueada por RAM
+            ordenadas = sorted(self._heap)
+            escolhida = next((t for t in ordenadas if not self._segurado(t)), None)
+            if escolhida is None:
+                return None
+        # Afinidade de modelo na mesma prioridade: evita ping-pong (ex. embed vs 14b em P-1) sem furar prioridades
+        if self._last_model and escolhida.model != self._last_model:
+            mesmo_modelo = [
+                t for t in self._heap
+                if t.priority == escolhida.priority and t.model == self._last_model and not self._segurado(t)
+            ]
+            if mesmo_modelo:
+                escolhida = min(mesmo_modelo)
         self._heap.remove(escolhida)
         heapq.heapify(self._heap)
         return escolhida
@@ -1735,6 +1747,12 @@ class AIQueue:
         # Ordena por último uso crescente (mais antigo primeiro = LRU)
         ejetaveis.sort(key=lambda x: x["ultimo_uso"])
         return ejetaveis
+
+    def ocupada_local(self) -> bool:
+        """Há tarefa rodando no Mac agora (nuvem não conta: não ocupa a RAM daqui)."""
+        with self._lock:
+            t = self._active
+        return t is not None and not nvidia_api.eh_remoto(t.model)
 
     def aliviar_memoria(self) -> int:
         """Pressão alta e fila ociosa: tira modelos da RAM."""

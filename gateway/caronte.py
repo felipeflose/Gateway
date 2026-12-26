@@ -27,7 +27,8 @@ AGENTE_DA_APP = {"falador": "orfeu", "investigador": "perseu", "pilulas": "pegas
 # módulos que só transportam o pedido: o `agente` deles é o dono do assunto, não quem pediu
 CANAIS = frozenset({"http", "catalog", "ai", "jira", "whatsapp"})
 APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "cura": "asclepio"}
-EXTRAS = ("olimpo", "zeus", "hercules", "iolau", "asclepio", "iris", "mentor", "gateway")
+EXTRAS = ("olimpo", "zeus", "hercules", "iolau", "asclepio", "iris", "mentor", "gateway",
+          "ariadne", "angelia", "jano", "limentino", "horai", "semideus")
 _ROTA = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE) /[\w/.#{}-]+")
 # a Forja grava "NVIDIA <modelo> (<o quê>, <quem>): <erro>"
 _NVIDIA = re.compile(r"NVIDIA \S+ \((\w+), ([\w-]+)[):]")

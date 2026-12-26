@@ -2,11 +2,15 @@ import os
 os.environ["GATEWAY_AMBIENTE"] = "prod"   # a suíte roda também na pasta do QA: o .env dele não muda o que se testa
 import shutil
 os.environ["GATEWAY_SDLC"] = "0"
+os.environ["JANELA_INTERVALO_S"] = "0"   # janela de subida sempre aberta; test_janela.py liga
 os.environ["GATEWAY_ATLAS"] = "0"
 os.environ["GATEWAY_CERBERO"] = "0"
 os.environ["GATEWAY_ODISSEU"] = "0"
 os.environ["ODISSEU_MODELO"] = ""      # teste nunca chama o Claude da assinatura
 os.environ["ZEUS_JUIZES"] = ""         # nem o Zeus
+os.environ["GATEWAY_ZEUS_ACEITE"] = "0"   # nem aplica card nas apps
+os.environ["GATEWAY_ERROS_LOG"] = "0"   # o coletor de erros do log tem teste próprio
+os.environ["ZEUS_RESPOSTAS"] = ""       # nem a skill de respostas do Felipe
 os.environ["PROMETEU_REGRA"] = "0"     # a fila respeita o modelo do teste; a regra tem teste próprio
 os.environ["GATEWAY_PANTEAO"] = "0"
 import sys
@@ -54,12 +58,31 @@ def nunca_chega_na_nvidia_nem_no_gateway_real(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def jano_de_verdade_fora(monkeypatch):
+    """Na pasta da prod o Jano está ligado: teste que o enxergava entrava na fila real de entrega e travava nela."""
+    from gateway import jano
+    real, ativo = config.DATA_DIR, jano.ativo
+    monkeypatch.setattr(jano, "ativo", lambda: config.DATA_DIR != real and ativo())
+
+
+@pytest.fixture(autouse=True)
 def manuais_numa_copia(tmp_path_factory, monkeypatch):
     """Teste não escreve nos manuais do repositório (uma lição gravada por um teste sujava a árvore do QA)."""
     from gateway import playbooks
     copia = tmp_path_factory.mktemp("manuais") / "playbooks"
     shutil.copytree(playbooks.PLAYBOOKS_DIR, copia)
     monkeypatch.setattr(playbooks, "PLAYBOOKS_DIR", copia)
+
+
+@pytest.fixture(autouse=True)
+def nunca_abre_o_qa_nem_o_dev_de_verdade(monkeypatch, tmp_path_factory):
+    """A agenda do Limentino só age onde o QA é o de verdade: nos testes, nunca (um teste da fila abriu QA e dev)."""
+    from gateway import limentino
+    monkeypatch.setattr(limentino, "QA_DE_VERDADE", tmp_path_factory.mktemp("sem-qa") / "nao")
+    # o estado dos ambientes mora na pasta da prod: o teste leria (e gravaria) a agenda de verdade
+    ambientes = tmp_path_factory.mktemp("ambientes")
+    monkeypatch.setattr(limentino, "_arq", lambda amb: ambientes / f"{amb}.json")
+    monkeypatch.setattr(limentino, "_trava", lambda amb: ambientes / f"{amb}.trava")    # nunca a trava da entrega de verdade
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,67 @@
+{
+ "zeus": {
+  "nome": "Zeus",
+  "mito": "Rei dos deuses, senhor do céu e do raio. Venceu Cronos e os Titãs.",
+  "papel": "Autoriza o que os agentes vão fazer, decide a prioridade na fila e é o N2 da Égide."
+ },
+ "olimpo": {
+  "nome": "Olimpo",
+  "mito": "Não é um personagem: é o monte mais alto da Grécia, morada dos deuses olímpicos.",
+  "papel": "Agente mestre: lê o estado de tudo e manda o pedido ao agente certo."
+ },
+ "iris": {
+  "nome": "Íris",
+  "mito": "Deusa do arco-íris e mensageira dos deuses, sobretudo de Hera.",
+  "papel": "Mensageira externa: vira pedido em card no Jira, acompanha e reporta."
+ },
+ "hercules": {
+  "nome": "Hércules",
+  "mito": "Nome romano de Héracles, filho de Zeus e Alcmena, famoso pelos doze trabalhos.",
+  "papel": "Conserta a infraestrutura até o Tártaro ficar vazio."
+ },
+ "iolau": {
+  "nome": "Iolau",
+  "mito": "Sobrinho e cocheiro de Héracles; queimava os pescoços da Hidra para as cabeças não renascerem.",
+  "papel": "Parceiro do Hércules e do Asclépio: limpa sobras e destrava trabalhos."
+ },
+ "asclepio": {
+  "nome": "Asclépio",
+  "mito": "Deus da medicina, filho de Apolo, criado por Quíron. Zeus o fulminou por ressuscitar mortos.",
+  "papel": "Cura os manuais dos agentes que mais erram: analisa o problema."
+ },
+ "palamedes": {
+  "nome": "Palamedes",
+  "mito": "Herói a quem se atribuem letras e jogos; desmascarou a falsa loucura de Odisseu, que depois tramou a sua morte.",
+  "papel": "Segundo do trio da cura: confirma a análise."
+ },
+ "mentor": {
+  "nome": "Mentor",
+  "mito": "Amigo de Odisseu a quem Telêmaco foi confiado. Atena tomava a sua forma para aconselhar.",
+  "papel": "Terceiro do trio da cura: executa a correção."
+ },
+ "limentino": {
+  "nome": "Limentino",
+  "mito": "Divindade menor romana da soleira, conhecida sobretudo por autores cristãos.",
+  "papel": "Ajudante do Jano: liga e desliga dev e QA conforme alguém precisa."
+ },
+ "ariadne": {
+  "nome": "Ariadne",
+  "mito": "Princesa de Creta, filha de Minos, deu a Teseu o fio para sair do Labirinto.",
+  "papel": "Quando uma entrega não entra, orienta o próximo passo."
+ },
+ "angelia": {
+  "nome": "Angelia",
+  "mito": "Personificação da mensagem e do anúncio, filha de Hermes.",
+  "papel": "Assume o lugar da Ariadne quando ela não responde."
+ },
+ "horai": {
+  "nome": "Hórai",
+  "mito": "As Horas, filhas de Zeus e Têmis: deusas das estações que guardavam as portas do Olimpo.",
+  "papel": "Dona da janela de dia, noite e fim de semana."
+ },
+ "homero": {
+  "nome": "Homero",
+  "mito": "Poeta grego a quem se atribuem a Ilíada e a Odisseia, por volta do século VIII a.C.; não se sabe se existiu como uma só pessoa.",
+  "papel": "Cronista: escreve a ficha longa de cada personagem."
+ }
+}

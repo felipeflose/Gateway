@@ -204,6 +204,9 @@ def reiniciar(app: str, esperar: bool = False) -> dict:
     cfg = (a or {}).get("manifest", {}).get("reinicio")
     if not cfg:
         return {"estado": "erro", "erro": f"app '{app}' não declara 'reinicio' no manifesto"}
+    from . import zeus_porta
+    if not zeus_porta.pode(app, f"reiniciar app: {app}"):
+        return {"estado": "erro", "erro": "o Zeus não autorizou o reinício"}
     with _lock:
         t = _rodando.get(app)
         if t and t.is_alive():

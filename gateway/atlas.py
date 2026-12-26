@@ -952,6 +952,8 @@ def criar_delegacao(
         ),
     )
     audit.record(org, "delegado_n2", app=app_fk, target=alvo[:120], kind=prio, status="ok")
+    from . import ariadne                                    # todo pedido entre agentes passa por ela
+    audit.record("ariadne", "conduzir", app=app_fk, target=alvo[:120], kind=ariadne.dono(org), status="ok")
     return {"ok": True, "delegacao_id": did, "status": "pendente", "duplicada": False, "origem": org}
 
 
@@ -996,7 +998,7 @@ def atualizar_delegacao(delegacao_id: str, status: str, resolucao: str = "") -> 
     """Atualiza status de uma delegação; ao concluir, resolve também a ocorrência vinculada."""
     if status not in ("pendente", "em_andamento", "concluida", "rejeitada"):
         return {"ok": False, "error": "status inválido"}
-    row = db.one("SELECT delegacao_id, erro_id, app, alvo FROM atlas_delegacoes WHERE delegacao_id=?", (delegacao_id,))
+    row = db.one("SELECT delegacao_id, erro_id, app, alvo, origem FROM atlas_delegacoes WHERE delegacao_id=?", (delegacao_id,))
     if not row:
         return {"ok": False, "error": "delegação não encontrada"}
     agora = time.time()
@@ -1005,6 +1007,8 @@ def atualizar_delegacao(delegacao_id: str, status: str, resolucao: str = "") -> 
         "UPDATE atlas_delegacoes SET status=?, resolucao=?, atualizado_em=?, concluido_em=? WHERE delegacao_id=?",
         (status, (resolucao or "")[:1500] or None, agora, concluido_em, delegacao_id),
     )
+    if concluido_em:
+        audit.record("ariadne", "devolver", target=row["origem"], kind=status, status="ok")
     if status == "concluida" and row.get("erro_id"):
         db.execute(
             "UPDATE atlas_ocorrencias SET status='resolvido', atualizado_em=? WHERE erro_id=?",
@@ -1446,7 +1450,8 @@ def start_worker(intervalo: int = INTERVALO_PADRAO) -> threading.Thread | None:
         while True:
             try:
                 if not pausado():
-                    rodar_ciclo()
+                    from . import janela
+                    janela.guardar("atlas", rodar_ciclo)()
                     agora = time.time()
                     if _deve_analisar_melhorias(agora):
                         db.kv_set(KV_MELHORIAS_TENTATIVA, agora)

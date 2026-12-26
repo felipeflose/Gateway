@@ -193,9 +193,74 @@ def test_semideuses_tem_casa_propria_no_menu_e_saem_do_panteao():
     ordem = re.findall(r'"([^"]+)"', casa.split("const ORDEM = [", 1)[1].split("]", 1)[0])
     assert sorted(ordem) == sorted(semideuses.SEMIDEUSES) and all((D / "cena" / f"{a}.jpg").is_file() for a in ordem)
     areas = re.findall(r'^    \["([^"]+)", \[', menu.split("const AREAS = [", 1)[1].split("];", 1)[0], re.M)
-    assert areas == ["Ômega", "Olimpo", "Semideuses", "Tártaro", "Panteão", "Fila e Esteira", "Apps e Dados"]
+    assert areas == ["Ômega", "Olimpo", "Guardiões", "Semideuses", "Tártaro", "Fila & Esteira", "Sistema"]
     assert "renderSemideuses(lista)" in P and '"Semideuses"' not in GALERIA
     assert "sem dados ainda" in casa
+
+
+def test_menu_separa_todos_os_agentes_por_categoria_sem_misturar_operacao():
+    menu = (D / "olimpo_vivo.js").read_text(encoding="utf-8")
+    bloco = menu.split("const AREAS = [", 1)[1].split("\n  ];", 1)[0]
+    por_area = {nome: re.findall(r'"([\w-]+)"', itens) for nome, itens in re.findall(r'\["([^"]+)", \[([^\]]*)\]\]', bloco)}
+    # Olimpo abre em olimpo (não em horai) e reúne comando & autônomos
+    assert por_area["Olimpo"] == ["olimpo", "zeus", "horai", "iris", "cura", "hercules"]
+    # Guardiões reúne o Panteão e TODOS os 15 Guardiões juntos, sem espalhar pelas áreas operacionais
+    assert por_area["Guardiões"][0] == "panteao"
+    assert set(por_area["Guardiões"][1:]) == set(panteao.ORDEM_PANTEAO)
+    blocos_g = menu.split("const GUARDIOES_BLOCOS = [", 1)[1].split("\n  ];", 1)[0]
+    nos_blocos = [k for itens in re.findall(r', \[([^\]]*)\]\]', blocos_g) for k in re.findall(r'"([\w-]+)"', itens)]
+    assert sorted(nos_blocos) == sorted(panteao.ORDEM_PANTEAO)
+    # Semideuses expõe TODOS os 6 semideuses no menu
+    semi_bloco = menu.split("const SEMIDEUSES_MENU = [", 1)[1].split("\n  ];", 1)[0]
+    semi_apps = re.findall(r'\["([\w-]+)", "', semi_bloco)
+    assert sorted(semi_apps) == sorted(semideuses.ORDEM_SEMIDEUSES)
+    # Telas operacionais não misturam nenhum guardião nem agente autônomo
+    agentes_tabs = set(panteao.ORDEM_PANTEAO) | {"olimpo", "zeus", "horai", "iris", "cura", "hercules", "talos"}
+    for area_op in ("Ômega", "Tártaro", "Fila & Esteira", "Sistema"):
+        assert not (set(por_area[area_op]) & agentes_tabs), f"agente misturado em {area_op}"
+    # Painel completo de agentes existe e fecha/alterna limpo
+    for token in ("toggleMenuAgentes", "fecharMenuAgentes", "irSemideus", "painel-agentes", "APOIO_AGENTES"):
+        assert token in menu
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="sem node")
+def test_menu_renderiza_todos_os_agentes_e_painel_em_node():
+    tabs_raw = P.split("const TABS=[", 1)[1].split("];", 1)[0]
+    prova = f"""
+    const feitos = [];
+    const fakeEl = () => ({{ innerHTML: '', hidden: true, setAttribute(){{}}, append(x){{ feitos.push(x); }}, querySelectorAll(){{ return []; }} }});
+    const app = fakeEl();
+    global.window = {{}};
+    global.esc = (s) => String(s ?? '');
+    global.tab = 'omega';
+    global.document = {{
+      addEventListener(){{}},
+      getElementById(id){{ return id === 'app' ? app : id === 'painel-agentes' ? feitos[0] : null; }},
+      createElement(){{ return fakeEl(); }},
+      querySelector(){{ return null; }},
+      querySelectorAll(){{ return []; }},
+    }};
+    require(process.argv[1]);
+    const TABS = [{tabs_raw}];
+    const navHtml = window.menuOlimpo(TABS);
+    const painelHtml = feitos[0].innerHTML;
+    console.log(JSON.stringify({{
+      semMais: !navHtml.includes('>Mais<'),
+      temBotaoAgentes: navHtml.includes('class="menu-agentes"'),
+      temTodosSemi: ['Orfeu','Perseu','Pégaso','Dédalo','Quíron','Talos'].every(n => navHtml.includes(n) && painelHtml.includes(n)),
+      temTodosGuardioes: ['Cérbero','Prometeu','Atlas','Odisseu','Argos','Égide','Héstia','Deméter','Hermes','Mnemosine','Arquimedes','Sócrates','Nêmesis','Jano','Caronte'].every(n => navHtml.includes(n) && painelHtml.includes(n)),
+      temApoio: ['Ariadne','Iolau','Conselho N2','Oráculo N3'].every(n => painelHtml.includes(n)),
+    }}));
+    """
+    r = subprocess.run(["node", "-e", prova, str(D / "olimpo_vivo.js")], capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {
+        "semMais": True,
+        "temBotaoAgentes": True,
+        "temTodosSemi": True,
+        "temTodosGuardioes": True,
+        "temApoio": True,
+    }
 
 
 def test_animacao_carrega_o_motor_antes_das_cenas_e_sem_biblioteca():

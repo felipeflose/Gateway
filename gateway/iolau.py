@@ -228,7 +228,7 @@ def _aplicar_somente_reais(t: dict, reais: list[str], *, reinicia: Callable[[], 
     pasta = hercules.OBRA / f"iolau-esp-{tid}"
     ramo = f"iolau/esp-{tid}-{uuid.uuid4().hex[:4]}"
     hercules.OBRA.mkdir(parents=True, exist_ok=True)
-    p = _git("worktree", "add", "-b", ramo, str(pasta), "HEAD")
+    p = _git("worktree", "add", "-b", ramo, str(pasta), "main")
     if p.returncode != 0:
         return {"status": "esperando", "erro": f"iolau não abriu cópia: {p.stderr[-250:]}"}
     res_apl: dict[str, Any] = {}
@@ -672,7 +672,7 @@ def _executar_em_copia(tipo: str, prompt_fn: Callable[[str], str], *, trabalho_i
     iid = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]
     ramo, pasta = f"iolau/{iid}", hercules.OBRA / f"iolau-{iid}"
     hercules.OBRA.mkdir(parents=True, exist_ok=True)
-    p = _git("worktree", "add", "-b", ramo, str(pasta), "HEAD")
+    p = _git("worktree", "add", "-b", ramo, str(pasta), "main")
     if p.returncode != 0:
         err = f"não abriu cópia: {p.stderr[-250:]}"
         _registrar_acao(tipo, "erro", trabalho_id=trabalho_id, erro_id=erro_id, erro=err)

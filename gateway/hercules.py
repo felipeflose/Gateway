@@ -465,7 +465,7 @@ def _reverter(t: dict, reinicia: Callable[[], int]) -> bool:
             _git("revert", "--abort")      # conflito largado deixa o main.py quebrado: o Gateway não sobe mais
         return r.returncode == 0
     ramo, pasta = f"hercules/reverter-{t['trabalho_id']}", OBRA / f"reverter-{t['trabalho_id']}"
-    if _git("worktree", "add", "-B", ramo, str(pasta), "HEAD").returncode != 0:
+    if _git("worktree", "add", "-B", ramo, str(pasta), "main").returncode != 0:
         return False
     try:
         if _git("revert", "--no-edit", str(t["commit_sha"]), cwd=pasta).returncode != 0:
@@ -608,7 +608,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
     campos: dict[str, Any] = {}
     try:
         OBRA.mkdir(parents=True, exist_ok=True)
-        p = _git("worktree", "add", "-b", ramo, str(pasta), "HEAD")
+        p = _git("worktree", "add", "-b", ramo, str(pasta), "main")
         if p.returncode != 0:
             raise RuntimeError(f"não abriu a cópia: {p.stderr[-300:]}")
         _etapa("testando_antes", trabalho_id=tid, familia=f)

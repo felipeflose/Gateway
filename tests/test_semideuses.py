@@ -536,3 +536,41 @@ def test_inspecionar_saude_app_ignora_aviso_drive_nao_fatal(tmp_path):
         },
     )
     assert not any(a["tipo"] == "erro_ambiente_ou_dep" for a in saude["achados"])
+
+
+def test_ler_banco_app_ro_nao_marca_aguardando_nova_tentativa_como_travado(monkeypatch):
+    """Jobs em retry agendado (`aguardando_nova_tentativa`) ou `com_n2` já soltaram o worker e não travam a fila."""
+    queries: list[str] = []
+
+    class _Cur:
+        def execute(self, sql, params=None):
+            queries.append(sql)
+
+        def fetchall(self):
+            sql = queries[-1]
+            if "information_schema.tables" in sql:
+                return [("jobs",)]
+            if "GROUP BY status" in sql:
+                return [("aguardando_nova_tentativa", 4), ("concluido", 10)]
+            return []
+
+    class _Conn:
+        def set_session(self, **kw):
+            pass
+
+        def cursor(self):
+            return _Cur()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(db, "usando_postgres", lambda: True)
+    import sys, types
+    fake_pg = types.SimpleNamespace(connect=lambda **kw: _Conn())
+    monkeypatch.setitem(sys.modules, "psycopg2", fake_pg)
+
+    out = semideuses._ler_banco_app_ro("investigador_db", time.time())
+    sql_trav = next(q for q in queries if "WHERE status NOT IN" in q)
+    assert "'aguardando_nova_tentativa'" in sql_trav
+    assert "'com_n2'" in sql_trav
+    assert out["jobs_travados"] == []

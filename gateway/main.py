@@ -1,6 +1,8 @@
 """Gateway — núcleo HTTP. Rodar: .venv/bin/python -m gateway.main"""
 from __future__ import annotations
 
+import os
+
 import logging
 import threading
 import time
@@ -11,7 +13,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai_queue, audit, auth, catalog, config, db, disco, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
+from . import ai_queue, ariadne, audit, auth, catalog, config, db, disco, janela, jira, macmem, garimpo, model_cards, procs, provas_codigo, registry, reinicio, whatsapp
 from .ai_queue import MAX_WAIT_S
 from . import backup
 from . import conversas
@@ -19,6 +21,8 @@ from . import dba
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("gateway")
+from . import erros_log      # noqa: E402
+erros_log.ligar()      # todo erro do log vai com o Caronte para o Tártaro
 # cada chamada interna ao Ollama/OpenMetadata virava uma linha INFO (metade do gateway.log de 189 MB, 28/11/2026)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -61,6 +65,22 @@ async def _so_a_prod_age_no_mac(request: Request, call_next):
     return await call_next(request)
 
 
+def _app_da_req_http(request: Request) -> Optional[str]:
+    """Identifica o dono da requisição HTTP (moeda 1 do Caronte); sem token válido retorna None."""
+    tok = auth._bearer(request.headers.get("authorization"))
+    quem = registry.app_for_token(tok)
+    if quem:
+        return quem.get("name")
+    if auth.is_admin_token(tok or request.cookies.get("gw_admin", "")):
+        return "gateway"
+    interno = request.headers.get("x-internal-token") or ""
+    if config.INTERNAL_TOKEN and interno:
+        import hmac
+        if hmac.compare_digest(interno, config.INTERNAL_TOKEN):
+            return "gateway"
+    return None
+
+
 @app.middleware("http")
 async def _audit_http_middleware(request: Request, call_next):
     """Log central global: registra toda mutação (POST/PUT/PATCH/DELETE) e todo erro HTTP (>= 400)."""
@@ -75,19 +95,28 @@ async def _audit_http_middleware(request: Request, call_next):
         ms = int((time.time() - t0) * 1000)
         if not pular:
             try:
-                audit.record("http", f"{method} {path[:100]}", target=path[:120], kind="500",
+                audit.record("http", f"{method} {path[:100]}", app=_app_da_req_http(request),
+                             target=path[:120], kind="500",
                              status="error", error=str(exc)[:240], latency_ms=ms)
             except Exception:
                 pass
         raise
     if not pular and (method in ("POST", "PUT", "PATCH", "DELETE") or code >= 400):
         ms = int((time.time() - t0) * 1000)
-        st = "denied" if code in (401, 403) else ("error" if code >= 400 else "ok")
+        if code in (401, 403):
+            st = "denied"
+        elif code == 503 and path.startswith("/v1/catalog/"):
+            from . import mnemosine
+            st = "warn" if mnemosine.desligado_de_proposito() else "error"
+        elif code >= 400:
+            st = "error"
+        else:
+            st = "ok"
         try:
             # no erro, guarda quem pediu (moeda 1 do Caronte); sem token válido fica sem dono
-            quem = registry.app_for_token(auth._bearer(request.headers.get("authorization"))) if code >= 400 else None
+            app_nome = _app_da_req_http(request) if code >= 400 else None
             audit.record("http", f"{method} {path[:100]}", target=path[:120], kind=str(code),
-                         app=(quem or {}).get("name"),
+                         app=app_nome,
                          status=st, error=(f"HTTP {code}" if code >= 400 else None), latency_ms=ms)
         except Exception:
             pass
@@ -304,6 +333,9 @@ def _ai_submit(a: dict, kind: str, body: dict) -> Any:
         else:
             opts["num_ctx"] = esc["num_ctx"]
         opts.setdefault("temperature", esc["temperature"])
+    if not a.get("admin"):
+        from . import zeus_porta
+        zeus_porta.passa(a["name"], body.get("category"), body.get("acao"))
     t = _q().submit(a, kind=kind, model=modelo_req, payload=payload, category=body.get("category"),
                     title=body.get("title", ""), priority=body.get("priority"),
                     auto_lifecycle=bool(body.get("auto_lifecycle")), caller=body.get("caller"),
@@ -866,6 +898,7 @@ def admin_ocioso(_: str = Depends(auth.require_admin)):
         motivos.append("reserva de memória ativa")
     if jira.ocupado():
         motivos.append("pedido de cards no Jira em andamento")
+    motivos += [f"trabalho em andamento: {n}" for n in janela.ocupado()]
     return {"ocioso": not motivos, "motivos": motivos}
 
 
@@ -1105,6 +1138,12 @@ def quiron_memoria_estado(a: dict = Depends(auth.require_app)):
     return {"metricas": quiron_memoria.metricas(time.time()), "historico": db.kv_get("quiron_memoria_hist") or []}
 
 
+@app.get("/v1/horai")
+def horai_estado(_: str = Depends(auth.require_admin)):
+    from . import horai
+    return horai.dossie(time.time())
+
+
 @app.get("/v1/talos")
 def talos_estado(_: str = Depends(auth.require_admin)):
     from . import talos
@@ -1150,7 +1189,8 @@ def _mem_loop():
                 # não falha do Gateway. Só vira erro no Tártaro se a autocura não resolveu: fila ocupada (nada
                 # ejetado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não virava linha nova.
                 if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
-                    if talos.aperto_novo(time.time()):
+                    # aliviar_memoria também dá 0 com a fila parada e nada nosso na RAM: aí o aperto é de fora
+                    if _q().ocupada_local() and talos.aperto_novo(time.time()):
                         audit.record("core", "memory_critical", status="error",
                                      error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
                     from . import quiron_memoria
@@ -1279,6 +1319,12 @@ def _startup():
         playbooks.sincronizar_enxoval_playbooks()
     except Exception:
         log.warning("falha ao sincronizar enxoval nos playbooks", exc_info=True)
+    if os.environ.get("GATEWAY_SDLC", "1") != "0":   # a esteira só começa card que cabe antes da janela de subida
+        from . import sdlc_agente
+        if not getattr(sdlc_agente, "_na_janela", False):    # o startup roda mais de uma vez
+            sdlc_agente._rodada = janela.guardar("esteira", sdlc_agente._rodada,
+                                                 {"status": "pulado", "motivo": "janela de subida"})
+            sdlc_agente._na_janela = True
     atlas.start_worker()            # agente Atlas: sustenta e melhora a esteira SDLC usando fila de IA (P0)
     cerbero.start_worker()          # agente Cérbero: guardião autônomo da Fila de IA, RAM e processos zumbis
     odisseu.start_worker()          # agente Odisseu: audita e refina cards no Jira antes da esteira SDLC
@@ -1296,7 +1342,12 @@ def _startup():
     socrates.start_worker()         # agente Sócrates: moscardo incansável que questiona TODOS os KPIs (Olimpo→N1→N2, N2: Platão)
     iris.start_worker()             # agente Íris: mensageira externa (Muse) & fila prioritária `iris/prioridade-total`
     semideuses.start_worker()       # Semideuses: vigiam erros das apps, aplicam autocura segura e delegam ao N2
+    ariadne.iniciar()               # Ariadne: entrega que não entrou vira orientação (agy)
+    from . import horai
+    horai.start_worker()            # agente Hórai: dona da janela, por enquanto só observa e avisa
     zeus_haiku.start()              # Zeus: tarefa de app parada há mais de 10 min vira pedido de prioridade
+    from . import zeus_aceite
+    zeus_aceite.start()             # Zeus aceita o que a esteira aprovou; com dúvida, chama o Felipe
     resultado.start_worker()        # métricas de resultado: coleta, mede e aplica a consequência a cada 15 min
     threading.Thread(target=_watch_loop, daemon=True, name="gateway-watch").start()
     threading.Thread(target=_mem_loop, daemon=True, name="gateway-mem").start()
