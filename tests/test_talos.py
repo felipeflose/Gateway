@@ -314,6 +314,31 @@ def test_o_conselheiro_usa_o_haiku(monkeypatch):
     assert visto[0][visto[0].index("--model") + 1] == "haiku"
 
 
+def test_conselheiro_cai_para_agy_quando_claude_estoura_cota(monkeypatch, tmp_path):
+    import types
+    fake_bin = tmp_path / "agy"
+    fake_bin.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(qc, "AGY_BIN", fake_bin)
+    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: None)
+    monkeypatch.setattr(qc.hercules, "_env_assinatura", lambda: {})
+    chamadas = []
+
+    def sh(cmd, **k):
+        chamadas.append(cmd)
+        if len(chamadas) == 1:
+            return types.SimpleNamespace(stdout=json.dumps({"is_error": True, "result": "You've hit your weekly limit"}))
+        return types.SimpleNamespace(stdout=json.dumps({
+            "status": "SUCCESS",
+            "response": '{"risco":"baixo","diagnostico":"Mac estável","causa":"Ollama fechado em modo calor","acoes":[{"acao":"nada","valor":null,"porque":"tudo normal"}],"recomendacao":""}',
+        }))
+
+    monkeypatch.setattr(qc.hercules, "_sh", sh)
+    r = qc.perguntar({"memoria": {}})
+    assert r["risco"] == "baixo" and r["causa"] == "Ollama fechado em modo calor"
+    assert r["_modelo"] == "agy/claude-sonnet-5-5-low"
+    assert len(chamadas) == 2 and "--model=claude-sonnet-5-5-low" in chamadas[1]
+
+
 def _ativa(q, nome):
     import types
     q._active = types.SimpleNamespace(task_id=nome, model="phi4:14b", kind="generate")

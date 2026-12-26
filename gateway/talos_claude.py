@@ -11,6 +11,7 @@ import re
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import httpx
 
@@ -18,6 +19,8 @@ from . import config, hercules, macmem
 
 URL = f"http://127.0.0.1:{config.PORT}/v1/talos"
 MODELO = "haiku"            # decisão do Felipe (22/12/2026): nada de Opus aqui, o trabalho é ler números e explicar
+AGY_BIN = Path.home() / ".local" / "bin" / "agy"
+FALLBACK_AGY = ("claude-sonnet-5-5-low", "gemini-4-carbon-medium")
 MAX_POR_DIA, INTERVALO_S, TEMPO_S = 8, 6 * 3600, 240
 ESPERA_S = 24 * 3600 // MAX_POR_DIA   # 24/12: uma manhã de aperto gastava o teto do dia e a ronda ficava 12 h muda
 PROMPT = """Você é o conselheiro do Talos, o semideus que vigia um Mac mini de 16 GB que roda modelos de IA locais (Ollama), vídeos e bancos.
@@ -58,10 +61,9 @@ def ler_json(texto: str) -> dict:
     return r
 
 
-def perguntar(d: dict) -> dict:
+def _perguntar_claude(prompt: str) -> dict:
     hercules.conferir_assinatura()
-    dados = {k: v for k, v in d.items() if k != "historico"}
-    cmd = [str(hercules.CLAUDE_BIN), "-p", PROMPT + json.dumps(dados, ensure_ascii=False), "--model", MODELO,
+    cmd = [str(hercules.CLAUDE_BIN), "-p", prompt, "--model", MODELO,
            "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
     with tempfile.TemporaryDirectory() as vazio:
         p = hercules._sh(cmd, cwd=vazio, timeout=TEMPO_S, env=hercules._env_assinatura())
@@ -69,6 +71,41 @@ def perguntar(d: dict) -> dict:
     if out.get("is_error"):
         raise RuntimeError(f"claude: {str(out.get('result'))[:300]}")
     return ler_json(out.get("result"))
+
+
+def _perguntar_agy(prompt: str) -> dict:
+    if not AGY_BIN.is_file():
+        raise RuntimeError(f"agy não encontrado em {AGY_BIN}")
+    erros = []
+    for m in FALLBACK_AGY:
+        cmd = [str(AGY_BIN), f"--model={m}", f"--print={prompt}", "--print-timeout=3m",
+               "--disable-slash-commands", "--output-format=json"]
+        try:
+            with tempfile.TemporaryDirectory() as vazio:
+                p = hercules._sh(cmd, cwd=vazio, timeout=TEMPO_S)
+            linhas = [ln for ln in (p.stdout or "").splitlines() if ln.strip().startswith("{")]
+            out = json.loads(linhas[-1])
+            if out.get("status") == "ERROR" or out.get("error"):
+                raise RuntimeError(str(out.get("error") or out.get("result") or "erro")[:200])
+            txt = out.get("response") if out.get("response") is not None else out.get("result")
+            res = ler_json(txt if isinstance(txt, str) else json.dumps(txt, ensure_ascii=False))
+            res["_modelo"] = f"agy/{m}"
+            return res
+        except Exception as e:  # noqa: BLE001
+            erros.append(f"{m}: {str(e)[:120]}")
+    raise RuntimeError("agy fallback falhou: " + "; ".join(erros))
+
+
+def perguntar(d: dict) -> dict:
+    dados = {k: v for k, v in d.items() if k != "historico"}
+    prompt = PROMPT + json.dumps(dados, ensure_ascii=False)
+    try:
+        return _perguntar_claude(prompt)
+    except Exception as e_claude:  # noqa: BLE001
+        try:
+            return _perguntar_agy(prompt)
+        except Exception as e_agy:  # noqa: BLE001
+            raise RuntimeError(f"{e_claude} | fallback agy: {e_agy}") from e_claude
 
 
 def rodar(agora: float | None = None) -> str:
@@ -79,9 +116,10 @@ def rodar(agora: float | None = None) -> str:
     if not motivo:
         return "nada mudou; Claude não foi chamado"
     r = perguntar(d)
-    r.update(motivo=motivo, modelo=MODELO)
+    modelo = r.pop("_modelo", MODELO)
+    r.update(motivo=motivo, modelo=modelo)
     httpx.post(URL + "/analise", headers=cab, json=r, timeout=60).raise_for_status()
-    return f"análise feita ({motivo}): risco {r.get('risco')}"
+    return f"análise feita ({motivo}, {modelo}): risco {r.get('risco')}"
 
 
 if __name__ == "__main__":
