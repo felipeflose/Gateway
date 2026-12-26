@@ -63,6 +63,7 @@
     const total = R.reduce((s, r) => s + raio(r) + 50, 0);
     let pmax = 0, ang = -Math.PI / 2;
     R.forEach((r) => r.metricas.forEach((m) => { pmax = Math.max(pmax, m.peso); }));
+    if (!pmax) pmax = 1;
 
     R.forEach((r, i) => {
       const w = (raio(r) + 50) / total * Math.PI * 2, meio = ang + w / 2, d = i % 2 ? 1420 : 1000;
@@ -99,7 +100,7 @@
       g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(d * z, 0, 0, d * z, d * ox, d * oy);
       g.textAlign = "center";
       R.forEach((r) => {
-        const cor = P.find((p) => p.id === r.pilar).cor, fraco = sel && sel !== r;
+        const cor = (P.find((p) => p.id === r.pilar) || { cor: "#8fa0c2" }).cor, fraco = sel && sel !== r;
         g.strokeStyle = cor; g.lineWidth = 1.1 / Math.max(z, 0.3); g.globalAlpha = fraco ? 0.06 : 0.38;
         g.beginPath();
         r.linhas.forEach(([a, b]) => { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); });
