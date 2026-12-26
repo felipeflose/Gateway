@@ -1,14 +1,14 @@
 """O que o Talos faz além do freio, e como o guardião chama."""
 import pytest
 
-from gateway import db, macmem, main, pegada, talos, talos_apps, talos_cura
+from gateway import db, macmem, main, pegada, talos, talos_apps, talos_calor, talos_cura
 
 MEM = {"nivel": 1, "nome": "x", "total_gb": 16.0, "livre_gb": 2.2, "swap_gb": 8.0, "wired_gb": 2.0}
 
 
 def test_guardiao_desligado_nao_mexe_em_nada(monkeypatch):
     monkeypatch.setattr(macmem, "ativo", lambda: False)
-    for mod, nome in ((talos_apps, "ajustar"), (pegada, "vigiar"), (talos_cura, "curar")):
+    for mod, nome in ((talos_apps, "ajustar"), (talos_calor, "ajustar"), (pegada, "vigiar"), (talos_cura, "curar")):
         monkeypatch.setattr(mod, nome, lambda *a: pytest.fail("não podia rodar"))
     talos.cuidar("fila", 1.0, MEM, None)
 
