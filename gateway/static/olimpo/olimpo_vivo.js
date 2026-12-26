@@ -5,7 +5,7 @@
 
   // Cada aba mora em uma área limpa: visão geral, comando (Olimpo), os 15 Guardiões, os 6 Semideuses, Tártaro e operação sem agentes misturados.
   const AREAS = [
-    ["Ômega", ["omega", "aovivo", "overview", "arquitetura", "relacoes"]],
+    ["Ômega", ["omega", "constelacao", "aovivo", "overview", "arquitetura", "relacoes"]],
     ["Olimpo", ["olimpo", "zeus", "horai", "iris", "cura", "hercules"]],
     ["Guardiões", ["panteao", "cerbero", "prometeu", "atlas", "odisseu", "argos", "egide", "hestia", "demeter", "hermes", "mnemosine", "arquimedes", "socrates", "nemesis", "jano", "caronte"]],
     ["Semideuses", ["semideuses", "talos"]],

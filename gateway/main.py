@@ -145,6 +145,11 @@ def panel():
     return HTMLResponse(PANEL.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
 
+@app.get("/constelacao")
+def constelacao_page():
+    return RedirectResponse("/#constelacao")
+
+
 @app.get("/v1/me")
 def me(a: dict = Depends(auth.require_app)):
     return {"name": a["name"], "status": a["status"], "manifest": a.get("manifest"), "admin": bool(a.get("admin"))}

@@ -382,6 +382,17 @@ def omega_admin(
     return {**res, "historico": omega.historico_omega(40)}
 
 
+@router.get("/v1/admin/omega/ceu")
+def omega_ceu_dados(_: str = Depends(auth.require_admin)):
+    from . import db, omega_ceu
+    dados, vistas = omega_ceu.montar(
+        omega.calcular_omega(persistir=False, incluir_detalhe_metricas=True),
+        db.kv_get("omega_ceu_vistas") or {},
+    )
+    db.kv_set("omega_ceu_vistas", vistas)
+    return dados
+
+
 @router.post("/v1/admin/omega/recalcular")
 def omega_recalcular(_: str = Depends(auth.require_admin)):
     res = omega.calcular_omega(forcar=True, persistir=True)
