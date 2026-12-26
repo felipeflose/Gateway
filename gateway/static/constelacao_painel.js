@@ -62,9 +62,10 @@
     const stars = [];
     const raio = (r) => 30 + Math.sqrt(r.metricas.length) * 9;
     const total = R.reduce((s, r) => s + raio(r) + 50, 0);
-    let pmax = 0, ang = -Math.PI / 2;
-    R.forEach((r) => r.metricas.forEach((m) => { pmax = Math.max(pmax, m.peso); }));
+    let pmax = 0, rmax = 0, ang = -Math.PI / 2;
+    R.forEach((r) => { rmax = Math.max(rmax, r.peso_exato_pct || 0); r.metricas.forEach((m) => { pmax = Math.max(pmax, m.peso); }); });
     if (!pmax) pmax = 1;
+    if (!rmax) rmax = 1;
 
     R.forEach((r, i) => {
       const w = (raio(r) + 50) / total * Math.PI * 2, meio = ang + w / 2, d = i % 2 ? 1420 : 1000;
@@ -100,8 +101,31 @@
       const d = devicePixelRatio, W = cv.clientWidth, H = cv.clientHeight;
       g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(d * z, 0, 0, d * z, d * ox, d * oy);
       g.textAlign = "center";
+      // ligações das estrelas com o Sol: espessura e brilho seguem a relevância (peso no Ω)
+      const zRef = Math.max(z, 0.35), lotes = new Map();
+      stars.forEach((s) => {
+        const on = (!filtro || (filtro === "fora" ? !s.m.ok : s.m.nova)) && (!sel || sel === s.r);
+        if (!on) return;
+        const imp = s.m.peso / pmax, faixa = Math.min(5, Math.floor(imp * 6)), cor = corDe(s);
+        const chave = cor + "|" + faixa;
+        let arr = lotes.get(chave);
+        if (!arr) lotes.set(chave, (arr = [cor, faixa, []]));
+        arr[2].push(s);
+      });
+      lotes.forEach(([cor, faixa, grupo]) => {
+        const f = (faixa + 0.5) / 6;
+        g.strokeStyle = cor; g.lineWidth = (0.35 + f * 4.2) / zRef;
+        g.globalAlpha = sel ? (0.09 + f * 0.38) : (0.025 + f * f * 0.24);
+        g.beginPath();
+        grupo.forEach((s) => { g.moveTo(0, 0); g.lineTo(s.x, s.y); });
+        g.stroke();
+      });
       R.forEach((r) => {
         const cor = (P.find((p) => p.id === r.pilar) || { cor: "#8fa0c2" }).cor, fraco = sel && sel !== r;
+        const rel = (r.peso_exato_pct || 0) / rmax, grad = g.createLinearGradient(0, 0, r.x, r.y);
+        grad.addColorStop(0, "#ffd76a"); grad.addColorStop(1, cor);
+        g.strokeStyle = grad; g.lineWidth = (1.1 + rel * 7.5) / zRef; g.globalAlpha = fraco ? 0.04 : (0.18 + rel * 0.44);
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(r.x, r.y); g.stroke();
         g.strokeStyle = cor; g.lineWidth = 1.1 / Math.max(z, 0.3); g.globalAlpha = fraco ? 0.06 : 0.38;
         g.beginPath();
         r.linhas.forEach(([a, b]) => { g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); });
@@ -111,6 +135,13 @@
         g.fillText(nomeDe(r), r.x, r.y + r.r + 34);
         g.fillStyle = "#8fa0c2"; g.font = `${pts}px system-ui`;
         g.fillText(`${br(r.peso_exato_pct * r.nota_pct / 100)} de ${br(r.peso_exato_pct)} pts`, r.x, r.y + r.r + 34 + (z > 0.6 ? 20 / z : Math.max(32, 13 / z)));
+      });
+      [marcada, hov].forEach((s) => {
+        if (!s) return;
+        const imp = s.m.peso / pmax, grad = g.createLinearGradient(0, 0, s.x, s.y);
+        grad.addColorStop(0, "#ffd76a"); grad.addColorStop(1, corDe(s));
+        g.strokeStyle = grad; g.lineWidth = (1.6 + imp * 6.5) / zRef; g.globalAlpha = 0.88;
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(s.x, s.y); g.stroke();
       });
       const k = Math.min(1, 0.6 / z);
       stars.forEach((s) => {
@@ -253,7 +284,7 @@
     if (emAba) raiz.className = "em-aba";
     raiz.innerHTML = `<style>${CSS}</style><canvas></canvas><div class="topo"><h1>Ω constelação</h1><div class="s res">Carregando as métricas…</div>
 <select></select><button data-f="" class="on">Todas</button><button data-f="fora">Fora da meta</button><button data-f="novas">Novas</button><button class="sair">${emAba ? "Voltar ao Ω" : "Fechar"}</button>
-<p class="s">Cada agente é uma constelação; cada braço, uma dimensão. Cada estrela é uma métrica.<br><b>Tamanho e brilho</b>: importância (peso no Ω).<br>
+<p class="s">Cada agente é uma constelação; cada braço, uma dimensão. Cada estrela é uma métrica.<br><b>Tamanho, brilho e linha até o Sol</b>: relevância (peso no Ω).<br>
 <span style="color:#dfe8ff">●</span> na meta &nbsp;<span style="color:#ffc14d">●</span> atenção &nbsp;<span style="color:#ff6b6b">●</span> fora &nbsp;<span style="color:#8dffb0">●</span> nova<br>
 Clique numa estrela para os detalhes. Role para aproximar.</p></div><div class="tip"></div><div class="lista"></div><div class="det"></div>`;
     document.body.appendChild(raiz);

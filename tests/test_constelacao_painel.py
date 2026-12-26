@@ -17,6 +17,7 @@ def test_painel_carrega_e_abre_a_constelacao():
     assert 'onclick="omConstelacao()"' in (GW / "static/omega_painel.js").read_text(encoding="utf-8")
     assert 'onclick="omConstelacao()"' in (GW / "static/olimpo/omega_cena.js").read_text(encoding="utf-8")
     assert "window.omConstelacao" in constel and "window.VIEW_CONSTELACAO" in constel
+    assert "g.moveTo(0, 0); g.lineTo(s.x, s.y)" in constel and "g.moveTo(0, 0); g.lineTo(r.x, r.y)" in constel
 
 
 def test_rota_http_constelacao_redireciona():
