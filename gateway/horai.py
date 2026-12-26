@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import db, talos, whatsapp, zeus_ordem
+from . import janela as subida     # aqui `janela` já é o período da Hórai
 
 log = logging.getLogger("gateway.horai")
 
@@ -250,6 +251,11 @@ def por_hora(ini: float, fim: float) -> list[dict]:
     return saida
 
 
+def _fila_jano():
+    from . import jano
+    return (jano.PROD / "data" / "jano" / "fila").glob("*.json")
+
+
 def dossie(agora: float) -> dict:
     """A janela atual ao lado da anterior. Guardado por 30 s: a tela se redesenha sozinha."""
     if _cache["v"] and 0 <= agora - _cache["t"] < 30:
@@ -257,7 +263,8 @@ def dossie(agora: float) -> dict:
     nome, ini, fim = janela(agora)
     nome_a, ini_a, fim_a = janela(ini - 1)
     antes = {x["id"]: x["valor"] for x in metricas(ini_a, fim_a)}
-    v = {"atual": {"nome": nome, "ini": ini, "fim": fim}, "anterior": {"nome": nome_a, "ini": ini_a, "fim": fim_a},
+    v = {"subidas": {**subida.agenda(agora), "esperando": sorted(p.stem for p in _fila_jano())},
+         "atual": {"nome": nome, "ini": ini, "fim": fim}, "anterior": {"nome": nome_a, "ini": ini_a, "fim": fim_a},
          "metricas": [{**x, "anterior": antes.get(x["id"])} for x in metricas(ini, min(fim, agora + 1))],
          "janelas": janelas(agora), "por_hora": por_hora(agora - 48 * 3600, agora + 1), "avisos": (db.kv_get(KV_AVISOS) or [])[::-1]}
     _cache.update(t=agora, v=v)
