@@ -33,6 +33,12 @@
     for (const a of el.parentNode.children) { const s = a.dataset.id === aberto; a.classList.toggle("aberto", s); a.querySelector(".semi-porta").setAttribute("aria-expanded", s); }
     V.solta = performance.now() + 900;
   };
+  window.focarSemi = function (app) {
+    aberto = app || null;
+    const no = document.querySelector(".semi-casa");
+    if (no) for (const a of no.querySelectorAll(".semi-ag")) { const s = a.dataset.id === aberto; a.classList.toggle("aberto", s); a.querySelector(".semi-porta").setAttribute("aria-expanded", s); }
+    V.solta = performance.now() + 900;
+  };
   window.semiTudo = (app) => { window._semiApp = app; window._semiMatDim = "ALL"; return render(true).then(() => window.abrirRegistros("#semiCartoes")); };
 
   function pintar(vivo) {
