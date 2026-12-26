@@ -126,6 +126,24 @@ def test_religa_ollama_mesmo_apos_reinicio_do_gateway():
     assert not talos_calor.ativo()
 
 
+def test_apos_reinicio_em_modo_calor_reforca_fechamento_do_ollama():
+    # Simula Gateway reiniciado: modo calor ainda ativo no banco, mas fila voltou despausada e Ollama aberto
+    q = FilaFake(ollama_online=True)
+    q._paused = False
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 88.0, "frio_desde": None, "fechou_ollama": True})
+    assert talos_calor.ajustar(q, 1000.0, MEM, ler_temp=lambda: 88.0) is None
+    assert ("pause", True) in q.acoes
+    assert not q.ollama_up()
+    # Cooldown de 60s evita spam de pause se outra chamada vier logo em seguida
+    q.acoes.clear()
+    q._ollama_online = True
+    assert talos_calor.ajustar(q, 1030.0, MEM, ler_temp=lambda: 88.0) is None
+    assert q.acoes == []
+    # Depois de 60s, reforça de novo se Ollama ainda estiver vivo
+    assert talos_calor.ajustar(q, 1065.0, MEM, ler_temp=lambda: 88.0) is None
+    assert ("pause", True) in q.acoes
+
+
 def test_estado_expoe_limites_de_saida():
     st = talos_calor.estado()
     assert st["sair_c"] == 55.0

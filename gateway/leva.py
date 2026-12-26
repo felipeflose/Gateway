@@ -119,7 +119,9 @@ def atual() -> dict:
 
 
 def fechou(agora: float | None = None) -> bool:
-    """A janela do DEV desta partida já venceu? Sem agenda (ou com ela morta), não há janela que vença."""
+    """A janela do DEV desta partida já venceu? No modo calor (agy na nuvem) ou sem agenda ativa, não bloqueia."""
+    if _modo_calor_ativo():
+        return False
     agora = agora or time.time()
     saiu = partida()
     if not saiu or agora - saiu > AGENDA_MORTA_S:
@@ -128,6 +130,8 @@ def fechou(agora: float | None = None) -> bool:
 
 
 def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
+    if _modo_calor_ativo():
+        return cards
     agora = agora or time.time()
     saiu = partida()
     if not saiu or agora - saiu > AGENDA_MORTA_S:

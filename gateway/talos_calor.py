@@ -17,14 +17,15 @@ NIVEL_SAIR_MAX = 1          # ... e pressão normal (macmem.NORMAL = 1)
 ENTRAR_S = 120.0            # 2 min quentes evitam disparar em pico isolado
 SAIR_S = 300.0              # 5 min estáveis evitam efeito sanfona (liga/desliga)
 INTERVALO_LEITURA_S = 30.0
+REFORCAR_S = 60.0           # re-aplica pausa/fechamento se Ollama voltar vivo ou fila despausar após reinício
 CHAVE = "talos_modo_calor"
 PAUSADO = "talos_calor_pausado"
 
-_estado: dict = {"leitura": 0.0, "temp": None, "quente_desde": None}
+_estado: dict = {"leitura": 0.0, "temp": None, "quente_desde": None, "reforco": 0.0}
 
 
 def zerar() -> None:
-    _estado.update(leitura=0.0, temp=None, quente_desde=None)
+    _estado.update(leitura=0.0, temp=None, quente_desde=None, reforco=0.0)
 
 
 def ativo() -> bool:
@@ -139,6 +140,29 @@ def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pa
     return "pausado_restaurado" if motivo_pausa else "religou_ollama"
 
 
+def _garantir_fechado(q, agora: float) -> bool:
+    """Enquanto o modo calor estiver ativo (inclusive após reinício do Gateway), mantém a fila pausada e o Ollama fechado."""
+    despausada = hasattr(q, "_paused") and not getattr(q, "_paused", False)
+    ollama_vivo = False
+    if hasattr(q, "ollama_up"):
+        try:
+            ollama_vivo = bool(q.ollama_up())
+        except Exception:  # noqa: BLE001
+            ollama_vivo = False
+    if not despausada and not ollama_vivo:
+        return False
+    if _estado["reforco"] and 0.0 <= agora - _estado["reforco"] < REFORCAR_S:
+        return False
+    _estado["reforco"] = agora
+    if hasattr(q, "frear"):
+        q.frear(teto=True)
+    if hasattr(q, "aliviar_memoria"):
+        q.aliviar_memoria()
+    q.pause(close_ollama=True)
+    audit.record("talos", "modo_calor_reforcado", kind="ollama_vivo" if ollama_vivo else "fila_despausada")
+    return True
+
+
 def ajustar(q, agora: float, mem: dict, *, ler_temp=None) -> str | None:
     """Chamado por `talos.cuidar`. Controla entrada/saída do modo calor com histerese."""
     st = db.kv_get(CHAVE)
@@ -177,4 +201,5 @@ def ajustar(q, agora: float, mem: dict, *, ler_temp=None) -> str | None:
     if st.get("frio_desde") is not None:
         st["frio_desde"] = None
     db.kv_set(CHAVE, st)
+    _garantir_fechado(q, agora)
     return None
