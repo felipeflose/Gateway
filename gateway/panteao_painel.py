@@ -38,13 +38,20 @@ def _mod(agente: str):
 
 
 @router.get("/v1/tempo-real")
-def tempo_real_publico(limit: int = Query(default=40, ge=10, le=100)):
-    return tempo_real.snapshot_tempo_real(limit_timeline=limit)
+def tempo_real_publico(
+    limit: int = Query(default=40, ge=10, le=100),
+    janela_min: int = Query(default=60, ge=60, le=1440),
+):
+    return tempo_real.snapshot_tempo_real(limit_timeline=limit, janela_min=janela_min)
 
 
 @router.get("/v1/admin/tempo-real")
-def tempo_real_admin(limit: int = Query(default=40, ge=10, le=100), _: str = Depends(auth.require_admin)):
-    return tempo_real.snapshot_tempo_real(limit_timeline=limit)
+def tempo_real_admin(
+    limit: int = Query(default=40, ge=10, le=100),
+    janela_min: int = Query(default=60, ge=60, le=1440),
+    _: str = Depends(auth.require_admin),
+):
+    return tempo_real.snapshot_tempo_real(limit_timeline=limit, janela_min=janela_min)
 
 
 @router.get("/ao-vivo")

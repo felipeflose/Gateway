@@ -117,7 +117,7 @@ horai:v=>window.VIEW_HORAI(v),   // ⏳ Hórai: /static/horai_painel.js
 talos:v=>window.VIEW_TALOS(v),   // 🗿 Talos: /static/talos_painel.js
 cura:v=>window.VIEW_CURA(v),
 hercules:v=>window.VIEW_HERCULES(v),   // 💪 Hércules: /static/hercules_painel.js   // ⚕️ Templo de Asclépio: /static/cura_painel.js
-async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
+async aovivo(v){const avJan=window._avJan||60;const d=await api("/v1/admin/tempo-real?limit=50&janela_min="+avJan);const p=d.pulso||{};const f=p.fila||{};const vol=p.modelos_volume||{};const mr=p.metricas_resumo||{};
  const corSt=s=>s==="ok"?"var(--ok)":s==="warn"?"var(--warn)":"var(--bad)";
  const icoSt=s=>s==="ok"?"🟢":s==="warn"?"🟡":"🔴";
  const fSt=window._avMetSt||"todas";const fTxt=(window._avMetTxt||"").toLowerCase();const fSrc=window._avTlSrc||"todos";
@@ -161,6 +161,7 @@ async aovivo(v){const d=await api("/v1/admin/tempo-real?limit=50");const p=d.pul
    </div>
   </div>
  </div>
+ ${graficoAoVivo(d.grafico_ao_vivo)}
 
  <div class="card" style="margin-bottom:12px">
   <div class="row" style="justify-content:space-between;margin-top:0">
@@ -1900,6 +1901,109 @@ async function tarVerContextoAgente(){
   window._tar.ctxTxt=r.bloco_contexto||"(vazio)";
   if(pre)pre.textContent=window._tar.ctxTxt;
  }catch(e){if(pre)pre.textContent="Erro: "+e.message}
+}
+function graficoAoVivo(g){
+ if(!g||!Array.isArray(g.pontos)||!g.pontos.length)return "";
+ const jan=g.janela_min||60;
+ const pts=g.pontos;
+ const tot=g.totais||{};
+ const lim=g.limites||{entrar_c:85,sair_c:65,modo_calor:false};
+ const fl=g.fluxo||{};
+ const mac=fl.mac||{},ia=fl.ia||{},ag=fl.agentes||{},ent=fl.entregas||{};
+ const W=960,H=250,PL=44,PR=52,PT=24,PB=32,UW=W-PL-PR,UH=H-PT-PB;
+ const n=pts.length;
+ const x=i=>n>1?(PL+(i+0.5)*UW/n):(PL+UW/2);
+ const maxAtiv=Math.max(4,...pts.map(p=>(p.ia_ok||0)+(p.ia_falha||0)+(p.cards_ok||0)+(p.cards_falha||0)+(p.erros||0)));
+ const mxA=Math.ceil(maxAtiv/4)*4;
+ const yA=v=>PT+UH-(Math.max(0,v)/mxA)*UH;
+ const yT=t=>PT+UH-(Math.min(100,Math.max(0,Number(t)))/100)*UH;
+ const ySw=s=>PT+UH-(Math.min(10,Math.max(0,Number(s)))/10)*UH;
+ const barW=Math.max(6,Math.min(26,Math.floor((UW/Math.max(n,1))*0.58)));
+
+ const grade=[0,0.25,0.5,0.75,1].map(f=>{
+  const va=mxA*f,yy=yA(va).toFixed(1),vt=Math.round(f*100);
+  return `<line x1="${PL}" x2="${W-PR}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1" stroke-dasharray="${f===0?"":"4 4"}"/>`
+   +`<text x="${PL-7}" y="${(+yy+4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(va)}</text>`
+   +`<text x="${W-PR+7}" y="${(+yy+4).toFixed(1)}" text-anchor="start" font-size="11" fill="var(--muted)">${vt}°C</text>`;
+ }).join("");
+
+ // Zona quente (>= entrar_c) e meta fria (sair_c) do Talos
+ const yEnt=yT(lim.entrar_c??85),ySai=yT(lim.sair_c??65);
+ const zonaCalor=`<rect x="${PL}" y="${PT}" width="${UW}" height="${Math.max(0,yEnt-PT).toFixed(1)}" fill="#ef4444" fill-opacity="0.08"/>`
+  +`<line x1="${PL}" x2="${W-PR}" y1="${yEnt.toFixed(1)}" y2="${yEnt.toFixed(1)}" stroke="#ef4444" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 3"/>`
+  +`<text x="${W-PR-4}" y="${(yEnt-4).toFixed(1)}" text-anchor="end" font-size="10" fill="#ef4444">Talos fecha Ollama (${lim.entrar_c??85}°C)</text>`
+  +`<line x1="${PL}" x2="${W-PR}" y1="${ySai.toFixed(1)}" y2="${ySai.toFixed(1)}" stroke="#14b8a6" stroke-opacity="0.6" stroke-width="1.2" stroke-dasharray="4 3"/>`
+  +`<text x="${W-PR-4}" y="${(ySai-4).toFixed(1)}" text-anchor="end" font-size="10" fill="#14b8a6">Meta fria p/ religar (${lim.sair_c??65}°C)</text>`;
+
+ // Barras empilhadas de atividade: IA ok (azul) + Cards ok (verde) + Erros/Falhas (vermelho)
+ const barras=pts.map((p,i)=>{
+  const cx=x(i),bx=(cx-barW/2).toFixed(1);
+  const vIa=p.ia_ok||0,vCard=p.cards_ok||0,vErr=(p.erros||0)+(p.ia_falha||0)+(p.cards_falha||0);
+  const evTxt=(p.eventos&&p.eventos.length)?"\n• "+p.eventos.join("\n• "):"";
+  const tip=`${p.label} · Temp: ${p.temp_c!=null?p.temp_c+"°C":"—"} · Swap: ${p.swap_gb!=null?p.swap_gb+" GB":"—"} · RAM livre: ${p.ram_livre_gb!=null?p.ram_livre_gb+" GB":"—"}\nIA ok: ${vIa} · Cards ok: ${vCard} · Erros/falhas: ${vErr}${evTxt}`;
+  let out="";let acc=0;
+  const seg=(v,cor)=>{if(!v)return;const y1=yA(acc),y2=yA(acc+v),h=Math.max(2,y1-y2);acc+=v;out+=`<rect x="${bx}" y="${y2.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="2" fill="${cor}" fill-opacity="0.72"><title>${esc(tip)}</title></rect>`;};
+  seg(vIa,"#3b82f6");seg(vCard,"#22c55e");seg(vErr,"#ef4444");
+  if(vErr>0){out+=`<circle cx="${cx.toFixed(1)}" cy="${Math.max(PT+4,yA(acc)-5).toFixed(1)}" r="3.5" fill="#ef4444"><title>${esc(tip)}</title></circle>`;}
+  // Coluna invisível de hover para mostrar tooltip mesmo sem barras
+  out+=`<rect x="${bx}" y="${PT}" width="${barW}" height="${UH}" fill="transparent"><title>${esc(tip)}</title></rect>`;
+  return out;
+ }).join("");
+
+ // Linha de Temperatura (°C) e Swap (GB)
+ const tempPts=pts.map((p,i)=>p.temp_c!=null?{i,v:p.temp_c,p}:null).filter(Boolean);
+ const swapPts=pts.map((p,i)=>p.swap_gb!=null?{i,v:p.swap_gb,p}:null).filter(Boolean);
+ const linhaTemp=tempPts.length>=2?`<polyline fill="none" stroke="#f97316" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" points="${tempPts.map(o=>`${x(o.i).toFixed(1)},${yT(o.v).toFixed(1)}`).join(" ")}"/>`:"";
+ const ultTemp=tempPts.length?tempPts[tempPts.length-1]:null;
+ const pontoUltTemp=ultTemp?`<circle cx="${x(ultTemp.i).toFixed(1)}" cy="${yT(ultTemp.v).toFixed(1)}" r="4.5" fill="#f97316" stroke="var(--card)" stroke-width="2"/><text x="${Math.min(W-PR-4,x(ultTemp.i)-4).toFixed(1)}" y="${Math.max(PT+12,yT(ultTemp.v)-9).toFixed(1)}" text-anchor="end" font-size="11" font-weight="700" fill="#f97316">${ultTemp.v}°C</text>`:"";
+ const linhaSwap=swapPts.length>=2?`<polyline fill="none" stroke="#a855f7" stroke-width="2" stroke-dasharray="5 3" stroke-linejoin="round" points="${swapPts.map(o=>`${x(o.i).toFixed(1)},${ySw(o.v).toFixed(1)}`).join(" ")}"/>`:"";
+
+ const passoLbl=Math.max(1,Math.ceil(n/8));
+ const eixoX=pts.map((p,i)=>(i%passoLbl===0||i===n-1)?`<text x="${x(i).toFixed(1)}" y="${H-10}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(p.label)}</text>`:"").join("");
+
+ const corNarr=lim.modo_calor?"#f59e0b":(tot.erros||0)>5?"#ef4444":"#22c55e";
+ const cxFluxo=(tabDst,cor,ico,tit,l1,l2)=>`<div onclick="go('${tabDst}')" style="cursor:pointer;flex:1;min-width:170px;background:var(--bg);border:1px solid var(--line);border-left:4px solid ${cor};border-radius:8px;padding:8px 10px">
+  <div class="small" style="font-weight:700">${ico} ${tit}</div>
+  <div class="small" style="margin-top:3px">${l1}</div>
+  <div class="muted small" style="margin-top:2px">${l2}</div></div>`;
+ const seta=`<div class="muted" style="align-self:center;font-weight:700;padding:0 2px">→</div>`;
+
+ return `<div class="card" id="aovivo-grafico" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+   <div><h3 style="margin:0">📈 Raio-X Ao Vivo — Tudo o que está acontecendo no Mac &amp; Ecossistema</h3>
+   <div class="muted small">Cruza <b>temperatura do Mac</b>, <b>Swap</b>, <b>chamadas de IA</b>, <b>cards da Esteira</b> e <b>erros</b> na mesma linha do tempo. Passe o mouse sobre qualquer faixa para ver os detalhes.</div></div>
+   <div class="row" style="margin-top:0">
+    ${[[60,"1h"],[360,"6h"],[1440,"24h"]].map(([m,l])=>`<button class="small ${jan===m?"primary":""}" onclick="window._avJan=${m};render(true)">${l}</button>`).join("")}
+   </div>
+  </div>
+  <div style="margin:10px 0;padding:8px 12px;border-left:4px solid ${corNarr};background:var(--bg);border-radius:8px" class="small">
+   <b>🧭 Agora:</b> ${esc(g.resumo_narrativo||"Sistema operando.")}
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:stretch">
+   ${cxFluxo("talos",mac.modo_calor?"#f59e0b":"#22c55e","🌡️","1. Mac & Talos",
+     `<b>${mac.temp_c!=null?mac.temp_c+" °C":"—"}</b> · Swap ${mac.swap_gb??"-"} GB · RAM ${mac.ram_livre_gb??"-"} GB`,
+     mac.modo_calor?`🧊 Modo calor (volta ≤ ${mac.sair_c}°C)`:"✅ Temperatura normal")}
+   ${seta}
+   ${cxFluxo(ia.ollama_fechado?"esteira":"ai",ia.ollama_fechado?"#ea580c":"#3b82f6","🐺","2. Fila IA & agy",
+     ia.ativo?`▶ ${esc(ia.ativo.app||ia.ativo.category)} (${esc(ia.ativo.model)})`:(ia.ollama_fechado?"☁️ Ollama fechado · Esteira no agy":(ia.pausada?"⏸ Fila pausada":`✅ Fila livre (${ia.na_fila||0} esp.)`)),
+     `Esteira: ${esc(ia.esteira_etapa||"ocioso")}${ia.esteira_alvo?" ("+esc(ia.esteira_alvo)+")":""}`)}
+   ${seta}
+   ${cxFluxo("panteao",(ag.alerta||0)>0?"#f59e0b":"#22c55e","⚡","3. Agentes",
+     `<b>${ag.trabalhando??0}</b> trabalhando · <b>${ag.vigiando??0}</b> vigiando`,
+     `${ag.alerta??0} em atenção/alerta de ${ag.total??0} no total`)}
+   ${seta}
+   ${cxFluxo((ent.erros||0)>0?"tartaro":"jano",(ent.erros||0)>0?"#ef4444":"#22c55e","🚪","4. Entregas & Erros",
+     `<b>${ent.cards_ok??0}</b> cards ok · <b>${ent.ia_ok??0}</b> IA · <b>${ent.erros??0}</b> erros`,
+     `🚪 Jano: ${ent.jano_fila??0} ramo(s) na fila`)}
+  </div>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:250px;display:block" role="img" aria-label="Gráfico ao vivo de temperatura, swap, tarefas de IA, cards e erros">
+   ${grade}${zonaCalor}${barras}${linhaSwap}${linhaTemp}${pontoUltTemp}${eixoX}
+  </svg>
+  <div class="row small muted" style="justify-content:space-between;margin-top:6px;flex-wrap:wrap;gap:6px">
+   <span><span style="color:#f97316">━</span> Temp. Mac (°C, eixo dir.${tot.temp_pico_c!=null?" · pico "+tot.temp_pico_c+"°C":""}) &nbsp; <span style="color:#a855f7">┄</span> Swap (0–10 GB${tot.swap_pico_gb!=null?" · pico "+tot.swap_pico_gb+" GB":""})</span>
+   <span><span style="color:#3b82f6">▮</span> IA (${tot.ia_ok??0}) &nbsp; <span style="color:#22c55e">▮</span> Cards ok (${tot.cards_ok??0}) &nbsp; <span style="color:#ef4444">▮●</span> Erros/falhas (${(tot.erros||0)+(tot.ia_falha||0)+(tot.cards_falha||0)})</span>
+  </div>
+ </div>`;
 }
 function graficoPerformanceCards(perf,execucoes){
  const E=window._est||(window._est={abertos:new Set(),filtro:""});
