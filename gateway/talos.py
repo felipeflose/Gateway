@@ -353,6 +353,51 @@ def por_modelo(leituras: list[dict]) -> list[dict]:
     return sorted(linhas, key=lambda x: -x["media_c"])
 
 
+def cards_24h(agora: float) -> list[dict]:
+    """Cards concluídos (aprovados/aplicados) por hora nas últimas 24 h, separados por LLM local × agy."""
+    hora_fim = int(agora // 3600) * 3600
+    horas = [hora_fim - i * 3600 for i in range(23, -1, -1)]
+    baldes = {h: {"ts": min(agora, float(h + 1800)), "hora": float(h), "local": 0, "agy": 0} for h in horas}
+    inicio = float(horas[0])
+    por_id: dict[tuple[str, int], dict] = {}
+    sem_id: list[dict] = []
+    try:
+        rows = db.query("SELECT chave, quando, dados FROM sdlc_historico WHERE tipo='execucao' AND quando>=?", (inicio - 3600,))
+    except Exception:  # noqa: BLE001
+        rows = []
+    fontes = []
+    for r in rows:
+        try:
+            d = json.loads(r["dados"])
+        except Exception:  # noqa: BLE001
+            continue
+        if isinstance(d, dict):
+            d.setdefault("key", r.get("chave"))
+            fontes.append(d)
+    for d in (db.kv_get("sdlc_execucoes") or []):
+        if isinstance(d, dict):
+            fontes.append(d)
+    for e in fontes:
+        k = e.get("key")
+        ref = e.get("inicio") if e.get("inicio") is not None else e.get("fim")
+        if k and ref is not None:
+            por_id[(str(k), round(float(ref)))] = e
+        else:
+            sem_id.append(e)
+    for e in list(por_id.values()) + sem_id:
+        if e.get("status") not in ("aprovado", "aplicado"):
+            continue
+        quando = e.get("fim") if e.get("fim") is not None else e.get("inicio")
+        if quando is None:
+            continue
+        h = int(float(quando) // 3600) * 3600
+        if h not in baldes:
+            continue
+        orig = "agy" if str(e.get("modelo") or "").startswith("agy/") else "local"
+        baldes[h][orig] += 1
+    return [baldes[h] for h in horas]
+
+
 def dossie(agora: float) -> dict:
     leituras = db.query("SELECT ts, nivel, livre_gb, swap_gb, wired_gb, temp_c, modelo FROM memoria_leituras WHERE ts>? ORDER BY ts",
                         (agora - 86400,))
@@ -365,7 +410,8 @@ def dossie(agora: float) -> dict:
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
             "modo_calor": talos_calor.estado(),
             "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
-            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "decisoes": decisoes, "paradas": paradas(agora),
+            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "cards_24h": cards_24h(agora),
+            "decisoes": decisoes, "paradas": paradas(agora),
             "analise": db.kv_get("talos_analise")}
 
 
