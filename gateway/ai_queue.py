@@ -361,7 +361,7 @@ class AIQueue:
                         "WHERE t.status IN ('queued', 'running') ORDER BY t.created_at")
         voltaram, perdidas, descartadas_internas = 0, [], []
         for r in rows:
-            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "prometeu_arena", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "caronte", "olimpo", "semideus", "hercules", "iolau", "asclepio"):
+            if (r.get("category") or "") in ("atlas", "sdlc", "cerbero", "odisseu", "hestia", "egide", "hermes", "prometeu", "prometeu_arena", "ficha_tecnica", "prova_codigo", "argos", "mnemosine", "nemesis", "arquimedes", "demeter", "socrates", "caronte", "olimpo", "semideus", "hercules", "iolau", "asclepio"):
                 descartadas_internas.append(r["task_id"])
                 continue
             if not r.get("payload"):
@@ -777,6 +777,10 @@ class AIQueue:
     def resume(self) -> None:
         if self._ollama_closed:
             self._start_ollama()
+            if self._ollama_closed:
+                audit.record("ai", "resume_blocked", direction="admin", status="error",
+                             error="Ollama não subiu ao retomar a fila; mantendo pausada")
+                return
         with self._lock:
             self._paused = False
             self._marcar_progresso()
@@ -856,8 +860,9 @@ class AIQueue:
             if self.ollama_up():
                 break
             time.sleep(1)
-        self._ollama_closed = False
-        audit.record("ai", "ollama_opened", direction="admin", status="ok" if self.ollama_up() else "error")
+        up = self.ollama_up()
+        self._ollama_closed = not up
+        audit.record("ai", "ollama_opened", direction="admin", status="ok" if up else "error")
 
     # ---------- pins e modelos ----------
     def pins(self) -> list[dict]:
@@ -1471,8 +1476,9 @@ class AIQueue:
                 except Interrompida:
                     devolver = True
                 except Exception as e:  # noqa: BLE001
-                    if t.meta.get("freio_pedido") and t.status != "cancelled":
-                        devolver = True      # o freio encerrou o modelo: a tarefa não falhou, volta para a fila
+                    if (t.meta.get("freio_pedido")
+                            or ((self._paused or self._ollama_closed) and "ollama fora do ar" in str(e).lower())) and t.status != "cancelled":
+                        devolver = True      # o freio ou pausa fechou o modelo: a tarefa não falhou, volta para a fila
                     else:
                         if t.status != "cancelled":
                             t.status = "failed"

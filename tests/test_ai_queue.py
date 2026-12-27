@@ -1040,3 +1040,39 @@ def test_is_protected_distingue_tags_e_auto_lifecycle_nao_gera_denied(monkeypatc
     assert "protegido" in (t_auto.meta.get("lifecycle_action") or "")
     neg = [e for e in audit.list_events(module="ai", status="denied") if e["action"] == "model_delete_denied"]
     assert neg == []
+
+
+def test_descarta_ficha_tecnica_orfa_e_mantem_pausa_se_ollama_nao_subir(monkeypatch):
+    """Tarefas internas ficha_tecnica/prova_codigo órfãs são limpas no reinício e resume() não solta fila sem Ollama."""
+    from gateway import db
+    pais(apps=["gateway", "falador"], modelos=["phi3:3.8b", "gemma:2b", "qwen2.5:7b"])
+    now = time.time()
+    for tid, app, cat, mod in (
+        ("t_ficha", "gateway", "ficha_tecnica", "phi3:3.8b"),
+        ("t_prova", "gateway", "prova_codigo", "gemma:2b"),
+        ("t_ext", "falador", "videos", "qwen2.5:7b"),
+    ):
+        db.execute(
+            "INSERT INTO ai_tasks(task_id, app, category, title, model, kind, priority, status, created_at) "
+            "VALUES(?, ?, ?, 'x', ?, 'chat', 5, 'queued', ?)",
+            (tid, app, cat, mod, now),
+        )
+        db.execute("INSERT INTO ai_task_io(task_id, payload, meta, auto_lifecycle) VALUES(?, '{}', '{}', 0)", (tid,))
+
+    q = ai_queue.AIQueue(start_worker=False)
+    try:
+        assert [t.task_id for t in q._heap] == ["t_ext"]
+        assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_ficha'")["status"] == "cancelled"
+        assert db.one("SELECT status FROM ai_tasks WHERE task_id='t_prova'")["status"] == "cancelled"
+
+        # Se Ollama estava fechado e não sobe no resume(), a fila continua pausada em vez de falhar tudo
+        q._paused = True
+        q._ollama_closed = True
+        monkeypatch.setattr(q, "ollama_up", lambda: False)
+        monkeypatch.setattr(ai_queue.subprocess, "run", lambda *a, **k: None)
+        monkeypatch.setattr(ai_queue.time, "sleep", lambda *a, **k: None)
+        q.resume()
+        assert q._paused is True
+        assert q._ollama_closed is True
+    finally:
+        q._http.close()
