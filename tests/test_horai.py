@@ -97,3 +97,20 @@ def test_alerta_de_hora_cheia_sem_entrega_uma_vez(monkeypatch):
     assert horai.alerta_hora(ts(9, 11, 1)) is True
     assert horai.alerta_hora(ts(9, 11, 2)) is False
     assert "nenhuma entrega" in ditos[0] and len(ditos) == 1
+
+
+def test_horai_conta_cards_do_agy_em_totais_e_por_hora(monkeypatch):
+    monkeypatch.setattr(horai, "_jano", lambda: [])
+    db.execute("DELETE FROM ai_tasks")
+    db.kv_set("sdlc_partes", [
+        {"alvo": "KAN-1", "parte": 1, "volta": 1, "modelo": "agy/claude-sonnet-5-5-low", "ok": True, "segundos": 36, "quando": ts(10, 14, 15)},
+        {"alvo": "KAN-2", "parte": 1, "volta": 1, "modelo": "agy/claude-opus-5-5-medium", "ok": False, "segundos": 60, "quando": ts(10, 14, 30)},
+        {"alvo": "KAN-3", "parte": 1, "volta": 1, "modelo": "qwen2.5-coder:14b", "ok": True, "segundos": 120, "quando": ts(10, 14, 40)},
+    ])
+    try:
+        t = horai.totais(ts(10, 14, 0), ts(10, 15, 0))
+        assert t["esteira"]["concluidas"] == 1 and t["esteira"]["falhas"] == 1
+        ph = horai.por_hora(ts(10, 14, 0), ts(10, 15, 0))
+        assert len(ph) == 1 and ph[0]["esteira"] == 1 and ph[0]["respostas"] == 1
+    finally:
+        db.kv_set("sdlc_partes", [])
