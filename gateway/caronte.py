@@ -192,9 +192,9 @@ def rodar_ciclo() -> dict:
     from . import tartaro   # tardio: o Tártaro chama o Caronte ao registrar
     tartaro.reclassificar_desconhecidos()
     pagas = atravessar_margem()
-    if not db.kv_get("caronte_historico"):     # uma vez só: a semana que passou antes de ele existir
-        pagas += atravessar_margem(20000, desde=time.time() - 7 * JANELA_S)
-        db.kv_set("caronte_historico", time.time())
+    # toda ronda: os fechados da última semana também ficam sem explicação se nunca foram cobrados (CA05, 7 dias)
+    pagas += atravessar_margem(20000 if not db.kv_get("caronte_historico") else 2000, desde=time.time() - 7 * JANELA_S)
+    db.kv_set("caronte_historico", time.time())
     s = coletar_saude()
     av = slos_agente(s)
     ruins = [x["nome"] for x in av["violados"]]
