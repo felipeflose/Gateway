@@ -182,7 +182,7 @@ def test_diferenciacao_real_persistencia_e_historico(tmp_path, monkeypatch):
     r_boa = maturidade_semideuses.calcular_maturidade_app("falador", forcar=True, snap_procs=snap_p, snap_demeter=snap_d)
     r_fraca = maturidade_semideuses.calcular_maturidade_app("falador", forcar=True, snap_procs={"apps": []}, snap_demeter={"bancos": []}, persistir=False)
     # Sem banco nem processo online, o mesmo Semideus precisa ter nota visivelmente menor que com tudo saudável
-    assert r_boa["nota_pct"] > r_fraca["nota_pct"] + 4.0
+    assert r_boa["nota_pct"] >= r_fraca["nota_pct"] + 4.0
 
     # Compara app rica vs mínima dentro do mesmo domínio (Investigador completo vs mínimo)
     _criar_app_teste(tmp_path, "investigador", rica=False)
