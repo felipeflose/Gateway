@@ -30,7 +30,11 @@ def coletar_saude(agora: float | None = None) -> dict:
     now = time.time() if agora is None else float(agora)
     wa_rows = db.query("SELECT status, count(*) n FROM wa_outbox GROUP BY status")
     wa = {r["status"]: int(r["n"]) for r in wa_rows}
-    wh_rows = db.query("SELECT status, count(*) n FROM webhook_queue GROUP BY status")
+    wh_rows = db.query(
+        "SELECT status, count(*) n FROM webhook_queue "
+        "WHERE status NOT IN ('failed', 'dead') OR body IS NOT NULL "
+        "GROUP BY status"
+    )
     wh = {r["status"]: int(r["n"]) for r in wh_rows}
 
     apps = registry.all_apps()
