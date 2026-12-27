@@ -109,5 +109,6 @@ def test_o_painel_mostra_as_metricas_novas():
     for txt in ("Cards aprovados", "Na primeira volta", "Tempo médio por card", "Partes ok",
                 "ROI da esteira", "Nota da esteira", "Modelos trabalhando",
                 "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco",
-                "graficoPerformanceCards", "Performance de cards — Modelos locais × agy"):
+                "graficoPerformanceCards", "Performance de cards — Modelos locais × agy",
+                "blocoRoiESolicitantes", "Ranking de Solicitantes", "ROI Esperado", "ROI Conquistado"):
         assert txt in html
