@@ -10,13 +10,17 @@ from __future__ import annotations
 from . import audit, db, talos
 
 TEMP_ENTRAR_C = 85.0        # fecha Ollama se ficar >= isto por ENTRAR_S seguidos
-TEMP_SAIR_C = 45.0          # fallback frio quando ainda não há histórico de temperatura no banco
-MARGEM_FRIO_C = 2.0         # tolerância de ruído do sensor sobre a menor temperatura já registrada
-SWAP_SAIR_GB = 3.0          # ... com swap <= isto
-LIVRE_SAIR_GB = 6.0         # ... memória livre >= isto
+TEMP_SAIR_C = 68.0          # histerese real (17 °C abaixo da entrada): 45 °C travou a fila por 21h em 26-27/12/2026
+MARGEM_FRIO_C = 2.0         # mantida por compatibilidade de API
+SWAP_SAIR_GB = 4.0          # ... com swap <= isto (abaixo da meta 4.5 GB do Talos)
+LIVRE_SAIR_GB = 2.0         # ... memória livre >= isto (acima da meta 1.5 GB; 6 GB travava com apps abertos)
 NIVEL_SAIR_MAX = 1          # ... e pressão normal (macmem.NORMAL = 1)
 ENTRAR_S = 120.0            # 2 min quentes evitam disparar em pico isolado
-SAIR_S = 300.0              # 5 min estáveis evitam efeito sanfona (liga/desliga)
+SAIR_S = 180.0              # 3 min estáveis evitam efeito sanfona (liga/desliga)
+MAX_PAUSA_S = 1800.0        # teto de 30 min: a fila nunca pode ficar horas parada se o chip já saiu de perigo
+TEMP_TETO_VOLTA_C = 80.0    # após MAX_PAUSA_S, volta se chip < 80 °C e memória fora de crítico
+SWAP_TETO_VOLTA_GB = 4.5
+LIVRE_TETO_VOLTA_GB = 1.5
 INTERVALO_LEITURA_S = 30.0
 REFORCAR_S = 60.0           # re-aplica pausa/fechamento se Ollama voltar vivo ou fila despausar após reinício
 CHAVE = "talos_modo_calor"
@@ -55,38 +59,55 @@ def min_registrada(temp: float | None = None) -> float | None:
 
 
 def temp_sair_c(temp: float | None = None) -> float:
-    """Alvo de saída dinâmico: menor temperatura já registrada + margem de ruído do sensor (só desce)."""
-    mn = min_registrada(temp)
-    return round(mn + MARGEM_FRIO_C, 1) if mn is not None else TEMP_SAIR_C
+    """Alvo de saída com histerese fixa realista (68 °C): evita travar a fila esperando temperatura de boot a frio."""
+    min_registrada(temp)
+    return TEMP_SAIR_C
 
 
 def _limites(temp: float | None = None) -> dict:
     mn = min_registrada(temp)
-    sair = round(mn + MARGEM_FRIO_C, 1) if mn is not None else TEMP_SAIR_C
     return {
         "entrar_c": TEMP_ENTRAR_C,
-        "sair_c": sair,
+        "sair_c": TEMP_SAIR_C,
         "menor_temp_c": mn,
         "margem_frio_c": MARGEM_FRIO_C,
         "swap_sair_gb": SWAP_SAIR_GB,
         "livre_sair_gb": LIVRE_SAIR_GB,
         "nivel_sair_max": NIVEL_SAIR_MAX,
+        "sair_s": SAIR_S,
+        "max_pausa_s": MAX_PAUSA_S,
     }
 
 
 def _pode_voltar(temp: float, mem: dict, *, limite_c: float | None = None) -> bool:
-    """Só volta aos modelos locais quando chip esfriou de verdade, swap baixou, há memória livre e pressão está normal."""
+    """Volta aos modelos locais quando o chip saiu da zona quente e a memória está saudável."""
     if not isinstance(mem, dict):
         return False
     nivel, swap, livre = mem.get("nivel"), mem.get("swap_gb"), mem.get("livre_gb")
     if nivel is None or swap is None or livre is None:
         return False
-    alvo = temp_sair_c(temp) if limite_c is None else limite_c
+    alvo = TEMP_SAIR_C if limite_c is None else limite_c
     return (
         temp <= alvo
         and float(swap) <= SWAP_SAIR_GB
         and float(livre) >= LIVRE_SAIR_GB
         and int(nivel) <= NIVEL_SAIR_MAX
+    )
+
+
+def _pode_voltar_por_teto(temp: float, mem: dict, agora: float, st: dict) -> bool:
+    """Lei 'A fila nunca para': após MAX_PAUSA_S (30 min), retoma se chip < 80 °C e memória fora de crítico."""
+    desde = st.get("desde")
+    if desde is None or (agora - float(desde)) < MAX_PAUSA_S or not isinstance(mem, dict):
+        return False
+    nivel, swap, livre = mem.get("nivel"), mem.get("swap_gb"), mem.get("livre_gb")
+    if nivel is None or swap is None or livre is None:
+        return False
+    return (
+        temp < TEMP_TETO_VOLTA_C
+        and float(swap) <= SWAP_TETO_VOLTA_GB
+        and float(livre) >= LIVRE_TETO_VOLTA_GB
+        and int(nivel) < 4
     )
 
 
@@ -149,7 +170,7 @@ def _entrar(q, agora: float, mem: dict, temp: float) -> str | None:
     return "fechou_ollama"
 
 
-def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pausa: bool = False) -> str | None:
+def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pausa: bool = False, motivo_teto: bool = False) -> str | None:
     from . import zeus_porta
     if not motivo_pausa and not zeus_porta.pode("talos", "religar Ollama: Mac esfriou"):
         return None
@@ -160,6 +181,15 @@ def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pa
         porque = "proteção térmica pausada manualmente (talos_calor_pausado)"
         regra = "calor_pausado"
         kind = "pausado"
+    elif motivo_teto:
+        minutos = int((agora - float(st.get("desde") or agora)) // 60)
+        porque = (
+            f"teto de pausa térmica ({minutos} min >= {int(MAX_PAUSA_S // 60)} min) com chip a {temp:.1f} °C "
+            f"(< {TEMP_TETO_VOLTA_C:.0f} °C), swap {float(mem.get('swap_gb', 0.0)):.2f} GB e "
+            f"livre {float(mem.get('livre_gb', 0.0)):.2f} GB"
+        )
+        regra = "calor_teto_pausa"
+        kind = f"teto_{temp:.1f}C"
     else:
         alvo = st.get("sair_c") or temp_sair_c(temp)
         porque = (
@@ -215,7 +245,13 @@ def ajustar(q, agora: float, mem: dict, *, ler_temp=None) -> str | None:
     lim = _limites(temp)
 
     if not em_calor:
-        if temp >= TEMP_ENTRAR_C:
+        ollama_ativo = True
+        if hasattr(q, "ollama_up"):
+            try:
+                ollama_ativo = bool(q.ollama_up())
+            except Exception:  # noqa: BLE001
+                ollama_ativo = True
+        if temp >= TEMP_ENTRAR_C and ollama_ativo:
             _estado["quente_desde"] = _estado["quente_desde"] or agora
             if agora - _estado["quente_desde"] < ENTRAR_S:
                 return None
@@ -235,6 +271,8 @@ def ajustar(q, agora: float, mem: dict, *, ler_temp=None) -> str | None:
         if agora - st["frio_desde"] < SAIR_S:
             return None
         return _sair(q, agora, mem, st, temp)
+    if _pode_voltar_por_teto(temp, mem, agora, st):
+        return _sair(q, agora, mem, st, temp, motivo_teto=True)
 
     if st.get("frio_desde") is not None:
         st["frio_desde"] = None
