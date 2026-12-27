@@ -935,7 +935,8 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
 
 
 def _fila_ia_retida() -> bool:
-    """True quando a fila local de IA está pausada/retida de propósito (ex.: modo calor do Talos)."""
+    """True quando a fila local de IA está pausada/retida de propósito (ex.: modo calor do Talos).
+    Não chama `ai_queue.get_queue()` para não roubar o lock `fila_ia.lock` em processos auxiliares (ex.: Hércules)."""
     try:
         from . import talos_calor
         if talos_calor.ativo():
@@ -943,8 +944,8 @@ def _fila_ia_retida() -> bool:
     except Exception:  # noqa: BLE001
         pass
     try:
-        q = ai_queue.get_queue()
-        if hasattr(q, "_held") and q._held():
+        q = getattr(ai_queue, "_queue", None)
+        if q is not None and hasattr(q, "_held") and q._held():
             return True
     except Exception:  # noqa: BLE001
         pass
