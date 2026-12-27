@@ -1544,11 +1544,17 @@ class AIQueue:
         if t.meta.pop("freio_pedido", None):
             self.evict(model)
             self._respiro_ate = agora_d + self.FREIO_RESPIRO_S
-            if t.meta.pop("freio_teto", None):
-                grandes = {m["name"] for m in self.installed_models() if m["size_gb"] > self.GRANDE_GB} | {model}
-                with self._lock:
-                    self._grandes, self._grandes_esperam_ate = grandes, agora_d + self.GRANDE_ESPERA_S
-                t.meta["memoria"] = "freada no teto de swap: espera baixar"
+            teto_freio = bool(t.meta.pop("freio_teto", None))
+            esgotou_freios = int(t.meta.get("freios", 0)) >= self.FREIO_MAX
+            if teto_freio or esgotou_freios:
+                grandes = {m["name"] for m in self.installed_models() if m["size_gb"] > self.GRANDE_GB}
+                if teto_freio or model in grandes or float(t.meta.get("precisa_gb") or 0) > self.GRANDE_GB:
+                    with self._lock:
+                        self._grandes, self._grandes_esperam_ate = grandes | {model}, agora_d + self.GRANDE_ESPERA_S
+                    t.meta["memoria"] = (
+                        "freada no teto de swap: espera baixar" if teto_freio
+                        else "freada 2 vezes: modelo grande espera o swap baixar"
+                    )
         t.meta["cedeu"] = int(t.meta.get("cedeu", 0)) + 1
         rodou = int(agora_d - (t.started_at or agora_d))
         t.status, t.started_at = "queued", None
@@ -1586,13 +1592,17 @@ class AIQueue:
     PORTA_SWAP_GB, PORTA_SWAP_ESPEROU_GB, PORTA_ESPERA_S = 7.0, 7.5, 600.0
 
     def _cabe_apertado(self, e: dict, precisa: float, esperou_s: float = 0.0) -> bool:
-        """Carregar sem a folga toda: metade basta. Modelo grande só entra se o swap PREVISTO ficar abaixo do limite;
-        depois de 10 min esperando o limite sobe um pouco, mas nunca passa do teto em que o Talos corta."""
+        """Carregar sem a folga toda: metade basta. Modelo grande só entra se o swap PREVISTO ficar abaixo do limite
+        e a subida prevista de swap não disparar o freio do Talos (< 2 GB); depois de 10 min esperando o teto sobe um
+        pouco, mas nunca passa do teto em que o Talos corta."""
         if e["nivel"] >= macmem.AVISO or e["livre_gb"] < precisa * 0.5:
             return False
         if precisa <= self.GRANDE_GB:
             return True
-        previsto = float(e.get("swap_gb") or 0.0) + max(0.0, precisa - e["livre_gb"]) * 0.5
+        delta = max(0.0, precisa - e["livre_gb"]) * 0.5
+        if delta >= 2.0:
+            return False
+        previsto = float(e.get("swap_gb") or 0.0) + delta
         return previsto < (self.PORTA_SWAP_ESPEROU_GB if esperou_s >= self.PORTA_ESPERA_S else self.PORTA_SWAP_GB)
 
     @staticmethod

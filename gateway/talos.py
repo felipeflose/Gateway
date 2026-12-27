@@ -41,7 +41,7 @@ PORQUE_MEMORIA = {
     "cedeu_a_vez_24h": "Trabalho cortado e refeito: gasta memória à toa.", "freios_24h": "Muitos freios = a causa continua lá."}
 ACOES_CLAUDE = ("soltar_modelos", "ajustar_limite_swap", "nada")
 
-PROGRAMAS = [("Ollama (IA)", r"ollama|llama-server"), ("Chrome", r"Google Chrome"), ("VS Code", r"Visual Studio Code"),
+PROGRAMAS = [("Ollama (IA)", r"(?:^|/)(?:ollama|llama-server)(?:\s|$)|Ollama\.app/"), ("Chrome", r"Google Chrome"), ("VS Code", r"Visual Studio Code"),
              ("Claude", r"claude"), ("agy", r"\bagy\b|antigravity"), ("Java", r"java|opensearch"),
              ("PostgreSQL", r"postgres"), ("Drive", r"Google Drive"), ("Python", r"python"), ("Node", r"\bnode\b")]
 
@@ -227,13 +227,18 @@ def _medir(q, agora: float, mem: dict) -> None:
 
 
 def _agir(q, agora: float, mem: dict) -> bool:
-    ativa = getattr(getattr(q, "_active", None), "task_id", None)
+    ativo = getattr(q, "_active", None)
+    ativa = getattr(ativo, "task_id", None)
+    meta = getattr(ativo, "meta", None)
+    if isinstance(meta, dict) and meta.get("freio_pedido"):
+        return False
     if _em_pausa(agora, ativa, mem):
         return False
     motivo = avaliar(mem, subida_swap(agora), limite_swap())
     if not motivo:
         return False
-    acao, resultado, ref = _aliviar(q, motivo[0] in ("teto_swap", "livre_no_fim"))
+    teto = motivo[0] in ("teto_swap", "livre_no_fim") or mem["nivel"] >= macmem.CRITICO
+    acao, resultado, ref = _aliviar(q, teto)
     _estado.update(tarefa=ativa, swap=mem["swap_gb"], acao=agora, pausa=PAUSA_SEM_ACAO_S if acao == "nada" else PAUSA_AGIU_S)
     registrar("regra", motivo[0], acao, motivo[1], resultado, mem, agora, ref)
     return acao != "nada"
