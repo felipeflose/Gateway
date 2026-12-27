@@ -856,13 +856,38 @@ class AIQueue:
 
     def _start_ollama(self):
         subprocess.run(["open", "-g", "-j", "-a", "Ollama"], capture_output=True, timeout=15)
-        for _ in range(90):
+        for _ in range(20):
             if self.ollama_up():
                 break
             time.sleep(1)
+        origem = "app"
+        if not self.ollama_up():
+            import shutil
+            bin_ollama = shutil.which("ollama")
+            if not bin_ollama:
+                for cand in ("/opt/homebrew/bin/ollama", "/usr/local/bin/ollama", "/Applications/Ollama.app/Contents/Resources/ollama"):
+                    if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                        bin_ollama = cand
+                        break
+            if bin_ollama:
+                origem = "serve_fallback"
+                try:
+                    subprocess.Popen(
+                        [bin_ollama, "serve"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        stdin=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                except Exception:
+                    pass
+                for _ in range(25):
+                    if self.ollama_up():
+                        break
+                    time.sleep(1)
         up = self.ollama_up()
         self._ollama_closed = not up
-        audit.record("ai", "ollama_opened", direction="admin", status="ok" if up else "error")
+        audit.record("ai", "ollama_opened", direction="admin", kind=origem, status="ok" if up else "error")
 
     # ---------- pins e modelos ----------
     def pins(self) -> list[dict]:

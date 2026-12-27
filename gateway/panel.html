@@ -2148,6 +2148,14 @@ function blocoRoiESolicitantes(rc,E){
    <div class="card kpi"><div class="muted small">Nota média (0–5 ★)</div><div class="v">${est(r.estrelas_media)} <span class="small">${fmt(r.estrelas_media)}</span></div><div class="small muted">comparação esperado × conquistado</div></div>
    <div class="card kpi"><div class="muted small">Desperdício</div><div class="v" style="color:${corDesp(r.desperdicio_pct)}">${r.desperdicio_pct==null?"—":r.desperdicio_pct+"%"}</div><div class="small muted">${r.desperdicio_n??0} desperdício · ${r.duplicados_n??0} duplicados</div></div>
   </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px;margin-bottom:10px">
+   <div class="small" style="padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-left:3px solid #2f81f7;border-radius:8px;line-height:1.45">
+    <b>🎯 Como é calculado o ROI Esperado (antes de rodar · 0 a 5):</b> estima o valor do card <i>antes</i> de gastar IA, com base em quem pediu e na prioridade — <b>5.0</b> pedido direto do Felipe (🌈 Íris), <b>4.5</b> correção de bug/guardião crítico, <b>4.0</b> KPI/SLO/guardião, <b>3.5</b> melhoria de Semideus (Perseu, Quíron, Orfeu…), <b>3.0</b> Caixa de Specs, <b>2.5</b> sem solicitante, <b>2.0</b> auto-melhoria, <b>1.0</b> oportunidade genérica e <b>0.5</b> card duplicado (<code>+0.5</code> se prioridade Highest).
+   </div>
+   <div class="small" style="padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-left:3px solid #2da44e;border-radius:8px;line-height:1.45">
+    <b>⭐ Como é calculado o ROI Conquistado (depois de rodar · 0 a 5 ★):</b> parte do ROI Esperado e ajusta pelo resultado real — aplicado na 1ª volta mantém a nota (<code>+0.3</code> se entrega rápida ≤ 2 min); desconta <code>-0.3</code> se ainda aguardando merge/Jano ou 2 voltas, e <code>-0.6</code> se 3+ voltas ou &gt; 30 min. Falha, retrabalho sem entrega ou card duplicado vira <b>0 ★ (desperdício)</b>. Clique em qualquer card abaixo para ler o <b>porquê</b> individual.
+   </div>
+  </div>
   <div class="tbl"><table>
    <tr><th>Solicitante</th><th>Pedidos</th><th>Executados</th><th>Aprovados</th><th>Desperdício</th><th>ROI Esperado</th><th>ROI Conquistado</th><th>Estrelas (0–5)</th><th>Tempo</th></tr>
    ${rank.map(s=>{const ativo=E&&E.sol===s.solicitante;const temExec=(s.cards||0)>0;return `<tr style="cursor:pointer;${ativo?"background:rgba(47,129,247,.12)":""}" onclick="window._est.sol=window._est.sol==='${esc(s.solicitante)}'?'':'${esc(s.solicitante)}';render(true)" title="Clique para filtrar Card por card">
