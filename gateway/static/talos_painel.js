@@ -53,6 +53,7 @@ ${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>'
 <div class="kpis">${kpi("Temperatura do chip", temT ? t.valor + " °C" : "sem leitura", temT && t.ok)}${kpi("Pressão", m.nome, m.nivel === 1)}${kpi("Memória livre", m.livre_gb + " GB", m.livre_gb >= 1.5)}${kpi("Swap", m.swap_gb + " GB", m.swap_gb <= 4.5)}
 ${kpi("Modo calor", mc.pausado ? "pausado" : mc.ativo ? "ativo (agy)" : "locais", !mc.ativo)}${kpi("Medidas ao vivo", d.metricas.length - fora.length + " de " + d.metricas.length + " na meta", !fora.length)}${mat ? kpi("Maturidade", `Nível ${mat.nivel_int} de 5 (${mat.metricas_ok}/100)`, mat.nivel_int >= 4) : ""}</div>
 ${blocoCalor(mc)}
+<div class="card" style="margin-bottom:12px"><h3>🌡️ Mac frio</h3><div class="kpis">${d.metricas.filter((x) => ["quente_24h_pct", "temp_media_24h_c", "ia_ritmo_pct"].includes(x.id)).map((x) => kpi(esc(x.nome), x.valor, x.ok)).join("")}</div></div>
 <div class="card" style="margin-bottom:12px"><h3>Últimas 24 horas</h3>${grafico(d)}</div>
 <div class="card" style="margin-bottom:12px"><h3>🌡️ Temperatura por modelo, 24 h</h3><div class="tbl"><table><tr><th>Modelo</th><th>Minutos</th><th>Média</th><th>Pico</th><th>Tempo acima de 85 °C</th></tr>
 ${(d.por_modelo || []).map((x) => `<tr><td>${esc(x.modelo)}</td><td>${x.minutos}</td><td>${x.media_c} °C</td><td>${x.pico_c} °C</td><td>${x.quente_pct}%</td></tr>`).join("") || vazio(5, "Ainda sem leituras de temperatura.")}</table></div></div>
