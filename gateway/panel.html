@@ -2149,17 +2149,18 @@ function blocoRoiESolicitantes(rc,E){
    <div class="card kpi"><div class="muted small">Desperdício</div><div class="v" style="color:${corDesp(r.desperdicio_pct)}">${r.desperdicio_pct==null?"—":r.desperdicio_pct+"%"}</div><div class="small muted">${r.desperdicio_n??0} desperdício · ${r.duplicados_n??0} duplicados</div></div>
   </div>
   <div class="tbl"><table>
-   <tr><th>Solicitante</th><th>Cards</th><th>Aprovados</th><th>Desperdício</th><th>ROI Esperado</th><th>ROI Conquistado</th><th>Estrelas (0–5)</th><th>Tempo</th></tr>
-   ${rank.map(s=>{const ativo=E&&E.sol===s.solicitante;return `<tr style="cursor:pointer;${ativo?"background:rgba(47,129,247,.12)":""}" onclick="window._est.sol=window._est.sol==='${esc(s.solicitante)}'?'':'${esc(s.solicitante)}';render(true)" title="Clique para filtrar Card por card">
+   <tr><th>Solicitante</th><th>Pedidos</th><th>Executados</th><th>Aprovados</th><th>Desperdício</th><th>ROI Esperado</th><th>ROI Conquistado</th><th>Estrelas (0–5)</th><th>Tempo</th></tr>
+   ${rank.map(s=>{const ativo=E&&E.sol===s.solicitante;const temExec=(s.cards||0)>0;return `<tr style="cursor:pointer;${ativo?"background:rgba(47,129,247,.12)":""}" onclick="window._est.sol=window._est.sol==='${esc(s.solicitante)}'?'':'${esc(s.solicitante)}';render(true)" title="Clique para filtrar Card por card">
     <td class="small"><b>${esc(s.rotulo||s.solicitante)}</b>${s.duplicados?` <span class="chip" style="color:var(--bad)">${s.duplicados} dup.</span>`:""}</td>
-    <td><b>${s.cards}</b></td>
-    <td style="color:var(--ok)">${s.aprovados}/${s.cards}</td>
-    <td style="color:${corDesp(s.desperdicio_pct)}">${s.desperdicio} (${s.desperdicio_pct}%)</td>
+    <td><b>${s.pedidos??s.cards??0}</b></td>
+    <td>${s.cards??0}</td>
+    <td style="color:${temExec?"var(--ok)":"var(--muted)"}">${temExec?`${s.aprovados}/${s.cards}`:"—"}</td>
+    <td style="color:${corDesp(s.desperdicio_pct)}">${temExec?`${s.desperdicio} (${s.desperdicio_pct??0}%)`:"—"}</td>
     <td>${fmt(s.roi_esperado_medio)}</td>
     <td style="color:${corRoi(s.roi_conquistado_medio)}"><b>${fmt(s.roi_conquistado_medio)}</b></td>
     <td>${est(s.estrelas_media)} <span class="muted small">${fmt(s.estrelas_media)}</span></td>
-    <td class="small muted">${s.minutos??0} min</td>
-   </tr>`}).join("")||'<tr><td colspan="8" class="muted">Nenhum card avaliado ainda.</td></tr>'}
+    <td class="small muted">${temExec?`${s.minutos??0} min`:"—"}</td>
+   </tr>`}).join("")||'<tr><td colspan="9" class="muted">Nenhum solicitante registrado ainda.</td></tr>'}
   </table></div>
  </div>`;
 }
