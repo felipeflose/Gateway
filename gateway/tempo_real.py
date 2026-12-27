@@ -1,6 +1,7 @@
 """Central em Tempo Real — mostra tudo o que está acontecendo agora e explica cada métrica em português simples."""
 from __future__ import annotations
 
+import datetime
 import time
 from typing import Any
 
@@ -457,7 +458,300 @@ def _timeline_ao_vivo(limit: int = 40) -> list[dict[str, Any]]:
     return eventos[:max(10, min(int(limit), 100))]
 
 
-def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
+def serie_ao_vivo(
+    janela_min: int = 60,
+    agora: float | None = None,
+    *,
+    mem: dict[str, Any] | None = None,
+    fila_info: dict[str, Any] | None = None,
+    agentes_agora: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Monta série temporal ao vivo (Mac: temp/swap/RAM + atividade IA + cards SDLC + erros) e narrativa do momento."""
+    now = float(agora if agora is not None else time.time())
+    if janela_min >= 1440:
+        janela_min, passo_min = 1440, 60
+    elif janela_min >= 360:
+        janela_min, passo_min = 360, 15
+    else:
+        janela_min, passo_min = 60, 2
+
+    passo_s = passo_min * 60
+    n_baldes = max(1, janela_min // passo_min)
+    fim_alinhado = (int(now) // passo_s + 1) * passo_s
+    inicio = fim_alinhado - n_baldes * passo_s
+
+    baldes: list[dict[str, Any]] = []
+    for i in range(n_baldes):
+        ts_b = float(inicio + i * passo_s)
+        dt = datetime.datetime.fromtimestamp(ts_b)
+        lbl = dt.strftime("%H:%M")
+        baldes.append({
+            "ts": ts_b,
+            "label": lbl,
+            "_temps": [],
+            "_swaps": [],
+            "_rams": [],
+            "ia_ok": 0,
+            "ia_falha": 0,
+            "cards_ok": 0,
+            "cards_falha": 0,
+            "erros": 0,
+            "eventos": [],
+        })
+
+    def _idx(ts_val: float | None) -> int | None:
+        if ts_val is None:
+            return None
+        v = float(ts_val)
+        if v < inicio or v > fim_alinhado:
+            return None
+        pos = int((v - inicio) // passo_s)
+        return max(0, min(n_baldes - 1, pos))
+
+    def _add_ev(idx: int, txt: str) -> None:
+        evs = baldes[idx]["eventos"]
+        if txt and len(evs) < 4 and txt not in evs:
+            evs.append(txt[:90])
+
+    # 1. Leituras do Mac (temperatura, swap, RAM livre)
+    temps_all: list[float] = []
+    swaps_all: list[float] = []
+    try:
+        rows_mem = db.query(
+            "SELECT ts, temp_c, swap_gb, livre_gb FROM memoria_leituras WHERE ts >= ? ORDER BY ts ASC",
+            (inicio,),
+        )
+        for r in rows_mem:
+            i = _idx(r.get("ts"))
+            if i is None:
+                continue
+            tc = r.get("temp_c")
+            if tc is not None and float(tc) > 0:
+                baldes[i]["_temps"].append(float(tc))
+                temps_all.append(float(tc))
+            sw = r.get("swap_gb")
+            if sw is not None:
+                baldes[i]["_swaps"].append(float(sw))
+                swaps_all.append(float(sw))
+            rm = r.get("livre_gb")
+            if rm is not None:
+                baldes[i]["_rams"].append(float(rm))
+    except Exception:
+        pass
+
+    # 2. Tarefas de IA (fila local/externa)
+    try:
+        rows_ai = db.query(
+            "SELECT created_at, started_at, finished_at, app, category, model, status "
+            "FROM ai_tasks WHERE created_at >= ? ORDER BY created_at ASC",
+            (inicio,),
+        )
+        for r in rows_ai:
+            ts_ref = r.get("finished_at") or r.get("started_at") or r.get("created_at")
+            i = _idx(ts_ref)
+            if i is None:
+                continue
+            st = str(r.get("status") or "").lower()
+            if st in ("failed", "error", "timeout", "cancelled"):
+                baldes[i]["ia_falha"] += 1
+                _add_ev(i, f"IA falhou ({r.get('app') or r.get('category')}: {r.get('model')})")
+            else:
+                baldes[i]["ia_ok"] += 1
+    except Exception:
+        pass
+
+    # 3. Cards da Esteira SDLC (kv sdlc_execucoes + historico)
+    execs_vistos: set[tuple[str, int]] = set()
+    try:
+        for e in (db.kv_get("sdlc_execucoes") or []):
+            if not isinstance(e, dict):
+                continue
+            ts_ref = e.get("fim") or e.get("inicio")
+            i = _idx(ts_ref)
+            if i is None:
+                continue
+            k = str(e.get("key") or "")
+            sig = (k, round(float(ts_ref or 0)))
+            if sig in execs_vistos:
+                continue
+            execs_vistos.add(sig)
+            st = str(e.get("status") or "")
+            orig = "agy" if str(e.get("modelo") or "").startswith("agy/") else "local"
+            if st in ("aprovado", "aplicado"):
+                baldes[i]["cards_ok"] += 1
+                _add_ev(i, f"✅ {k} ({orig})")
+            elif st.startswith("falhou") or st in ("reprovado", "entrada_barrada"):
+                baldes[i]["cards_falha"] += 1
+                _add_ev(i, f"❌ {k} ({st})")
+    except Exception:
+        pass
+
+    # 4. Erros e eventos críticos na auditoria
+    try:
+        rows_err = db.query(
+            "SELECT ts, module, action, target, status, error FROM audit_events "
+            "WHERE ts >= ? AND status IN ('erro','error','failed','denied') ORDER BY ts ASC",
+            (inicio,),
+        )
+        for r in rows_err:
+            i = _idx(r.get("ts"))
+            if i is None:
+                continue
+            baldes[i]["erros"] += 1
+            _add_ev(i, f"🔴 {r.get('module')}:{r.get('action')} ({r.get('target') or '-'})")
+    except Exception:
+        pass
+
+    pontos: list[dict[str, Any]] = []
+    tot_ia_ok = tot_ia_falha = tot_cards_ok = tot_cards_falha = tot_erros = 0
+    for b in baldes:
+        t_med = round(sum(b["_temps"]) / len(b["_temps"]), 1) if b["_temps"] else None
+        sw_med = round(sum(b["_swaps"]) / len(b["_swaps"]), 2) if b["_swaps"] else None
+        rm_med = round(sum(b["_rams"]) / len(b["_rams"]), 2) if b["_rams"] else None
+        tot_ia_ok += b["ia_ok"]
+        tot_ia_falha += b["ia_falha"]
+        tot_cards_ok += b["cards_ok"]
+        tot_cards_falha += b["cards_falha"]
+        tot_erros += b["erros"]
+        pontos.append({
+            "ts": b["ts"],
+            "label": b["label"],
+            "temp_c": t_med,
+            "swap_gb": sw_med,
+            "ram_livre_gb": rm_med,
+            "ia_ok": b["ia_ok"],
+            "ia_falha": b["ia_falha"],
+            "cards_ok": b["cards_ok"],
+            "cards_falha": b["cards_falha"],
+            "erros": b["erros"],
+            "eventos": b["eventos"],
+        })
+
+    # Estado atual do modo calor (Talos), Esteira, Fila e Jano
+    calor = {"ativo": False, "entrar_c": 85.0, "sair_c": 65.0, "temp_c": None}
+    try:
+        from . import talos_calor
+        c_est = talos_calor.estado() or {}
+        calor["ativo"] = bool(c_est.get("ativo"))
+        if c_est.get("entrar_c") is not None:
+            calor["entrar_c"] = float(c_est["entrar_c"])
+        if c_est.get("sair_c") is not None:
+            calor["sair_c"] = float(c_est["sair_c"])
+        if c_est.get("temp_c") is not None:
+            calor["temp_c"] = float(c_est["temp_c"])
+    except Exception:
+        pass
+
+    temp_atual = calor["temp_c"]
+    if temp_atual is None and mem and mem.get("temp_c") is not None:
+        temp_atual = float(mem["temp_c"])
+    if temp_atual is None and temps_all:
+        temp_atual = round(temps_all[-1], 1)
+
+    sdlc_ag = db.kv_get("sdlc_agora") or {}
+    jano_fila_n = 0
+    try:
+        from . import jano
+        jano_fila_n = len(jano.fila())
+    except Exception:
+        pass
+
+    pausada = False
+    try:
+        q = ai_queue.get_queue()
+        pausada = bool(getattr(q, "_paused", False))
+    except Exception:
+        pass
+
+    ag_list = agentes_agora or []
+    ag_trab = sum(1 for a in ag_list if str(a.get("etapa") or "") not in ("", "ocioso", "vigiando", "pausado", "saudavel"))
+    ag_alerta = sum(1 for a in ag_list if a.get("status") in ("warn", "bad"))
+    ag_vig = max(0, len(ag_list) - ag_trab)
+
+    # Frase explicativa em português simples do que está acontecendo AGORA
+    partes_narr: list[str] = []
+    if temp_atual is not None:
+        if calor["ativo"]:
+            partes_narr.append(f"Mac em {temp_atual:.1f} °C com modo calor ativo (Talos fechou o Ollama até ≤ {calor['sair_c']:.1f} °C)")
+        else:
+            partes_narr.append(f"Mac em {temp_atual:.1f} °C (temperatura normal; modelos locais liberados)")
+    elif calor["ativo"]:
+        partes_narr.append(f"Modo calor ativo (Ollama fechado até ≤ {calor['sair_c']:.1f} °C)")
+
+    if fila_info and fila_info.get("ativo"):
+        at = fila_info["ativo"]
+        partes_narr.append(f"Fila IA rodando {at.get('app') or at.get('category')} em {at.get('model')}")
+    elif pausada or calor["ativo"]:
+        partes_narr.append("Fila local pausada; Esteira rodando via agy na nuvem")
+    else:
+        n_esp = len((fila_info or {}).get("na_fila") or [])
+        partes_narr.append(f"Fila local livre ({n_esp} aguardando)")
+
+    if sdlc_ag.get("alvo") and sdlc_ag.get("etapa") not in (None, "", "pronto", "falhou", "ocioso"):
+        partes_narr.append(f"Esteira trabalhando em {sdlc_ag['alvo']} ({sdlc_ag.get('etapa')})")
+
+    jan_txt = "última 1h" if janela_min == 60 else ("últimas 6h" if janela_min == 360 else "últimas 24h")
+    partes_narr.append(
+        f"Na {jan_txt}: {tot_ia_ok} tarefas IA, {tot_cards_ok} cards ok"
+        + (f", {tot_cards_falha} cards falhos" if tot_cards_falha else "")
+        + (f" e {tot_erros} erro(s)" if tot_erros else " e zero erros")
+    )
+
+    return {
+        "janela_min": janela_min,
+        "passo_min": passo_min,
+        "limites": {
+            "entrar_c": round(calor["entrar_c"], 1),
+            "sair_c": round(calor["sair_c"], 1),
+            "modo_calor": calor["ativo"],
+        },
+        "resumo_narrativo": " · ".join(partes_narr) + ".",
+        "fluxo": {
+            "mac": {
+                "temp_c": round(temp_atual, 1) if temp_atual is not None else None,
+                "ram_livre_gb": round(float((mem or {}).get("livre_gb") or 0), 2),
+                "swap_gb": round(float((mem or {}).get("swap_gb") or 0), 2),
+                "modo_calor": calor["ativo"],
+                "sair_c": round(calor["sair_c"], 1),
+            },
+            "ia": {
+                "ollama_fechado": calor["ativo"],
+                "pausada": pausada,
+                "ativo": (fila_info or {}).get("ativo"),
+                "na_fila": len((fila_info or {}).get("na_fila") or []),
+                "esteira_etapa": sdlc_ag.get("etapa") or "ocioso",
+                "esteira_alvo": sdlc_ag.get("alvo") or "",
+                "esteira_modelo": sdlc_ag.get("modelo") or "",
+            },
+            "agentes": {
+                "trabalhando": ag_trab,
+                "vigiando": ag_vig,
+                "alerta": ag_alerta,
+                "total": len(ag_list),
+            },
+            "entregas": {
+                "cards_ok": tot_cards_ok,
+                "cards_falha": tot_cards_falha,
+                "ia_ok": tot_ia_ok,
+                "erros": tot_erros,
+                "jano_fila": jano_fila_n,
+            },
+        },
+        "totais": {
+            "ia_ok": tot_ia_ok,
+            "ia_falha": tot_ia_falha,
+            "cards_ok": tot_cards_ok,
+            "cards_falha": tot_cards_falha,
+            "erros": tot_erros,
+            "temp_media_c": round(sum(temps_all) / len(temps_all), 1) if temps_all else None,
+            "temp_pico_c": round(max(temps_all), 1) if temps_all else None,
+            "swap_pico_gb": round(max(swaps_all), 2) if swaps_all else None,
+        },
+        "pontos": pontos,
+    }
+
+
+def snapshot_tempo_real(limit_timeline: int = 40, janela_min: int = 60) -> dict[str, Any]:
     """Retorna visão unificada em tempo real: pulso do Mac/Fila, todos os agentes agora, cada métrica explicada e timeline."""
     now = time.time()
     pan = panteao.estado_completo_panteao()
@@ -747,6 +1041,14 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
     m_warn = sum(1 for m in metricas if m["status"] == "warn")
     m_bad = sum(1 for m in metricas if m["status"] == "bad")
 
+    grafico = serie_ao_vivo(
+        janela_min=janela_min,
+        agora=now,
+        mem=mem,
+        fila_info=fila_info,
+        agentes_agora=agentes_agora,
+    )
+
     return {
         "timestamp": now,
         "pulso": {
@@ -765,6 +1067,7 @@ def snapshot_tempo_real(limit_timeline: int = 40) -> dict[str, Any]:
             "fila": fila_info,
             "metricas_resumo": {"total": len(metricas), "ok": m_ok, "warn": m_warn, "bad": m_bad},
         },
+        "grafico_ao_vivo": grafico,
         "agentes_agora": agentes_agora,
         "metricas": metricas,
         "timeline": _timeline_ao_vivo(limit=limit_timeline),
