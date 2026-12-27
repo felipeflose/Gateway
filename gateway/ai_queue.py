@@ -831,13 +831,15 @@ class AIQueue:
                 break
             time.sleep(0.5)
         if self.ollama_up():
-            subprocess.run(["pkill", "-TERM", "-f", "/Applications/Ollama.app/"], capture_output=True)
+            for pat in ("/Applications/Ollama.app/", "ollama serve", "llama-server"):
+                subprocess.run(["pkill", "-TERM", "-f", pat], capture_output=True)
             for _ in range(6):
                 if not self.ollama_up():
                     break
                 time.sleep(0.5)
         if self.ollama_up():
-            subprocess.run(["pkill", "-KILL", "-f", "/Applications/Ollama.app/"], capture_output=True)
+            for pat in ("/Applications/Ollama.app/", "ollama serve", "llama-server"):
+                subprocess.run(["pkill", "-KILL", "-f", pat], capture_output=True)
             time.sleep(0.5)
         self._ollama_closed = not self.ollama_up()
         audit.record("ai", "ollama_closed", direction="admin", status="ok" if self._ollama_closed else "error")
