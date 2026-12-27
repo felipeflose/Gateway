@@ -37,6 +37,26 @@ def de_quem(app, categoria) -> str:
     return "gateway" if app == "gateway" or categoria in DE_SI else "apps"
 
 
+def _agy_tentativas(ini: float, fim: float) -> list[dict]:
+    """Tentativas da esteira feitas pelo `agy` no intervalo (fora de `ai_tasks`), sem duplicar kv + histórico."""
+    import json
+    por_id: dict[tuple, dict] = {}
+    try:
+        rows = db.query("SELECT dados FROM sdlc_historico WHERE tipo='tentativa' AND quando>=? AND quando<?", (ini, fim))
+        hist = [json.loads(r["dados"]) for r in rows]
+    except Exception:  # noqa: BLE001
+        hist = []
+    for fonte in (hist, db.kv_get("sdlc_partes") or []):
+        for p in fonte:
+            if not isinstance(p, dict) or not str(p.get("modelo") or "").startswith("agy/"):
+                continue
+            q = float(p.get("quando") or 0)
+            if not (ini <= q < fim):
+                continue
+            por_id[(p.get("alvo") or "", p.get("parte"), p.get("volta"), round(q))] = p
+    return list(por_id.values())
+
+
 def totais(ini: float, fim: float) -> dict:
     """O total de um período. Vetores (embeddings) não contam como resposta."""
     r = {q: {"concluidas": 0, "canceladas": 0, "falhas": 0, "horas": 0.0} for q in QUEM}
@@ -50,6 +70,13 @@ def totais(ini: float, fim: float) -> dict:
         elif t["status"] == "cancelled":
             x["canceladas"] += 1
         elif t["status"] in ("error", "failed"):
+            x["falhas"] += 1
+    for p in _agy_tentativas(ini, fim):
+        x = r["esteira"]
+        if p.get("ok"):
+            x["concluidas"] += 1
+            x["horas"] += float(p.get("segundos") or 0) / 3600
+        else:
             x["falhas"] += 1
     for x in r.values():
         x["horas"] = round(x["horas"], 2)
@@ -241,6 +268,11 @@ def por_hora(ini: float, fim: float) -> list[dict]:
             x = linha(t["finished_at"])
             x["respostas"] += 1
             x["esteira"] += t["category"] == "sdlc"
+    for p in _agy_tentativas(ini, fim):
+        if p.get("ok"):
+            x = linha(float(p["quando"]))
+            x["respostas"] += 1
+            x["esteira"] += 1
     for x in _jano():
         if ini <= x.get("quando", 0) < fim and x["status"] == "promovido":
             linha(x["quando"])["jano"] += 1

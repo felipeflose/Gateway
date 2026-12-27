@@ -73,3 +73,24 @@ def test_rotulo_sdlc_nao_esconde_a_app_em_nenhuma_ordem():
     for labels in (["sdlc", "gateway"], ["gateway", "sdlc"], ["sdlc", "sdlc/gateway/pronto-para-ia"]):
         assert odisseu.descobrir_app(labels)[0] == "gateway"
     assert odisseu.descobrir_app(["sdlc", "pronto-para-ia"])[0] == "sdlc"
+
+
+def test_claude_fila_cai_para_agy_quando_assinatura_atinge_limite_semanal(fila, monkeypatch, tmp_path):
+    fake_bin = tmp_path / "agy"
+    fake_bin.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(claude_fila, "AGY_BIN", fake_bin)
+    monkeypatch.setattr(claude_fila.hercules, "conferir_assinatura", lambda: None)
+    monkeypatch.setattr(claude_fila.macmem, "ativo", lambda: False)
+    monkeypatch.setattr(odisseu, "MODELO_CLAUDE", "claude/haiku")
+    cmds = []
+
+    def sh(cmd, **k):
+        cmds.append(cmd)
+        if len(cmds) == 1:
+            return types.SimpleNamespace(stdout=json.dumps({"is_error": True, "result": "You've hit your weekly limit"}), stderr="", returncode=1)
+        return types.SimpleNamespace(stdout=json.dumps({"status": "SUCCESS", "response": '{"conseguiu": true}', "usage": {"input_tokens": 10, "output_tokens": 5}}), stderr="", returncode=0)
+
+    monkeypatch.setattr(claude_fila.hercules, "_sh", sh)
+    r = odisseu.pedir_llm("p", "refinar KAN-2")
+    assert r["ok"] is True and r["response"] == '{"conseguiu": true}'
+    assert len(cmds) == 2 and "--model=claude-sonnet-5-5-low" in cmds[1]
