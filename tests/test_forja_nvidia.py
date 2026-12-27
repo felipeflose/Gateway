@@ -12,6 +12,7 @@ KIMI, QWEN, GLM = forja_nvidia.CANDIDATOS
 def test_so_hercules_e_asclepio_recebem():
     assert forja_nvidia.armas("codigo", "hercules")[0] == KIMI
     assert forja_nvidia.armas("json", "asclepio")[0] == KIMI
+    assert forja_nvidia.armas("codigo", "sdlc")[0] == KIMI
     for quem in ("cerbero", "atlas", "prometeu", "falador", ""):
         with pytest.raises(forja_nvidia.SemAcesso):
             forja_nvidia.armas("codigo", quem)
@@ -51,7 +52,7 @@ def test_prova_codigo_exige_ferramenta_e_json_exige_resposta_certa(monkeypatch):
                  (GLM, "codigo"): False, (GLM, "json"): False}
     assert forja_nvidia.armas("codigo", "hercules")[0] == QWEN
     p = forja_nvidia.painel()
-    assert p["acesso"] == ["hercules", "asclepio", "zeus"] and p["armas"]["codigo"][0]["modelo"] == QWEN
+    assert p["acesso"] == ["hercules", "asclepio", "zeus", "sdlc"] and p["armas"]["codigo"][0]["modelo"] == QWEN
 
 
 def test_sem_chave_nao_prova(monkeypatch):

@@ -1175,6 +1175,7 @@ class AIQueue:
     FREIO_MAX = 2
     FREIO_RESPIRO_S = 60.0
     GRANDE_GB, GRANDE_ESPERA_S = 5.0, 600.0
+    TEMP_RESPIRO_C, RESPIRO_CALOR_S = 86.0, 15.0
 
     def _segurado(self, t: Task) -> bool:
         """Não pode começar agora: falta memória, ou é modelo grande esperando o swap baixar depois do freio de teto."""
@@ -1844,6 +1845,12 @@ class AIQueue:
                     action = "nao carregado (falhou antes)"
             elif proximo_igual:
                 action = "mantido (a próxima tarefa usa o mesmo modelo)"
+            if macmem.ativo():
+                from . import talos_calor
+                temp_now = talos_calor.temp_recente()
+                if temp_now is not None and temp_now >= self.TEMP_RESPIRO_C:
+                    self._respiro_ate = max(self._respiro_ate, time.time() + self.RESPIRO_CALOR_S)
+                    t.meta["respiro_termico_s"] = int(self.RESPIRO_CALOR_S)
             if t.auto_lifecycle:
                 prot_a, why_a = self.is_protected(model, exclude_task=t.task_id)
                 if not prot_a and t.app:

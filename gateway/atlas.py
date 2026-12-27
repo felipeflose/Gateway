@@ -31,8 +31,8 @@ log = logging.getLogger("gateway.atlas")
 
 CATEGORIA = "atlas"
 PRIORIDADE = 0  # P0: prioridade máxima na fila de IA do Gateway
-MODELO_PADRAO = os.environ.get("ATLAS_MODEL", "qwen2.5-coder:14b")
-MODELOS_FALLBACK = ("qwen2.5-coder:14b", "phi4:14b", "qwen2.5-coder:7b")
+MODELO_PADRAO = os.environ.get("ATLAS_MODEL", "qwen2.5-coder:7b")
+MODELOS_FALLBACK = ("qwen2.5-coder:7b", "granite4.1:8b", "qwen3:8b", "qwen3:1.7b")
 INTERVALO_PADRAO = int(os.environ.get("ATLAS_INTERVALO", "120"))
 MAX_POR_RODADA = int(os.environ.get("ATLAS_MAX_POR_RODADA", "3"))
 TRAVA_AGORA_S = int(os.environ.get("ATLAS_TRAVA_S", "2700"))  # 45 min sem tarefa na fila
