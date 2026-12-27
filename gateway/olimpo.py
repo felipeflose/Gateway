@@ -727,8 +727,22 @@ def _lei(f: dict[str, Any]) -> tuple[float, str]:
     return 1.0, ""
 
 
+def _peso_zeus(f: dict[str, Any], agora: float) -> tuple[float, str]:
+    """Prioridade explícita que o Zeus deu ao agente (pedido vigente em zeus_pedidos)."""
+    ag = str(f.get("agente") or "")
+    if not ag:
+        return 1.0, ""
+    try:
+        from . import zeus_pedido
+        if zeus_pedido.vigente(ag, agora=agora):
+            return 2.5, "⚡ Zeus deu prioridade"
+    except Exception:
+        pass
+    return 1.0, ""
+
+
 def pauta_hercules(familias: list[dict[str, Any]], agora: float | None = None) -> list[dict[str, Any]]:
-    """Ordena as famílias de erro do Tártaro para o Hércules. Cada uma ganha `ordem` (pontos do Olimpo) e `motivo`."""
+    """Ordena as famílias de erro do Tártaro para o Hércules. Cada uma ganha `ordem` (pontos do Olimpo/Zeus) e `motivo`."""
     agora = agora or time.time()
     cobra: dict[str, int] = {}
     try:
@@ -740,12 +754,13 @@ def pauta_hercules(familias: list[dict[str, Any]], agora: float | None = None) -
     out = []
     for f in familias:
         lei, por_lei = _lei(f)
+        peso_z, por_zeus = _peso_zeus(f, agora)
         n_soc = cobra.get(str(f.get("agente") or ""), 0)
         soc = 1.0 + min(1.0, n_soc / 200.0)                        # até o dobro para o agente mais cobrado
         ult = float(f.get("ultima") or 0)
         vivo = 1.5 if ult and agora - ult < VIVO_S else 0.5 if ult else 1.0
-        motivos = [m for m in (por_lei, f"Sócrates cobrou {n_soc}× em 24 h" if n_soc else "",
+        motivos = [m for m in (por_zeus, por_lei, f"Sócrates cobrou {n_soc}× em 24 h" if n_soc else "",
                                "ainda acontecendo (6 h)" if vivo > 1 else "parado há mais de 6 h" if vivo < 1 else "") if m]
-        out.append({**f, "ordem": round(float(f.get("pontos") or 0) * lei * soc * vivo, 1),
+        out.append({**f, "ordem": round(float(f.get("pontos") or 0) * lei * peso_z * soc * vivo, 1),
                     "motivo": " · ".join(motivos) or "só o peso do erro"})
     return sorted(out, key=lambda x: -x["ordem"])

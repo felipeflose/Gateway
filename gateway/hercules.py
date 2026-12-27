@@ -119,8 +119,17 @@ def familias(desde: float | None = None) -> list[dict]:
     return olimpo.pauta_hercules(list(fam.values()))
 
 
+def _tem_erro_novo(f: dict, desde: float) -> bool:
+    """Existe erro aberto criado nesta família depois da última tentativa sem resultado?"""
+    return bool(db.one(
+        "SELECT 1 FROM tartaro_erros WHERE status='aberto' AND categoria_erro=? AND origem=? "
+        "AND COALESCE(agente,'')=? AND criado_em>?",
+        (f["categoria"], f["origem"], f["agente"], desde),
+    ))
+
+
 def escolher(fams: list[dict] | None = None, agora: float | None = None) -> dict | None:
-    """A primeira da pauta do Olimpo, menos as tentadas: 1 dia de espera depois de uma tentativa, 3 dias se não deu em nada."""
+    """A primeira da pauta do Olimpo/Zeus, menos as tentadas: 1 dia depois de uma tentativa; 3 dias só se não houver erro novo."""
     agora = agora or time.time()
     fams = familias() if fams is None else fams
     tentou = db.query("SELECT categoria, origem, agente, status, criado_em FROM hercules_trabalhos WHERE criado_em>?",
@@ -132,7 +141,8 @@ def escolher(fams: list[dict] | None = None, agora: float | None = None) -> dict
             if t["status"] not in FIM or t["criado_em"] > agora - DIA:
                 return True                                    # em andamento, esperando ou tentada hoje
             if t["status"] in ("sem_mudanca", "reprovado", "sem_efeito", "revertido"):
-                return True                                    # não deu em nada: 3 dias
+                if not _tem_erro_novo(f, float(t["criado_em"])):
+                    return True                                # mesmos erros sem melhora: 3 dias; erro novo destrava
         return False
     return next((f for f in fams if not bloqueada(f)), None)
 
@@ -151,8 +161,16 @@ def _soma_global() -> tuple[float, float]:
     return n, n / max(1.0, (time.time() - ini) / DIA)
 
 
+def _corta_meio(s: Any, n: int) -> str:
+    """Mantém o início (identificação) e o fim (exceção do traceback) quando o texto passa do limite."""
+    txt = " ".join(str(s or "").split())
+    if len(txt) <= n:
+        return txt
+    metade = max(1, (n - 3) // 2)
+    return txt[:metade] + " … " + txt[-(n - metade - 3):]
+
+
 def dossie(f: dict) -> dict:
-    corta = lambda s, n: " ".join(str(s or "").split())[:n]
     erros = db.query(
         "SELECT erro_id, fingerprint, severidade, ocorrencias, modelo, app, task_id, acao_origem, motivo, erro_bruto, "
         "contexto_json, prompt_chars, num_ctx, ram_livre_gb, ssd_livre_gb, criado_em, atualizado_em FROM tartaro_erros "
@@ -165,8 +183,8 @@ def dossie(f: dict) -> dict:
         "familia": f,
         "erros": [{**{k: e[k] for k in ("erro_id", "severidade", "ocorrencias", "modelo", "app", "task_id", "acao_origem",
                                           "prompt_chars", "num_ctx", "ram_livre_gb", "ssd_livre_gb")},
-                   "motivo": corta(e["motivo"], 300), "erro_bruto": corta(e["erro_bruto"], 900),
-                   "contexto": corta(e["contexto_json"], 500),
+                   "motivo": _corta_meio(e["motivo"], 300), "erro_bruto": _corta_meio(e["erro_bruto"], 900),
+                   "contexto": _corta_meio(e["contexto_json"], 500),
                    "primeira_vez": time.strftime("%d/%m %H:%M", time.localtime(e["criado_em"])),
                    "ultima_vez": time.strftime("%d/%m %H:%M", time.localtime(e["atualizado_em"]))} for e in erros],
         "reclamacoes_socrates": [dict(r) for r in soc],
@@ -595,6 +613,14 @@ def _pede_ajuda(t: dict) -> bool:
 
 def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude: Callable[[Path, str], dict] | None = None,
               reinicia: Callable[[], int] = reiniciar, rodar_testes: Callable[[Path], tuple[set[str], str]] = testes) -> dict:
+    from . import zeus_ordem
+    ordem = zeus_ordem.perguntar(
+        "hercules",
+        f"Consertar {f['categoria']} de {f['agente'] or f['origem']} ({f.get('ocorrencias', 0)} ocorrências no Tártaro)",
+    )
+    if not ordem.get("aprova", True):
+        return {"trabalho_id": None, "categoria": f["categoria"], "origem": f["origem"], "agente": f["agente"],
+                "status": "negado_zeus", "erro": ordem.get("porque") or "Zeus não autorizou"}
     n1 = n1 or chamar_nvidia
     claude = claude or chamar_claude
     tid = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]

@@ -409,3 +409,50 @@ def test_painel_js_mostra_rodadas_da_batalha():
     js = (hercules.ROOT / "gateway" / "static" / "hercules_painel.js").read_text()
     assert "rodadasDe" in js and "batalhaHtml" in js and "Como foi a batalha" in js
 
+
+def test_erro_novo_destrava_familia_bloqueada_por_sem_mudanca_antigo(repo):
+    agora = time.time()
+    antigo = agora - 36 * 3600
+    # Trabalho antigo de >24h sem mudança bloqueia a família se NÃO houver erro novo criado depois dele
+    db.execute("UPDATE tartaro_erros SET criado_em=?, atualizado_em=? WHERE origem='panteao' AND agente='socrates'",
+               (antigo - 600, antigo - 600))
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, criado_em) VALUES(?,?,?,?,?,?)",
+        ("t-antigo", "rede_http", "panteao", "socrates", "sem_mudanca", antigo),
+    )
+    fams = [{"categoria": "rede_http", "origem": "panteao", "agente": "socrates", "pontos": 500, "ultima": antigo}]
+    assert hercules.escolher(fams, agora=agora) is None
+    # Assim que entra um erro aberto NOVO criado depois da tentativa antiga, a família destrava
+    tartaro.registrar_erro(origem="panteao", agente="socrates", erro_bruto="HTTP 503 novo depois da tentativa",
+                           capturar_infra=False, criado_em=agora - 60)
+    assert hercules.escolher(fams, agora=agora)["agente"] == "socrates"
+
+
+def test_pauta_hercules_respeita_prioridade_do_zeus(repo):
+    from gateway import olimpo, zeus_pedido
+    agora = time.time()
+    zeus_pedido.pedir("hestia", "destravar disco primeiro", agora=agora)
+    fams = [
+        {"categoria": "rede_http", "origem": "panteao", "agente": "socrates", "pontos": 100, "ultima": agora - 60},
+        {"categoria": "ssd_disco", "origem": "core", "agente": "hestia", "pontos": 60, "ultima": agora - 60},
+    ]
+    p = olimpo.pauta_hercules(fams, agora)
+    assert p[0]["agente"] == "hestia" and "Zeus deu prioridade" in p[0]["motivo"]
+
+
+def test_dossie_preserva_fim_do_traceback(repo):
+    longo = "KAN-3599 caiu na esteira: " + ("_ " * 600) + "AttributeError: module 'gateway.db' has no attribute 'init'"
+    tartaro.registrar_erro(origem="sdlc", agente="atlas", erro_bruto=longo, capturar_infra=False)
+    dos = hercules.dossie({"categoria": "codigo_teste", "origem": "sdlc", "agente": "atlas"})
+    eb = dos["erros"][0]["erro_bruto"]
+    assert "KAN-3599" in eb and "AttributeError: module 'gateway.db' has no attribute 'init'" in eb
+
+
+def test_trabalhar_respeita_negativa_do_zeus(repo, monkeypatch):
+    from gateway import zeus_ordem
+    monkeypatch.setattr(zeus_ordem, "perguntar", lambda ag, p: {"aprova": False, "porque": "espere a fila", "quem": "teste"})
+    f = hercules.escolher()
+    t = hercules.trabalhar(f, n1=_claude(), reinicia=lambda: 0, rodar_testes=ok_testes)
+    assert t["status"] == "negado_zeus" and "espere a fila" in t["erro"]
+
+
