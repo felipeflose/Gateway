@@ -17,9 +17,9 @@ APP_DOS_VIDEOS = "falador"
 
 def _fila(agente: str, agora: float) -> dict:
     """Tarefas das últimas 24 h, do agente e dos vídeos, mais o que espera agora."""
-    linhas = db.query("SELECT t.app, t.category, t.status, t.created_at, t.started_at, io.meta FROM ai_tasks t "
+    linhas = db.query("SELECT t.app, t.category, t.status, t.error, t.created_at, t.started_at, io.meta FROM ai_tasks t "
                       "LEFT JOIN ai_task_io io USING(task_id) WHERE t.created_at>? OR t.status='queued'", (agora - DIA,))
-    dele, videos, esperando = [], [], []
+    dele, videos, inv, esperando = [], [], [], []
     for r in linhas:
         try:
             quem = (json.loads(r["meta"] or "{}") or {}).get("caller")
@@ -31,6 +31,8 @@ def _fila(agente: str, agora: float) -> dict:
             dele.append(r)
         if r["app"] == APP_DOS_VIDEOS:
             videos.append(r)
+        if r["app"] == "investigador":
+            inv.append(r)
 
     def parado(rs: list) -> tuple[int, int]:
         idades = [agora - r["created_at"] for r in rs if r["status"] == "queued"]
@@ -39,15 +41,18 @@ def _fila(agente: str, agora: float) -> dict:
     esperas = [r["started_at"] - r["created_at"] for r in dele if r["started_at"]]
     n, mais_velha = parado(dele)
     nv, video_velho = parado(videos)
+    ni, inv_velho = parado(inv)
     return {
         "tarefas_do_agente_esperando": n,
         "espera_da_mais_antiga_s": mais_velha,
         "espera_media_24h_s": round(sum(esperas) / len(esperas)) if esperas else 0,
         "concluidas_24h": sum(r["status"] == "completed" for r in dele),
-        "falhas_24h": sum(r["status"] == "failed" for r in dele),
+        "falhas_24h": sum(r["status"] == "failed" and not zeus.eh_erro_infra(r.get("error")) for r in dele),
         "fila_toda_esperando": len(esperando),
         "videos_esperando": nv,
         "video_mais_antigo_s": video_velho,
+        "investigador_esperando": ni,
+        "investigador_mais_antigo_s": inv_velho,
     }
 
 

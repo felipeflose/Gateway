@@ -39,3 +39,26 @@ def test_submit_usa_o_zeus(monkeypatch):
     import inspect
     from gateway import ai_queue
     assert "zeus.ajustar(" in inspect.getsource(ai_queue.AIQueue.submit)
+
+
+def test_investigador_tem_prioridade_no_zeus(monkeypatch):
+    monkeypatch.setattr(zeus, "placar", lambda: {})
+    monkeypatch.setattr(zeus.zeus_pedido, "vigente", lambda a: None)
+    prio, dec = zeus.ajustar("investigador", "investigador", "perseu", 4)
+    assert prio == 1 and dec is not None and dec["antes"] == 4 and dec["depois"] == 1
+
+
+def test_erro_infra_nao_aciona_freio_do_zeus():
+    assert zeus.eh_erro_infra("Ollama fora do ar (Connection refused); abortando download falso")
+    assert zeus.eh_erro_infra("modo calor ativo")
+    assert not zeus.eh_erro_infra("timeout na geração")
+
+
+def test_fila_inicia_pausada_quando_modo_calor_ativo(monkeypatch):
+    from gateway import ai_queue, talos_calor
+    monkeypatch.setattr(talos_calor, "ativo", lambda: True)
+    q = ai_queue.AIQueue(start_worker=False)
+    try:
+        assert q._paused is True and q._ollama_closed is True
+    finally:
+        q._http.close()

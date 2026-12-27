@@ -40,6 +40,15 @@ PEDIDO = -1        # quem pediu e foi aprovado: na frente até do 0
 PESO = {"critica": 3.0, "alta": 2.0, "media": 1.0, "baixa": 0.5}
 APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "garimpo": "prometeu", "ficha_tecnica": "prometeu",
             "model_cards": "prometeu", "provas_codigo": "prometeu", "perseu": "investigador", "orfeu": "falador"}
+# Processos críticos do dono na fila de IA (Felipe, 26/12/2026: "o investigador é muito importante").
+PRIORITARIOS = {"investigador": 1}
+# Falhas de infraestrutura/modo calor não são defeito do agente: não acionam o freio do Zeus contra ele.
+_ERRO_INFRA = ("ollama fora do ar", "connection refused", "modo calor")
+
+
+def eh_erro_infra(erro: str | None) -> bool:
+    low = (erro or "").lower()
+    return any(tok in low for tok in _ERRO_INFRA)
 
 _lock = threading.Lock()
 _cache: dict = {"em": 0.0, "placar": {}}
@@ -84,8 +93,10 @@ def _ler_placar() -> dict:
                       "AND atualizado_em>? AND agente IS NOT NULL GROUP BY agente, severidade", (desde,)):
         err[r["a"]] = err.get(r["a"], 0.0) + PESO.get(r["s"], 1.0) * float(r["n"] or 0)
     falhas: dict[str, tuple[int, int]] = {}
-    for r in db.query("SELECT t.app, t.category, io.meta, t.status FROM ai_tasks t JOIN ai_task_io io USING(task_id) "
+    for r in db.query("SELECT t.app, t.category, io.meta, t.status, t.error FROM ai_tasks t JOIN ai_task_io io USING(task_id) "
                       "WHERE t.created_at>? AND t.status IN ('completed','failed')", (time.time() - 6 * 3600,)):
+        if r["status"] == "failed" and eh_erro_infra(r.get("error")):
+            continue
         try:
             caller = (json.loads(r["meta"] or "{}") or {}).get("caller")
         except Exception:
@@ -121,7 +132,11 @@ def ajustar(app: str, category: str, caller: str | None, prio: int) -> tuple[int
         return PEDIDO, {"agente": agente, "antes": prio, "depois": PEDIDO,
                         "motivo": f"pediu prioridade: {pedido['motivo'][:200]}"}
     info = placar().get(agente)
+    teto_prio = PRIORITARIOS.get(agente)
     if not info:
+        if teto_prio is not None and prio > teto_prio:
+            return teto_prio, {"agente": agente, "antes": prio, "depois": teto_prio,
+                               "motivo": f"processo prioritário ({agente})"}
         return prio, None
     try:
         esperando = int((db.one("SELECT COUNT(*) n FROM ai_tasks WHERE status='queued' AND app=? AND category=?",
@@ -129,6 +144,10 @@ def ajustar(app: str, category: str, caller: str | None, prio: int) -> tuple[int
     except Exception:
         esperando = NA_FILA  # na dúvida, não adianta
     nova = decidir(prio, info, esperando)
+    if teto_prio is not None and nova > teto_prio:
+        nova = teto_prio
+        motivo = f"processo prioritário ({agente}); {info['reclamacoes']} reclamações do Sócrates e {info['erros']} pontos de erro no Tártaro"
+        return nova, {"agente": agente, "antes": prio, "depois": nova, "motivo": motivo}
     motivo = (f"{info['reclamacoes']} reclamações do Sócrates e {info['erros']} pontos de erro no Tártaro")
     if info["freado"]:
         motivo += f"; não adiantou porque {info['falhas']} tarefas recentes falharam"

@@ -314,14 +314,20 @@ class AIQueue:
         self._seq = 0
         self._active: Optional[Task] = None
         self._active_resp: Any = None
-        self._paused = False
+        calor = False
+        try:
+            from . import talos_calor
+            calor = bool(talos_calor.ativo())
+        except Exception:
+            calor = False
+        self._paused = calor
         self._frozen = False
         self._reservas: dict[str, dict] = {}   # trabalho pesado fora da fila (render, lip-sync): id -> {app, gb, label, ate}
         self._reservas_pendentes = 0
         self._grandes_esperam_ate = 0.0     # depois do freio de teto (swap >= 7,5 GB): modelo grande espera o swap baixar
         self._grandes: set[str] = set()
         self._respiro_ate = 0.0   # depois de uma reserva acabar, a memória do trabalho pesado ainda está voltando
-        self._ollama_closed = False
+        self._ollama_closed = calor
         self._last_model: Optional[str] = None
         self._marcar_progresso()
         self._aovivo_wall: Optional[float] = None
