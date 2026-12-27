@@ -224,3 +224,60 @@ def test_sensor_ausente_e_intervalo_de_leitura():
     assert len(chamadas) == 1
     assert talos_calor.ajustar(q, 1031.0, MEM, ler_temp=sensor) is None   # passou 30 s: lê de novo
     assert len(chamadas) == 2
+
+
+def test_falha_ao_religar_ollama_mantem_modo_calor_para_tentar_de_novo():
+    class FilaFalhaPrimeira(FilaFake):
+        def __init__(self):
+            super().__init__(ollama_online=False)
+            self._paused = True
+            self._ollama_closed = True
+            self.tentativas = 0
+
+        def resume(self):
+            self.tentativas += 1
+            self.acoes.append(("resume", self._ollama_closed))
+            if self.tentativas == 1:
+                # Simula falha em _start_ollama(): fila continua pausada e _ollama_closed=True
+                return
+            self._ollama_closed = False
+            self._paused = False
+            self._ollama_online = True
+
+    q = FilaFalhaPrimeira()
+    db.kv_set(talos_calor.CHAVE, {"ativo": True, "desde": 500.0, "temp_c": 60.0, "frio_desde": 1000.0, "fechou_ollama": True})
+    assert talos_calor.ajustar(q, 1200.0, MEM, ler_temp=lambda: 60.0) == "falhou_religar_ollama"
+    assert talos_calor.ativo()  # NÃO apaga a chave: garante nova tentativa!
+    assert talos_calor.ajustar(q, 1260.0, MEM, ler_temp=lambda: 60.0) == "religou_ollama"
+    assert not talos_calor.ativo()
+    assert q.tentativas == 2
+
+
+def test_start_ollama_faz_fallback_para_ollama_serve(monkeypatch):
+    from gateway import ai_queue
+
+    q = ai_queue.AIQueue.__new__(ai_queue.AIQueue)
+    q._ollama_closed = True
+    up_estado = {"vivo": False}
+    chamados = {"open": 0, "serve": 0}
+
+    monkeypatch.setattr(ai_queue.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(q, "ollama_up", lambda: up_estado["vivo"])
+    monkeypatch.setattr(
+        ai_queue.subprocess, "run",
+        lambda cmd, **kw: chamados.__setitem__("open", chamados["open"] + 1),
+    )
+
+    def fake_popen(cmd, **kw):
+        chamados["serve"] += 1
+        up_estado["vivo"] = True
+        return None
+
+    monkeypatch.setattr(ai_queue.subprocess, "Popen", fake_popen)
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda _n: "/opt/homebrew/bin/ollama")
+
+    q._start_ollama()
+    assert chamados["open"] == 1
+    assert chamados["serve"] == 1
+    assert q._ollama_closed is False

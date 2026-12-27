@@ -181,6 +181,11 @@ def _sair(q, agora: float, mem: dict, st: dict, temp: float | None, *, motivo_pa
     if not motivo_pausa and not zeus_porta.pode("talos", "religar Ollama: Mac esfriou"):
         return None
     _restaurar_ollama(q, st)
+    if getattr(q, "_ollama_closed", False) or getattr(q, "_paused", False):
+        # Ollama não subiu: mantém modo calor ativo para o Talos tentar religar novamente no próximo ciclo
+        audit.record("talos", "modo_calor_falha_religar", status="error",
+                     error="Ollama não subiu ao sair do modo calor; mantendo estado para nova tentativa")
+        return "falhou_religar_ollama"
     db.kv_set(CHAVE, None)
     _estado["quente_desde"] = None
     if motivo_pausa:
