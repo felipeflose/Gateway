@@ -29,7 +29,7 @@ Responda SÓ com um JSON, em português simples, frases curtas:
 {"risco":"baixo|medio|alto","diagnostico":"o que está acontecendo, com números","causa":"por que, ou 'não sei' se os números não provam",
 "acoes":[{"acao":"soltar_modelos|ajustar_limite_swap|nada","valor":null,"porque":"motivo com número"}],
 "recomendacao":"o que o dono deve fazer, ou vazio"}
-Regras: ajustar_limite_swap aceita de 5.0 a 6.5 GB; só mude com prova nas decisões anteriores (campo ajudou).
+Regras: ajustar_limite_swap exige valor numérico de 5.0 a 6.5 (para não mudar, use acao "nada" com valor null); só mude com prova nas decisões anteriores (campo ajudou).
 Métrica fora da meta que você não pode resolver vai em recomendacao. Não invente número.
 """
 

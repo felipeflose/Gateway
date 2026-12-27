@@ -1173,15 +1173,31 @@ def talos_atalho():
 
 # ======================= vigia =======================
 
+def _registrar_critico_sem_alivio(q, mem: dict, n_ejetados: int, talos_agiu: bool, agora: float) -> bool:
+    """Registra `memory_critical` apenas quando nenhum alívio ocorreu nem está em andamento."""
+    if n_ejetados != 0 or talos_agiu or mem["livre_gb"] >= 1.5 or mem["swap_gb"] < 4.0:
+        return False
+    ativo_meta = getattr(getattr(q, "_active", None), "meta", None)
+    if isinstance(ativo_meta, dict) and ativo_meta.get("freio_pedido"):
+        return False
+    from . import quiron_memoria, talos
+    if q.ocupada_local() and talos.aperto_novo(agora):
+        audit.record("core", "memory_critical", status="error",
+                     error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
+    quiron_memoria.agir(q, agora)
+    return True
+
+
 def _mem_loop():
     """Guardião de memória (10 s): o Mac não pode travar — o WindowServer trava comprimindo RAM."""
     aviso_desde, critico = 0.0, False
     while True:
         try:
             mem = macmem.estado(max_age_s=0)
+            talos_agiu = False
             try:
                 from . import talos
-                talos.olhar(_q(), time.time(), mem)
+                talos_agiu = bool(talos.olhar(_q(), time.time(), mem))
             except Exception:  # noqa: BLE001
                 log.exception("vigia do Talos falhou")
             from . import talos
@@ -1192,14 +1208,8 @@ def _mem_loop():
                 n = _q().aliviar_memoria()
                 # 21/12/2026 (Tártaro, família ram_oom de core/hestia): pressão crítica do macOS é aviso do Mac,
                 # não falha do Gateway. Só vira erro no Tártaro se a autocura não resolveu: fila ocupada (nada
-                # ejetado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não virava linha nova.
-                if n == 0 and mem["livre_gb"] < 1.5 and mem["swap_gb"] >= 4.0:
-                    # aliviar_memoria também dá 0 com a fila parada e nada nosso na RAM: aí o aperto é de fora
-                    if _q().ocupada_local() and talos.aperto_novo(time.time()):
-                        audit.record("core", "memory_critical", status="error",
-                                     error="memory_critical: RAM baixa e swap pesado com fila ocupada (nada ejetado)")
-                    from . import quiron_memoria
-                    quiron_memoria.agir(_q(), time.time())
+                # ejetado nem freado) com RAM baixa e swap pesado. Sem números no bruto: cada rajada não vira linha nova.
+                _registrar_critico_sem_alivio(_q(), mem, n, talos_agiu, time.time())
                 critico = True
                 whatsapp.notify_admin(f"🧠 Memória do Mac em nível crítico (livre {mem['livre_gb']} GB, swap "
                                       f"{mem['swap_gb']} GB). Tirei {n} modelo(s) da RAM.",

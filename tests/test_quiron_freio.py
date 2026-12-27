@@ -192,3 +192,22 @@ def test_tarefa_freada_volta_com_a_espera_zerada(monkeypatch):
     q._active, t.mem_wait_start, t.meta["freio_pedido"] = t, time.time() - 1700, True
     q._devolver(t, "phi4:14b")
     assert t.mem_wait_start is None          # senão expirava 100 s depois
+
+
+def test_grande_com_subida_prevista_de_swap_alta_espera_na_porta():
+    """26/12: 14b (11.3 GB) entrava com 5.7 GB livres e swap 0.08 -> swap subia >2 GB e tomava freio 20x."""
+    q, _ = _fila_parada()
+    assert q._cabe_apertado(_mem(5.7, 0.08), 11.3) is False
+    assert q._cabe_apertado(_mem(5.7, 0.08), 11.3, esperou_s=9999) is False
+    assert q._cabe_apertado(_mem(7.5, 0.08), 11.3) is True
+
+
+def test_grande_freado_duas_vezes_segura_modelos_grandes(monkeypatch):
+    q, t = _fila_parada(model="qwen2.5-coder:14b")
+    monkeypatch.setattr(q, "installed_models", lambda: [{"name": "qwen2.5-coder:14b", "size_gb": 9.0}])
+    monkeypatch.setattr(q, "_after", lambda *a: None)
+    q._active = t
+    t.meta["freios"] = q.FREIO_MAX
+    t.meta["freio_pedido"] = True
+    q._devolver(t, "qwen2.5-coder:14b")
+    assert "qwen2.5-coder:14b" in q._grandes and q._grandes_esperam_ate > time.time()
