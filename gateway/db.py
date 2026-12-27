@@ -955,7 +955,10 @@ def conn():
 def _pg_run(sql: str, params: tuple, buscar: str):
     import psycopg2
     pool = _pg_pool()
-    for tentativa in (1, 2):
+    # O pool mantém até `minconn` conexões ociosas: se todas caíram (ex.: PG reiniciou ou encerrou ociosa),
+    # precisa descartar todas elas e ainda ter 1 tentativa para abrir conexão nova.
+    tentativas = max(2, int(getattr(pool, "minconn", 2)) + 1)
+    for tentativa in range(1, tentativas + 1):
         with _pool_sem:
             c = pool.getconn()
             quebrou = False
@@ -970,8 +973,8 @@ def _pg_run(sql: str, params: tuple, buscar: str):
                         return dict(r) if r else None
                     return _Res(cur.rowcount)
             except (psycopg2.OperationalError, psycopg2.InterfaceError):
-                quebrou = True               # PostgreSQL reiniciou: joga a conexão fora e tenta mais uma vez
-                if tentativa == 2:
+                quebrou = True               # conexão antiga caiu: descarta e tenta outra até abrir uma nova
+                if tentativa == tentativas:
                     raise
             finally:
                 pool.putconn(c, close=quebrou)
