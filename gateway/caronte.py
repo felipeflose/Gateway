@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -26,7 +27,8 @@ AGENTE_DA_APP = {"falador": "orfeu", "investigador": "perseu", "pilulas": "pegas
                  "mac-mini": "talos", "gateway": "gateway"}
 # módulos que só transportam o pedido: o `agente` deles é o dono do assunto, não quem pediu
 CANAIS = frozenset({"http", "catalog", "ai", "jira", "whatsapp"})
-APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "cura": "asclepio"}
+_DONO_CANAL = {"catalog": "mnemosine", "whatsapp": "hermes", "ai": "cerbero", "jira": "odisseu"}
+APELIDOS = {"sdlc": "atlas", "prometeu_arena": "prometeu", "cura": "asclepio", "panteao": "olimpo"}
 EXTRAS = ("olimpo", "zeus", "hercules", "iolau", "asclepio", "iris", "mentor", "gateway",
           "ariadne", "angelia", "jano", "limentino", "horai", "semideus")
 _ROTA = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE) /[\w/.#{}-]+")
@@ -80,7 +82,7 @@ def quem_pediu(origem: str, agente: str | None, app: str | None, task_id: str | 
     if origem in CANAIS:
         if app or origem == "http":
             return _da_app(app)
-        return agente_valido(agente)   # sem app não houve pedido: é o próprio serviço agindo (sessão caiu, faxina)
+        return agente_valido(agente) or _DONO_CANAL.get(origem)   # sem app não houve pedido: é o próprio serviço agindo (sessão caiu, faxina)
     return agente_valido(_delegacao(delegacao_id).get("origem")) or agente_valido(agente) or _da_app(app)
 
 
@@ -122,7 +124,8 @@ def atravessar_margem(limite: int = 500, desde: float | None = None) -> int:
     pagas = 0
     quais = "atualizado_em>?" if desde is not None else "status NOT IN ('resolvido','ignorado')"
     for r in db.query("SELECT erro_id, origem, agente, app, acao_origem, task_id, delegacao_id, motivo, erro_bruto "
-                      f"FROM tartaro_erros WHERE {quais} AND explicacao IS NULL ORDER BY atualizado_em DESC LIMIT ?",
+                      f"FROM tartaro_erros WHERE {quais} AND explicacao IS NULL "
+                      "ORDER BY CASE WHEN origem='http' AND app IS NULL THEN 1 ELSE 0 END, atualizado_em ASC LIMIT ?",
                       (*(() if desde is None else (desde,)), limite)):
         quem, explicacao = cobrar(origem=r["origem"], agente=r["agente"], app=r["app"], acao=r["acao_origem"],
                                   task_id=r["task_id"], delegacao_id=r["delegacao_id"],
@@ -138,8 +141,18 @@ def _pct(parte: int, todo: int) -> float:
     return round(100.0 * parte / todo, 1) if todo else 100.0
 
 
+def _ts_valido(valor) -> float | None:
+    if isinstance(valor, bool) or valor is None:
+        return None
+    try:
+        ts = float(valor)
+    except (TypeError, ValueError):
+        return None
+    return ts if math.isfinite(ts) else None
+
+
 def coletar_saude(agora: float | None = None) -> dict:
-    agora = agora or time.time()
+    agora = time.time() if agora is None else float(agora)
     linhas = db.query("SELECT origem, app, agente, categoria_erro, status, solicitante, explicacao, acao_origem, "
                       "atualizado_em FROM tartaro_erros WHERE status NOT IN ('resolvido','ignorado') "
                       "OR atualizado_em>?", (agora - 7 * JANELA_S,))
@@ -150,7 +163,8 @@ def coletar_saude(agora: float | None = None) -> dict:
         devedores[r["origem"]] = devedores.get(r["origem"], 0) + 1
 
     def janela(segundos: int) -> dict:
-        rs = [r for r in linhas if r["atualizado_em"] >= agora - segundos]
+        rs = [r for r in linhas
+              if (ts := _ts_valido(r.get("atualizado_em"))) is not None and ts >= agora - segundos]
         return {"total": len(rs), "quem_pct": _pct(sum(bool(r["solicitante"]) for r in rs), len(rs)),
                 "oque_pct": _pct(sum(bool(r["acao_origem"] or r["explicacao"]) for r in rs), len(rs)),
                 "pagas_pct": _pct(sum(bool(r["explicacao"]) for r in rs), len(rs)),
@@ -160,11 +174,14 @@ def coletar_saude(agora: float | None = None) -> dict:
                 "por_app": {a: _pct(sum(bool(r["explicacao"]) for r in rs if r["app"] == a),
                                     sum(r["app"] == a for r in rs)) for a in {r["app"] for r in rs if r["app"]}}}
 
+    datas_margem = [ts for r in margem if (ts := _ts_valido(r.get("atualizado_em"))) is not None]
+    mais_antiga_s = max(0, round(agora - min(datas_margem, default=agora)))
+
     return {
         "abertos": len(abertos),
         "margem": len(margem),
         "margem_pct": _pct(len(margem), len(abertos)) if abertos else 0.0,
-        "margem_mais_antiga_s": round(agora - min((r["atualizado_em"] for r in margem), default=agora)),
+        "margem_mais_antiga_s": mais_antiga_s,
         "devedores": dict(sorted(devedores.items(), key=lambda x: -x[1])[:10]),
         "sem_responsavel": sum(not agente_valido(r["agente"]) and r["agente"] != "admin" for r in abertos),
         "dia": janela(JANELA_S),
