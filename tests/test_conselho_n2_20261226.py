@@ -119,6 +119,39 @@ def test_ai_queue_afinidade_mesmo_modelo_na_mesma_prioridade():
     assert q._escolher_proxima_no_lock().task_id == "t3"
 
 
+def test_semideus_nao_cancela_nem_alerta_fila_quando_modo_calor_ativo(monkeypatch):
+    agora = time.time()
+    db.kv_set("talos_modo_calor", {"ativo": True, "temp_c": 82.0})
+    try:
+        canceladas = []
+        q = ai_queue.AIQueue(start_worker=False)
+        try:
+            t = ai_queue.Task(priority=1, seq=1, task_id="ai_calor_1", app="investigador", category="investigador",
+                              title="Perseu", model="qwen2.5vl:3b", kind="generate", payload={},
+                              created_at=agora - 3600)
+            q._heap = [t]
+            q._tasks[t.task_id] = t
+            monkeypatch.setattr(q, "cancel", lambda tid, **kw: canceladas.append(tid) or True)
+            monkeypatch.setattr(ai_queue, "get_queue", lambda: q)
+            assert semideuses._limpar_tarefas_presas_app("investigador") == 0
+            assert canceladas == []
+            fake_db = lambda db_name, now: {
+                "banco": db_name,
+                "jobs_por_status": {"recebido": 7},
+                "jobs_travados": [{"job_id": "b2f", "status": "vendo_frames", "idade_min": 600.0}],
+                "erros_recentes": [],
+                "jobs_transitorios": ["fc81"],
+            }
+            saude = semideuses.inspecionar_saude_app("investigador", db_reader=fake_db, agora=agora)
+            tipos = {a["tipo"] for a in saude["achados"]}
+            assert "fila_app_acumulada" not in tipos
+            assert "conexao_gateway_transitoria" not in tipos
+        finally:
+            q._http.close()
+    finally:
+        db.kv_set("talos_modo_calor", None)
+
+
 def test_quiron_trocas_1h_ignora_whisper_e_falha_sem_carregar(tmp_path):
     agora = 1_800_000_000.0
     for tid, model, st, err, dt in [

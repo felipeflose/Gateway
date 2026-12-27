@@ -934,6 +934,23 @@ def _ler_banco_app_ro(db_name: str, agora: float) -> dict[str, Any]:
     return out
 
 
+def _fila_ia_retida() -> bool:
+    """True quando a fila local de IA está pausada/retida de propósito (ex.: modo calor do Talos)."""
+    try:
+        from . import talos_calor
+        if talos_calor.ativo():
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        q = ai_queue.get_queue()
+        if hasattr(q, "_held") and q._held():
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def _app_parada_pelo_talos(app: str) -> bool:
     """True quando o Talos desligou de propósito os serviços da app para abrir memória a um modelo pesado."""
     try:
@@ -1019,7 +1036,8 @@ def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = Non
         })
 
     # 2. Falhas transitórias de conexão com o Gateway (ex.: reinício) -> autocura via reprocessamento
-    if jobs_transitorios:
+    fila_retida = _fila_ia_retida()
+    if jobs_transitorios and not fila_retida:
         achados.append({
             "tipo": "conexao_gateway_transitoria",
             "severidade": "media",
@@ -1032,20 +1050,21 @@ def inspecionar_saude_app(app: str, *, db_reader=None, agora: float | None = Non
         })
 
     # 3. Fila acumulada / job travado na app ou tarefa presa >20 min na fila de IA
-    parada_talos = _app_parada_pelo_talos(app)
+    parada_talos = _app_parada_pelo_talos(app) or fila_retida
     jobs_recebido_ef = 0 if parada_talos else jobs_recebido
     jobs_travados_ef = [] if parada_talos else jobs_travados
-    if jobs_recebido_ef >= 5 or jobs_travados_ef or ai_presas:
+    ai_presas_ef = [] if parada_talos else ai_presas
+    if jobs_recebido_ef >= 5 or jobs_travados_ef or ai_presas_ef:
         partes = []
         if jobs_recebido_ef:
             partes.append(f"{jobs_recebido_ef} jobs em 'recebido'")
         if jobs_travados_ef:
             partes.append(f"{len(jobs_travados_ef)} travado(s) ({jobs_travados_ef[0]['job_id']}:{jobs_travados_ef[0]['status']} há {jobs_travados_ef[0]['idade_min']} min)")
-        if ai_presas:
-            partes.append(f"{len(ai_presas)} tarefa(s) de IA presa(s) há >20 min")
+        if ai_presas_ef:
+            partes.append(f"{len(ai_presas_ef)} tarefa(s) de IA presa(s) há >20 min")
         achados.append({
             "tipo": "fila_app_acumulada",
-            "severidade": "alta" if (jobs_travados_ef or ai_presas or jobs_recebido_ef >= 10) else "media",
+            "severidade": "alta" if (jobs_travados_ef or ai_presas_ef or jobs_recebido_ef >= 10) else "media",
             "autocura_possivel": True,
             "exige_n2": bool(jobs_travados_ef and jobs_recebido_ef >= 8),
             "titulo": f"{app}: fila represada ({', '.join(partes)})",
@@ -1182,7 +1201,10 @@ def _ler_trecho_suspeitos(manifest: dict[str, Any], achados: list[dict[str, Any]
 
 
 def _limpar_tarefas_presas_app(app: str, idade_s: int = 1200) -> int:
-    """Autocura segura: cancela tarefas presas/zumbis (>20 min) da própria app na fila de IA."""
+    """Autocura segura: cancela tarefas presas/zumbis (>20 min) da própria app na fila de IA.
+    Com a fila pausada/retida (ex.: modo calor do Talos), as tarefas estão aguardando e não são canceladas."""
+    if _fila_ia_retida():
+        return 0
     corte = time.time() - idade_s
     canceladas = 0
     try:
