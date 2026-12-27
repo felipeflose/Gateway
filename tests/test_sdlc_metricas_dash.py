@@ -110,5 +110,6 @@ def test_o_painel_mostra_as_metricas_novas():
                 "ROI da esteira", "Nota da esteira", "Modelos trabalhando",
                 "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco",
                 "graficoPerformanceCards", "Performance de cards — Modelos locais × agy",
-                "blocoRoiESolicitantes", "Ranking de Solicitantes", "ROI Esperado", "ROI Conquistado"):
+                "blocoRoiESolicitantes", "Ranking de Solicitantes", "ROI Esperado", "ROI Conquistado",
+                "Por min (1h)", "por_minuto", "<th>Pedidos</th>", "<th>Executados</th>"):
         assert txt in html
