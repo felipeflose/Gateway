@@ -53,7 +53,7 @@ ${cardSerie("agy", ROXO, "agy")}
   }
 
   function grafico(d) {
-    const L = d.leituras, mc = d.modo_calor || {}, sairC = mc.sair_c ?? 45, entrarC = mc.entrar_c ?? 85;
+    const L = d.leituras, mc = d.modo_calor || {}, sairC = mc.sair_c ?? 76, entrarC = mc.entrar_c ?? 94;
     if (L.length < 2) return '<p class="muted small">Ainda sem leituras suficientes.</p>';
     const mx = Math.max(8, ...L.map((x) => Math.max(x.swap_gb, x.livre_gb)));
     const Q = L.filter((l) => l.temp_c != null);
@@ -68,16 +68,16 @@ ${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>'
 
   function blocoCalor(mc) {
     if (!mc) return "";
-    const entrar = mc.entrar_c ?? 85, sair = mc.sair_c ?? 68, sw = mc.swap_sair_gb ?? 4, lv = mc.livre_sair_gb ?? 2;
-    const sairMin = Math.round((mc.sair_s ?? 180) / 60), maxMin = Math.round((mc.max_pausa_s ?? 1800) / 60);
+    const entrar = mc.entrar_c ?? 94, sair = mc.sair_c ?? 76, sw = mc.swap_sair_gb ?? 4.5, lv = mc.livre_sair_gb ?? 2;
+    const sairMin = Math.round((mc.sair_s ?? 120) / 60), maxMin = Math.round((mc.max_pausa_s ?? 900) / 60);
     const cor = mc.ativo ? "var(--warn)" : mc.pausado ? "var(--muted)" : "var(--ok)";
     const estadoTxt = mc.pausado ? "Proteção térmica pausada" : mc.ativo
-      ? `ATIVO desde ${dt(mc.desde)} — Ollama fechado; esteira usa agy (só gateway/sdlc/mac-mini)${mc.frio_desde ? " · esfriando estável desde " + dt(mc.frio_desde) : ""}`
-      : "Inativo — modelos locais operando normalmente no Ollama";
+      ? `ATIVO desde ${dt(mc.desde)} — Ollama fechado; esteira usa NVIDIA → agy${mc.frio_desde ? " · esfriando estável desde " + dt(mc.frio_desde) : ""}`
+      : "Inativo — modelos locais operando com prioridade (respiro de 15 s acima de 86 °C)";
     return `<div class="card" style="margin-bottom:12px;border-left:4px solid ${cor}">
-<h3>🌡️ Modo calor (Ollama → agy) <span class="chip" style="color:${cor}">${mc.pausado ? "pausado" : mc.ativo ? "ativo (agy)" : "locais ativos"}</span></h3>
+<h3>🌡️ Modo calor (Local → NVIDIA → agy) <span class="chip" style="color:${cor}">${mc.pausado ? "pausado" : mc.ativo ? "ativo (externo)" : "locais ativos"}</span></h3>
 <div>${esc(estadoTxt)}</div>
-<div class="muted small" style="margin-top:4px">Fecha Ollama em <b>&ge; ${entrar} °C</b> por 2 min · religa com <b>&le; ${sair} °C</b>, swap <b>&le; ${sw} GB</b>, livre <b>&ge; ${lv} GB</b> e pressão <b>normal</b> por ${sairMin} min (ou após ${maxMin} min se &lt; 80 °C fora de crítico).</div></div>`;
+<div class="muted small" style="margin-top:4px">Respiro de 15 s entre tarefas a partir de <b>86 °C</b> · fecha Ollama só em <b>&ge; ${entrar} °C</b> por 2 min · religa com <b>&le; ${sair} °C</b>, swap <b>&le; ${sw} GB</b>, livre <b>&ge; ${lv} GB</b> e pressão <b>normal</b> por ${sairMin} min (ou após ${maxMin} min se &lt; 85 °C fora de crítico).</div></div>`;
   }
 
   window.VIEW_TALOS = async (v) => {

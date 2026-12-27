@@ -9,16 +9,16 @@ from __future__ import annotations
 
 from . import audit, db, talos
 
-TEMP_ENTRAR_C = 85.0        # fecha Ollama se ficar >= isto por ENTRAR_S seguidos
-TEMP_SAIR_C = 68.0          # histerese real (17 °C abaixo da entrada): 45 °C travou a fila por 21h em 26-27/12/2026
+TEMP_ENTRAR_C = 94.0        # M4 opera em 84–90 °C sob carga local; fecha Ollama só em superaquecimento real (>= 94 °C por 2 min)
+TEMP_SAIR_C = 76.0          # histerese real de 18 °C abaixo da entrada
 MARGEM_FRIO_C = 2.0         # mantida por compatibilidade de API
-SWAP_SAIR_GB = 4.0          # ... com swap <= isto (abaixo da meta 4.5 GB do Talos)
-LIVRE_SAIR_GB = 2.0         # ... memória livre >= isto (acima da meta 1.5 GB; 6 GB travava com apps abertos)
-NIVEL_SAIR_MAX = 1          # ... e pressão normal (macmem.NORMAL = 1)
+SWAP_SAIR_GB = 4.5          # alinhado à meta de saúde do Talos (<= 4.5 GB)
+LIVRE_SAIR_GB = 2.0         # acima da meta 1.5 GB do Talos
+NIVEL_SAIR_MAX = 1          # pressão normal (macmem.NORMAL = 1)
 ENTRAR_S = 120.0            # 2 min quentes evitam disparar em pico isolado
-SAIR_S = 180.0              # 3 min estáveis evitam efeito sanfona (liga/desliga)
-MAX_PAUSA_S = 1800.0        # teto de 30 min: a fila nunca pode ficar horas parada se o chip já saiu de perigo
-TEMP_TETO_VOLTA_C = 80.0    # após MAX_PAUSA_S, volta se chip < 80 °C e memória fora de crítico
+SAIR_S = 120.0              # 2 min estáveis evitam efeito sanfona (liga/desliga)
+MAX_PAUSA_S = 900.0         # teto de 15 min: a fila local nunca pode ficar horas parada
+TEMP_TETO_VOLTA_C = 85.0    # após MAX_PAUSA_S, volta se chip < 85 °C e memória fora de crítico
 SWAP_TETO_VOLTA_GB = 4.5
 LIVRE_TETO_VOLTA_GB = 1.5
 INTERVALO_LEITURA_S = 30.0
@@ -37,6 +37,12 @@ def zerar() -> None:
 def ativo() -> bool:
     st = db.kv_get(CHAVE)
     return bool(isinstance(st, dict) and st.get("ativo"))
+
+
+def temp_recente() -> float | None:
+    """Última temperatura lida pelo Talos sem bloquear o worker da fila."""
+    t = _estado.get("temp")
+    return float(t) if isinstance(t, (int, float)) and t > 0 else None
 
 
 def min_registrada(temp: float | None = None) -> float | None:
