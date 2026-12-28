@@ -35,6 +35,7 @@ NECESSIDADES = ("codigo", "json")
 VALIDADE_S = 2 * 3600                           # prova mais velha que isso não conta
 INTERVALO_S = 1800
 ESPERA_PROVA_S = 90
+LATENCIA_LENTA_S = 120.0                        # modelo NVIDIA que levou >2 min cede prioridade a modelos saudáveis rápidos
 
 DDL = """CREATE TABLE IF NOT EXISTS prometeu_nvidia_provas (
     prova_id TEXT PRIMARY KEY, modelo TEXT NOT NULL REFERENCES modelos(nome), necessidade TEXT NOT NULL,
@@ -220,7 +221,10 @@ def armas(necessidade: str, quem: str, agora: float | None = None) -> list[str]:
     def grupo(m: str) -> int:
         r = ult.get((m, necessidade))
         return 1 if r is None else (0 if int(r["ok"]) else 2)
-    return sorted(CANDIDATOS, key=lambda m: (grupo(m), 1 if m in banidos else 0, CANDIDATOS.index(m)))
+    def lento(m: str) -> int:
+        r = ult.get((m, necessidade))
+        return 1 if (r is not None and int(r["ok"]) and float(r.get("segundos") or 0.0) > LATENCIA_LENTA_S) else 0
+    return sorted(CANDIDATOS, key=lambda m: (grupo(m), 1 if m in banidos else 0, lento(m), CANDIDATOS.index(m)))
 
 
 def _provar(modelo: str, necessidade: str) -> tuple[bool, float, str | None]:

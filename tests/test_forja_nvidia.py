@@ -234,3 +234,10 @@ def test_provar_todos_respeita_cooldown_para_modelo_banido(monkeypatch):
     chamadas.clear()
     forja_nvidia.provar_todos(respeitar_cooldown=True, agora=agora + forja_nvidia.COOLDOWN_BANIDO_S + 10)
     assert [nec for m, nec in chamadas if m == KIMI] == ["json"]
+
+
+def test_modelo_nvidia_muito_lento_cede_prioridade_ao_rapido():
+    forja_nvidia.relatar(KIMI, "codigo", "sdlc", True, 355.0)
+    forja_nvidia.relatar(QWEN, "codigo", "sdlc", True, 38.9)
+    assert forja_nvidia.armas("codigo", "sdlc") == [QWEN, KIMI, GLM]
+
