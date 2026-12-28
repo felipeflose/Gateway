@@ -512,13 +512,15 @@ def melhor_modelo_para_funcao(
         if funcao in FUNCOES_LEVES:
             boas.sort(key=lambda c: (0 if c["size_gb"] <= 5.0 else 1, -c["nota_pct"], 0 if c["fonte"] == "arena" else 1, c["latencia_s"]))
         else:
-            boas.sort(key=lambda c: (-c["nota_pct"], 0 if c["fonte"] == "arena" else 1, c["latencia_s"], c["size_gb"]))
+            topo = max(c["nota_pct"] for c in boas)
+            boas.sort(key=lambda c: (0 if (c["nota_pct"] >= topo - 5.0 and c["size_gb"] <= 5.5) else 1, -c["nota_pct"], 0 if c["fonte"] == "arena" else 1, c["latencia_s"], c["size_gb"]))
         return boas[0]
 
     # Nenhuma atingiu nota_minima: devolve a melhor >= 60% marcada como 'aceitavel' (nunca aprova arma <= 50% como campeã!)
     aceitaveis = [c for c in cands if c["nota_pct"] >= 60.0]
     if aceitaveis:
-        aceitaveis.sort(key=lambda c: (-c["nota_pct"], c["latencia_s"]))
+        topo_a = max(c["nota_pct"] for c in aceitaveis)
+        aceitaveis.sort(key=lambda c: (0 if (c["nota_pct"] >= topo_a - 5.0 and c["size_gb"] <= 5.5) else 1, -c["nota_pct"], c["latencia_s"], c["size_gb"]))
         return aceitaveis[0]
     return None
 
