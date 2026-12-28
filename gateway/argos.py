@@ -42,10 +42,12 @@ def coletar_saude(*, apps_override: list[dict] | None = None) -> dict:
                 "intent_stop": bool(db.kv_get(f"intent_stop:{a['name']}")),
             })
 
-    # Apps paradas intencionalmente (intent_stop:<app>) não devem gerar alerta/delegação nem puxar SLOs para baixo
+    # Apps paradas intencionalmente (intent_stop:<app>) ou fora do status 'active' não devem puxar SLOs para baixo
     com_proc = [
         a for a in itens
-        if a.get("running") is not None and not (a.get("intent_stop") and a.get("running") is False)
+        if a.get("running") is not None
+        and not (a.get("intent_stop") and a.get("running") is False)
+        and not (a.get("running") is False and a.get("status") not in (None, "active"))
     ]
     online = [a["name"] for a in com_proc if a.get("running") is True]
     paradas = [a["name"] for a in com_proc if a.get("running") is False and a.get("status") == "active"]
@@ -66,18 +68,22 @@ def coletar_saude(*, apps_override: list[dict] | None = None) -> dict:
 
 def slos_agente(saude: dict | None = None) -> dict:
     """4 métricas (SLOs) sob responsabilidade de Argos (disponibilidade das apps)."""
-    s = saude or coletar_saude()
-    mon = int(s.get("apps_monitoradas") or 0)
-    on = int(s.get("apps_online") or 0)
-    disp = round(on / mon * 100, 1) if mon else 100.0
+    s = coletar_saude() if saude is None else saude
+    mon = max(0, int(s.get("apps_monitoradas") or 0))
+    on = max(0, min(mon, int(s.get("apps_online") or 0)))
+    if mon == 0 or on == mon:
+        disp = 100.0
+    else:
+        disp = min(99.9, round(on / mon * 100, 1))
     paradas = list(s.get("apps_paradas") or [])
     bloq = list(s.get("apps_bloqueadas") or [])
-    ptot = int(s.get("procs_total") or 0)
-    pok = int(s.get("procs_ok") or 0)
+    ptot = max(0, int(s.get("procs_total") or 0))
+    pok = max(0, min(ptot, int(s.get("procs_ok") or 0)))
     procs_pct = round(pok / ptot * 100, 1) if ptot else 100.0
+    disp_ok = (disp == 100.0) and (len(paradas) == 0)
     slos = [
         panteao.slo("apps_disponiveis", "Disponibilidade Apps", disp, "%", "= 100%",
-                    len(paradas) == 0, critica=(mon > 0 and disp < 50.0),
+                    disp_ok, critica=(mon > 0 and disp < 50.0),
                     detalhe=f"{on}/{mon} online" + (f" · paradas: {', '.join(paradas)}" if paradas else "")),
         panteao.slo("apps_paradas", "Apps Ativas Paradas", len(paradas), "", "= 0",
                     len(paradas) == 0, critica=(len(paradas) >= 2),
@@ -102,6 +108,9 @@ def _tentar_religar_app(nome: str) -> tuple[bool, str]:
         if hasattr(procs, "start_app"):
             res = procs.start_app(a)
             return bool((res or {}).get("ok", True)), "start_app acionado"
+        if hasattr(procs, "app_start"):
+            res = procs.app_start(nome)
+            return bool((res or {}).get("ok", False)), "app_start acionado"
         return False, "start_app indisponível"
     except Exception as e:
         return False, str(e)[:120]
