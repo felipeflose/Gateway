@@ -128,18 +128,49 @@ def _tem_erro_novo(f: dict, desde: float) -> bool:
     ))
 
 
+def _erros_nao_vistos(f: dict, dossie_json: str | None) -> bool:
+    """Um trabalho sem_mudanca deixou erros abertos da família de fora do dossiê (ex.: cortado pelo LIMIT)?"""
+    if not dossie_json:
+        return False
+    try:
+        itens = (json.loads(dossie_json) or {}).get("erros") or []
+    except Exception:
+        return False
+    vistos: set[str] = set()
+    for e in itens:
+        if e.get("erro_id"):
+            vistos.add(str(e["erro_id"]))
+        for eid in e.get("erro_ids") or []:
+            vistos.add(str(eid))
+    if not vistos:
+        return False
+    abertos = {
+        str(r["erro_id"])
+        for r in db.query(
+            "SELECT erro_id FROM tartaro_erros WHERE status='aberto' AND categoria_erro=? AND origem=? "
+            "AND COALESCE(agente,'')=?",
+            (f["categoria"], f["origem"], f["agente"]),
+        )
+    }
+    return bool(abertos - vistos)
+
+
 def escolher(fams: list[dict] | None = None, agora: float | None = None) -> dict | None:
     """A primeira da pauta do Olimpo/Zeus, menos as tentadas: 1 dia depois de uma tentativa; 3 dias só se não houver erro novo."""
     agora = agora or time.time()
     fams = familias() if fams is None else fams
-    tentou = db.query("SELECT categoria, origem, agente, status, criado_em FROM hercules_trabalhos WHERE criado_em>?",
+    tentou = db.query("SELECT categoria, origem, agente, status, criado_em, dossie FROM hercules_trabalhos WHERE criado_em>?",
                       (agora - 3 * DIA,))
     def bloqueada(f: dict) -> bool:
         for t in tentou:
             if (t["categoria"], t["origem"], t["agente"]) != (f["categoria"], f["origem"], f["agente"]):
                 continue
-            if t["status"] not in FIM or t["criado_em"] > agora - DIA:
-                return True                                    # em andamento, esperando ou tentada hoje
+            if t["status"] not in FIM:
+                return True                                    # em andamento ou esperando
+            if t["status"] == "sem_mudanca" and float(t["criado_em"]) < agora - 3600 and _erros_nao_vistos(f, t.get("dossie")):
+                continue                                       # dossiê antigo não mostrou erros abertos desta família
+            if t["criado_em"] > agora - DIA:
+                return True                                    # tentada hoje
             if t["status"] in ("sem_mudanca", "reprovado", "sem_efeito", "revertido"):
                 if not _tem_erro_novo(f, float(t["criado_em"])):
                     return True                                # mesmos erros sem melhora: 3 dias; erro novo destrava
@@ -170,23 +201,74 @@ def _corta_meio(s: Any, n: int) -> str:
     return txt[:metade] + " … " + txt[-(n - metade - 3):]
 
 
+_CARD_RE = re.compile(r"\b[A-Z]{2,10}-\d+\b")
+
+
+def _chave_causa(e: dict) -> str:
+    txt = str(e.get("erro_bruto") or e.get("motivo") or "").lower()
+    txt = re.sub(r"\b[a-z]{2,10}-\d+\b", "card-#", txt)
+    txt = re.sub(r"0x[0-9a-f]+", "0x#", txt)
+    txt = re.sub(r"\S*\d\S*", "#", txt)
+    return " ".join(txt.split())[:120]
+
+
+def _detalhe_esteira(e: dict) -> str:
+    m = _CARD_RE.search(f"{e.get('acao_origem') or ''} {e.get('erro_bruto') or ''}")
+    if not m:
+        return ""
+    key = m.group(0)
+    try:
+        row = db.one(
+            "SELECT dados FROM sdlc_historico WHERE tipo='execucao' AND chave=? ORDER BY quando DESC LIMIT 1",
+            (key,),
+        )
+        if row and row.get("dados"):
+            mot = (json.loads(row["dados"]) or {}).get("motivo") or ""
+            if mot:
+                return _corta_meio(mot, 900)
+    except Exception:
+        pass
+    return ""
+
+
 def dossie(f: dict) -> dict:
     erros = db.query(
         "SELECT erro_id, fingerprint, severidade, ocorrencias, modelo, app, task_id, acao_origem, motivo, erro_bruto, "
         "contexto_json, prompt_chars, num_ctx, ram_livre_gb, ssd_livre_gb, criado_em, atualizado_em FROM tartaro_erros "
         "WHERE status='aberto' AND categoria_erro=? AND origem=? AND COALESCE(agente,'')=? "
-        "ORDER BY ocorrencias DESC LIMIT 15", (f["categoria"], f["origem"], f["agente"]))
+        "ORDER BY ocorrencias DESC, atualizado_em DESC LIMIT 200", (f["categoria"], f["origem"], f["agente"]))
+    # Agrupa causas repetidas (ex.: mesmo erro em vários horários/cards) para erros distintos nunca sumirem do dossiê
+    grupos: dict[str, dict] = {}
+    for e in erros:
+        chave = _chave_causa(e)
+        g = grupos.get(chave)
+        if not g:
+            item = {
+                **{k: e[k] for k in ("erro_id", "severidade", "ocorrencias", "modelo", "app", "task_id", "acao_origem",
+                                     "prompt_chars", "num_ctx", "ram_livre_gb", "ssd_livre_gb")},
+                "erro_ids": [e["erro_id"]],
+                "ocorrencias": int(e["ocorrencias"] or 0),
+                "motivo": _corta_meio(e["motivo"], 300),
+                "erro_bruto": _corta_meio(e["erro_bruto"], 900),
+                "contexto": _corta_meio(e["contexto_json"], 500),
+                "primeira_vez": time.strftime("%d/%m %H:%M", time.localtime(e["criado_em"])),
+                "ultima_vez": time.strftime("%d/%m %H:%M", time.localtime(e["atualizado_em"])),
+            }
+            if f.get("origem") == "sdlc":
+                det = _detalhe_esteira(e)
+                if det:
+                    item["detalhe_esteira"] = det
+            grupos[chave] = item
+        else:
+            g["ocorrencias"] += int(e["ocorrencias"] or 0)
+            g["erro_ids"].append(e["erro_id"])
+    lista = sorted(grupos.values(), key=lambda x: -x["ocorrencias"])[:15]
     soc = db.query("SELECT kpi_nome, valor_atual, meta, COUNT(*) n FROM socrates_interrogatorios WHERE veredito<>'OK' "
                    "AND status NOT LIKE 'resolvido%' AND criado_em>? GROUP BY kpi_nome, valor_atual, meta ORDER BY n DESC LIMIT 8",
                    (time.time() - DIA,))
     return {
         "familia": f,
-        "erros": [{**{k: e[k] for k in ("erro_id", "severidade", "ocorrencias", "modelo", "app", "task_id", "acao_origem",
-                                          "prompt_chars", "num_ctx", "ram_livre_gb", "ssd_livre_gb")},
-                   "motivo": _corta_meio(e["motivo"], 300), "erro_bruto": _corta_meio(e["erro_bruto"], 900),
-                   "contexto": _corta_meio(e["contexto_json"], 500),
-                   "primeira_vez": time.strftime("%d/%m %H:%M", time.localtime(e["criado_em"])),
-                   "ultima_vez": time.strftime("%d/%m %H:%M", time.localtime(e["atualizado_em"]))} for e in erros],
+        "erros": lista,
         "reclamacoes_socrates": [dict(r) for r in soc],
     }
 
@@ -230,7 +312,9 @@ Como trabalhar (é o jeito do Felipe, siga à risca):
    {py} -m pytest -q -p no:cacheprovider tests/<arquivo>.py
 5. Nunca: apagar dados, mexer em .env, data/, logs/, launchd/, chamar rede, git commit/push/stash.
 6. Se a causa NÃO está no código do Gateway (ex.: um serviço de fora caiu, o disco está cheio de verdade), não invente
-   mudança: deixe a cópia como está e explique.
+   mudança: deixe a cópia como está e explique. MAS se a família trouxer várias causas distintas, não devolva sem_mudanca
+   só porque a 1ª causa é externa (cota ou outro repo): percorra TODAS as causas do dossiê (inclusive `detalhe_esteira`)
+   e conserte as que nascem no código do Gateway.
 
 No fim, responda SÓ com um JSON numa linha, em português do Brasil, frases curtas:
 {{"causa": "...", "o_que_mudei": "...", "arquivos": ["..."], "teste": "tests/...::nome", "confianca": "alta|media|baixa"}}

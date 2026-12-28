@@ -158,7 +158,7 @@ def classificar_erro(erro_bruto: str | None, origem: str = "", acao: str = "") -
         # transitória de rede do socket, não timeout de LLM: não inflar a família timeout com falso alarme
         return "rede_http", "baixa", f"Queda transitória da sessão WhatsApp (reconecta sozinha): {txt[:180]}"
 
-    if re.search(r"weekly limit|quota reached|sem cota|resets in|upgrade your subscription", low):
+    if re.search(r"weekly limit|usage limit|quota reached|sem cota|resets in|upgrade your subscription", low):
         # cota/limite de serviço externo (agy, claude) esgotado: é falta de cota/assinatura, não timeout de LLM nem
         # bug de código; a cadeia de motores do Iolau falha por isso e não pode inflar a família timeout (26/12/2026)
         return "auth_permissao", "baixa", f"Cota/limite de serviço externo esgotado (agy/claude): {txt[:180]}"

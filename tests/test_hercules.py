@@ -456,3 +456,43 @@ def test_trabalhar_respeita_negativa_do_zeus(repo, monkeypatch):
     assert t["status"] == "negado_zeus" and "espere a fila" in t["erro"]
 
 
+def test_dossie_agrupa_causas_repetidas_e_enriquece_esteira(repo):
+    # 20 cards diferentes com a mesma causa externa não podem esconder 1 erro distinto de código no Gateway
+    for i in range(20):
+        tartaro.registrar_erro(
+            origem="sdlc", agente="atlas", acao_origem=f"KAN-{2000 + i}:card",
+            erro_bruto=f"KAN-{2000 + i} caiu na esteira: card marca 'gateway/x.py (novo)', mas arquivo já existe",
+            capturar_infra=False,
+        )
+    hom = tartaro.registrar_erro(
+        origem="sdlc", agente="atlas", acao_origem="KAN-3599:card",
+        erro_bruto="KAN-3599 caiu na esteira: _ _ _ _ monkeypatch = <obj>",
+        capturar_infra=False,
+    )
+    db.execute("CREATE TABLE IF NOT EXISTS sdlc_historico (quando DOUBLE PRECISION, tipo TEXT, chave TEXT, dados TEXT)")
+    db.execute(
+        "INSERT INTO sdlc_historico(quando, tipo, chave, dados) VALUES(?,?,?,?)",
+        (time.time(), "execucao", "KAN-3599", json.dumps({"motivo": "db.init()\nE AttributeError: module 'gateway.db' has no attribute 'init'"})),
+    )
+    dos = hercules.dossie({"categoria": "codigo_teste", "origem": "sdlc", "agente": "atlas"})
+    assert len(dos["erros"]) == 2
+    item_hom = next(e for e in dos["erros"] if e["erro_id"] == hom["erro_id"])
+    assert "AttributeError: module 'gateway.db' has no attribute 'init'" in item_hom["detalhe_esteira"]
+
+
+def test_sem_mudanca_que_nao_viu_erro_aberto_destrava_familia(repo):
+    agora = time.time()
+    # Trabalho sem_mudanca de 2h atrás com dossiê que NÃO incluía o erro aberto do socrates
+    db.execute(
+        "INSERT INTO hercules_trabalhos(trabalho_id, categoria, origem, agente, status, dossie, criado_em) VALUES(?,?,?,?,?,?,?)",
+        ("t-cego", "rede_http", "panteao", "socrates", "sem_mudanca", json.dumps({"erros": [{"erro_id": "outro-id"}]}), agora - 7200),
+    )
+    fams = [{"categoria": "rede_http", "origem": "panteao", "agente": "socrates", "pontos": 500, "ultima": agora - 60}]
+    assert hercules.escolher(fams, agora=agora)["agente"] == "socrates"
+    # Quando o dossiê JÁ inclui todos os erro_ids abertos, continua bloqueado por 24h (sem loop)
+    todos = [r["erro_id"] for r in db.query("SELECT erro_id FROM tartaro_erros WHERE status='aberto' AND origem='panteao' AND agente='socrates'")]
+    db.execute("UPDATE hercules_trabalhos SET dossie=? WHERE trabalho_id='t-cego'", (json.dumps({"erros": [{"erro_id": todos[0], "erro_ids": todos}]}),))
+    assert hercules.escolher(fams, agora=agora) is None
+
+
+
