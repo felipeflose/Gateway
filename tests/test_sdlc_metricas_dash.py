@@ -112,5 +112,6 @@ def test_o_painel_mostra_as_metricas_novas():
                 "graficoPerformanceCards", "Performance de cards — Modelos locais × agy",
                 "blocoRoiESolicitantes", "Ranking de Solicitantes", "ROI Esperado", "ROI Conquistado",
                 "Por min (1h)", "por_minuto", "<th>Pedidos</th>", "<th>Executados</th>",
-                "Como é calculado o ROI Esperado", "Como é calculado o ROI Conquistado"):
+                "Como é calculado o ROI Esperado", "Como é calculado o ROI Conquistado",
+                "🎯 ROI Esperado (", "⭐ ROI Conquistado ("):
         assert txt in html
