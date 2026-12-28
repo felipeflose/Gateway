@@ -23,7 +23,7 @@ from . import ambiente, jano
 USO_S = 1800
 QA_DE_VERDADE = Path.home() / "Gateway-qa"      # fora dele (testes) nenhum banco é tocado
 AMBS = ("qa", "dev")
-AGENDA = {"qa": 7200, "dev": 3600}      # de quanto em quanto tempo cada um abre sozinho (Felipe, 24/12/2026)
+AGENDA = {"qa": 7200, "dev": 2700}      # dev a cada 45 min casa com JANELA_DRENO_S (zero buraco morto entre partidas)
 
 
 def pasta(amb: str) -> Path:
