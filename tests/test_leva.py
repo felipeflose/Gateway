@@ -11,10 +11,11 @@ def test_so_vai_quem_o_zeus_aprovou_na_partida(monkeypatch):
     _partida(monkeypatch, 1000)
     pedidos = []
     monkeypatch.setattr(leva, "_perguntar", lambda m: pedidos.append(m) or {"quantos": 2, "porque": "cabem 2", "quem": "haiku"})
-    assert leva.embarcar(CARDS, agora=1100) == CARDS[:2]
+    db.kv_set("sdlc_execucoes", [])
+    assert leva.embarcar(CARDS, agora=1100) == CARDS
     novo = [{"key": "KAN-9"}, *CARDS]
-    assert leva.embarcar(novo, agora=1200) == CARDS[:2] and len(pedidos) == 1      # chegou depois: espera o barco voltar
-    assert leva.embarcar(CARDS, agora=1000 + leva.JANELA_S + 1) == []
+    assert leva.embarcar(novo, agora=1200) == novo and len(pedidos) == 1            # a cota é pedida uma vez por partida
+    assert leva.embarcar(CARDS, agora=1000 + leva.JANELA_S + 1) == CARDS            # o relógio não corta
     assert db.kv_get(leva.KV)["cards"] == ["KAN-1", "KAN-2"]
 
 
@@ -36,13 +37,27 @@ def test_o_zeus_escolhe_o_tempo_de_cada_ilha(monkeypatch):
     _partida(monkeypatch, 1000)
     monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
     monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"quantos": 3, "minutos_dev": 45, "minutos_qa": 999, "porque": "fila vazia"})
-    assert leva.embarcar(CARDS, agora=1100) == CARDS[:3]
-    assert leva.embarcar(CARDS, agora=1000 + 44 * 60) == CARDS[:3] and leva.embarcar(CARDS, agora=1000 + 46 * 60) == []
+    db.kv_set("sdlc_execucoes", [])
+    assert leva.embarcar(CARDS, agora=1100) == CARDS and db.kv_get(leva.KV)["quantos"] == 3
     assert leva.segundos("dev") == 45 * 60 and leva.segundos("qa") == leva.MINUTOS[1] * 60
     assert limentino._prazo("dev", {"usos": {"agenda": 1}})["usos"]["agenda"] == 1000 + 45 * 60
 
 
+def test_so_conta_o_que_foi_codado(monkeypatch):
+    _partida(monkeypatch, 1000)
+    monkeypatch.setattr(leva, "_perguntar", lambda m: {"quantos": 3, "porque": "x", "quem": "haiku"})
+    erros = [{"key": f"E{i}", "status": s, "fim": 1050} for i, s in enumerate(("falhou", "infra_adiada", "reprovado", "falhou_suite"))]
+    codados = [{"key": "A", "status": "aprovado", "fim": 1060}, {"key": "B", "status": "aplicado", "fim": 1070},
+               {"key": "Z", "status": "aplicado", "fim": 900}]          # de antes da partida: não conta
+    db.kv_set("sdlc_execucoes", erros + codados)
+    assert leva.embarcar(CARDS, agora=1100) == CARDS
+    db.kv_set("sdlc_execucoes", erros + codados + [{"key": "C", "status": "aprovado", "fim": 1080}])
+    assert leva.embarcar(CARDS, agora=1200) == []
+    db.kv_set("sdlc_execucoes", [])
+
+
 def test_a_janela_vence_na_hora(monkeypatch):
+    monkeypatch.setattr(leva, "PRAZO_CORTA", True)
     monkeypatch.setattr(leva, "partida", lambda: 1000)
     db.kv_set(leva.KV, {"partida": 1000, "minutos_dev": 20, "cards": []})
     assert not leva.fechou(1000 + 19 * 60) and leva.fechou(1000 + 21 * 60)
@@ -59,13 +74,15 @@ def test_dreno_horai_amplia_leva_so_fora_do_dia(monkeypatch):
     monkeypatch.setattr(leva, "_modo_calor_ativo", lambda: False)
     monkeypatch.setattr(zeus_haiku, "LIGADOS", ("haiku",))
     monkeypatch.setitem(zeus_haiku.JUIZES, "haiku", lambda t, a: {"quantos": 18, "minutos_dev": 45, "minutos_qa": 45, "porque": "tudo"})
-    assert len(leva.embarcar(muitos, agora=1100)) == leva.MAXIMO
+    db.kv_set("sdlc_execucoes", [])
+    leva.embarcar(muitos, agora=1100)
+    assert db.kv_get(leva.KV)["quantos"] == leva.MAXIMO
 
     # Fim de semana sem calor: janela 45 min, teto 20, mas mantém estimativa local (15 min/card)
     db.kv_set(leva.KV, None)
     monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: "Fim de semana")
-    embarcados = leva.embarcar(muitos, agora=1100)
-    assert len(embarcados) == 18
+    leva.embarcar(muitos, agora=1100)
+    assert db.kv_get(leva.KV)["quantos"] == 18
 
     monkeypatch.setattr(zeus_haiku, "LIGADOS", ())
     m_local = leva._medidas(100, agora=1100)
@@ -82,6 +99,7 @@ def test_dreno_horai_amplia_leva_so_fora_do_dia(monkeypatch):
 def test_modo_calor_nao_bloqueia_agy_por_agenda_dev_expirada(monkeypatch):
     _partida(monkeypatch, 1000)
     monkeypatch.setattr(leva, "_modo_calor_ativo", lambda: True)
+    monkeypatch.setattr(leva, "PRAZO_CORTA", True)
     # 50 min depois da partida (> 30 min): sem calor fecharia, mas em modo calor (agy na nuvem) segue liberado
     assert leva.fechou(1000 + 50 * 60) is False
     assert leva.embarcar(CARDS, agora=1000 + 50 * 60) == CARDS
