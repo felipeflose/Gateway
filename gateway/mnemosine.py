@@ -108,6 +108,7 @@ def slos_agente(saude: dict | None = None) -> dict:
     """5 métricas (SLOs) sob responsabilidade de Mnemosine (Catálogo Integral & Metadados)."""
     s = saude or coletar_saude()
     om_ok = bool(s.get("om_online"))
+    om_desl = bool(s.get("om_desligado"))
     tot = int(s.get("apps_total") or 0)
     sinc = int(s.get("apps_sincronizadas") or 0)
     cob_apps = round(sinc / tot * 100, 1) if tot else 100.0
@@ -118,16 +119,18 @@ def slos_agente(saude: dict | None = None) -> dict:
     fks_pct = round(min(fks_decl, int(s.get("fks_ok") or 0)) / fks_decl * 100, 1)
     tabs_pg = int(s.get("tabelas_pg_total") or 0)
     tabs_om = int(s.get("tabelas_no_om") or 0)
-    cob_tabs = float(s.get("cobertura_tabelas_pct") or 0.0) if om_ok else 0.0
+    cob_tabs = float(s.get("cobertura_tabelas_pct") or 0.0) if om_ok else (100.0 if om_desl else 0.0)
     slos = [
         panteao.slo("om_online", "OpenMetadata Online", 100 if om_ok else 0, "%", "= 100%",
-                    om_ok, critica=(not om_ok and not s.get("om_desligado")), detalhe=f"versão={s.get('om_version') or '-'}"),
+                    om_ok, critica=(not om_ok and not om_desl), detalhe=f"versão={s.get('om_version') or '-'}"),
         panteao.slo("cobertura_catalogo", "Cobertura Integral Catálogo", cob, "%", "= 100%",
-                    om_ok and cob >= 100.0 and bool(s.get("tudo_no_catalogo")), critica=(om_ok and cob < 70.0),
-                    detalhe=f"apps {sinc}/{tot} · real {cob}%"),
+                    (om_ok and cob >= 100.0 and bool(s.get("tudo_no_catalogo"))) or (om_desl and not pend),
+                    critica=(om_ok and cob < 70.0),
+                    detalhe=("OM desligado de propósito (RAM)" if om_desl else f"apps {sinc}/{tot} · real {cob}%")),
         panteao.slo("cobertura_tabelas_om", "Tabelas PG no OpenMetadata", cob_tabs, "%", "= 100%",
-                    om_ok and (tabs_pg == 0 or tabs_om >= tabs_pg), critica=(om_ok and tabs_pg > 0 and cob_tabs < 80.0),
-                    detalhe=f"{tabs_om}/{tabs_pg} tabelas ({s.get('bancos_completos_om', 0)}/{s.get('bancos_pg_total', 0)} bancos)"),
+                    (om_ok and (tabs_pg == 0 or tabs_om >= tabs_pg)) or om_desl,
+                    critica=(om_ok and tabs_pg > 0 and cob_tabs < 80.0),
+                    detalhe=("OM desligado de propósito (RAM)" if om_desl else f"{tabs_om}/{tabs_pg} tabelas ({s.get('bancos_completos_om', 0)}/{s.get('bancos_pg_total', 0)} bancos)")),
         panteao.slo("apps_erro_sync", "Pendentes de Sync", len(pend), "", "= 0",
                     len(pend) == 0, critica=(len(pend) >= 3),
                     detalhe=", ".join(x["name"] for x in pend[:4]) or "todas ok"),
@@ -238,6 +241,18 @@ def rodar_ciclo(
                     log.warning("Mnemosine erro na sincronização integral: %s", e)
 
         saude_pos = coletar_saude(om_override=om_override)
+        # Fecha delegações de sync de apps que já estão com catalog_synced=1
+        pendentes_nomes = {p["name"] for p in (saude_pos.get("apps_pendentes") or [])}
+        for r_del in db.query(
+            "SELECT delegacao_id, alvo FROM atlas_delegacoes WHERE alvo LIKE 'mnemosine:sync:%' AND status IN ('pendente','em_andamento')"
+        ):
+            app_nome = str(r_del["alvo"]).removeprefix("mnemosine:sync:")
+            if app_nome and app_nome not in pendentes_nomes:
+                atlas.atualizar_delegacao(
+                    r_del["delegacao_id"],
+                    status="concluida",
+                    resolucao=f"Autocura Mnemosine: app '{app_nome}' já sincronizada no OpenMetadata (catalog_synced=1)",
+                )
         if saude_pos["om_online"]:
             for r_del in db.query(
                 "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo='mnemosine:openmetadata' AND status IN ('pendente','em_andamento')"

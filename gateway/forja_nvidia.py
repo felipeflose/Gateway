@@ -62,6 +62,8 @@ def _falha_local(erro: str | None) -> bool:
         or "sem fila para chegar" in low
         or "caller=" in low
         or "fila pausada" in low
+        or "na fila sem a vez" in low
+        or "gateway reiniciou" in low
     )
 
 

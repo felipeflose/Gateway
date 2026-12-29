@@ -399,3 +399,30 @@ def test_cerbero_persiste_cooldown_pull_no_banco_apos_reinicio(monkeypatch):
     r2 = cerbero.preparar_e_instalar_arma("qwen2.5-coder:3b", instalados_override=[], sincrono=False)
     assert r2["status"] == "cooldown_ssd"
     cerbero._COOLDOWN_PULL_FALHA.clear()
+
+
+def test_cerbero_fila_retida_nao_marca_profundidade_como_critica_nem_delega(monkeypatch):
+    from gateway import atlas, macmem
+    q = ai_queue.AIQueue(start_worker=False)
+    q._paused = True
+    now = time.time()
+    for i in range(15):
+        t = ai_queue.Task(
+            priority=2, seq=i, task_id=f"t_ret_{i}", app="falador", category="videos",
+            title=f"v{i}", model="granite4.1:8b", kind="generate", payload={"prompt": "x"},
+            status="queued", created_at=now - 600,
+        )
+        q._tasks[t.task_id] = t
+        q._heap.append(t)
+    monkeypatch.setattr(ai_queue, "get_queue", lambda: q)
+    monkeypatch.setattr(macmem, "estado", lambda max_age_s=0: {"nivel": 1, "nome": "normal", "total_gb": 16.0, "livre_gb": 6.0, "wired_gb": 3.0, "swap_gb": 1.0})
+
+    mf = cerbero.metricas_fila_ia(agora=now)
+    slo_prof = next(s for s in mf["slos"] if s["id"] == "fila_profundidade")
+    assert slo_prof["ok"] is False
+    assert slo_prof["severidade"] == "atencao"
+    assert "retida/pausada" in slo_prof["detalhe"]
+
+    cerbero.cuidar_das_metricas(agora=now)
+    dels = [d for d in atlas.listar_delegacoes(origem="cerbero") if d["alvo"] == "cerbero:slo:fila_profundidade"]
+    assert dels == []
