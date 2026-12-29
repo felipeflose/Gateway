@@ -1,3 +1,5 @@
+import pytest
+
 from gateway import db, horai, leva
 
 CARDS = [{"key": f"KAN-{n}"} for n in range(1, 6)]
