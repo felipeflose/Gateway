@@ -1234,7 +1234,8 @@ def garantir_arsenal_autonomo(
     #    A prova é P5 e espera a vez na fila (fundo roda nas brechas), então não precisa de fila vazia para começar.
     if arena_prometeu.provando_agora():
         return {"ok": True, "status": "arena_em_andamento", "acao": None}
-    if fila_livre_override is not False and instalados:
+    from . import horai
+    if fila_livre_override is not False and instalados and not horai.poupar(time.time()):
         try:
             provas_cnt: dict[str, int] = {}
             for r in arena_prometeu.provas_validas():
