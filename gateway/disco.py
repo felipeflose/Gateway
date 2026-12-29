@@ -269,12 +269,24 @@ def plano_modelos(q) -> list[dict]:
     return sorted(out, key=lambda d: (d.get("ordem") or 999, d["model"]))
 
 
+def _zeus_autoriza_faxina(pergunta: str) -> bool:
+    """A faxina do SSD pode apagar modelo sempre (Felipe, 02/12/2026: "espaço em disco SEMPRE"; o Gateway baixa de
+    novo sob demanda). O Zeus barra a faxina só quando um juiz responde negando; sem juiz no ar a faxina não para
+    (a fila nunca para). 28/12/2026: a faxina travava sem resposta do Zeus, não liberava espaço e o pull do
+    Investigador (qwen2.5vl:3b) virava erro crítica repetida no Tártaro (família ssd_disco de ai_queue)."""
+    from . import zeus_ordem
+    try:
+        r = zeus_ordem.perguntar("hestia", pergunta)
+    except Exception:  # noqa: BLE001 — sem resposta do Zeus, a faxina não para
+        return True
+    return bool(r.get("aprova")) or r.get("quem") == "ninguem"
+
+
 def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
     """Último recurso (Felipe, 02/12/2026: "precisamos ter espaço em disco SEMPRE! pode deletar todos e fazer o download
     se necessário"): apaga na ordem de `plano_modelos` QUALQUER modelo — de manifesto e, por último, com pin —
     porque o Gateway baixa de novo sob demanda quando uma app pede."""
-    from . import zeus_porta
-    if not zeus_porta.pode("hestia", "limpar disco: apagar modelo de reserva"):
+    if not _zeus_autoriza_faxina("limpar disco: apagar modelo de reserva"):
         return (0, [])
     if q is None:
         return 0, []
@@ -290,8 +302,7 @@ def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
 
 
 def _modelos_parados(q, precisa_bytes: int) -> tuple[int, list[str]]:
-    from . import zeus_porta
-    if not zeus_porta.pode("hestia", "limpar disco: apagar modelo parado"):
+    if not _zeus_autoriza_faxina("limpar disco: apagar modelo parado"):
         return (0, [])
     if q is None:
         return 0, []
