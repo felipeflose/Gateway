@@ -121,3 +121,10 @@ def pais(apps=(), modelos=()):
                    "VALUES(?, '{}', 'active', 0, 0)", (a,))
     for m in modelos:
         db.garantir_modelo(m)
+
+
+@pytest.fixture(autouse=True)
+def provas_a_qualquer_hora(monkeypatch):
+    """A suíte não pode depender da hora; a regra de poupar o Mac tem teste próprio."""
+    from gateway import horai
+    monkeypatch.setattr(horai, "PROVAS_SO_FORA_DO_DIA", False)
