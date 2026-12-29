@@ -48,3 +48,15 @@ def test_nenhum_modulo_de_metricas_fica_esquecido():
     pasta = Path(omega_vivo.__file__).parent
     com = {p.stem for p in pasta.glob("*.py") if re.search(r"^def metricas", p.read_text(encoding="utf-8"), re.M)}
     assert not com - set(omega_vivo.SEM_NOTA) - set(omega_vivo.FONTES)
+
+
+def test_metricas_de_resultado_do_prometeu(monkeypatch):
+    linhas = [{"status": "mantido", "n": 6}, {"status": "apagado", "n": 3}, {"status": "erro", "n": 1},
+              {"status": "novo", "n": 10}, {"status": "grande_demais", "n": 50}]
+    monkeypatch.setattr(omega_vivo.db, "query", lambda *a, **k: linhas)
+    monkeypatch.setattr(omega_vivo.db, "one", lambda *a, **k: {"t": None})
+    m = {x["id"]: x for x in omega_vivo._prometeu()}
+    assert (m["prom_cobertura_pct"]["valor"], m["prom_cobertura_pct"]["pontos"]) == (45.0, 0.0)
+    assert (m["prom_erro_prova_pct"]["valor"], m["prom_erro_prova_pct"]["pontos"]) == (10.0, 1.0)
+    assert m["prom_horas_sem_prova"]["pontos"] is None
+    assert {x["dono"] for x in m.values()} == {"prometeu"}
