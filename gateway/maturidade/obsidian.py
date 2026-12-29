@@ -267,7 +267,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Auditorias `bandit`/`pip-audit` sem pendências críticas.", "Mantém dependências Python atualizadas e seguras.", "Corrigir pacotes apontados pela 🛡️ Égide.", 3)
     c.add("O09", "obs_o09_catalogo", "Tabelas `documentos` e `fila_tarefas` no Catálogo", len(ctx["cat_cfg"].get("tables") or []), ">= 2", len(ctx["cat_cfg"].get("tables") or []) >= 2,
           "Mapeamento oficial das tabelas para o OpenMetadata.", "Garante visibilidade completa de dados no ecossistema.", "Declarar ambas as tabelas em `catalog.tables`.", 2)
-    c.add("O09", "obs_o09_rate_limit", "Rate limits declarados e disco protegido", "sim" if (ctx["ai_cfg"].get("max_calls_per_min") or ctx["disk_cfg"]) else "pendente", "sim", bool(ctx["ai_cfg"].get("max_calls_per_min") and ctx["disk_cfg"]),
+    c.add("O09", "obs_o09_rate_limit", "Rate limits declarados e disco protegido", "sim" if (ctx["ai_cfg"].get("max_calls_per_min") and ctx["disk_cfg"]) else "falta rate limit" if ctx["disk_cfg"] else "falta disk.archive", "sim", bool(ctx["ai_cfg"].get("max_calls_per_min") and ctx["disk_cfg"]),
           "Controle de rajadas na Fila IA e política de arquivamento em disco.", "Evita saturação da fila ou SSD por lotes de notas.", "Declarar `ai.max_calls_per_min` e `disk.archive` no manifesto.", 3)
     c.add("O09", "obs_o09_docs_agents", "Regras de agentes (`AGENTS.md` / `docs/`) presentes", "sim" if repo["tem_agents_doc"] else "não", "sim", repo["tem_agents_doc"],
           "Documentação de restrições e comandos para orientar LLMs.", "Impede violações arquiteturais durante patches automáticos.", "Criar `AGENTS.md` objetivo na raiz do projeto.", 3)

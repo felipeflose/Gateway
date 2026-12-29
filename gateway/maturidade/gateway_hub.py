@@ -318,7 +318,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Chaves idempotentes impedindo execução repetida via `client_ref`.", "Garante segurança em retries HTTP.", "Preservar checagem idempotente nas rotas críticas.", 2)
     c.add("G07", "gw_g07_media_cache", "Cache de mídia WhatsApp (`wa_media_cache`) limpo", wa_cache, "<= 5000", wa_cache <= 5000,
           "Registros temporários de metadados de mídia recebida.", "Evita inchaço infinito da tabela de cache.", "Aplicar expurgo periódico se passar do limite.", 4)
-    c.add("G07", "gw_g07_hermes_ok", "SLOs do ⚡ Hermes no verde", "ok", "100%", wa_dead_g == 0 and wh_fail_g == 0,
+    c.add("G07", "gw_g07_hermes_ok", "SLOs do ⚡ Hermes no verde", "ok" if wa_dead_g == 0 and wh_fail_g == 0 else f"{wa_dead_g} WA mortos, {wh_fail_g} webhooks falhos", "100%", wa_dead_g == 0 and wh_fail_g == 0,
           "Síntese da saúde de mensageria vigiada pelo Hermes.", "Confirma canais de entrada e saída livres de falhas.", "Acionar autocura do Hermes se alguma métrica cair.", 3)
 
     # ---------------- G08: Bancos PG, SSD/Opa & Catálogo OpenMetadata (10) ----------------

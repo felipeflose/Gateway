@@ -332,7 +332,7 @@ def calcular_maturidade_hercules(
           "Garante rotatividade entre famílias abertas no Tártaro.",
           "Preservar regras de `bloqueada()` em `hercules.escolher()`.", nv=2)
     dos_src = _src(hercules.dossie)
-    dos_ok = "LIMIT 15" in dos_src and "reclamacoes_socrates" in dos_src
+    dos_ok = "[:15]" in dos_src and "LIMIT 8" in dos_src and "reclamacoes_socrates" in dos_src
     c.add("HC02", "hc02_dossie_rico", "Dossiê do Hércules reúne até 15 erros + 8 queixas Sócrates",
           "completo" if dos_ok else "parcial", "completo", dos_ok,
           "Verifica se o dossiê entregue ao modelo contém erros brutos, contexto e Sócrates.",
