@@ -429,6 +429,41 @@ def registrar_erro(
     }
 
 
+# Regra dos 2 erros (Felipe, 29/12/2026): modelo local que não conseguiu criar 2 cards vai para o Tártaro e não volta só.
+REGRA_2 = "Regra dos 2 erros"
+KV_2 = "tartaro_2erros_desde"
+_NAO_E_DO_MODELO = re.compile(r"ACEITE INV|file or directory not found|no tests ran|sem cota|fila local|queued", re.I)
+_CATEGORIAS_DA_CASA = ("gateway_reinicio", "git_worktree", "ssd_disco")
+
+
+def preso_pela_regra(model: str) -> bool:
+    row = db.one("SELECT status, motivo FROM tartaro_modelos WHERE model=?", ((model or "").strip(),))
+    return bool(row and row.get("status") == "banido" and str(row.get("motivo") or "").startswith(REGRA_2))
+
+
+def julgar_modelo(model: str | None, quando: float) -> bool:
+    """Conta os cards que o modelo não criou desde que a regra foi ligada; no segundo, bane. True se baniu agora."""
+    mod = (model or "").strip()
+    if ":" not in mod or mod.startswith("nvidia/"):          # só modelo local (Ollama)
+        return False
+    desde = db.kv_get(KV_2)
+    if desde is None:
+        desde = float(quando)
+        db.kv_set(KV_2, desde)
+    if preso_pela_regra(mod):
+        return False
+    linhas = db.query("SELECT acao_origem, erro_bruto, categoria_erro FROM tartaro_erros "
+                      "WHERE origem='sdlc' AND modelo=? AND criado_em>=?", (mod, float(desde)))
+    cards = sorted({str(r["acao_origem"]).split(":")[0] for r in linhas
+                    if r["categoria_erro"] not in _CATEGORIAS_DA_CASA
+                    and not _NAO_E_DO_MODELO.search(str(r["erro_bruto"] or ""))})
+    if len(cards) < 2:
+        return False
+    banir_modelo(mod, motivo=f"{REGRA_2}: não criou {', '.join(cards)}", categoria_principal="codigo_teste",
+                 agente_afetado="atlas", falhas_24h=len(cards))
+    return True
+
+
 def banir_modelo(
     model: str,
     *,
@@ -445,6 +480,8 @@ def banir_modelo(
     mod = (model or "").strip()
     if not mod:
         raise ValueError("model obrigatório")
+    if preso_pela_regra(mod):          # ninguém solta nem reescreve: só tirando a linha à mão
+        return {"ok": False, "model": mod, "status": "banido", "error": f"preso pela {REGRA_2}"}
     db.garantir_modelo(mod)
     now = time.time()
     st = status if status in ("banido", "observacao", "reabilitado") else "banido"
