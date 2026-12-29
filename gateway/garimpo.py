@@ -263,6 +263,7 @@ def avaliar(model: str, q: ai_queue.AIQueue) -> dict:
         except Exception as e:  # noqa: BLE001
             log.warning("garimpo: arena_prometeu falhou em %s: %s", model, e)
     motivo = "já estava instalado antes do teste" if ja_tinha else vale_manter(model) if notas else None
+    motivo = motivo or ("o melhor aprovado do nível" if model.removesuffix(":latest") in disco.prateleira() else None)
     if motivo:
         status = "mantido"
     else:

@@ -148,6 +148,22 @@ def tirar_sem_provas(q) -> list[dict]:
     return acoes
 
 
+def repor_prateleira(q) -> list[str]:
+    """Baixa de novo, um por ronda, o aprovado que saiu do disco. A fila recusa o que não couber."""
+    if getattr(q, "_pulling", False) or getattr(q, "_baixando", None):
+        return []
+    tem = {(m.get("name") or "").removesuffix(":latest") for m in q.installed_models()}
+    if not tem:      # Ollama mudo não é disco vazio
+        return []
+    for nome in sorted(disco.prateleira() - tem):
+        from . import zeus_porta
+        if not zeus_porta.pode("hestia", f"baixar modelo aprovado: {nome}"):
+            continue
+        threading.Thread(target=q.pull, args=(nome,), daemon=True, name="hestia-repor").start()
+        return [nome]
+    return []
+
+
 def _ja_registrada(tipo: str, delegacao: dict) -> bool:
     """A mesma delegação ainda aberta vira um registro por dia, não um a cada ronda."""
     return bool(delegacao.get("duplicada") and db.one(
@@ -171,6 +187,7 @@ def rodar_ciclo(*, saude_override: dict | None = None, limpar_fn: Callable[[], f
             try:
                 from . import ai_queue
                 acoes += tirar_sem_provas(ai_queue.get_queue())
+                repor_prateleira(ai_queue.get_queue())
             except Exception as e:
                 log.warning("Héstia erro ao tirar modelo sem provas: %s", e)
             try:        # backup que já subiu não ocupa o SSD (só o mais novo fica aqui)

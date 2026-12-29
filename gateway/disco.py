@@ -30,6 +30,9 @@ from . import audit, db, registry
 log = logging.getLogger("gateway.disco")
 
 RESERVA_GB = float(os.environ.get("GATEWAY_DISK_RESERVA_GB", "20"))   # igual à R1 do Falador
+# Para BAIXAR modelo a sobra é menor (Felipe, 29/12/2026: o Prometeu tem que ter o que oferecer). O resto segue com a R1.
+RESERVA_MODELO_GB = float(os.environ.get("GATEWAY_DISK_RESERVA_MODELO_GB", "10"))
+NOTA_PRATELEIRA = 60.0
 # só guarda modelo no disco com ESTE espaço livre; abaixo disso, modelo usado sai do disco (Felipe, 03/12/2026)
 MANTER_MODELOS_GB = float(os.environ.get("GATEWAY_DISK_MANTER_MODELOS_GB", "150"))
 ALVO_GB = float(os.environ.get("GATEWAY_DISK_ALVO_GB", "25"))         # o vigia mantém pelo menos isto livre
@@ -291,7 +294,8 @@ def _modelos_reserva(q, precisa_bytes: int) -> tuple[int, list[str]]:
     if q is None:
         return 0, []
     feito, apagados = 0, []
-    for d in [d for d in plano_modelos(q) if d.get("ordem")]:
+    guardados = prateleira() if livre_gb() >= RESERVA_MODELO_GB else set()   # aperto de verdade leva até ela
+    for d in [d for d in plano_modelos(q) if d.get("ordem") and d["model"].removesuffix(":latest") not in guardados]:
         if feito >= precisa_bytes:
             break
         ok, _why = q.delete_model(d["model"], forcar=True)   # a fila ainda recusa o que tem tarefa esperando
@@ -317,7 +321,7 @@ def _modelos_parados(q, precisa_bytes: int) -> tuple[int, list[str]]:
     for m in q.installed_models():
         nome = m.get("name", "")
         base = nome.split(":latest")[0]
-        if nome in carregados or base in pedidos or nome in pedidos:
+        if nome in carregados or base in pedidos or nome in pedidos or base in prateleira():
             continue
         ultimo = max(uso.get(nome) or 0, uso.get(base) or 0)
         if not ultimo:
@@ -434,7 +438,31 @@ def garantir(livre_alvo_gb: float, q=None, *, pode_apagar_modelo: bool = True, m
 
 def garantir_download(precisa_gb: float, q=None, motivo: str = "") -> dict:
     """Para baixar `precisa_gb`: depois do download ainda tem que sobrar a reserva."""
-    return garantir(precisa_gb + RESERVA_GB + 0.5, q, motivo=motivo)
+    reserva = RESERVA_MODELO_GB if motivo.startswith("baixar ") else RESERVA_GB
+    return garantir(precisa_gb + reserva + 0.5, q, motivo=motivo)
+
+
+def prateleira() -> set[str]:
+    """O melhor modelo local aprovado para codar em cada nível, instalado ou não: é o que o Prometeu tem para oferecer."""
+    try:
+        from . import arena_prometeu, tartaro
+        banidos = {m["model"] for m in tartaro.modelos_no_tartaro()}
+        placar = arena_prometeu._placar_unificado()
+        escolhidos = set()
+        for menor, maior in arena_prometeu.FAIXA_NIVEL.values():
+            cands = []
+            for p in placar:
+                prova = (p.get("funcoes") or {}).get("codigo_patch") or {}
+                nome, nota = p["model"], float(prova.get("nota_pct") or 0)
+                if (not nome.startswith("nvidia/") and nome not in banidos and p.get("aptidao") != "barrado"
+                        and nota >= NOTA_PRATELEIRA and menor < float(p.get("size_gb") or 0) <= maior):
+                    cands.append((-nota, float(prova.get("latencia_s") or 999), nome))
+            if cands:
+                escolhidos.add(min(cands)[2])
+        return escolhidos
+    except Exception:  # noqa: BLE001 — sem placar não há prateleira; a faxina segue como antes
+        log.warning("prateleira do Prometeu indisponível", exc_info=True)
+        return set()
 
 
 # ---------- agente do disco: o retrato (03/12/2026, Felipe: "cria um agente que controla o espaço em disco") ----------
@@ -737,6 +765,8 @@ def motivo_para_ficar(model: str) -> Optional[str]:
         return "100% em todas as provas"
     if "embed" in model:
         return "embedding não faz prova"
+    if model.removesuffix(":latest") in prateleira():
+        return "o melhor aprovado do nível: o Prometeu precisa ter o que oferecer"
     if model in fazendo_prova():
         return "fazendo prova"
     if zeus.segura_no_ssd(model):

@@ -974,7 +974,7 @@ class AIQueue:
     def _ssd_cooldown_motivo(self, model: str, precisa_alvo: Optional[float] = None) -> Optional[str]:
         """Retorna motivo se este modelo (ou alvo >= ao que já falhou) está em cooldown recente de SSD."""
         from . import disco
-        alvo = float(precisa_alvo) if precisa_alvo is not None else (disco.estimar_gb(model) + disco.RESERVA_GB + 0.5)
+        alvo = float(precisa_alvo) if precisa_alvo is not None else (disco.estimar_gb(model) + disco.RESERVA_MODELO_GB + 0.5)
         cur_gb = shutil.disk_usage("/").free / 1024 ** 3
         agora = time.time()
         ssd_fails = getattr(self, "_ssd_pull_fail", {})
@@ -1011,7 +1011,7 @@ class AIQueue:
             ssd_lock = self.__dict__.setdefault("_ssd_pull_lock", threading.Lock())
             ssd_fails = self.__dict__.setdefault("_ssd_pull_fail", {})
             est_gb = disco.estimar_gb(model)
-            precisa_alvo = est_gb + disco.RESERVA_GB + 0.5
+            precisa_alvo = est_gb + disco.RESERVA_MODELO_GB + 0.5
             with ssd_lock:
                 mot_cd = self._ssd_cooldown_motivo(model, precisa_alvo)
                 if mot_cd:
