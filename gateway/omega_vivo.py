@@ -35,7 +35,15 @@ def _talos() -> list[dict]:
             for x in talos.todas(time.time()) if f'"{x["id"]}"' not in usadas]
 
 
-FONTES: dict[str, Callable[[], list[dict]]] = {"resultado": _resultado, "talos": _talos}
+def _esteira() -> list[dict]:
+    """Taxa de erro da esteira nas últimas 24 h."""
+    from sdlc import sdlc_painel
+    m = sdlc_painel.taxa_de_erro()
+    return [{"dono": "gateway", "id": "esteira_erro_pct", "nome": "Erros da esteira (24 h)", "valor": m["pct"],
+             "meta": f"<= {m['meta']}%", "pontos": None if m["pct"] is None else float(m["pct"] <= m["meta"])}]
+
+
+FONTES: dict[str, Callable[[], list[dict]]] = {"resultado": _resultado, "talos": _talos, "esteira": _esteira}
 
 # Onde há `def metricas…` e o motivo de não ser fonte própria.
 SEM_NOTA = {

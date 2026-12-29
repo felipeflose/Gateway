@@ -2058,7 +2058,12 @@ function graficoPerformanceCards(perf,execucoes){
  const modos=[["aprovados",emMin?"Aprovados/min":"Aprovados/dia"],["ok_pct","Taxa de aprovação (%)"],["minutos_medio","Tempo médio (min)"]];
  const val=(b,m)=>m==="aprovados"?(b.aprovados||0):m==="ok_pct"?b.ok_pct:b.minutos_medio;
  const fmtV=(v,m)=>v==null?"":m==="ok_pct"?v+"%":m==="minutos_medio"?(v>=60?(v/60).toFixed(1)+"h":Math.round(v)+"m"):String(v);
- const vals=L.flatMap(d=>[val(d.local,modo),val(d.agy,modo)]).filter(v=>v!=null);
+ const COR_ERRO="#dc2626";
+ const valErro=d=>{const n=(d.erros||{}).total||0;if(modo==="aprovados")return n;if(modo!=="ok_pct")return null;const ok=((d.local||{}).aprovados||0)+((d.agy||{}).aprovados||0);return n+ok?Math.round(100*n/(n+ok)):null;};
+ const errosResumo=(dados.erros||{})[emMin?"minutos":"dias"]||{};
+ const nomesErro={codigo:"código",infra:"infraestrutura",cota:"cota do agy",barrado:"card barrado"};
+ const errosDet=Object.entries(nomesErro).filter(([k])=>errosResumo[k]).map(([k,n])=>`${n} ${errosResumo[k]}`).join(" · ")||"Nenhum erro neste período";
+ const vals=L.flatMap(d=>[val(d.local,modo),val(d.agy,modo),valErro(d)]).filter(v=>v!=null);
  const bruto=Math.max(modo==="aprovados"?4:10,...vals,1);
  const mx=modo==="ok_pct"?100:Math.ceil(bruto/4)*4;
  const temTemp=L.some(d=>d.temp_media_c!=null);
@@ -2108,6 +2113,15 @@ function graficoPerformanceCards(perf,execucoes){
   }).join("");
   return area+poly+dots;
  };
+ const linhaErros=()=>{
+  const pts=L.map((d,i)=>({i,v:valErro(d),rot:rotuloPonto(d),e:d.erros||{}})).filter(p=>p.v!=null);
+  const poly=pts.length>=2?`<polyline fill="none" stroke="${COR_ERRO}" stroke-width="${emMin?2:2.6}" stroke-dasharray="6 3" stroke-linejoin="round" points="${pts.map(p=>`${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}"/>`:"";
+  return poly+pts.filter(p=>p.v>0).map(p=>{
+   const px=x(p.i).toFixed(1),py=y(p.v).toFixed(1);
+   const tip=`${p.rot} · ${p.e.total||0} erros${Object.entries(nomesErro).filter(([k])=>p.e[k]).map(([k,n])=>` · ${n} ${p.e[k]}`).join("")}`;
+   return `<circle cx="${px}" cy="${py}" r="${emMin?3:4}" fill="${COR_ERRO}" stroke="var(--card)" stroke-width="2"><title>${esc(tip)}</title></circle><text x="${px}" y="${(+py+15).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${COR_ERRO}">${esc(fmtV(p.v,modo))}</text>`;
+  }).join("");
+ };
  const cardResumo=(orig,cor,ico,nome)=>{
   const r=res[orig]||{};
   const princ=modo==="ok_pct"?(r.ok_pct==null?"—":r.ok_pct+"%"):modo==="minutos_medio"?(r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")):`${r.aprovados??0} aprov.`;
@@ -2122,15 +2136,15 @@ function graficoPerformanceCards(perf,execucoes){
   <h3><span>📈 Performance de cards — Modelos locais × agy</span>
    <span class="row" style="margin:0">${janelas.map(([valJ,lblJ])=>`<button class="small ${jan===valJ?"primary":""}" onclick="window._est.perfJan=${typeof valJ==="string"?"'"+valJ+"'":valJ};render(true)">${lblJ}</button>`).join("")}
     ${modos.map(([k,lbl])=>`<button class="small ${modo===k?"primary":""}" onclick="window._est.perf='${k}';render(true)">${lbl}</button>`).join("")}</span></h3>
-  <div class="row" style="margin:8px 0 10px">${cardResumo("local",COR_LOCAL,"🖥️","Modelos locais")}${cardResumo("agy",COR_AGY,"☁️","agy (Claude / Gemini)")}</div>
+  <div class="row" style="margin:8px 0 10px">${cardResumo("local",COR_LOCAL,"🖥️","Modelos locais")}${cardResumo("agy",COR_AGY,"☁️","agy (Claude / Gemini)")}<div style="flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid ${COR_ERRO};border-radius:10px;background:var(--bg)"><div class="row" style="justify-content:space-between;margin:0"><span class="small" style="font-weight:600;color:${COR_ERRO}">❌ Erros</span><b style="font-size:18px;color:${COR_ERRO}">${errosResumo.total||0}</b></div><div class="muted small" style="margin-top:3px">${esc(errosDet)}</div></div></div>
   <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:235px;display:block" role="img" aria-label="Performance de cards: modelos locais versus agy com barras de temperatura">
    <defs>
     <linearGradient id="gLocal" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_LOCAL}" stop-opacity="0.20"/><stop offset="100%" stop-color="${COR_LOCAL}" stop-opacity="0.01"/></linearGradient>
     <linearGradient id="gAgy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${COR_AGY}" stop-opacity="0.22"/><stop offset="100%" stop-color="${COR_AGY}" stop-opacity="0.01"/></linearGradient>
    </defs>
-   ${grade}${barrasTemp}${eixoX}${serie("local",COR_LOCAL,"Modelos locais","gLocal",-10)}${serie("agy",COR_AGY,"agy","gAgy",-22)}
+   ${grade}${barrasTemp}${eixoX}${serie("local",COR_LOCAL,"Modelos locais","gLocal",-10)}${serie("agy",COR_AGY,"agy","gAgy",-22)}${linhaErros()}
   </svg>
-  <div class="row small muted" style="justify-content:space-between;margin-top:4px"><span><span style="color:${COR_LOCAL}">━</span> Modelos locais &nbsp; <span style="color:${COR_AGY}">━</span> agy</span><span>▮ Barras: temp. média do Mac (°C, eixo direito · traço = pico · verde &lt;65° · âmbar 65–79° · vermelho ≥80°)</span></div>
+  <div class="row small muted" style="justify-content:space-between;margin-top:4px"><span><span style="color:${COR_LOCAL}">━</span> Modelos locais &nbsp; <span style="color:${COR_AGY}">━</span> agy &nbsp; <span style="color:${COR_ERRO}">┅</span> Erros</span><span>▮ Barras: temp. média do Mac (°C, eixo direito · traço = pico · verde &lt;65° · âmbar 65–79° · vermelho ≥80°)</span></div>
  </div>`;
 }
 function blocoRoiESolicitantes(rc,E){
