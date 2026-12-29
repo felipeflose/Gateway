@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import arquimedes, arsenal, db, hestia, macmem, panteao, prometeu, socrates
+from .. import talos_apps
 from .base import Coletor, fechar_resultado, porta_aberta, fonte
 
 DIMENSOES_GATEWAY: tuple[dict[str, str], ...] = (
@@ -345,7 +346,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     n_guardados = int((db.one("SELECT COUNT(*) AS n FROM disco_guardados") or {}).get("n") or 0)
     c.add("G08", "gw_g08_hestia_arch", "Arquivamento rastreado (`disco_guardados`)", f"{n_guardados} registro(s)", "ativo", hasattr(hestia, "coletar_saude") and ssd_livre >= 12.0,
           "Histórico de pastas pesadas guardadas pela Héstia no Drive.", "Prova redução segura do SSD mantendo restauração fácil.", "Usar aba Disco/Héstia para arquivar projetos ociosos.", 3)
-    c.add("G08", "gw_g08_openmetadata", "OpenMetadata (`:8585`) respondendo online", "online" if om_online else "offline", "online", om_online,
+    om_talos = talos_apps.desligado("com.flose.openmetadata")
+    c.add("G08", "gw_g08_openmetadata", "OpenMetadata (`:8585`) respondendo online", "desligado pelo Talos" if om_talos else "online" if om_online else "offline", "online", om_online or om_talos,
           "Serviço central de catálogo de dados (📜 Mnemosine).", "Mantém linhagem e dicionário de dados navegáveis.", "Subir `launchctl kickstart gui/$(id -u)/com.flose.openmetadata`.", 3)
     c.add("G08", "gw_g08_cat_sync", "Zero erros de sincronização de catálogo", cat_errs, "= 0", cat_errs == 0,
           "Apps ativas sem `catalog_error` ao sincronizar com OpenMetadata.", "Garante metadados frescos para pipelines e tabelas.", "Re-sincronizar apps com erro pela aba Catálogo / Mnemosine.", 3)

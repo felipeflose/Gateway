@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .. import talos_apps
 from .base import Coletor, PgAppReader, fechar_resultado, porta_aberta
 
 DIMENSOES_FALADOR: tuple[dict[str, str], ...] = (
@@ -361,8 +362,9 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # ---------------- F10: Saúde `:8051`, Deploy Seguro & Autonomia Orfeu (10) ----------------
     p8051 = porta_aberta(8051)
+    t8051 = talos_apps.desligado("com.flose.falador")
     lbl_ok = bool((jobs_map.get("com.flose.falador") or {}).get("pid"))
-    c.add("F10", "fal_f10_porta_8051", "Painel Falador `:8051` online", "online" if (p8051 or lbl_ok or ctx["procs_online"] >= 1) else "offline", "online", p8051 or lbl_ok or ctx["procs_online"] >= 1,
+    c.add("F10", "fal_f10_porta_8051", "Painel Falador `:8051` online", "desligado pelo Talos" if t8051 else "online" if (p8051 or lbl_ok or ctx["procs_online"] >= 1) else "offline", "online", t8051 or p8051 or lbl_ok or ctx["procs_online"] >= 1,
           "Verifica se o servidor FastAPI/Painel do Falador está no ar na porta 8051.", "Mantém interface web, métricas e webhooks do Falador operacionais.", "Subir `launchctl kickstart gui/$(id -u)/com.flose.falador`.", 1)
     c.add("F10", "fal_f10_ops_alerts", "Alertas operacionais em aberto (`ops_alerts`)", alerts_ab, "= 0", alerts_ab == 0,
           "Incidentes ativos sem `resolved_at` na tabela `ops_alerts`.", "Alertas antigos sem fechamento mascaram falhas reais.", "Tratar alertas pendentes e preencher `resolved_at`.", 4, warn=(alerts_ab <= 15))

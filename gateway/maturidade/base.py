@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import ai_queue, db, demeter, egide, panteao, playbooks, procs, prometeu, registry, semideuses
+from .. import ai_queue, db, demeter, egide, panteao, playbooks, procs, prometeu, registry, semideuses, talos_apps
 
 IGNORAR_DIRS = {
     ".git", ".venv", "venv", "venv312", "env", "site-packages", "node_modules", "__pycache__",
@@ -558,7 +558,7 @@ def contexto_base_app(
                 continue
             p_ab = bool(pc.get("port") and porta_aberta(int(pc["port"])))
             j_ok = bool(pc.get("label") and (jobs_map.get(pc["label"]) or {}).get("pid"))
-            if p_ab or j_ok:
+            if p_ab or j_ok or talos_apps.desligado(pc.get("label")):
                 procs_online += 1
     if app == "gateway":
         procs_total = max(1, procs_total)

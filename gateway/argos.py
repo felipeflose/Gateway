@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from . import atlas, db, panteao, procs, registry
+from . import atlas, db, panteao, procs, registry, talos_apps
 
 log = logging.getLogger("gateway.argos")
 
@@ -42,6 +42,16 @@ def coletar_saude(*, apps_override: list[dict] | None = None) -> dict:
                 "intent_stop": bool(db.kv_get(f"intent_stop:{a['name']}")),
             })
 
+    pelo_talos = []
+    for n, a in enumerate(itens):
+        processos = [dict(p) for p in a.get("processes") or []]
+        caidos = [p for p in processos if not p.get("running") and talos_apps.desligado(p.get("label"))]
+        if caidos:
+            for p in caidos:
+                p["running"] = True
+                pelo_talos.append(p["label"])
+            itens[n] = {**a, "processes": processos, "running": any(p.get("running") for p in processos)}
+
     # Apps paradas intencionalmente (intent_stop:<app>) ou fora do status 'active' não devem puxar SLOs para baixo
     com_proc = [
         a for a in itens
@@ -62,6 +72,7 @@ def coletar_saude(*, apps_override: list[dict] | None = None) -> dict:
         "apps_bloqueadas": bloqueadas,
         "procs_ok": procs_ok,
         "procs_total": procs_tot,
+        "pelo_talos": pelo_talos,
         "quando": time.time(),
     }
 

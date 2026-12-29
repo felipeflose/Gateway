@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .. import talos_apps
 from .base import Coletor, PgAppReader, fechar_resultado, porta_aberta
 
 DIMENSOES_OBSIDIAN: tuple[dict[str, str], ...] = (
@@ -273,7 +274,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # ---------------- O10: Flask `:8091`, `/semideus` & Dédalo (10) ----------------
     p8091 = porta_aberta(8091) or bool((jobs_map.get("com.flose.obsidian-flask") or {}).get("pid"))
-    c.add("O10", "obs_o10_flask_8091", "Servidor Flask `:8091` online", "online" if p8091 else "offline", "online", p8091,
+    t8091 = talos_apps.desligado("com.flose.obsidian-flask")
+    c.add("O10", "obs_o10_flask_8091", "Servidor Flask `:8091` online", "desligado pelo Talos" if t8091 else "online" if p8091 else "offline", "online", p8091 or t8091,
           "Aplicação web principal em execução na porta `8091`.", "Disponibiliza o grafo 2D/3D e o assistente Dédalo ao vivo.", "Subir `launchctl kickstart gui/$(id -u)/com.flose.obsidian-flask`.", 1)
     c.add("O10", "obs_o10_app_py", "Entrypoint `app.py` + blueprint `/semideus`", "sim" if (_tem(pasta, "app.py") and _tem(pasta, "semideus_blueprint.py")) else "não", "sim", _tem(pasta, "app.py") and _tem(pasta, "semideus_blueprint.py"),
           "Integração nativa de Dédalo como Blueprint dentro do Flask.", "Unifica UI do grafo e assistente Semideus no mesmo endereço.", "Registrar `semideus_blueprint` no Flask `app.py`.", 2)

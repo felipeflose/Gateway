@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import db, demeter, egide, hestia, hermes, mnemosine, panteao
+from .. import talos_apps
 from ..maturidade.base import porta_aberta
 from .base import META_AGENTES, AgenteColetor, comum_agente, fechar_resultado_agente
 from .nucleo import _add_padrao_agente, _dim, _src_gw
@@ -794,6 +795,7 @@ def avaliar_mnemosine(ctx: dict[str, Any], *, persistir: bool = True) -> dict[st
     oli_chat_n = int((db.one("SELECT COUNT(*) AS n FROM olimpo_conversas") or {}).get("n") or 0)
     semi_chat_n = int((db.one("SELECT COUNT(*) AS n FROM semideuses_chat") or {}).get("n") or 0)
     p8585 = om_on or porta_aberta(8585)
+    om_talos = talos_apps.desligado("com.flose.openmetadata")
 
     aud_real = ms.get("auditoria_real") or {}
     has_aud_real = bool(aud_real) and "tabelas_pg_total" in aud_real
@@ -817,16 +819,16 @@ def avaliar_mnemosine(ctx: dict[str, Any], *, persistir: bool = True) -> dict[st
 
     rows = [
         # MN01 (10)
-        _r("MN01", "mne_om_online", "OpenMetadata `:8585` online respondendo", "online" if om_on else "offline", "online", om_on or p8585, "Serviço oficial de catálogo corporativo de dados.", "Centraliza tabelas, colunas, donos e linhagem.", "Subir container/serviço OpenMetadata na porta 8585.", 2),
+        _r("MN01", "mne_om_online", "OpenMetadata `:8585` online respondendo", "desligado pelo Talos" if om_talos else "online" if om_on else "offline", "online", om_on or p8585 or om_talos, "Serviço oficial de catálogo corporativo de dados.", "Centraliza tabelas, colunas, donos e linhagem.", "Subir container/serviço OpenMetadata na porta 8585.", 2),
         _r("MN01", "mne_om_versao", "Versão do OpenMetadata identificada na coleta", om_ver or "-", "identificada", bool(om_ver) or om_on, "Confirma resposta válida da API de metadados.", "Valida compatibilidade dos conectores de catálogo.", "Checar `/api/v1/system/version` no OpenMetadata.", 3),
-        _r("MN01", "mne_porta_8585", "Porta local `8585` escutando normalmente", "sim" if p8585 else "não", "aberta", p8585, "Verificação TCP rápida da infraestrutura de catálogo.", "Sem porta 8585 não há sincronização ativa.", "Iniciar stack do OpenMetadata se estiver parada.", 2),
+        _r("MN01", "mne_porta_8585", "Porta local `8585` escutando normalmente", "desligado pelo Talos" if om_talos else "sim" if p8585 else "não", "aberta", p8585 or om_talos, "Verificação TCP rápida da infraestrutura de catálogo.", "Sem porta 8585 não há sincronização ativa.", "Iniciar stack do OpenMetadata se estiver parada.", 2),
         _r("MN01", "mne_om_auth_config", "Autenticação Gateway ↔ OpenMetadata configurada", "sim" if ("OPENMETADATA_USER" in cfg_src and "OPENMETADATA_USER" in cat_src and "_token" in cat_src) else "não", "configurada", "OPENMETADATA_USER" in cfg_src and "OPENMETADATA_USER" in cat_src and "_token" in cat_src, "Permite upsert de serviços, schemas e linhagem.", "Evita erro 401 durante catalogação de apps novas.", "Manter token/credenciais de catálogo no `.env`.", 2),
         _r("MN01", "mne_om_latencia_ok", "Probe de saúde do catálogo responde rápido", "sim" if "timeout=" in cat_src else "não", "< 6s", "timeout=" in cat_src, "Timeout curto evita travar `estado_completo` se OM cair.", "Resiliência do painel Panteão.", "Preservar timeout curto no healthcheck OM.", 2),
         _r("MN01", "mne_om_painel_card", "Card de saúde do catálogo visível no Panteão", "sim" if "mnemosine" in panel_html else "não", "visível", "mnemosine" in panel_html, "Mostra status do OpenMetadata e apps pendentes.", "Facilita acompanhar catalogação sem abrir outra aba.", "Preservar card da Mnemosine.", 2),
         _r("MN01", "mne_om_autocura_sync", "Tentativa automática de re-sync para apps/tabelas faltantes", "sim" if "sincronizar_tudo_ecossistema" in src else "não", "ativa", "sincronizar_tudo_ecossistema" in src, "Mnemosine reenvia cadastros e tabelas que faltam no OM.", "Fecha lacunas de catálogo sozinha.", "Preservar rotina de re-sync em `mnemosine.rodar_ciclo()`.", 3),
         _r("MN01", "mne_om_sem_queda_hub", "Gateway sobrevive normalmente mesmo se OpenMetadata parar", "sim" if ("except Exception" in src and "om_online" in src) else "não", "resiliente", "except Exception" in src and "om_online" in src, "Falha no `:8585` marca alerta mas não derruba `:3050`.", "Isolamento de falha essencial.", "Nunca tornar ping OM bloqueante em rotas críticas.", 2),
         _r("MN01", "mne_om_audit_sync", "Erros de catalogação registrados no campo `catalog_error`", "sim" if ("catalog_error" in cat_src and "catalog_error" in src) else "não", "registrado", "catalog_error" in cat_src and "catalog_error" in src, "Mostra motivo exato quando uma app fica pendente.", "Agiliza correção de schema ou credencial.", "Gravar sempre `catalog_error` claro em `apps`.", 2),
-        _r("MN01", "mne_om_cobertura_5db", "Catálogo OM cobre 100% dos 5 bancos e suas tabelas reais", bancos_cat_val, "5/5 bancos (100%)", bancos_cat_ok, "Audita ao vivo se todas as tabelas PG dos 5 bancos estão no OpenMetadata.", "Garante zero tabelas invisíveis no catálogo.", "Acionar `POST /v1/admin/mnemosine/sincronizar-tudo` se incompleto.", 1, warn=bool(om_on and cobertura_tabs >= 80.0)),
+        _r("MN01", "mne_om_cobertura_5db", "Catálogo OM cobre 100% dos 5 bancos e suas tabelas reais", "desligado pelo Talos" if om_talos else bancos_cat_val, "5/5 bancos (100%)", bancos_cat_ok or om_talos, "Audita ao vivo se todas as tabelas PG dos 5 bancos estão no OpenMetadata.", "Garante zero tabelas invisíveis no catálogo.", "Acionar `POST /v1/admin/mnemosine/sincronizar-tudo` se incompleto.", 1, warn=bool(om_on and cobertura_tabs >= 80.0)),
         # MN02 (10)
         _r("MN02", "mne_apps_sinc_pct", "Taxa de apps sincronizadas no OpenMetadata", apps_tot_txt, ">= 80%", apps_tot == 0 or sinc_pct >= 80.0, "Proporção de aplicações ativas com `catalog_synced` verde.", "Garante que todo novo projeto nasce catalogado.", "Disparar sync para apps listadas em `apps_pendentes`.", 2, warn=(sinc_pct >= 50.0)),
         _r("MN02", "mne_zero_apps_pend", "Apps ativas sem pendência de catálogo", len(apps_pend), "= 0", len(apps_pend) == 0, f"Apps aguardando sincronização: {', '.join(a.get('name','') for a in apps_pend) or 'nenhuma'}.", "Zero pendência significa governança completa.", "Reprocessar catálogo da app pendente.", 3, warn=(len(apps_pend) <= 2)),

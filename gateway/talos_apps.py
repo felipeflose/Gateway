@@ -22,6 +22,11 @@ CALMA_S = 300
 _PESADO = re.compile(r":(1[0-9]|[2-9][0-9])b")
 
 
+def desligado(label) -> bool:
+    """O Talos desligou este serviço de propósito? Para o Ω e o Argos isso não é queda (Felipe, 29/12/2026)."""
+    return bool(label) and label in ((db.kv_get(CHAVE) or {}).get("labels") or ())
+
+
 def _tarefas(q):
     with q._lock:
         return list(q._heap) + ([q._active] if q._active else [])
