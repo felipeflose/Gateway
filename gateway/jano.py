@@ -29,6 +29,7 @@ QA = Path(os.environ.get("JANO_QA", str(Path.home() / "Gateway-qa")))
 PY = PROD / ".venv" / "bin" / "python"
 ROTAS_QA = ("/health", "/v1/admin/ocioso", "/v1/apps", "/v1/ai/status")
 PROPRIOS = ("gateway/jano.py", "gateway/promover.py")   # mudança no próprio porteiro espera o Felipe
+HADES_S = 3600                                          # quem caiu sem motivo espera isto e volta para a fila
 _FALHA = re.compile(r"^(FAILED|ERROR) (\S+)", re.M)
 
 
@@ -207,6 +208,17 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
         return {"status": junta["status"], "motivo": f"não juntou no qa: {ramo}"}
     candidato = junta["sha"]
 
+    quedas: list[str] = []
+
+    def anotando(f):
+        def g(*a):
+            try:
+                return f(*a)
+            except Exception as e:           # o promover engole a exceção; sem isto o motivo some
+                quedas.append(f"{type(e).__name__}: {e}"[:300])
+                raise
+        return g
+
     def sobe_qa(sha):
         novas = _novas_falhas(antes, qa)
         if esteira:
@@ -240,22 +252,28 @@ def _uma_vez(ramo: str, forcar: bool) -> dict:
             motivo.append(f"reinício da prod saiu com {rc}")
         return rc == 0
 
-    r = promover(candidato, sobe_qa=sobe_qa, saudavel_qa=saudavel_qa, sobe_prod=sobe_prod,
+    r = promover(candidato, sobe_qa=anotando(sobe_qa), saudavel_qa=anotando(saudavel_qa), sobe_prod=sobe_prod,
                  saudavel_prod=lambda: True, sha_prod=lambda: _head(prod))
+    # reprovar exige motivo: queda (suíte estourou o tempo, QA não subiu) não é defeito do ramo (Felipe, 29/12/2026)
+    if r["status"] == "reprovado_qa" and (quedas or not motivo):
+        return {**r, "status": "hades", "motivo": "; ".join(quedas + motivo) or "caiu sem motivo"}
     return {**r, "motivo": "; ".join(motivo)}
 
 
 def entregar(ramo: str, *, forcar: bool = False) -> dict:
     with open(_pasta() / "trava", "w") as trava:
         fcntl.flock(trava, fcntl.LOCK_EX)          # um por vez
-        for _ in range(3):
-            from . import limentino
-            limentino.soltar_qa()                      # quem olhava o QA espera o teste acabar
-            r = _uma_vez(ramo, forcar)
-            # a main andou durante os testes (outro commit): o candidato ficou velho, testa de novo sobre ela
-            prod = sdlc_prod() if ramo.startswith("sdlc:") else PROD
-            if not (r["status"] == "revertido" and "não avançou" in r.get("motivo", "") and _head(prod) != r["anterior"]):
-                break
+        try:
+            for _ in range(3):
+                from . import limentino
+                limentino.soltar_qa()                      # quem olhava o QA espera o teste acabar
+                r = _uma_vez(ramo, forcar)
+                # a main andou durante os testes (outro commit): o candidato ficou velho, testa de novo sobre ela
+                prod = sdlc_prod() if ramo.startswith("sdlc:") else PROD
+                if not (r["status"] == "revertido" and "não avançou" in r.get("motivo", "") and _head(prod) != r["anterior"]):
+                    break
+        except Exception as e:  # noqa: BLE001
+            r = {"status": "hades", "motivo": f"{type(e).__name__}: {e}"[:300], "sha": "", "anterior": ""}
         _zerar_qa()
         limentino.retomar_qa()
     _anotar({"ramo": ramo, **r})
@@ -268,6 +286,28 @@ def pedir(ramo: str, card: str = "") -> Path:
     if not arq.exists():
         arq.write_text(json.dumps({"ramo": ramo, "card": card, "quando": time.time()}), encoding="utf-8")
     return arq
+
+
+def _para_hades(ramo: str, card: str, motivo: str) -> None:
+    """Espera no Hades e volta sozinho; o motivo atravessa com o Caronte, como todo erro."""
+    pasta = _pasta() / "hades"
+    pasta.mkdir(exist_ok=True)
+    arq = pasta / (re.sub(r"[^\w.-]", "_", ramo) + ".json")
+    arq.write_text(json.dumps({"ramo": ramo, "card": card, "quando": time.time()}), encoding="utf-8")
+    try:
+        from . import tartaro
+        tartaro.registrar_erro(origem="jano", agente="jano", acao_origem=ramo,
+                               erro_bruto=f"{ramo} foi para o Hades: {motivo}")
+    except Exception:  # noqa: BLE001 — registrar nunca pode parar o porteiro
+        pass
+
+
+def _voltar_do_hades(agora: float | None = None) -> None:
+    agora = agora or time.time()
+    for arq in (_pasta() / "hades").glob("*.json"):
+        if agora - arq.stat().st_mtime >= HADES_S:
+            os.utime(arq, (agora, agora))                  # entra no fim da fila
+            arq.replace(_pasta() / "fila" / arq.name)
 
 
 def _avisar_card(card: str, r: dict) -> None:
@@ -295,6 +335,7 @@ def embarcou(pedido: dict) -> bool:
 def processar() -> int:
     from . import limentino
     feitos = 0
+    _voltar_do_hades()
     fila = sorted((_pasta() / "fila").glob("*.json"), key=lambda p: p.stat().st_mtime)
     for arq in fila:
         pedido = json.loads(arq.read_text(encoding="utf-8"))
@@ -310,6 +351,8 @@ def processar() -> int:
                 _avisar_card(pedido["card"], r)
         finally:
             arq.unlink(missing_ok=True)
+        if r["status"] == "hades":
+            _para_hades(pedido["ramo"], pedido.get("card", ""), r.get("motivo", ""))
         feitos += 1
     return feitos
 
@@ -317,6 +360,8 @@ def processar() -> int:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["entregar"] and len(argv) > 1:
         r = entregar(argv[1], forcar="--eu-mesmo" in argv)
+        if r["status"] == "hades":
+            _para_hades(argv[1], "", r.get("motivo", ""))
         print(json.dumps(r, ensure_ascii=False))
         return 0 if r["status"] == "promovido" else 1
     if argv[:1] == ["pedir"] and len(argv) > 1:
