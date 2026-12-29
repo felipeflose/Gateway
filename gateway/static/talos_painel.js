@@ -5,7 +5,7 @@
   const est = (e) => (e ? `livre ${e.livre_gb} · swap ${e.swap_gb}` : "medindo…");
   const vazio = (n, t) => `<tr><td colspan="${n}" class="muted">${t}</td></tr>`;
 
-  const AZUL = "#2a78d6", LARANJA = "#eb6834", VERDE = "#16a34a", ROXO = "#9333ea";   // paleta validada para claro e escuro
+  const AZUL = "#2a78d6", LARANJA = "#eb6834", VERDE = "#16a34a", ROXO = "#9333ea", CIANO = "#0891b2", VERMELHO = "#dc2626";   // paleta validada para claro e escuro
 
   function svg(L, series, mx, limite, rotulo, limite2) {
     const t0 = L[0].ts, t1 = L[L.length - 1].ts;
@@ -17,7 +17,7 @@
 <div class="small muted">${dt(t0)} até ${dt(t1)} · escala de 0 a ${mx.toFixed(0)}</div>`;
   }
 
-  function svgTempCards(Q, C, mxT, entrarC, sairC) {
+  function svgTempCards(Q, C, mxT, entrarC, sairC, LL) {
     const W = 1000, H = 190, PL = 42, PR = 44, PT = 14, PB = 16, UW = W - PL - PR, UH = H - PT - PB;
     const t0 = Q[0].ts, t1 = Math.max(t0 + 1, Q[Q.length - 1].ts);
     const x = (t) => (PL + Math.max(0, Math.min(1, (t - t0) / (t1 - t0))) * UW).toFixed(1);
@@ -41,6 +41,15 @@
       }).join("");
       return `<polyline fill="none" stroke="${cor}" stroke-width="2.2" points="${pts}"/>${bolinhas}`;
     };
+    const mxL = Math.max(4, ...LL.map((l) => l.llm || 0));
+    const llmSerie = (campo, cor, rot) => {
+      if (!LL.length) return "";
+      const yL = (v) => (PT + UH - (v / mxL) * UH).toFixed(1);
+      const pts = LL.map((l) => `${x(l.ts)},${yL(l[campo] || 0)}`).join(" ");
+      const bolinhas = LL.filter((l) => l[campo] > 0).map((l) =>
+        `<circle cx="${x(l.ts)}" cy="${yL(l[campo])}" r="3" fill="${cor}"><title>${esc(`${dt(l.hora)} · ${l[campo]} ${rot}`)}</title></circle>`).join("");
+      return `<polyline fill="none" stroke="${cor}" stroke-width="1.6" points="${pts}"/>${bolinhas}`;
+    };
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:190px;display:block" role="img" aria-label="Temperatura do chip e cards concluídos por LLM local e agy">
 ${grade}
 <line x1="${PL}" x2="${W - PR}" y1="${yT(entrarC)}" y2="${yT(entrarC)}" stroke="var(--muted)" stroke-dasharray="6 5"/>
@@ -48,8 +57,10 @@ ${grade}
 <polyline fill="none" stroke="${LARANJA}" stroke-width="2" points="${tempPts}"/>
 ${cardSerie("local", VERDE, "LLM local")}
 ${cardSerie("agy", ROXO, "agy")}
+${llmSerie("llm", CIANO, "chamada(s) de LLM")}
+${llmSerie("erros", VERMELHO, "erro(s)")}
 </svg>
-<div class="small muted">${dt(t0)} até ${dt(t1)} · esquerda: 0 a ${mxT.toFixed(0)} °C · direita: 0 a ${mxC} cards concluídos/h</div>`;
+<div class="small muted">${dt(t0)} até ${dt(t1)} · esquerda: 0 a ${mxT.toFixed(0)} °C · direita: 0 a ${mxC} cards concluídos/h · chamadas e erros: escala própria, 0 a ${mxL}/h</div>`;
   }
 
   function grafico(d) {
@@ -60,10 +71,13 @@ ${cardSerie("agy", ROXO, "agy")}
     const C = Array.isArray(d.cards_24h) ? d.cards_24h : [];
     const totLocal = C.reduce((s, c) => s + (c.local || 0), 0);
     const totAgy = C.reduce((s, c) => s + (c.agy || 0), 0);
+    const LL = Array.isArray(d.llm_24h) ? d.llm_24h : [];
+    const totLlm = LL.reduce((s, l) => s + (l.llm || 0), 0);
+    const totErros = LL.reduce((s, l) => s + (l.erros || 0), 0);
     return `<div class="small muted"><span style="color:${LARANJA}">■</span> Swap &nbsp; <span style="color:${AZUL}">■</span> Memória livre (GB) &nbsp; tracejado: limite do freio, ${d.limite_swap_gb} GB</div>
 ${svg(L, [["swap_gb", LARANJA], ["livre_gb", AZUL]], mx, d.limite_swap_gb, "Swap e memória livre")}
-<div class="small muted" style="margin-top:12px"><span style="color:${LARANJA}">■</span> Temperatura (°C)${Q.length ? `, agora ${Q[Q.length - 1].temp_c}` : ""} &nbsp; <span style="color:${VERDE}">━</span> Cards LLM local (${totLocal}) &nbsp; <span style="color:${ROXO}">━</span> Cards agy (${totAgy}) · tracejados: fecha Ollama (${entrarC} °C) · volta locais (${sairC} °C)</div>
-${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>' : svgTempCards(Q, C, Math.max(100, ...Q.map((l) => l.temp_c)), entrarC, sairC)}`;
+<div class="small muted" style="margin-top:12px"><span style="color:${LARANJA}">■</span> Temperatura (°C)${Q.length ? `, agora ${Q[Q.length - 1].temp_c}` : ""} &nbsp; <span style="color:${VERDE}">━</span> Cards LLM local (${totLocal}) &nbsp; <span style="color:${ROXO}">━</span> Cards agy (${totAgy}) &nbsp; <span style="color:${CIANO}">━</span> Chamadas LLM (${totLlm}) &nbsp; <span style="color:${VERMELHO}">━</span> Erros (${totErros}) · tracejados: fecha Ollama (${entrarC} °C) · volta locais (${sairC} °C)</div>
+${Q.length < 2 ? '<p class="muted small">Ainda sem leituras de temperatura.</p>' : svgTempCards(Q, C, Math.max(100, ...Q.map((l) => l.temp_c)), entrarC, sairC, LL)}`;
   }
 
   function blocoCalor(mc) {

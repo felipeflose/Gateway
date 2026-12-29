@@ -406,11 +406,11 @@ def dossie(agora: float) -> dict:
     decisoes = db.query("SELECT * FROM memoria_decisoes ORDER BY ts DESC LIMIT 60")
     for d in decisoes:
         d["antes"], d["depois"] = json.loads(d["antes"]), json.loads(d["depois"]) if d["depois"] else None
-    from . import talos_calor
+    from . import talos_calor, talos_llm
     return {"agora": agora, "memoria": macmem.estado(), "limite_swap_gb": limite_swap(),
             "modo_calor": talos_calor.estado(),
             "metricas": todas(agora), "programas_gb": json.loads(ult["programas"]) if ult else {},
-            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "cards_24h": cards_24h(agora),
+            "leituras": leituras[::-1][::passo][::-1], "por_modelo": por_modelo(leituras), "cards_24h": cards_24h(agora), "llm_24h": talos_llm.llm_24h(agora),
             "decisoes": decisoes, "paradas": paradas(agora),
             "analise": db.kv_get("talos_analise")}
 
