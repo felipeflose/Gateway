@@ -155,16 +155,17 @@ def limpar_cache() -> None:
     _CACHE.clear()
 
 
-# Contador de ocorrência olha os últimos 30 dias. Somando desde sempre contra um teto fixo, a métrica nunca mais voltava
+# Contador de ocorrência olha os últimos 7 dias (Felipe, 29/12/2026). Somando desde sempre contra um teto fixo, a métrica nunca mais voltava
 # ao verde, mesmo sem erro nenhum. O que é estado (consulta com `status`: aberto, resolvido, falhou) vale para sempre
 # no Tártaro; o histórico continua todo no banco.
-JANELA_HISTORICO_D = 30
+JANELA_HISTORICO_D = 7
+_JA_TEM_PERIODO = re.compile(r"atualizado_em\s*>")
 _DE_ERROS = re.compile(r"FROM tartaro_erros\b(?: (?!WHERE\b|GROUP\b|ORDER\b|JOIN\b|LEFT\b|LIMIT\b)([a-z]\w*)\b)?")
 
 
 def _janela(sql: str) -> str:
     corte = int(time.time() - JANELA_HISTORICO_D * 86400)
-    if "status" not in sql:
+    if "status" not in sql and not _JA_TEM_PERIODO.search(sql):
         sql = _DE_ERROS.sub(lambda m: f"FROM (SELECT * FROM tartaro_erros WHERE atualizado_em >= {corte}) AS {m.group(1) or 'tartaro_erros'}", sql)
     if "created_at" not in sql:       # tarefas da fila não têm expurgo: falha antiga também sai da conta
         sql = sql.replace("FROM ai_tasks", f"FROM (SELECT * FROM ai_tasks WHERE created_at >= {corte}) AS ai_tasks")
