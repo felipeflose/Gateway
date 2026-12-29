@@ -1,6 +1,12 @@
-from gateway import db, leva
+from gateway import db, horai, leva
 
 CARDS = [{"key": f"KAN-{n}"} for n in range(1, 6)]
+
+
+@pytest.fixture(autouse=True)
+def sem_trava_da_horai(monkeypatch):
+    """Os testes abaixo cobrem a escolha do Zeus; a trava por janela tem teste próprio."""
+    monkeypatch.setattr(horai, "CODADOS", {})
 
 
 def _partida(monkeypatch, quando):
@@ -103,3 +109,15 @@ def test_modo_calor_nao_bloqueia_agy_por_agenda_dev_expirada(monkeypatch):
     # 50 min depois da partida (> 30 min): sem calor fecharia, mas em modo calor (agy na nuvem) segue liberado
     assert leva.fechou(1000 + 50 * 60) is False
     assert leva.embarcar(CARDS, agora=1000 + 50 * 60) == CARDS
+
+
+def test_a_janela_da_horai_manda_na_trava(monkeypatch):
+    monkeypatch.setattr(horai, "CODADOS", {"Dia": 3, "Noite": 20})
+    monkeypatch.setattr(leva, "_perguntar", lambda m: {"quantos": 2, "porque": "x", "quem": "haiku"})
+    _partida(monkeypatch, 1000)
+    for nome, n in (("Dia", 3), ("Noite", 20)):
+        db.kv_set(leva.KV, None)
+        db.kv_set("sdlc_execucoes", [])
+        monkeypatch.setattr(leva, "_janela_horai", lambda agora=None: nome)
+        leva.embarcar(CARDS, agora=1100)
+        assert db.kv_get(leva.KV)["quantos"] == n
