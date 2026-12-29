@@ -1,8 +1,7 @@
 """🚢 A viagem do card: em que ilha ele está, o rótulo `ilha-…` no Jira e as métricas de controle.
 
 Ítaca (nasceu) → Troia (refinado pelo Odisseu) → Polifemo (em dev) → Circe (deu erro) → Trinácia (QA) → Elísios (concluído).
-Fora da rota: Cila e Caríbdis (falhou 2 vezes ou mais) e Hades (sem solução: falhou 4 vezes e saiu da fila, ou tem a
-label `hades`, posta à mão).
+Fora da rota: Cila e Caríbdis (falhou 2 vezes ou mais) e Hades (só quem tem a label `hades`: espera a cota do agy).
 Os tempos contam a partir do que a ronda viu mudar: o que já estava numa ilha na primeira olhada não entra na média.
 """
 from __future__ import annotations
@@ -14,7 +13,7 @@ import time
 from . import db
 
 ILHAS = ("itaca", "troia", "polifemo", "circe", "cila", "hades", "trinacia", "elisios")
-CILA, HADES = 2, 4                                   # falhas da esteira no card que mandam para lá
+CILA = 2                                             # falhas da esteira no card que mandam para lá
 _FALHOU = ("Esteira: falhou", "Suíte completa da app falhou", "Esteira: card barrado")
 PRAZO_S = {"polifemo": 3600, "trinacia": 7200}       # passou disso, o card "ficou na ilha"
 LOTE = 100                                           # rótulos por ronda: não afoga o Jira
@@ -91,8 +90,6 @@ def ilha(status: str, chave: str, refinados: set, com_erro: set, no_qa: set, lab
     if chave in no_qa:
         return "trinacia"
     if chave in com_erro:
-        if falhas >= HADES and "pronto-para-ia" not in labels:
-            return "hades"
         return "cila" if falhas >= CILA else "circe"
     if status == "Em análise":
         return "trinacia"

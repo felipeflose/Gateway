@@ -139,7 +139,7 @@ def test_concluido_vai_para_os_elisios_e_quem_falha_demais_para_cila_e_hades():
     com_erro = {"A", "B", "C", "D"}
     i = lambda chave, falhas, *labels: viagem.ilha("Tarefas pendentes", chave, set(), com_erro, set(), list(labels), falhas)
     assert viagem.ilha("Concluído", "A", set(), com_erro, set()) == "elisios"
-    assert (i("A", 1), i("B", 2), i("C", 4), i("D", 8, "pronto-para-ia")) == ("circe", "cila", "hades", "cila")
+    assert (i("A", 1), i("B", 2), i("C", 4), i("D", 8, "pronto-para-ia")) == ("circe", "cila", "cila", "cila")
     assert i("Z", 0, "hades") == "hades"
 
 
