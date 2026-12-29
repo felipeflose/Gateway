@@ -101,6 +101,16 @@ def janelas(agora: float, quantas: int = 20) -> list[dict]:
     return saida
 
 
+PROVAS_SO_FORA_DO_DIA = True
+
+
+def poupar(agora: float) -> str:
+    """Motivo para não começar prova de modelo agora, ou "". De dia o Mac fica frio (Felipe, 29/12/2026)."""
+    if PROVAS_SO_FORA_DO_DIA and janela(agora)[0] == "Dia":
+        return "de dia o Mac fica frio; as provas voltam às 18:30"
+    return ""
+
+
 def janela(agora: float) -> tuple[str, float, float]:
     """(nome, início, fim) da janela em que `agora` cai."""
     d = datetime.fromtimestamp(agora)
