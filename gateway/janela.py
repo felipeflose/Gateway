@@ -17,6 +17,7 @@ PADRAO_S = 1200      # sem histórico (modelos locais)
 PADRAO_AGY_S = 240   # sem histórico no modo calor (agy ~1-4 min/card)
 MINIMO_S = 60        # rodada curta é rodada sem trabalho: não entra na conta
 _ativos: dict[str, float] = {}
+ESTEIRA_ESPERA_VAO = False   # Felipe, 29/12/2026: a esteira só segura o próximo card se o Jano tem o que subir agora
 
 
 def _chave_duracao(nome: str) -> str:
@@ -75,11 +76,18 @@ def registrar(nome: str, segundos: float) -> None:
     db.kv_set(KV, todas)
 
 
+def _jano_tem_fila() -> bool:
+    from . import jano
+    return any((jano._pasta() / "fila").glob("*.json"))
+
+
 def cabe(nome: str, agora: float | None = None) -> bool:
     """Trabalho maior que o vão inteiro começa logo depois da janela; senão nunca começaria."""
     agora = time.time() if agora is None else agora
     if not intervalo():
         return True
+    if nome == "esteira" and not ESTEIRA_ESPERA_VAO:
+        return not (aberta(agora) and _jano_tem_fila())
     if aberta(agora):
         return False
     return proxima(agora) - agora >= min(prevista(nome), intervalo() - largura() - 120)

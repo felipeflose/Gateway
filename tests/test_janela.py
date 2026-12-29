@@ -1,3 +1,7 @@
+import pytest
+
+import pytest
+
 from gateway import janela
 
 H = 3600 * 1000        # uma hora cheia
@@ -10,6 +14,12 @@ def _ligar(monkeypatch, duracoes=None):
     monkeypatch.setattr(janela.db, "kv_get", lambda k: kv.get(k))
     monkeypatch.setattr(janela.db, "kv_set", kv.__setitem__)
     return kv
+
+
+@pytest.fixture(autouse=True)
+def regra_antiga_ligada(monkeypatch):
+    """Os testes abaixo cobrem o p90 contra o vão; a esteira sem ele tem teste próprio."""
+    monkeypatch.setattr(janela, "ESTEIRA_ESPERA_VAO", True)
 
 
 def test_abre_na_hora_cheia(monkeypatch):
@@ -77,3 +87,12 @@ def test_modo_calor_usa_historico_proprio_esteira_agy(monkeypatch):
     assert janela.cabe("esteira", H + 3000)
     janela.registrar("esteira", 120)
     assert kv[janela.KV]["esteira_agy"] == [120] and kv[janela.KV]["esteira"] == [1872]
+
+
+def test_esteira_so_segura_com_entrega_na_fila_do_jano(monkeypatch):
+    _ligar(monkeypatch, {"esteira": [9000]})
+    monkeypatch.setattr(janela, "ESTEIRA_ESPERA_VAO", False)
+    monkeypatch.setattr(janela, "_jano_tem_fila", lambda: False)
+    assert janela.cabe("esteira", H + 10) and janela.cabe("esteira", H + 3500)
+    monkeypatch.setattr(janela, "_jano_tem_fila", lambda: True)
+    assert not janela.cabe("esteira", H + 10) and janela.cabe("esteira", H + 3500)

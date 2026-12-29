@@ -13,6 +13,7 @@ from . import audit, db, limentino
 log = logging.getLogger("gateway.leva")
 
 KV = "viagem_leva"
+PRAZO_CORTA = False        # Felipe, 29/12/2026: quem limita é a quantidade codada; o relógio não para a esteira
 JANELA_S = 1800            # sem o Zeus dizer, cada ilha fica 30 min
 JANELA_DRENO_S = 2700      # em Noite/Fim de semana (vão :15–:60 entre janelas de subida): 45 min
 MINUTOS = (10, 55)         # o que ele pode escolher: cabe entre uma partida e a seguinte
@@ -120,13 +121,19 @@ def atual() -> dict:
 
 def fechou(agora: float | None = None) -> bool:
     """A janela do DEV desta partida já venceu? No modo calor (agy na nuvem) ou sem agenda ativa, não bloqueia."""
-    if _modo_calor_ativo():
+    if not PRAZO_CORTA or _modo_calor_ativo():
         return False
     agora = agora or time.time()
     saiu = partida()
     if not saiu or agora - saiu > AGENDA_MORTA_S:
         return False
     return agora - saiu > atual().get("minutos_dev", JANELA_S // 60) * 60
+
+
+def codados(desde: float) -> int:
+    """Só conta o que saiu codado: erro não gasta vaga da leva (Felipe, 29/12/2026)."""
+    return sum(1 for e in db.kv_get("sdlc_execucoes") or []
+               if e.get("status") in ("aprovado", "aplicado") and (e.get("fim") or 0) >= desde)
 
 
 def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
@@ -149,4 +156,4 @@ def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
         leva = {**dito, "quantos": quantos, "partida": saiu, "cards": [c["key"] for c in cards[:quantos]]}
         db.kv_set(KV, leva)
         audit.record("zeus", "leva", target=",".join(leva["cards"]) or "ninguem", kind=leva["quem"], status="ok")
-    return [c for c in cards if c["key"] in leva["cards"]]
+    return [] if codados(saiu) >= leva["quantos"] else cards     # errou, encaminha e o próximo entra
