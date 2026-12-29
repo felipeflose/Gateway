@@ -241,3 +241,18 @@ def test_modelo_nvidia_muito_lento_cede_prioridade_ao_rapido():
     forja_nvidia.relatar(QWEN, "codigo", "sdlc", True, 38.9)
     assert forja_nvidia.armas("codigo", "sdlc") == [QWEN, KIMI, GLM]
 
+
+def test_espera_na_fila_sem_a_vez_e_falha_local_nao_bane_modelo_nvidia():
+    for i in range(4):
+        forja_nvidia.relatar(
+            GLM,
+            "codigo",
+            "sdlc",
+            False,
+            193.0,
+            f"esperou 180 s na fila sem a vez (tarefa ai_test_{i} cancelada)",
+        )
+    assert db.one("SELECT COUNT(*) n FROM tartaro_erros WHERE origem='nvidia' AND modelo=?", (GLM,))["n"] == 0
+    assert db.one("SELECT status FROM tartaro_modelos WHERE model=?", (GLM,)) is None
+    assert forja_nvidia.armas("codigo", "sdlc") == [KIMI, QWEN, GLM]
+

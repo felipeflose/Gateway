@@ -911,13 +911,21 @@ def metricas_fila_ia(agora: float | None = None) -> dict:
 
     profundidade = 0
     bloqueadas = 0
+    fila_retida = False
     try:
         q = ai_queue.get_queue()
         with q._lock:
             profundidade = len(q._heap)
             bloqueadas = sum(1 for t in q._heap if getattr(t, "blocked_reason", None) == "waiting_memory")
+            fila_retida = bool(q._held())
     except Exception:
         pass
+    if not fila_retida:
+        try:
+            from . import talos_calor
+            fila_retida = bool(talos_calor.ativo())
+        except Exception:
+            pass
 
     mem = macmem.estado()
     livre_gb = round(float(mem.get("livre_gb") or 0), 2)
@@ -952,8 +960,8 @@ def metricas_fila_ia(agora: float | None = None) -> dict:
         panteao.slo(
             "fila_profundidade", "5. Profundidade & Bloqueios", profundidade, " na fila", "<= 6 e 0 RAM",
             profundidade <= 6 and bloqueadas == 0,
-            critica=(profundidade > 12 or bloqueadas >= 3),
-            detalhe=f"{profundidade} esperando · {bloqueadas} bloqueadas por RAM",
+            critica=(not fila_retida and (profundidade > 12 or bloqueadas >= 3)),
+            detalhe=f"{profundidade} esperando · {bloqueadas} bloqueadas por RAM" + (" · fila retida/pausada" if fila_retida else ""),
         ),
         panteao.slo(
             "margem_memoria_16gb", "6. Margem RAM & Swap (16 GB)", livre_gb, " GB", ">= 4.5 GB · Swap <= 2.0",

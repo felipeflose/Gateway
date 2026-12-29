@@ -325,6 +325,16 @@ def rodar_ciclo(
                         acao_tomada=f"Delegado para 🌾 Perséfone ({d['delegacao_id']})",
                         delegacao_id=d["delegacao_id"], status="delegado",
                     ))
+            elif not b.get("erro"):
+                for r_del in db.query(
+                    "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo=? AND status IN ('pendente','em_andamento')",
+                    (f"demeter:{nome}:sem_pk",),
+                ):
+                    atlas.atualizar_delegacao(
+                        r_del["delegacao_id"],
+                        status="concluida",
+                        resolucao=f"Autocura Deméter: {nome} agora possui 0 tabelas sem chave primária",
+                    )
 
             if sem_fk and orfaos > 0:
                 resumo_cols = [f"{x['tabela']}.{x['coluna']}→{x['pai']} ({x['orfaos']} órfãos)" for x in sem_fk[:5]]
@@ -347,6 +357,16 @@ def rodar_ciclo(
                         acao_tomada=f"Delegado para 🌾 Perséfone ({d['delegacao_id']})",
                         delegacao_id=d["delegacao_id"], status="delegado",
                     ))
+            elif not b.get("erro"):
+                for r_del in db.query(
+                    "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo=? AND status IN ('pendente','em_andamento')",
+                    (f"demeter:{nome}:orfaos_fk",),
+                ):
+                    atlas.atualizar_delegacao(
+                        r_del["delegacao_id"],
+                        status="concluida",
+                        resolucao=f"Autocura Deméter: {nome} agora possui 0 colunas sem FK com órfãos",
+                    )
 
             bk = b.get("backup") or {}
             if bk and bk.get("conferido") is False:
@@ -369,6 +389,16 @@ def rodar_ciclo(
                         acao_tomada=f"Delegado para 🌾 Perséfone ({d['delegacao_id']})",
                         delegacao_id=d["delegacao_id"], status="delegado",
                     ))
+            elif bk and bk.get("conferido") is True:
+                for r_del in db.query(
+                    "SELECT delegacao_id FROM atlas_delegacoes WHERE alvo=? AND status IN ('pendente','em_andamento')",
+                    (f"demeter:{nome}:backup_falho",),
+                ):
+                    atlas.atualizar_delegacao(
+                        r_del["delegacao_id"],
+                        status="concluida",
+                        resolucao=f"Autocura Deméter: backup diário de {nome} conferido com sucesso",
+                    )
 
         av = slos_agente(s)
         fim = time.time()

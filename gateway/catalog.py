@@ -67,7 +67,11 @@ class OMClient:
                                 json={"email": config.OPENMETADATA_USER, "password": pwd}, timeout=10)
             if r.status_code == 200:
                 self._token = r.json().get("accessToken")
+            else:
+                self._token = None
+                log.warning("login OpenMetadata retornou HTTP %s", r.status_code)
         except Exception as e:  # noqa: BLE001
+            self._token = None
             log.warning("login OpenMetadata falhou: %s", e)
         return self._token
 
@@ -83,8 +87,12 @@ class OMClient:
         r = self._http.request(method, url, params=params, json=json_body, content=content, headers=h)
         if r.status_code == 401:
             with self._lock:
+                self._token = None
                 self._login()
-            h["Authorization"] = f"Bearer {self._token}"
+            if self._token:
+                h["Authorization"] = f"Bearer {self._token}"
+            else:
+                h.pop("Authorization", None)
             r = self._http.request(method, url, params=params, json=json_body, content=content, headers=h)
         return r
 
