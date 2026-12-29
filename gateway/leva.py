@@ -153,6 +153,11 @@ def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
         dito = _perguntar(medidas)
         teto = MAXIMO_DRENO if medidas.get("dreno_horai") else MAXIMO
         quantos = max(0, min(dito["quantos"], len(cards), teto))
+        nome = _janela_horai(agora)
+        from . import horai
+        if nome in horai.CODADOS:            # a janela da Hórai manda na trava; o Zeus segue escolhendo o tempo
+            quantos = horai.CODADOS[nome]
+            dito = {**dito, "porque": f"janela {nome} da Hórai: {quantos} cards codados"}
         leva = {**dito, "quantos": quantos, "partida": saiu, "cards": [c["key"] for c in cards[:quantos]]}
         db.kv_set(KV, leva)
         audit.record("zeus", "leva", target=",".join(leva["cards"]) or "ninguem", kind=leva["quem"], status="ok")

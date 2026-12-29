@@ -29,6 +29,8 @@ MUITAS, ENTRE_ALERTAS_S, KV_HORA = 50, 3 * 3600, "horai_alerta_hora"
 DE_SI = {"socrates", "hercules", "prometeu_arena", "ficha_tecnica", "zeus", "atlas", "cerbero", "odisseu", "asclepio"}
 QUEM = {"apps": "Apps do Felipe", "esteira": "Esteira (cards)", "gateway": "Gateway cuidando de si"}
 _cache: dict = {"t": 0.0, "v": None}
+# Quantos cards CODADOS a esteira faz por partida em cada janela (Felipe, 29/12/2026); erro não conta.
+CODADOS = {"Dia": 3, "Noite": 20, "Fim de semana": 20}
 
 
 def de_quem(app, categoria) -> str:
