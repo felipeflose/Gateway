@@ -43,7 +43,30 @@ def _esteira() -> list[dict]:
              "meta": f"<= {m['meta']}%", "pontos": None if m["pct"] is None else float(m["pct"] <= m["meta"])}]
 
 
-FONTES: dict[str, Callable[[], list[dict]]] = {"resultado": _resultado, "talos": _talos, "esteira": _esteira}
+def _prometeu() -> list[dict]:
+    """O que o Prometeu entrega: modelos provados, provas que quebram e há quanto tempo nada é provado."""
+    n = {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) AS n FROM garimpo GROUP BY status")}
+    feitos, erro = n.get("mantido", 0) + n.get("apagado", 0), n.get("erro", 0)
+    cabem = sum(v for k, v in n.items() if k != "grande_demais")
+    u = (db.one("SELECT MAX(finished_at) AS t FROM ai_tasks WHERE status='completed' "
+                "AND category IN ('prometeu_arena','prova_codigo')") or {}).get("t")
+
+    def item(id_, nome, valor, sinal, meta, un):
+        pontos = None if valor is None else float(valor >= meta if sinal == ">=" else valor <= meta)
+        return {"dono": "prometeu", "id": id_, "nome": nome, "valor": valor, "meta": f"{sinal} {meta}{un}", "pontos": pontos}
+
+    return [
+        item("prom_cobertura_pct", "Modelos que cabem no Mac já provados",
+             round(100 * feitos / cabem, 1) if cabem else None, ">=", 90, "%"),
+        item("prom_erro_prova_pct", "Modelos cuja prova quebrou",
+             round(100 * erro / (feitos + erro), 1) if feitos + erro else None, "<=", 10, "%"),
+        item("prom_horas_sem_prova", "Horas desde a última prova concluída",
+             round((time.time() - u) / 3600, 1) if u else None, "<=", 24, " h"),
+    ]
+
+
+FONTES: dict[str, Callable[[], list[dict]]] = {"resultado": _resultado, "talos": _talos, "esteira": _esteira,
+                                               "prometeu": _prometeu}
 
 # Onde há `def metricas…` e o motivo de não ser fonte própria.
 SEM_NOTA = {
