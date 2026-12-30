@@ -44,7 +44,7 @@ def test_ref_precisa_vir_antes():
         jira.validar(a, [CARDS[2], CARDS[0]])
 
 
-def test_cria_via_claude_simulado_e_audita(monkeypatch):
+def test_cria_pelo_token_e_audita(monkeypatch):
     a = _app(parents=["KAN-24"], create_epics=True)
     chamado = {}
 
@@ -52,10 +52,10 @@ def test_cria_via_claude_simulado_e_audita(monkeypatch):
         chamado.update(projeto=projeto, cards=cards)
         return ["KAN-100", "KAN-101", "KAN-102"], {"turnos": 3}
 
-    monkeypatch.setattr(jira, "_via_claude", falso)
-    monkeypatch.setenv("GATEWAY_JIRA_VIA", "claude")
+    monkeypatch.setattr(jira, "_via_token", falso)
+    monkeypatch.setenv("GATEWAY_JIRA_VIA", "token")
     out = jira.criar(a, json.loads(json.dumps(CARDS)))
-    assert out["chaves"] == ["KAN-100", "KAN-101", "KAN-102"] and out["via"] == "claude"
+    assert out["chaves"] == ["KAN-100", "KAN-101", "KAN-102"] and out["via"] == "token"
     assert chamado["projeto"] == "KAN" and all("demo" in c["labels"] for c in chamado["cards"])
 
 
@@ -78,8 +78,8 @@ def test_rota_http_com_idempotencia(monkeypatch):
         n["c"] += 1
         return [f"KAN-{200 + i}" for i in range(len(cards))], {}
 
-    monkeypatch.setattr(jira, "_via_claude", falso)
-    monkeypatch.setenv("GATEWAY_JIRA_VIA", "claude")
+    monkeypatch.setattr(jira, "_via_token", falso)
+    monkeypatch.setenv("GATEWAY_JIRA_VIA", "token")
     c = TestClient(main.app)
     h = {"Authorization": f"Bearer {token}"}
     r1 = c.post("/v1/jira/issues", json={"cards": CARDS, "client_ref": "job1"}, headers=h)
@@ -178,3 +178,11 @@ def test_cota_do_claude_esgotada_vira_503_para_reenviar_depois(monkeypatch):
     with pytest.raises(jira.JiraError) as e:
         jira._via_claude("KAN", json.loads(json.dumps(CARDS)))
     assert e.value.status == 503 and "reenvie" in str(e.value)
+
+
+def test_o_claude_nao_cria_mais_card(monkeypatch):
+    a = _app(parents=["KAN-24"], create_epics=True)
+    monkeypatch.setenv("GATEWAY_JIRA_VIA", "claude")
+    with pytest.raises(jira.JiraError) as e:
+        jira.criar(a, json.loads(json.dumps(CARDS)))
+    assert e.value.status == 503
