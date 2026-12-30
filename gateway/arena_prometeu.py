@@ -609,9 +609,9 @@ def painel_habilidades() -> dict[str, Any]:
             if f == r["funcao"] and all(i in ok for i in ids):
                 placar.setdefault(r["model"], {})[gid] = {
                     "acertos": sum(ok[i] for i in ids), "total": len(ids), "itens": [{"id": i, "ok": ok[i]} for i in ids]}
-    return {"modalidades": [{"id": gid, "nome": nome,
+    return {"modalidades": [{"id": gid, "nome": nome, "funcao": f,
                              "itens": [{"id": i, "pede": arena_provas.PEDIDOS.get(i, i)} for i in ids]}
-                            for gid, nome, _, ids in grupos],
+                            for gid, nome, f, ids in grupos],
             "placar": placar, "instalados": atlas._modelos_instalados_fila()}
 
 

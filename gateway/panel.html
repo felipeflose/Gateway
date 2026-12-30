@@ -1661,10 +1661,11 @@ async function renderGuardiao(v,id){
     <div class="small"><b>${te.completas||0} de ${te.cabem||0}</b> LLMs que cabem neste Mac têm as 6 provas (${pct}%)${(te.em_prova||[]).length?` · 🧪 em prova agora: <code>${esc(te.em_prova.join(", "))}</code>${ea.funcao_atual?" ("+esc((FN.find(([k])=>k===ea.funcao_atual)||[,ea.funcao_atual])[1])+")":""}`:""}</div>
     <div style="height:8px;border-radius:4px;background:var(--line);margin:6px 0"><div style="height:8px;border-radius:4px;width:${pct}%;background:var(--ok)"></div></div>
     ${te.segura_download?`<div class="small" style="color:var(--warn);margin-bottom:6px">⏸ Só as instaladas estão em teste. O que segura as outras: ${esc(te.segura_download)}</div>`:!ge.ligado&&nunca.length?'<div class="small" style="color:var(--warn);margin-bottom:6px">⏸ Só as instaladas estão em teste: o garimpo está pausado.</div>':""}
-    <div class="tbl" style="max-height:60vh"><table><tr><th>LLM</th><th>Situação</th><th>Boa em (≥ 75%)</th>${FN.map(([,n])=>`<th>${n}</th>`).join("")}<th>GB</th></tr>
+    <div class="row" style="margin-top:6px"><button class="small" onclick="window._arenaTabela=!window._arenaTabela;render()">${window._arenaTabela?"Esconder":"Ver"} a tabela de notas</button></div>
+    ${window._arenaTabela?`<div class="tbl" style="max-height:60vh"><table><tr><th>LLM</th><th>Situação</th><th>Boa em (≥ 75%)</th>${FN.map(([,n])=>`<th>${n}</th>`).join("")}<th>GB</th></tr>
      ${linhas.map(p=>{const [t,c]=sit[p.situacao]||sit.sem_teste;const b=melhor(p);return `<tr><td><code>${esc(p.model)}</code>${p.instalado?'<div class="small" style="color:var(--ok)">neste Mac</div>':""}</td><td class="small" style="color:${c}">${t}${p.situacao!=="testada"&&p.provas_feitas?` (${p.provas_feitas}/6)`:""}</td><td class="small">${b.length?b.join("<br>"):`<span class="muted">${p.provas_feitas?"nenhuma até aqui":"-"}</span>`}</td>${FN.map(([k])=>cel((p.funcoes||{})[k])).join("")}<td class="small">${p.size_gb??"-"}</td></tr>`}).join("")}
     </table></div>
-    <div class="muted small" style="margin-top:4px">Nota com <b>~</b> é estimativa antiga e não conta em “Boa em”.</div>
+    <div class="muted small" style="margin-top:4px">Nota com <b>~</b> é estimativa antiga e não conta em “Boa em”.</div>`:""}
     ${nunca.length?`<details style="margin-top:6px"><summary class="small" style="cursor:pointer">${nunca.length} LLMs ainda sem nenhum teste</summary><div class="small muted">${nunca.map(esc).join(" · ")}</div></details>`:""}
    </div>`})()}
    ${htmlHabilidades(ar.habilidades)}
