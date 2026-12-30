@@ -156,6 +156,80 @@ def avisar_grupo(texto: str, ref: str) -> threading.Thread:
     return t
 
 
+# ---------- preço e desempenho (item "o que vale a pena") ----------
+KV_PRECOS = "sdlc_api_precos"
+URL_PRECOS = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+URL_PRECOS_OPENROUTER = "https://openrouter.ai/api/v1/models"
+_buscando = threading.Lock()
+
+
+def extrair_precos(litellm: dict, openrouter: dict) -> dict:
+    """{"empresa/modelo": [US$ por token de entrada, de saída]}. Duas tabelas públicas; nada nosso vai no pedido."""
+    casa = {"gemini": "google", **{e: e for e in EMPRESAS if e not in ("google", "openrouter")}}
+    precos = {}
+    for nome, v in litellm.items():
+        prov = v.get("litellm_provider") if isinstance(v, dict) else None
+        if prov in casa and v.get("mode") == "chat" and "input_cost_per_token" in v:
+            precos[f"{casa[prov]}/{nome.removeprefix(prov + '/')}"] = [v["input_cost_per_token"], v.get("output_cost_per_token", 0)]
+    for item in openrouter.get("data") or []:
+        p = item.get("pricing") or {}
+        try:
+            entrada, saida = float(p["prompt"]), float(p["completion"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if entrada >= 0 and saida >= 0:            # -1 = preço variável
+            precos[f"openrouter/{item.get('id')}"] = [entrada, saida]
+    return precos
+
+
+def atualizar_precos() -> None:
+    if not _buscando.acquire(blocking=False):
+        return
+    try:
+        precos = extrair_precos(httpx.get(URL_PRECOS, timeout=30).json(),
+                                httpx.get(URL_PRECOS_OPENROUTER, timeout=30).json())
+        if precos:
+            db.kv_set(KV_PRECOS, {"quando": time.time(), "precos": precos})
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("gateway").warning("tabela de preços não veio: %s", str(e)[:200])
+    finally:
+        _buscando.release()
+
+
+def precos() -> dict:
+    """A tabela guardada; velha (7 dias) ou ausente, busca outra sem segurar a tela."""
+    g = db.kv_get(KV_PRECOS, {}) or {}
+    if time.time() - g.get("quando", 0) > 7 * 86400:
+        threading.Thread(target=atualizar_precos, daemon=True).start()
+    return g.get("precos") or {}
+
+
+def por_milhao(tabela: dict, empresa: str, modelo: str):
+    p = tabela.get(f"{empresa}/{modelo}")
+    return [round(p[0] * 1e6, 3), round(p[1] * 1e6, 3)] if p else None
+
+
+def desempenho(dias: int = 30, agora: float | None = None) -> list[dict]:
+    """Por modelo de fora: acertos e erros nos cards, tokens e custo estimado (None = preço desconhecido)."""
+    desde = (agora or time.time()) - dias * 86400
+    linhas: dict[str, dict] = {}
+    novo = lambda mod: linhas.setdefault(mod, {"modelo": mod, "acertos": 0, "erros": 0, "chamadas": 0,
+                                                "entrada": 0, "saida": 0, "custo_usd": None})
+    for p in db.kv_get("sdlc_partes", []) or []:
+        if p.get("nivel") in ("api", "nvidia") and p.get("quando", 0) > desde:
+            novo(p["modelo"])["acertos" if p.get("ok") else "erros"] += 1
+    for r in db.query("SELECT model, COUNT(*) n, COALESCE(SUM(prompt_eval_count),0) e, COALESCE(SUM(eval_count),0) s"
+                      " FROM ai_tasks WHERE model LIKE ? AND created_at>? GROUP BY model", (PREFIXO + "%", desde)):
+        novo(r["model"]).update(chamadas=int(r["n"]), entrada=int(r["e"]), saida=int(r["s"]))
+    tabela = precos()
+    for mod, x in linhas.items():
+        if eh_api(mod):
+            p = tabela.get(mod.removeprefix(PREFIXO))
+            if p:
+                x["custo_usd"] = round(x["entrada"] * p[0] + x["saida"] * p[1], 4)
+    return sorted(linhas.values(), key=lambda x: (-x["acertos"], x["erros"], x["modelo"]))
+
+
 def _cliente(empresa: str, modelo: str, timeout: float):
     """O chat do LangChain. Sem temperature nem max_tokens: vários modelos novos recusam os dois."""
     if empresa == "anthropic":
@@ -205,8 +279,10 @@ def _empresa(body: dict) -> str:
 
 @router.get("/v1/admin/modelos-api")
 def estado(_: str = Depends(auth.require_admin)):
+    tabela, e = precos(), escolha()
+    e = {**e, "fila": [{**i, "preco": por_milhao(tabela, i["empresa"], i["modelo"])} for i in e["fila"]]}
     return {"empresas": [{"id": i, "nome": n, "tem_chave": bool(chave(i))} for i, (n, _u) in EMPRESAS.items()],
-            "escolha": escolha(), "usadas_hoje": usadas_hoje(), "max_dia": MAX_DIA}
+            "desempenho": desempenho(), "escolha": e, "usadas_hoje": usadas_hoje(), "max_dia": MAX_DIA}
 
 
 @router.post("/v1/admin/modelos-api/validar")
@@ -224,7 +300,8 @@ def validar(body: dict = Body(default={}), _: str = Depends(auth.require_admin))
         return {"ok": False, "error": str(e)}
     if nova:
         guardar_chave(empresa, nova)
-    return {"ok": True, "modelos": modelos}
+    tabela = precos()
+    return {"ok": True, "modelos": modelos, "precos": {m: por_milhao(tabela, empresa, m) for m in modelos}}
 
 
 @router.post("/v1/admin/modelos-api/escolher")

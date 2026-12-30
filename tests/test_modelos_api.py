@@ -28,6 +28,7 @@ def env_de_mentira(tmp_path, monkeypatch):
     monkeypatch.delenv("ESTEIRA_API_XAI", raising=False)
     (tmp_path / ".env").write_text("OUTRA=1\n")
     db.kv_set(modelos_api.KV, {})
+    monkeypatch.setattr(modelos_api, "atualizar_precos", lambda: None)   # teste não busca preço na internet
     yield
     os.environ.pop("ESTEIRA_API_XAI", None)
 
@@ -145,3 +146,26 @@ def test_aviso_vai_ao_grupo_de_novidades_com_fila(monkeypatch):
     monkeypatch.setattr(whatsapp, "enviar", lambda a, kind, body: visto.append(body) or (200, {"ok": True}))
     modelos_api.avisar_grupo("oi", "r1").join(5)
     assert visto == [{"to": modelos_api.GRUPO_AVISO, "text": "oi", "fila": True, "client_ref": "r1"}]
+
+
+def test_preco_das_duas_tabelas_e_custo_por_modelo():
+    precos = modelos_api.extrair_precos(
+        {"gemini/g-2": {"litellm_provider": "gemini", "mode": "chat", "input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6},
+         "voz": {"litellm_provider": "openai", "mode": "audio", "input_cost_per_token": 1}},
+        {"data": [{"id": "d/v4", "pricing": {"prompt": "0.000003", "completion": "0.000004"}},
+                  {"id": "auto", "pricing": {"prompt": "-1", "completion": "-1"}}]})
+    assert precos == {"google/g-2": [1e-6, 2e-6], "openrouter/d/v4": [3e-6, 4e-6]}
+    db.kv_set(modelos_api.KV_PRECOS, {"quando": 9e9, "precos": precos})
+    db.garantir_modelo("api/openrouter/d/v4")
+    db.execute("DELETE FROM ai_tasks WHERE model LIKE 'api/%'")
+    db.kv_set("sdlc_partes", [{"nivel": "api", "modelo": "api/openrouter/d/v4", "ok": True, "quando": 9e9},
+                              {"nivel": "api", "modelo": "api/openrouter/d/v4", "ok": False, "quando": 9e9},
+                              {"nivel": "senior", "modelo": "phi4:14b", "ok": True, "quando": 9e9}])
+    from gateway.main import _q
+    modelos_api.db.execute("INSERT INTO ai_tasks(task_id,app,category,title,model,kind,priority,status,created_at,"
+                           "prompt_chars,eval_count,prompt_eval_count) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                           ("t-preco", "admin", "sdlc", "", "api/openrouter/d/v4", "generate", 0, "completed", 9e9, 1, 100, 1000))
+    [x] = modelos_api.desempenho()
+    assert (x["acertos"], x["erros"], x["chamadas"], x["custo_usd"]) == (1, 1, 1, round(1000 * 3e-6 + 100 * 4e-6, 4))
+    db.execute("DELETE FROM ai_tasks WHERE task_id='t-preco'")
+    db.kv_set("sdlc_partes", [])
