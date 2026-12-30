@@ -70,12 +70,15 @@ const Palco: React.FC<{ fonte: () => { fila: Evento[]; ativo: Fila; caiu: string
   }
   const e = s.atual, fase = q - s.desde, vivo = e && fase < Math.max(s.dura, 75);
   const de = e && vivo ? quemFaz(e) : "", para = e && vivo ? comQuem(e) : "", cor = e && ruim(e) ? "#ff6b5e" : "#ffd36b";
+  // trabalha quem está na linha do log que acontece agora e quem tem tarefa rodando na fila; os outros ficam parados
+  const dono = agenteDe(ativo?.app) || agenteDe(ativo?.category);
+  const trabalhando = new Set([de, para, dono, ativo ? "cerbero" : "", ativo ? "prometeu" : "", ativo?.category === "sdlc" ? "atlas" : ""].filter(Boolean));
   const k = interpolate(fase, [0, Math.min(s.dura, 24)], [0, 1], { extrapolateRight: "clamp" });
   const linhas = e ? [e, ...s.feitos].slice(0, 25) : [];
   return (
     <AbsoluteFill style={{ background: "linear-gradient(#1b1630 0%, #2b2140 55%, #3a2a22 100%)", fontFamily: "Palatino, Georgia, serif" }}>
       <svg viewBox={`0 0 ${W} ${H}`}>
-        <Reino nomes={NOMES} c={{ q, de, para, erro: Boolean(e && vivo && ruim(e)), fase: vivo ? fase : 999, ativo, naFila: dados.naFila, modeloDaArena: ativo?.model || estado.current.modelo,
+        <Reino nomes={NOMES} c={{ q, de, para, erro: Boolean(e && vivo && ruim(e)), fase: vivo ? fase : 999, ativo, naFila: dados.naFila, modeloDaArena: ativo?.model || estado.current.modelo, trabalhando,
           ir: (id) => (window as any).go?.(POR_ID.get(id)?.aba) }} />
         {para && de && (() => { const [x1, y1] = ondeEsta(de), [x2, y2] = ondeEsta(para), mx = (x1 + x2) / 2, my = Math.max(10, Math.min(y1, y2) - 90), t = k;
           const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * mx + t * t * x2, by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * my + t * t * y2;
