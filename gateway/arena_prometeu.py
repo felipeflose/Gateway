@@ -578,6 +578,7 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "testes": _andamento(),
         "habilidades": painel_habilidades(),
         "cronica": cronica(),
+        "mundo": mundo(),
     }
 
 
@@ -629,6 +630,65 @@ def cronica(limite: int = 16) -> list[dict[str, Any]]:
         saida.append({"tipo": "agora", "t": float(t.get("started_at") or time.time()), "modelo": t["model"],
                       "funcao": funcao})
     return saida
+
+
+def mundo() -> dict[str, Any]:
+    """Onde está cada modelo agora, para o mundo vivo da arena: arena (em prova), campanha (atendendo a fila),
+    portão (pedido esperando), Tártaro (banido), Hades (saiu do disco) ou acampamento (parado no disco)."""
+    from . import tartaro
+    nuvem = ("nvidia/", "claude/", "api/")
+    pula = lambda m: not m or m.startswith(nuvem) or any(k in m.lower() for k in ("embed", "whisper"))
+    herois: dict[str, dict[str, Any]] = {}
+
+    def por(modelo: str, lugar: str) -> None:
+        if not pula(modelo):
+            herois.setdefault(modelo, {"modelo": modelo, "lugar": lugar, "na_fila": 0})
+
+    abertas = db.query("SELECT model, category, title, status, started_at FROM ai_tasks "
+                       "WHERE status IN ('running','queued')")
+    luta = None
+    for t in abertas:
+        if t["status"] == "running" and t["category"] == "prometeu_arena" and not luta:
+            funcao = next((f for f in FUNCOES if f in str(t.get("title") or "")), "codigo_patch")
+            total = len(arena_provas.TAREFAS_FUNCAO[funcao])
+            desde = float(t.get("started_at") or time.time()) - 1800
+            feitos = db.one("SELECT COUNT(*) AS n FROM ai_tasks WHERE model=? AND title=? AND status<>'running' "
+                            "AND status<>'queued' AND created_at>?", (t["model"], t["title"], desde))
+            luta = {"modelo": t["model"], "funcao": funcao, "golpes": int((feitos or {}).get("n") or 0) % total,
+                    "total": total}
+            por(t["model"], "arena")
+    for t in abertas:
+        if t["status"] == "running" and t["category"] != "prometeu_arena":
+            por(t["model"], "campanha")
+    banidos = {m["model"] for m in tartaro.modelos_no_tartaro()}
+    for m in banidos:
+        por(m, "tartaro")
+    for t in abertas:
+        if t["status"] == "queued":
+            por(t["model"], "portao")
+            if t["model"] in herois:
+                herois[t["model"]]["na_fila"] += 1
+    instalados = atlas._modelos_instalados_fila()
+    for m in instalados:
+        por(m, "acampamento")
+    mortos = 0
+    for a in db.query("SELECT target FROM audit_events WHERE action='model_deleted' AND status='ok' AND ts>? "
+                      "ORDER BY ts DESC LIMIT 60", (time.time() - 86400,)):
+        if mortos < 6 and a["target"] not in herois and not pula(a["target"]):
+            por(a["target"], "hades")
+            mortos += 1
+    notas = painel_habilidades()["placar"]
+    for h in herois.values():
+        h["instalado"] = h["modelo"] in instalados
+        por_funcao: dict[str, list[int]] = {}
+        for grupo, v in (notas.get(h["modelo"]) or {}).items():
+            f = "codigo_patch" if grupo in arena_provas.HABILIDADES else grupo
+            s = por_funcao.setdefault(f, [0, 0])
+            s[0] += v["acertos"]
+            s[1] += v["total"]
+        h["notas"] = [{"funcao": arena_provas.NOMES_FUNCOES.get(f, f), "acertos": a, "total": t}
+                      for f, (a, t) in sorted(por_funcao.items())]
+    return {"herois": list(herois.values()), "luta": luta}
 
 
 def painel_habilidades() -> dict[str, Any]:

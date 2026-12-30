@@ -3,19 +3,22 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
+import { MundoVivo } from "./Mundo";
 import { AbsoluteFill, Img, interpolate, random, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
 type Golpe = { pede: string; ok: boolean };
 type Evento = { tipo: "luta" | "hades" | "nasce" | "tartaro" | "agora"; t: number; modelo: string; funcao?: string; golpes?: Golpe[]; motivo?: string };
-type Dados = { eventos: Evento[] };
+export type Heroi = { modelo: string; lugar: string; na_fila: number; instalado: boolean; notas: { funcao: string; acertos: number; total: number }[] };
+export type Mundo = { herois: Heroi[]; luta: { modelo: string; funcao: string; golpes: number; total: number } | null };
+type Dados = { eventos: Evento[]; mundo?: Mundo; modo?: "mundo" | "cronica" };
 
-const FPS = 30, W = 1200, H = 620;
-const arte = (c: string) => ((window as any).ARENA_ARTE || "/static/olimpo/") + c;
+export const FPS = 30, W = 1200, H = 620;
+export const arte = (c: string) => ((window as any).ARENA_ARTE || "/static/olimpo/") + c;
 const preso = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
-const OURO = "#e8b84b", PERGAMINHO = "#f4e7c5", SANGUE = "#d9534f", LOURO = "#7fb069", TINTA = "#1b1408";
-const SERIFA = "'Cinzel', 'Trajan Pro', Palatino, 'Palatino Linotype', Georgia, serif";
+export const OURO = "#e8b84b", PERGAMINHO = "#f4e7c5", SANGUE = "#d9534f", LOURO = "#7fb069", TINTA = "#1b1408";
+export const SERIFA = "'Cinzel', 'Trajan Pro', Palatino, 'Palatino Linotype', Georgia, serif";
 
-const MONSTROS: Record<string, { nome: string; prova: string; cor: string }> = {
+export const MONSTROS: Record<string, { nome: string; prova: string; cor: string }> = {
   codigo_patch: { nome: "Hidra de Lerna", prova: "Código", cor: "#4f8a5b" },
   triagem_json: { nome: "Esfinge de Tebas", prova: "Triagem", cor: "#c99a3f" },
   sdd_spec: { nome: "Minotauro", prova: "Spec", cor: "#8b5a3c" },
@@ -23,14 +26,14 @@ const MONSTROS: Record<string, { nome: string; prova: string; cor: string }> = {
   devsecops: { nome: "Medusa", prova: "Segurança", cor: "#5e9c8f" },
   juiz_kpi: { nome: "Quimera", prova: "Juiz de KPI", cor: "#b35c3a" },
 };
-const curto = (m: string) => m.replace(/:latest$/, "");
-const hora = (t: number) => new Date(t * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const matiz = (m: string) => Math.floor(random(m.split(":")[0]) * 360);
+export const curto = (m: string) => m.replace(/:latest$/, "");
+export const hora = (t: number) => new Date(t * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+export const matiz = (m: string) => Math.floor(random(m.split(":")[0]) * 360);
 const duracao = (e: Evento) => (e.tipo === "luta" ? 96 + Math.min(21, e.golpes?.length || 0) * 9 : e.tipo === "agora" ? 150 : 110);
-const L = { stroke: TINTA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
+export const L = { stroke: TINTA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 
 // ---------- personagens ----------
-const Hoplita: React.FC<{ m: string; lanca?: number; sombra?: boolean }> = ({ m, lanca = 0, sombra }) => {
+export const Hoplita: React.FC<{ m: string; lanca?: number; sombra?: boolean }> = ({ m, lanca = 0, sombra }) => {
   const h = matiz(m), capa = sombra ? "#9fb4c7" : `hsl(${h},62%,45%)`, bronze = sombra ? "#b9c7d6" : "#c99a3f";
   return (
     <g opacity={sombra ? 0.6 : 1}>
@@ -63,7 +66,7 @@ const Cobra: React.FC<{ x: number; y: number; cx: number; cy: number; cor: strin
   </g>
 );
 
-const Monstro: React.FC<{ f: string; mortas: number }> = ({ f, mortas }) => {   // mortas: 0..1, o quanto já apanhou
+export const Monstro: React.FC<{ f: string; mortas: number }> = ({ f, mortas }) => {   // mortas: 0..1, o quanto já apanhou
   const q = useCurrentFrame(), c = MONSTROS[f]?.cor || "#777", b = Math.sin(q / 9) * 6;
   if (f === "codigo_patch") return (
     <g>
@@ -103,7 +106,7 @@ const Monstro: React.FC<{ f: string; mortas: number }> = ({ f, mortas }) => {   
 };
 
 // ---------- cenário ----------
-const Fundo: React.FC<{ img: string; escuro?: number }> = ({ img, escuro = 0.6 }) => {
+export const Fundo: React.FC<{ img: string; escuro?: number }> = ({ img, escuro = 0.6 }) => {
   const q = useCurrentFrame();
   return (
     <AbsoluteFill style={{ background: TINTA }}>
@@ -128,7 +131,7 @@ const Faixa: React.FC<{ topo: string; titulo: string; cor?: string }> = ({ topo,
   );
 };
 
-const Retrato: React.FC<{ quem: string; x: number; y: number; legenda: string; r?: number }> = ({ quem, x, y, legenda, r = 58 }) => (
+export const Retrato: React.FC<{ quem: string; x: number; y: number; legenda: string; r?: number }> = ({ quem, x, y, legenda, r = 58 }) => (
   <div style={{ position: "absolute", left: x - r, top: y - r, width: r * 2, textAlign: "center", fontFamily: SERIFA }}>
     <Img src={arte(`rosto/${quem}.jpg`)} style={{ width: r * 2, height: r * 2, borderRadius: "50%", objectFit: "cover", border: `4px solid ${OURO}`, boxShadow: "0 6px 20px #000", boxSizing: "border-box" }} />
     <div style={{ color: PERGAMINHO, fontSize: 14, marginTop: 4, textShadow: "0 2px 6px #000" }}>{legenda}</div>
@@ -279,8 +282,11 @@ const Tela: React.FC<{ inicial: Dados }> = ({ inicial }) => {
   const [d, setD] = React.useState(inicial);
   mostrar = setD;
   const total = Math.max(120, d.eventos.reduce((s, e) => s + duracao(e), 0));
-  return <Player ref={(p) => { player = p; }} component={Cronica} inputProps={{ d }} durationInFrames={total} fps={FPS}
-    compositionWidth={W} compositionHeight={H} style={{ width: "100%" }} autoPlay loop controls showVolumeControls={false} acknowledgeRemotionLicense />;
+  const comum = { fps: FPS, compositionWidth: W, compositionHeight: H, style: { width: "100%" }, autoPlay: true, loop: true, acknowledgeRemotionLicense: true,
+    ref: (p: PlayerRef | null) => { player = p; } };
+  return d.modo === "cronica" || !d.mundo
+    ? <Player key="c" {...comum} component={Cronica} inputProps={{ d }} durationInFrames={total} controls showVolumeControls={false} />
+    : <Player key="m" {...comum} component={MundoVivo} inputProps={{ mundo: d.mundo }} durationInFrames={FPS * 3600 * 12} clickToPlay={false} />;
 };
 
 // O painel redesenha a aba a cada poucos segundos: a mesma caixa volta para o lugar, e a animação não recomeça.
