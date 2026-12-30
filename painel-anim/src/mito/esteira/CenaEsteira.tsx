@@ -15,7 +15,7 @@ const CHAO = 300, ESC = 0.75, ROTULO = ["CARD", "CÓDIGO", "TESTES", "REVISÃO",
 const PELE = "#c98a5a", PELE_ESC = "#9a5e36", TUNICA = "#3b5ba5", TUNICA_ESC = "#27407a", GLOBO = "#1d3f73";
 
 /** O titã: pés em (0,0), ~175 de altura, olhando para a direita, braços no globo. */
-const Tita: React.FC<{ f: number; andar: number; carrega: boolean; curva: number }> = ({ f, andar, carrega, curva }) => {
+export const Tita: React.FC<{ f: number; andar: number; carrega: boolean; curva: number }> = ({ f, andar, carrega, curva }) => {
   const s = Math.sin(f / 7) * andar, sobe = Math.abs(Math.sin(f / 7)) * 3 * andar;
   const perna = (x: number, k: number, atras: boolean) => {
     const pe = { x: x + k * 26, y: -Math.max(0, k) * 8 }, jo = { x: x + k * 16 + 7, y: -40 };
@@ -66,7 +66,7 @@ const Tita: React.FC<{ f: number; andar: number; carrega: boolean; curva: number
 };
 
 /** O globo do céu com o card escrito no equador. */
-const Globo: React.FC<{ x: number; y: number; r?: number; texto: string; f: number; giro?: number; brilho?: number }> = ({ x, y, r = 44, texto, f, giro = 0, brilho = 0 }) => (
+export const Globo: React.FC<{ x: number; y: number; r?: number; texto: string; f: number; giro?: number; brilho?: number }> = ({ x, y, r = 44, texto, f, giro = 0, brilho = 0 }) => (
   <g transform={`translate(${x} ${y}) rotate(${giro})`}>
     {brilho > 0 ? <circle r={r + 26} fill={OURO} opacity={0.25 * brilho} /> : null}
     <circle r={r} fill={GLOBO} stroke={LINHA} strokeWidth={4} />
