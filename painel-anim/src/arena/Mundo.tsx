@@ -19,7 +19,8 @@ const vaga = (lugar: string, i: number, n: number): [number, number] => {
   const l = LUGARES[lugar];
   if (lugar === "arena") return [l.x - 110 - i * 60, l.y + 15];
   const col = Math.min(l.col, Math.max(1, n)), lin = Math.floor(i / col), nesta = Math.min(col, n - lin * col);
-  return [l.x + (i % col - (nesta - 1) / 2) * 108, l.y - 8 + lin * 74 - (Math.ceil(n / col) - 1) * 34];
+  const linhas = Math.ceil(n / col), desvio = linhas > 1 ? (lin % 2 ? 27 : -27) : 0;       // a 2ª fileira fica entre os nomes
+  return [l.x + (i % col - (nesta - 1) / 2) * 108 + desvio, l.y - 8 + lin * 92 - (linhas - 1) * 76];
 };
 
 const Mapa: React.FC<{ q: number }> = ({ q }) => (
