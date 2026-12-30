@@ -1,10 +1,9 @@
 """Jira pelo Gateway: as apps mandam os cards e o Gateway cria — com permissão por manifesto e auditoria.
 
 Como cria (GATEWAY_JIRA_VIA no .env do Gateway):
-  - "claude" (padrão): Claude Code em modo automático (`claude -p`) com o conector Atlassian da conta claude.ai do
-    Felipe. Usa a assinatura (sem chave de API). Só vai para o Claude o texto dos cards.
-  - "token": REST do Jira com GATEWAY_JIRA_URL + GATEWAY_JIRA_EMAIL + GATEWAY_JIRA_TOKEN.
+  - "token" (padrão): REST do Jira com GATEWAY_JIRA_URL + GATEWAY_JIRA_EMAIL + GATEWAY_JIRA_TOKEN.
   - "desligado": recusa (503) — a app guarda e reenvia depois.
+Nenhum card é criado por modelo de nuvem (Felipe, 30/12/2026).
 
 Manifesto da app:
   "jira": {"project": "KAN", "parents": ["KAN-24"], "create_epics": true, "max_cards": 40}
@@ -41,7 +40,7 @@ class JiraError(Exception):
 
 
 def via() -> str:
-    return os.environ.get("GATEWAY_JIRA_VIA", "claude").lower()
+    return os.environ.get("GATEWAY_JIRA_VIA", "token").lower()
 
 
 def _claude_bin() -> Optional[str]:
@@ -195,7 +194,7 @@ def ocupado() -> bool:
 def criar(app: dict, cards: list) -> dict:
     cfg = validar(app, cards)
     modo = via()
-    if modo not in ("claude", "token"):
+    if modo != "token":                      # o caminho do Claude saiu (Felipe, 30/12/2026)
         raise JiraError(503, "Jira desligado no Gateway (GATEWAY_JIRA_VIA)")
     projeto = cfg.get("project") or "KAN"
     for c in cards:  # todo card leva o nome da app como label (rastreio)
@@ -205,7 +204,7 @@ def criar(app: dict, cards: list) -> dict:
     t0 = time.time()
     with _lock:
         try:
-            chaves, info = (_via_claude if modo == "claude" else _via_token)(projeto, cards)
+            chaves, info = _via_token(projeto, cards)
         except JiraError as e:
             audit.record("jira", "failed", app=app["name"], target=projeto, kind=modo, status="error", error=str(e),
                          latency_ms=int((time.time() - t0) * 1000))
