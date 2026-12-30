@@ -584,6 +584,7 @@ FAIXA_NIVEL = {"junior": (0.0, 3.0), "pleno": (3.0, 7.0), "senior": (7.0, 10.0)}
 
 
 MIN_TENTATIVAS = 5
+ENTREGA_BOA = 0.25          # com este acerto real, o modelo grande atende também o pleno
 PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
 
 
@@ -623,7 +624,9 @@ def armas_por_nivel(nivel: str, padrao: tuple[str, ...] | list[str] = (), *, fun
         f = (p.get("funcoes") or {}).get(funcao) or {}
         nota = float(f.get("nota_pct") or 0)
         if (p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado" and nota >= 60
-                and menor < float(p.get("size_gb") or 0) <= maior):
+                and (menor < float(p.get("size_gb") or 0) <= maior or
+                     (nivel == "pleno" and esteira.get(p["model"], 0) >= ENTREGA_BOA
+                      and maior < float(p.get("size_gb") or 0) <= FAIXA_NIVEL["senior"][1]))):
             cands.append((-round(esteira.get(p["model"], nota / 100 * PESO_SEM_HISTORICO), 2), -nota, -round(real.get(p["model"], 1.0), 1),
                           float(f.get("latencia_s") or 999), p["model"]))
     armas = [m for *_, m in sorted(cands)][:2]

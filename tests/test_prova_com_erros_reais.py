@@ -62,3 +62,16 @@ def test_nota_de_prova_nao_passa_na_frente_de_quem_ja_entrega(monkeypatch):
         for m, nota in (("nunca-tentado:14b", 100), ("entrega:14b", 70), ("erra:14b", 100))])
     monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"entrega:14b": 0.33, "erra:14b": 0.07})
     assert arena_prometeu.armas_por_nivel("senior") == ["entrega:14b", "nunca-tentado:14b"]
+
+
+def test_pleno_usa_o_14b_que_ja_entrega(monkeypatch):
+    """Card pleno morria no modelo sem histórico e nunca chegava ao que entrega (Felipe aprovou, 30/12/2026)."""
+    monkeypatch.setattr(arena_prometeu, "_placar_unificado", lambda *a, **k: [
+        {"model": m, "size_gb": gb, "instalado": True, "aptidao": "liberado",
+         "funcoes": {"codigo_patch": {"nota_pct": 100, "latencia_s": 5}}}
+        for m, gb in (("novo:7b", 5.0), ("entrega:14b", 8.4))])
+    monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"entrega:14b": 0.33})
+    assert arena_prometeu.armas_por_nivel("pleno") == ["entrega:14b", "novo:7b"]
+    assert arena_prometeu.armas_por_nivel("junior") == []                       # o júnior segue leve
+    monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"entrega:14b": 0.07})
+    assert arena_prometeu.armas_por_nivel("pleno") == ["novo:7b"]              # quem não entrega não sobe de faixa
