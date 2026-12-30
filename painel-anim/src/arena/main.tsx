@@ -4,7 +4,9 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { MundoVivo } from "./Mundo";
-import { Arma, Portador } from "./Armas";
+import { Arma } from "./Armas";
+import { Aguia, corDe, DE_PE, Gladiador, Golem, Prometeu } from "../mito/prometeu/Lutadores";
+import { armaDe } from "../mito/prometeu/dados";
 import { AbsoluteFill, Img, interpolate, random, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
 type Golpe = { pede: string; ok: boolean };
@@ -21,66 +23,36 @@ export const OURO = "#e8b84b", PERGAMINHO = "#f4e7c5", SANGUE = "#d9534f", LOURO
 export const SERIFA = "'Cinzel', 'Trajan Pro', Palatino, 'Palatino Linotype', Georgia, serif";
 
 export const MONSTROS: Record<string, { nome: string; prova: string; cor: string }> = {
-  codigo_patch: { nome: "Hidra de Lerna", prova: "Código", cor: "#4f8a5b" },
-  triagem_json: { nome: "Esfinge de Tebas", prova: "Triagem", cor: "#c99a3f" },
-  sdd_spec: { nome: "Minotauro", prova: "Spec", cor: "#8b5a3c" },
-  sql_dados: { nome: "Cérbero", prova: "SQL", cor: "#5b5470" },
-  devsecops: { nome: "Medusa", prova: "Segurança", cor: "#5e9c8f" },
-  juiz_kpi: { nome: "Quimera", prova: "Juiz de KPI", cor: "#b35c3a" },
+  codigo_patch: { nome: "Golem do Código", prova: "Código", cor: "#4f8a5b" },
+  triagem_json: { nome: "Golem da Triagem", prova: "Triagem", cor: "#c99a3f" },
+  sdd_spec: { nome: "Golem da Spec", prova: "Spec", cor: "#8b5a3c" },
+  sql_dados: { nome: "Golem do SQL", prova: "SQL", cor: "#5b5470" },
+  devsecops: { nome: "Golem da Segurança", prova: "Segurança", cor: "#5e9c8f" },
+  juiz_kpi: { nome: "Golem do Juiz", prova: "Juiz de KPI", cor: "#b35c3a" },
 };
 export const curto = (m: string) => m.replace(/:latest$/, "");
 export const hora = (t: number) => new Date(t * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const duracao = (e: Evento) => (e.tipo === "luta" ? 96 + Math.min(21, e.golpes?.length || 0) * 9 : e.tipo === "agora" ? 150 : 110);
 export const L = { stroke: TINTA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 
-// ---------- monstros ----------
-const Cobra: React.FC<{ x: number; y: number; cx: number; cy: number; cor: string; corta?: number; g?: number }> = ({ x, y, cx, cy, cor, corta = 0, g = 26 }) => (
-  <g opacity={1 - corta} transform={`translate(0,${corta * 60})`}>
-    <path d={`M0,40 Q${cx},${cy} ${x},${y}`} fill="none" stroke={TINTA} strokeWidth={g + 6} strokeLinecap="round" />
-    <path d={`M0,40 Q${cx},${cy} ${x},${y}`} fill="none" stroke={cor} strokeWidth={g} strokeLinecap="round" />
-    <ellipse cx={x - 8} cy={y} rx={g * 0.85} ry={g * 0.62} fill={cor} {...L} />
-    <circle cx={x - 14} cy={y - 5} r={3.5} fill="#ffd23f" />
-    <path d={`M${x - g},${y + 3} l-12,3 l9,3`} fill="none" stroke={SANGUE} strokeWidth={2.5} />
-  </g>
-);
+// ---------- os golens (um por prova, com a runa dela) ----------
+const RUNA: Record<string, string> = { triagem_json: "{ }", codigo_patch: "</>", sdd_spec: "SPEC", sql_dados: "SQL", devsecops: "SEC", juiz_kpi: "KPI" };
+export const Monstro: React.FC<{ f: string; mortas: number; golpe?: number; partiu?: number }> = ({ f, mortas, golpe = -1, partiu = -1 }) => {
+  const q = useCurrentFrame();
+  return <Golem f={q} runa={RUNA[f] ?? "?"} lado={-1} e={{ dano: mortas, partiu, golpe, soco: 0, vence: 0 }} />;
+};
 
-export const Monstro: React.FC<{ f: string; mortas: number }> = ({ f, mortas }) => {   // mortas: 0..1, o quanto já apanhou
-  const q = useCurrentFrame(), c = MONSTROS[f]?.cor || "#777", b = Math.sin(q / 9) * 6;
-  if (f === "codigo_patch") return (
-    <g>
-      {[[-130, -40, -30, -20], [-105, -108, -10, -100], [-30, -150, 30, -90], [40, -128, 50, -60], [-140, 20, -60, 40]].map(([x, y, cx, cy], i) => (
-        <Cobra key={i} x={x + Math.sin(q / 11 + i) * 8} y={y + Math.cos(q / 9 + i) * 8} cx={cx} cy={cy} cor={c} corta={mortas * 5 > i + 0.6 ? 1 : 0} />
-      ))}
-      <ellipse cx={20} cy={55} rx={95} ry={55} fill={c} {...L} />
-      <path d="M95,70 Q175,40 165,-15" fill="none" stroke={c} strokeWidth={22} strokeLinecap="round" />
+/** O Prometeu na tribuna, com a águia, como no coliseu da página dele. */
+export const Tribuna: React.FC<{ x: number; y: number; s?: number; feliz?: boolean }> = ({ x, y, s = 1, feliz }) => {
+  const q = useCurrentFrame();
+  return (
+    <g transform={`translate(${x},${y}) scale(${s})`}>
+      <clipPath id="arena-trib"><rect x={-160} y={-330} width={320} height={246} /></clipPath>
+      <g clipPath="url(#arena-trib)"><Prometeu f={q} a={{ mao: { x: 96, y: -196 + Math.sin(q / 14) * 4 }, maoE: { x: -70, y: -92 }, testa: feliz ? 0.6 : 0, boca: feliz ? 0.5 : 0, inclina: 0, olhar: 1, chama: 1, feliz }} /></g>
+      <rect x={-130} y={-88} width={262} height={16} rx={3} fill="#fff3da" stroke={TINTA} strokeWidth={4} />
+      <g transform="translate(-104,-88) scale(.8)"><Aguia f={q} susto={0} bica={0} /></g>
     </g>
   );
-  if (f === "devsecops") return (
-    <g transform={`translate(0,${b})`}>
-      {Array.from({ length: 9 }, (_, i) => { const a = Math.PI * (1.05 + i * 0.11); return (
-        <Cobra key={i} g={13} x={Math.cos(a) * 112 + Math.sin(q / 6 + i) * 9} y={Math.sin(a) * 112 - 20} cx={Math.cos(a) * 40} cy={Math.sin(a) * 130 - 30} cor={c} corta={mortas * 9 > i + 0.6 ? 1 : 0} />); })}
-      <ellipse cy={-5} rx={58} ry={70} fill="#a8c49a" {...L} />
-      <path d="M-34,-20 q14,-12 26,0 M10,-20 q14,-12 26,0" fill="none" {...L} />
-      <circle cx={-21} cy={-12} r={7} fill="#ffd23f" /><circle cx={23} cy={-12} r={7} fill="#ffd23f" />
-      <path d="M-22,30 q22,-14 44,0 q-22,14 -44,0 Z" fill={SANGUE} {...L} />
-    </g>
-  );
-  const Cabeca: React.FC<{ x: number; y: number; s: number; chifre?: boolean; juba?: boolean; viva: boolean }> = ({ x, y, s, chifre, juba, viva }) => (
-    <g transform={`translate(${x},${y + b}) scale(${s})`} opacity={viva ? 1 : 0.18}>
-      {juba && <circle r={66} fill="#8a4b23" {...L} strokeDasharray="14 9" strokeWidth={14} />}
-      {chifre && <path d="M-36,-30 Q-92,-44 -78,-96 Q-58,-56 -22,-48 M36,-30 Q92,-44 78,-96 Q58,-56 22,-48" fill={PERGAMINHO} {...L} />}
-      <path d="M-48,-30 Q0,-72 48,-30 L36,34 Q0,70 -36,34 Z" fill={c} {...L} />
-      <circle cx={-18} cy={-12} r={8} fill="#ffd23f" /><circle cx={18} cy={-12} r={8} fill="#ffd23f" />
-      <path d="M-22,26 l8,14 l8,-10 l6,12 l6,-12 l8,10 l8,-14" fill={PERGAMINHO} {...L} strokeWidth={2} />
-    </g>
-  );
-  const corpo = <><ellipse cx={30} cy={50} rx={105} ry={58} fill={c} {...L} /><path d="M-40,85 v42 M10,95 v32 M70,95 v32 M115,75 v52" {...L} strokeWidth={17} stroke={c} /></>;
-  if (f === "sql_dados") return <g>{corpo}<Cabeca x={-95} y={5} s={0.85} viva={mortas < 0.34} /><Cabeca x={55} y={-75} s={0.85} viva={mortas < 0.99} /><Cabeca x={-35} y={-55} s={1} viva={mortas < 0.67} /></g>;
-  if (f === "sdd_spec") return <g>{corpo}<Cabeca x={-45} y={-45} s={1.35} chifre viva /></g>;
-  if (f === "triagem_json") return (
-    <g>{corpo}<path d={`M30,10 Q120,-${120 + b} 165,-60 Q110,-40 90,20 Z`} fill={PERGAMINHO} {...L} />
-      <Cabeca x={-55} y={-50} s={1.1} viva /><path d="M-118,-95 Q-55,-150 8,-95 L18,-30 L-2,-80 L-108,-80 L-128,-30 Z" fill="#2f5d8a" {...L} /></g>);
-  return <g>{corpo}<path d={`M125,40 Q200,${-20 + b} 150,-70`} fill="none" stroke="#4f8a5b" strokeWidth={18} strokeLinecap="round" /><Cabeca x={40} y={-70} s={0.7} chifre viva={mortas < 0.5} /><Cabeca x={-60} y={-40} s={1.15} juba viva /></g>;
 };
 
 // ---------- cenário ----------
@@ -108,13 +80,6 @@ const Faixa: React.FC<{ topo: string; titulo: string; cor?: string }> = ({ topo,
     </div>
   );
 };
-
-export const Retrato: React.FC<{ quem: string; x: number; y: number; legenda: string; r?: number }> = ({ quem, x, y, legenda, r = 58 }) => (
-  <div style={{ position: "absolute", left: x - r, top: y - r, width: r * 2, textAlign: "center", fontFamily: SERIFA }}>
-    <Img src={arte(`rosto/${quem}.jpg`)} style={{ width: r * 2, height: r * 2, borderRadius: "50%", objectFit: "cover", border: `4px solid ${OURO}`, boxShadow: "0 6px 20px #000", boxSizing: "border-box" }} />
-    <div style={{ color: PERGAMINHO, fontSize: 14, marginTop: 4, textShadow: "0 2px 6px #000" }}>{legenda}</div>
-  </div>
-);
 
 const Nome: React.FC<{ x: number; y: number; m: string }> = ({ x, y, m }) => (
   <text x={x} y={y} textAnchor="middle" fontSize={22} fontWeight={800} fontFamily={SERIFA} fill={PERGAMINHO} stroke={TINTA} strokeWidth={5} paintOrder="stroke">{curto(m)}</text>
@@ -148,11 +113,16 @@ const Luta: React.FC<{ e: Evento; agora?: boolean }> = ({ e, agora }) => {
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         <ellipse cx={600} cy={500} rx={500} ry={70} fill="#b08d57" opacity={0.55} stroke={OURO} strokeWidth={3} />
         <ellipse cx={330 - (1 - entra) * 420} cy={495} rx={80} ry={14} fill="#000" opacity={0.35} />
-        <g transform={`translate(${330 - (1 - entra) * 420 + lanca * 0.45 + recua},${420 + (caiu ? 40 : Math.sin(q / 8) * 3)}) rotate(${caiu ? -80 * Math.min(1, sv) : 0}) scale(1.35)`}>
-          <Portador rosto={arte("rosto/prometeu.jpg")} id="p-luta" lanca={lanca * 0.3}><Arma nome={nomeDe(e)} modelo={e.modelo} /></Portador>
+        <g transform={`translate(${330 - (1 - entra) * 420 + lanca * 0.45 + recua},495) scale(1.6)`}>
+          <Gladiador f={q} arma={armaDe(nomeDe(e))} cor={corDe(e.modelo)} l={{ ...DE_PE, ang: golpeando ? interpolate(fase, [0, 3, 5, 9], [-105, 70, 70, 18], preso) : 18,
+            passo: entra < 0.95 ? q / 3.2 : 0, queda: caiu ? Math.min(1, sv) : 0, festa: fim && pct >= 0.75 ? 1 : 0 }} />
         </g>
         <ellipse cx={880} cy={498} rx={150} ry={18} fill="#000" opacity={0.35} />
-        <g transform={`translate(${880 + treme + avanca + (1 - entra) * 420},${380}) scale(1.05)`}><Monstro f={e.funcao || "codigo_patch"} mortas={golpes.length ? dado.filter((g) => g.ok).length / golpes.length : 0} /></g>
+        <g transform={`translate(${880 + treme + avanca + (1 - entra) * 420},500) scale(1.35)`}>
+          <Monstro f={e.funcao || "codigo_patch"} mortas={golpes.length ? dado.filter((g) => g.ok).length / golpes.length : 0}
+            golpe={golpeando && bateu ? fase - 2 : -1} partiu={fim && pct >= 0.75 ? q - (INI + golpes.length * PASSO + 4) : -1} />
+        </g>
+        <Tribuna x={130} y={380} s={0.82} feliz={fim && pct >= 0.75} />
         {golpeando && fase >= 2 && fase <= 6 && (bateu
           ? <g transform="translate(760,370)" stroke="#fff6d5" strokeWidth={6} strokeLinecap="round">{[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <line key={a} x1={18} x2={52} transform={`rotate(${a})`} />)}</g>
           : <path d="M300,330 q60,40 20,120 M340,320 q60,50 10,130" fill="none" stroke={SANGUE} strokeWidth={8} strokeLinecap="round" />)}
@@ -180,7 +150,6 @@ const Luta: React.FC<{ e: Evento; agora?: boolean }> = ({ e, agora }) => {
           </div>
         </div>
       )}
-      <Retrato quem="prometeu" x={82} y={86} legenda="Prometeu testa" r={52} />
     </AbsoluteFill>
   );
 };
@@ -193,7 +162,7 @@ const Hades: React.FC<{ e: Evento }> = ({ e }) => {
       <Faixa topo={`${hora(e.t)} · SAIU DO DISCO`} titulo={`${nomeDe(e)} desce ao Hades`} cor="#b9c7d6" />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         <g transform={`translate(${x},${430 + onda(0)})`}>
-          <g transform="translate(20,-18) rotate(-12) scale(1.35)"><Arma nome={nomeDe(e)} modelo={e.modelo} cinza /></g>
+          <g transform="translate(20,-18) rotate(-12) scale(1.35)"><Arma nome={nomeDe(e)} cinza /></g>
           <path d="M-190,0 Q-150,75 0,78 Q160,75 205,-20 Q130,28 0,26 Q-130,28 -190,0 Z" fill="#4a3424" {...L} />
           <path d="M-110,-95 L-155,62" {...L} strokeWidth={7} stroke="#8a5a33" />
           <path d="M-138,-80 Q-118,-130 -92,-80 L-80,14 L-146,14 Z" fill="#1d1a22" {...L} />
@@ -204,8 +173,6 @@ const Hades: React.FC<{ e: Evento }> = ({ e }) => {
           <path key={k} d={`M0,${505 + k * 30 + onda(k)} ` + Array.from({ length: 13 }, (_, i) => `q50,${i % 2 ? 16 : -16} 100,0`).join(" ")} fill="none" stroke="#5f8f9a" strokeWidth={6} opacity={0.75 - k * 0.14} />
         ))}
       </svg>
-      <Retrato quem="hades" x={1090} y={200} legenda="Hades aguarda" />
-      <Retrato quem="caronte" x={90} y={200} legenda="Caronte rema" />
     </AbsoluteFill>
   );
 };
@@ -220,11 +187,10 @@ const Nasce: React.FC<{ e: Evento }> = ({ e }) => {
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         {q > 16 && q < 44 && <path d="M930,0 L820,190 L880,196 L690,330 L745,338 L615,470" fill="none" stroke="#fff6b0" strokeWidth={13} strokeLinejoin="round" />}
         <circle cx={600} cy={430} r={interpolate(q, [24, 70], [20, 260], preso)} fill="none" stroke={OURO} strokeWidth={6} opacity={interpolate(q, [24, 70], [0.9, 0], preso)} />
-        <g transform={`translate(560,400) rotate(-35) scale(${s * 2.2})`}><Arma nome={nomeDe(e)} modelo={e.modelo} /></g>
+        <g transform={`translate(560,400) rotate(-35) scale(${s * 2.2})`}><Arma nome={nomeDe(e)} /></g>
         <Nome x={600} y={580} m={e.modelo} />
       </svg>
       <AbsoluteFill style={{ background: "#fff", opacity: clarao }} />
-      <Retrato quem="hefesto" x={1090} y={170} legenda="Hefesto forja" />
     </AbsoluteFill>
   );
 };
@@ -236,7 +202,7 @@ const Tartaro: React.FC<{ e: Evento }> = ({ e }) => {
       <Fundo img="fundo/tartaro-lava.jpg" escuro={0.45} />
       <Faixa topo={`${hora(e.t)} · BANIDO`} titulo={`${nomeDe(e)} acorrentada no Tártaro`} cor={SANGUE} />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
-        <g transform={`translate(520,${y}) rotate(-8) scale(2)`}><Arma nome={nomeDe(e)} modelo={e.modelo} /></g>
+        <g transform={`translate(520,${y}) rotate(-8) scale(2)`}><Arma nome={nomeDe(e)} /></g>
         {[[0, 0], [W, 0], [0, H], [W, H]].map(([x0, y0], k) => <line key={k} x1={x0} y1={y0} x2={600} y2={y - 30} stroke="#8d8d96" strokeWidth={13} strokeDasharray="20 9" strokeLinecap="round" opacity={interpolate(q, [40, 55], [0, 1], preso)} />)}
         <Nome x={600} y={575} m={e.modelo} />
       </svg>

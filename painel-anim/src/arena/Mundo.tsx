@@ -2,8 +2,10 @@
 // conforme o banco diz onde ele está. Clicar num herói abre a ficha.
 import React from "react";
 import { AbsoluteFill, interpolate, random, useCurrentFrame } from "remotion";
-import { arte, curto, H, L, Monstro, MONSTROS, OURO, SERIFA, W, type Heroi, type Mundo } from "./main";
-import { Arma, matiz, Portador } from "./Armas";
+import { curto, H, L, Monstro, MONSTROS, OURO, SERIFA, Tribuna, W, type Heroi, type Mundo } from "./main";
+import { corDe, DE_PE, Fogo, Gladiador } from "../mito/prometeu/Lutadores";
+import { armaDe } from "../mito/prometeu/dados";
+import { Arma, matiz } from "./Armas";
 
 const PERGAMINHO = "#f4e7c5", TINTA = "#1b1408";
 const LUGARES: Record<string, { nome: string; faz: string; x: number; y: number; rx: number; cor: string; col: number }> = {
@@ -47,7 +49,7 @@ const Mapa: React.FC<{ q: number }> = ({ q }) => (
     <g transform="translate(215,150)"><path d="M-55,60 V0 H55 V60 M-70,0 H70 L0,-34 Z" fill={PERGAMINHO} {...L} /></g>
     {/* a fogueira do acampamento */}
     <path d="M60,425 H350 M60,500 H350" stroke="#7a4f2b" strokeWidth={9} strokeLinecap="round" />
-    <g transform="translate(55,500) scale(.7)"><path d={`M-14,10 Q0,${-36 - Math.sin(q / 4) * 7} 14,10 Z`} fill="#ff9d2e" /><path d="M-20,16 L20,6 M-20,6 L20,16" stroke="#5b3b22" strokeWidth={6} /></g>
+    <g transform="translate(55,505) scale(.55)"><Fogo f={q} /></g>
     {/* a lava */}
     {Array.from({ length: 9 }, (_, i) => <circle key={i} cx={530 + i * 22} cy={575 - ((q + i * 17) % 40)} r={4 + (i % 3)} fill="#ff6a2a" opacity={0.8} />)}
     {/* a boca do Hades */}
@@ -89,11 +91,12 @@ export const MundoVivo: React.FC<{ mundo: Mundo }> = ({ mundo }) => {
       <svg viewBox={`0 0 ${W} ${H}`}>
         <Mapa q={q} />
         {luta && (
-          <g transform={`translate(${700 + (ataca && f > 4 && f < 9 ? (f % 2 ? 7 : -7) : 0)},285) scale(.72)`}>
-            <Monstro f={luta.funcao} mortas={0} />
+          <g transform={`translate(${700 + (ataca && f > 4 && f < 9 ? (f % 2 ? 7 : -7) : 0)},325) scale(.85)`}>
+            <Monstro f={luta.funcao} mortas={0} golpe={ataca ? f - 4 : -1} />
             {ataca && f > 3 && f < 10 && <g transform="translate(-95,-10)" stroke="#fff6d5" strokeWidth={7} strokeLinecap="round">{[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <line key={a} x1={20} x2={55} transform={`rotate(${a})`} />)}</g>}
           </g>
         )}
+        <Tribuna x={385} y={290} s={0.55} />
         {posicoes.map(({ h, x, y, andando }) => {
           const lutando = h.lugar === "arena" && !andando, morto = h.lugar === "hades" && !andando;
           const pulo = andando ? Math.abs(Math.sin(q / 4)) * 9 : Math.sin(q / 14 + matiz(h.modelo)) * 2;
@@ -103,14 +106,15 @@ export const MundoVivo: React.FC<{ mundo: Mundo }> = ({ mundo }) => {
               <ellipse cy={34 + pulo} rx={26} ry={6} fill="#000" opacity={0.3} />
               {aberto === h.modelo && <ellipse cy={34 + pulo} rx={38} ry={11} fill="none" stroke={OURO} strokeWidth={4} />}
               <rect x={-36} y={-62} width={72} height={104} fill="transparent" />
-              {lutando ? (
-                <g transform="scale(.9)"><Portador rosto={arte("rosto/prometeu.jpg")} id="p-mundo"><g transform="scale(.8)"><Arma nome={h.arma.nome} modelo={h.modelo} /></g></Portador></g>
-              ) : h.empunha && !andando ? (
-                <g transform="scale(.62)"><Portador rosto={arte(`rosto/${h.empunha}.jpg`)} id={"e-" + h.modelo.replace(/\W/g, "")}>{h.lugar === "campanha" ? <Arma nome={h.arma.nome} modelo={h.modelo} /> : null}</Portador>
-                  {h.lugar === "portao" && <g transform="translate(70,-20) rotate(-60) scale(.8)" opacity={0.45}><Arma nome={h.arma.nome} modelo={h.modelo} cinza /></g>}</g>
+              {lutando || (h.lugar === "campanha" && !andando) ? (
+                <g transform={`translate(0,34) scale(${lutando ? 0.72 : 0.56})`}>
+                  <Gladiador f={q + matiz(h.modelo)} arma={armaDe(h.arma.nome)} cor={corDe(h.modelo)}
+                    l={{ ...DE_PE, ang: lutando && ataca ? interpolate(f, [0, 5, 8, 14], [-105, 70, 70, 18], { extrapolateRight: "clamp" }) : 18 }} />
+                </g>
               ) : (
-                <g transform={`translate(-6,4) rotate(${andando ? -30 : -68}) scale(.62)`}><Arma nome={h.arma.nome} modelo={h.modelo} cinza={morto} /></g>
+                <g transform={`translate(-6,4) rotate(${andando ? -30 : -68}) scale(.62)`}><Arma nome={h.arma.nome} cinza={morto || h.lugar === "portao"} /></g>
               )}
+              {h.empunha && !andando && <text y={-62} textAnchor="middle" fontSize={11} fontWeight={800} fill={PERGAMINHO} stroke={TINTA} strokeWidth={4} paintOrder="stroke">{h.lugar === "portao" ? "pedida por" : "com"} {h.empunha}</text>}
               {!h.notas.length && !lutando && <g transform="translate(-30,-46)"><circle r={11} fill={PERGAMINHO} stroke={TINTA} strokeWidth={2} /><text y={5} textAnchor="middle" fontSize={15} fontWeight={800} fill="#9c2f27">?</text></g>}
               {h.na_fila > 0 && <g transform="translate(24,-48)"><circle r={13} fill="#d9534f" stroke={TINTA} strokeWidth={2} /><text y={5} textAnchor="middle" fontSize={14} fontWeight={800} fill="#fff">{h.na_fila}</text></g>}
               {h.lugar === "tartaro" && <path d="M-30,6 Q0,26 30,6" fill="none" stroke="#b9b9c4" strokeWidth={6} strokeDasharray="10 5" />}
