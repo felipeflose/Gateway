@@ -79,9 +79,9 @@ def avaliar_olimpo(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, 
     ol_auto = int((db.one("SELECT COUNT(*) AS n FROM olimpo_conversas WHERE COALESCE(acao_executada,'')!=''") or {}).get("n") or 0)
     ol_canais = int((db.one("SELECT COUNT(DISTINCT canal) AS n FROM olimpo_conversas") or {}).get("n") or 0)
     ol_dest = int((db.one("SELECT COUNT(DISTINCT destino) AS n FROM olimpo_conversas WHERE COALESCE(destino,'')!=''") or {}).get("n") or 0)
-    soc_resp = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(resposta_olimpo,'')!=''") or {}).get("n") or 0)
-    soc_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
-    soc_n1 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom')") or {}).get("n") or 0)
+    soc_resp = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(resposta_olimpo,'')!='' AND criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
+    soc_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
+    soc_n1 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom') AND criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
     sem_mat = int((db.one("SELECT COUNT(*) AS n FROM semideus_maturidade") or {}).get("n") or 0)
     apps_at = int((db.one("SELECT COUNT(*) AS n FROM apps WHERE status='active'") or {}).get("n") or 0)
     src_ol = ca["mod_src"]

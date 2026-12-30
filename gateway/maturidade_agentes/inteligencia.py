@@ -783,10 +783,10 @@ def avaliar_socrates(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str
         slos = []
     ca["slos_lista"] = slos
 
-    int_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
+    int_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
     int_24 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (c24,)) or {}).get("n") or 0)
-    int_resp = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(resposta_olimpo,'')!=''") or {}).get("n") or 0)
-    int_n1 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom')") or {}).get("n") or 0)
+    int_resp = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(resposta_olimpo,'')!='' AND criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
+    int_n1 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom') AND criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
     int_n2 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE COALESCE(delegacao_id,'')!='' OR status='delegado_n2'") or {}).get("n") or 0)
     alvos_dist = int((db.one("SELECT COUNT(DISTINCT alvo_agente) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
     kpis_dist = int((db.one("SELECT COUNT(DISTINCT kpi_id) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)

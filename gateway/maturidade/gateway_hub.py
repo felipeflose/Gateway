@@ -225,9 +225,9 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Preserva cada aba operacional pareada ao seu Guardião no `panel.html`.", "Organização visual clara para o operador.", "Preservar estrutura `TABS` validada pelos testes.", 2)
 
     # ---------------- G05: Sócrates Ininterrupto, Olimpo & OpenBot (10) ----------------
-    soc_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios") or {}).get("n") or 0)
+    soc_tot = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
     soc_24 = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE criado_em>=?", (c24,)) or {}).get("n") or 0)
-    soc_res = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom')") or {}).get("n") or 0)
+    soc_res = int((db.one("SELECT COUNT(*) AS n FROM socrates_interrogatorios WHERE status IN ('resolvido_n1','bom') AND criado_em>=?", (float(ctx["now"]) - 7 * 86400,)) or {}).get("n") or 0)
     soc_n1_pct = round(soc_res / max(1, soc_tot) * 100, 1) if soc_tot else 100.0
     ol_tot = int((db.one("SELECT COUNT(*) AS n FROM olimpo_conversas") or {}).get("n") or 0)
     openbot_ok = (Path.home() / "OpenBot" / "Agents" / "olimpo-master" / "AGENTS.md").is_file()
