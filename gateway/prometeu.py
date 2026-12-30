@@ -626,6 +626,25 @@ _SO_DO_MODELO = ("tools", "template", "raw", "suffix")      # pedido amarrado a 
 _PEDIDOS: dict[tuple, tuple[float, str]] = {}
 
 
+def local_primeiro() -> bool:
+    """Felipe, 30/12/2026: a nuvem só entra depois que um modelo local testado tentar e falhar."""
+    return os.environ.get("GATEWAY_LOCAL_PRIMEIRO", "1") != "0"
+
+
+def arma_local(funcao: str) -> str:
+    """O modelo local instalado, fora do Tártaro e com nota na função que mais acerta. Vazio = não há: quem pede espera."""
+    from . import arena_prometeu, tartaro
+    banidas = {m["model"] for m in tartaro.modelos_no_tartaro()}
+    acerto = arena_prometeu.acerto_na_esteira() if funcao == "codigo_patch" else {}
+    cands = []
+    for p in arena_prometeu._placar_unificado():
+        f = (p.get("funcoes") or {}).get(funcao)
+        if f and p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado":
+            nota = float(f.get("nota_pct") or 0)
+            cands.append((acerto.get(p["model"], nota / 100 * arena_prometeu.PESO_SEM_HISTORICO), nota, p["model"]))
+    return max(cands)[2] if cands else ""
+
+
 def melhor_no_geral(permitidos: tuple = ()) -> str:
     """Instalada com as 6 provas e maior média; a até 5 pontos da primeira, vale a menor. Vazio = nenhuma serve."""
     from . import arena_prometeu, tartaro

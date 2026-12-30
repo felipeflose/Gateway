@@ -349,12 +349,25 @@ Aprenda com o erro dele e faça do jeito certo. Mesmas regras e mesma resposta f
 """
 
 
+def _mudou(cwd: Path) -> bool:
+    return bool(str(_git("status", "--porcelain", cwd=cwd).stdout or "").strip())
+
+
 def chamar_nvidia(cwd: Path, prompt: str) -> dict:
     """O Prometeu dá a lista de modelos da NVIDIA (forja_nvidia, necessidade "codigo"); o Hércules tenta na ordem.
     Modelo que não responde é relatado ao Prometeu, a cópia volta limpa e vai o próximo. Tudo dentro de TEMPO_CLAUDE_S."""
     of = nvidia.Oficina(cwd, permitidos=PERMITIDO, proibidos=PROIBIDO, python=PY)
     fim, erros, rodadas = time.time() + TEMPO_CLAUDE_S, [], []
-    for m in forja_nvidia.armas("codigo", "hercules"):
+    armas, local = list(forja_nvidia.armas("codigo", "hercules")), ""
+    from . import prometeu
+    if prometeu.local_primeiro():                # o local tenta antes; sem local para falhar, a nuvem não entra
+        local = prometeu.arma_local("codigo_patch")
+        if not local:
+            err = nvidia.NvidiaErro("sem modelo local testado: o Hércules espera")
+            err.tentativas = []  # type: ignore[attr-defined]
+            raise err
+        armas = [local, *armas]
+    for m in armas:
         if time.time() > fim - 120:
             break
         t0 = time.time()
@@ -368,11 +381,17 @@ def chamar_nvidia(cwd: Path, prompt: str) -> dict:
             if isinstance(e, nvidia.GatewayForaErro):
                 e.tentativas = rodadas  # type: ignore[attr-defined]
                 raise
-            forja_nvidia.relatar(m, "codigo", "hercules", False, dur, str(e))
+            if m != local:
+                forja_nvidia.relatar(m, "codigo", "hercules", False, dur, str(e))
             erros.append(f"{m}: {e}")
             continue
         dur = round(time.time() - t0, 1)
-        forja_nvidia.relatar(m, "codigo", "hercules", True, dur)
+        if m == local and not _mudou(cwd):       # respondeu sem mexer em nada: falhou, sobe
+            rodadas.append({"motor": m, "status": "erro", "duracao_s": dur, "erro": "não mudou nenhum arquivo"})
+            erros.append(f"{m}: não mudou nenhum arquivo")
+            continue
+        if m != local:
+            forja_nvidia.relatar(m, "codigo", "hercules", True, dur)
         rodadas.append({"motor": m, "status": "ok", "duracao_s": dur, "erro": None})
         return {"result": res, "total_cost_usd": None, "modelo": m, "tentativas": rodadas}
     err = nvidia.NvidiaErro(" | ".join(erros) or "sem tempo para tentar os modelos da NVIDIA")

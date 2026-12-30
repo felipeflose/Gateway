@@ -19,6 +19,7 @@ Rodar: .venv/bin/python -m gateway.cura   (uma rodada: confere curas antigas e t
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 import tempfile
@@ -28,6 +29,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import db, forja_nvidia, nvidia, playbooks, zeus
+
+log = logging.getLogger("gateway.cura")
 
 AGY_BIN = Path.home() / ".local" / "bin" / "agy"
 MAX_MANUAL = playbooks.MAX_CHARS_INJECAO          # o que passar disso é cortado antes de chegar ao modelo
@@ -120,6 +123,19 @@ def chamar_motor(prompt: str, schema: dict, *, timeout_s: int = 600) -> dict:
     """NVIDIA primeiro (sem ferramentas), na ordem que o Prometeu dá (forja_nvidia, necessidade "json"); se todas
     falharem, o agy (se tiver cota). Anota quem respondeu e conta ao Prometeu como cada modelo se saiu."""
     erro_nv = None
+    from . import prometeu
+    if prometeu.local_primeiro():
+        local = prometeu.arma_local("triagem_json")
+        if not local:                          # sem local para falhar, a nuvem não entra: a cura espera
+            raise AgySemCota("sem modelo local testado: o Asclépio espera")
+        try:
+            out = nvidia.pedir_json(prompt, schema, timeout_s=timeout_s, modelo=local)
+            _USADOS.append("local")
+            return out
+        except nvidia.GatewayForaErro as e:
+            raise AgySemCota(f"fila fora do ar: {str(e)[:200]}") from e
+        except Exception as e:                  # o local falhou: agora a nuvem pode
+            log.info("Asclépio: %s falhou (%s); sobe para a nuvem", local, str(e)[:150])
     if nvidia.disponivel():
         erros = []
         for m in forja_nvidia.armas("json", "asclepio"):

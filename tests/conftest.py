@@ -14,6 +14,7 @@ os.environ["ZEUS_RESPOSTAS"] = ""       # nem a skill de respostas do Felipe
 os.environ["PROMETEU_REGRA"] = "0"     # a fila respeita o modelo do teste; a regra tem teste próprio
 os.environ["GATEWAY_PANTEAO"] = "0"
 os.environ["GATEWAY_TRAVA_SEM_PROVA"] = "0"   # a trava de modelo sem nota tem teste próprio
+os.environ["GATEWAY_LOCAL_PRIMEIRO"] = "0"   # local antes da nuvem tem teste próprio
 import sys
 from pathlib import Path
 

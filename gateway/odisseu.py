@@ -564,7 +564,41 @@ def _pedir_claude(prompt: str, titulo: str, modelo: str) -> dict | None:
     return {"ok": True, "response": texto, "model": modelo, "task_id": t.task_id, "priority": t.priority}
 
 
-def pedir_llm(
+def _com_manual(prompt: str) -> str:
+    try:
+        from . import playbooks
+        prompt, _ = playbooks.aplicar_playbook("odisseu", prompt)
+    except Exception:
+        pass
+    from . import zeus_haiku
+    return zeus_haiku.aviso("odisseu") + prompt
+
+
+def _ao_claude(prompt: str, titulo: str, modelo: str) -> dict | None:
+    r = _pedir_claude(_com_manual(prompt), f"Odisseu: {titulo[:80]}", modelo)
+    if r:
+        from . import zeus_haiku
+        zeus_haiku.ouvir("odisseu", r["response"])
+    return r
+
+
+def pedir_llm(prompt: str, titulo: str, modelo: str | None = None, timeout: int = 600,
+              prioridade: int | None = None) -> dict:
+    """Arma local do Prometeu; o Claude só entra se ela falhar (Felipe, 30/12/2026)."""
+    from . import prometeu
+    claude = "" if modelo else _claude_agora()
+    if claude and not prometeu.local_primeiro():
+        r = _ao_claude(prompt, titulo, claude)
+        if r:
+            return r
+        claude = ""
+    r = _pedir_local(prompt, titulo, modelo, timeout, prioridade)
+    if claude and not r.get("ok") and not r.get("adiado"):       # fila cheia não é falha do modelo
+        return _ao_claude(prompt, titulo, claude) or r
+    return r
+
+
+def _pedir_local(
     prompt: str,
     titulo: str,
     modelo: str | None = None,
@@ -573,19 +607,8 @@ def pedir_llm(
 ) -> dict:
     """Chama LLM local pela fila oficial de IA (P2 ou P1 para cards da Íris) usando a arma do Prometeu."""
     prio = PRIORIDADE if prioridade is None else int(prioridade)
-    claude = "" if modelo else _claude_agora()
-    try:
-        from . import playbooks
-        prompt_final, _ = playbooks.aplicar_playbook("odisseu", prompt)
-    except Exception:
-        prompt_final = prompt
     from . import zeus_haiku
-    prompt_final = zeus_haiku.aviso("odisseu") + prompt_final
-    if claude:
-        r = _pedir_claude(prompt_final, f"Odisseu: {titulo[:80]}", claude)
-        if r:
-            zeus_haiku.ouvir("odisseu", r["response"])
-            return r
+    prompt_final = _com_manual(prompt)
     m, options = _arma_odisseu(modelo)
     payload = {
         "prompt": prompt_final,

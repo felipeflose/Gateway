@@ -638,6 +638,7 @@ class AIQueue:
         category = (category or app["manifest"].get("ai", {}).get("category") or app["name"]).lower()
         prio = self._priority_for(app, category, priority)
         meta: dict = {"caller": caller} if caller else {}
+        meta["modelo_pedido"] = pedido_de          # o que se pediu, para comparar com o que o Prometeu entregou
         if model != pedido_de:
             meta["prometeu"] = {"pedido": pedido_de, "entregue": model}
         prio, decisao = zeus.ajustar(app["name"], category, caller, prio)   # quem dá a prioridade é o Zeus
