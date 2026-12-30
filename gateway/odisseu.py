@@ -1556,6 +1556,15 @@ def _parado(issue: dict) -> bool:
     return any(str(lb).lower().startswith(LABEL_PARADO) for lb in (issue.get("fields") or {}).get("labels") or [])
 
 
+def _falta_a_marca(issue: dict, row: dict) -> bool:
+    """Card na fila da esteira, aprovado antes de existir a marca do formato novo: o Atlas não o pega sem ela."""
+    campos = issue.get("fields") or {}
+    labels = campos.get("labels") or []
+    return (row.get("status") in ("aprovado", "ajustado") and "pronto-para-ia" in labels
+            and "formato-novo" not in labels
+            and ((campos.get("status") or {}).get("statusCategory") or {}).get("key") != "indeterminate")
+
+
 def rodar_ciclo(
     *,
     max_cards: int = MAX_POR_RODADA,
@@ -1612,6 +1621,7 @@ def rodar_ciclo(
             and not iris.eh_epico_iris(it)
             and it.get("key") in odisseu_mapa
             and (_elegivel_reprocessar_delegado(odisseu_mapa[it["key"]], modelo_atual)
+                 or _falta_a_marca(it, odisseu_mapa[it["key"]])
                  or _devolvido_pela_esteira(it, odisseu_mapa[it["key"]], falhas.get(it["key"])))
         ]
         pendentes_iris, pendentes_normais, reprocessaveis = (

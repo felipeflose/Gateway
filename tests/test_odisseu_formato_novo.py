@@ -24,3 +24,17 @@ def test_quem_escolhe_o_modelo_e_o_prometeu(monkeypatch):
     monkeypatch.setattr(odisseu, "_arma_odisseu", lambda modelo=None: ("modelo-do-prometeu", {}))
     assert odisseu._modelo_da_vez() == "modelo-do-prometeu"
     assert odisseu.MODELO_CLAUDE == claude_fila.N2
+
+
+@pytest.mark.parametrize("status,labels,categoria,volta", [
+    ("aprovado", ["pronto-para-ia", "sdlc"], "new", True),
+    ("ajustado", ["pronto-para-ia"], "new", True),
+    ("ajustado", ["pronto-para-ia", "formato-novo"], "new", False),       # já marcado
+    ("ajustado", ["pronto-para-ia"], "indeterminate", False),             # em andamento
+    ("ajustado", ["sdlc"], "new", False),                                 # fora da fila da esteira
+    ("delegado", ["pronto-para-ia"], "new", False),
+])
+def test_card_aprovado_antes_da_marca_volta_para_revisao(status, labels, categoria, volta):
+    """Sem isto o Atlas, que só pega formato-novo, nunca mais vê o card já aprovado (30/12/2026: esteira parada)."""
+    issue = {"key": "KAN-1", "fields": {"labels": labels, "status": {"statusCategory": {"key": categoria}}}}
+    assert odisseu._falta_a_marca(issue, {"status": status}) is volta
