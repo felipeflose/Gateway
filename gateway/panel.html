@@ -1669,7 +1669,7 @@ async function renderGuardiao(v,id){
     <div class="muted small" style="margin-top:4px">Nota com <b>~</b> é estimativa antiga e não conta em “Boa em”.</div>`:""}
     ${nunca.length?`<details style="margin-top:6px"><summary class="small" style="cursor:pointer">${nunca.length} LLMs ainda sem nenhum teste</summary><div class="small muted">${nunca.map(esc).join(" · ")}</div></details>`:""}
    </div>`})()}
-   ${htmlHabilidades(ar.habilidades)}
+   ${htmlHabilidades(ar.habilidades,ar.cronica)}
   </div>`})():""}
  ${id==="prometeu"&&dt.forja_nvidia?(()=>{const fj=dt.forja_nvidia;const nomeNec={codigo:"código (Hércules)",json:"JSON (Asclépio)"};const quando=t=>t?new Date(t*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";return `<div class="card" style="margin-bottom:12px;border-top:4px solid #ea580c">
   <div class="row" style="justify-content:space-between;margin-top:0"><div><h3 style="margin:0">🔥 Forja da NVIDIA</h3>

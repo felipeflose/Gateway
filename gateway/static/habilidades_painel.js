@@ -1,8 +1,7 @@
 // A Arena das provas (Felipe, 30/12/2026): pódio por função e o "DNA" de cada modelo, um quadrado por item.
-let _arenaFuncoes=[];
-function arenaFoco(f){window._arenaFoco=window._arenaFoco===f?"":f;render();if(window._arenaFoco&&window.ArenaCena)ArenaCena.ir(f,_arenaFuncoes)}
+function arenaFoco(f){window._arenaFoco=window._arenaFoco===f?"":f;render()}
 function arenaItem(m,id){window._arenaSel={m,id};render()}
-function htmlHabilidades(h){
+function htmlHabilidades(h,cronica){
   if(!h||!h.modalidades||!Object.keys(h.placar||{}).length)return "";
   const x=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const funcoes=[];
@@ -15,11 +14,7 @@ function htmlHabilidades(h){
   const curto=m=>x(m.replace(/:latest$/,""));
 
   // a animação (Remotion) entra depois que o painel escreve o HTML
-  _arenaFuncoes=funcoes.map(f=>{const todos=Object.keys(h.placar).map(m=>({m,n:nota(m,f)})).filter(y=>y.n)
-      .sort((a,b)=>b.n.p-a.n.p||aqui(b.m)-aqui(a.m)||geral(b.m)-geral(a.m));
-    return {id:f.id,nome:f.nome,cheios:todos.filter(y=>y.n.p===1).length,top:todos.slice(0,3).map(y=>({m:y.m,a:y.n.a,t:y.n.t,
-      itens:f.grupos.flatMap(g=>((h.placar[y.m][g.id]||{}).itens||[]).map(i=>i.ok))}))}});
-  setTimeout(()=>{const el=document.getElementById("arenaCena");if(el&&window.ArenaCena)ArenaCena.por(el,{funcoes:_arenaFuncoes})});
+  setTimeout(()=>{const el=document.getElementById("arenaCena");if(el&&window.ArenaCena)ArenaCena.por(el,{eventos:cronica||[]})});
 
   const podio=f=>{
     const todos=Object.keys(h.placar).map(m=>({m,n:nota(m,f)})).filter(y=>y.n);

@@ -577,6 +577,7 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "placar": _com_situacao(placar),
         "testes": _andamento(),
         "habilidades": painel_habilidades(),
+        "cronica": cronica(),
     }
 
 
@@ -587,6 +588,43 @@ FAIXA_NIVEL = {"junior": (0.0, 3.0), "pleno": (3.0, 7.0), "senior": (7.0, 10.0)}
 MIN_TENTATIVAS = 5
 ENTREGA_BOA = 0.25          # com este acerto real, o modelo grande atende também o pleno
 PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
+
+
+def cronica(limite: int = 16) -> list[dict[str, Any]]:
+    """O que aconteceu na arena, do mais antigo ao mais novo, para a animação do painel: provas, modelos que
+    chegaram, saíram ou foram banidos, e a prova que está rodando agora."""
+    eventos: list[dict[str, Any]] = []
+    for r in provas_validas():
+        try:
+            golpes = [{"pede": arena_provas.PEDIDOS.get(str(d.get("id")), str(d.get("id"))), "ok": bool(d.get("ok"))}
+                      for d in json.loads(r.get("detalhes") or "[]")]
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if golpes and r.get("medido_em"):
+            eventos.append({"tipo": "luta", "t": float(r["medido_em"]), "modelo": r["model"], "funcao": r["funcao"],
+                            "golpes": golpes})
+    for a in db.query("SELECT ts, action, target FROM audit_events WHERE action IN ('model_pulled','model_deleted') "
+                      "AND status='ok' AND ts>? ORDER BY ts DESC LIMIT 60", (time.time() - 86400,)):
+        eventos.append({"tipo": "nasce" if a["action"] == "model_pulled" else "hades", "t": float(a["ts"]),
+                        "modelo": a["target"]})
+    for b in db.query("SELECT model, banido_em, motivo FROM tartaro_modelos WHERE status='banido' AND banido_em>?",
+                      (time.time() - 86400,)):
+        eventos.append({"tipo": "tartaro", "t": float(b["banido_em"]), "modelo": b["model"],
+                        "motivo": str(b.get("motivo") or "")[:90]})
+    unicos: list[dict[str, Any]] = []
+    vistos: set[tuple] = set()
+    for e in sorted(eventos, key=lambda e: -e["t"]):          # o mesmo fato repetido vale só o mais novo
+        chave = (e["tipo"], e["modelo"], e.get("funcao"))
+        if chave not in vistos:
+            vistos.add(chave)
+            unicos.append(e)
+    saida = unicos[:limite][::-1]
+    for t in db.query("SELECT model, title, started_at FROM ai_tasks WHERE category='prometeu_arena' "
+                      "AND status='running' LIMIT 1"):
+        funcao = next((f for f in FUNCOES if f in str(t.get("title") or "")), "codigo_patch")
+        saida.append({"tipo": "agora", "t": float(t.get("started_at") or time.time()), "modelo": t["model"],
+                      "funcao": funcao})
+    return saida
 
 
 def painel_habilidades() -> dict[str, Any]:
