@@ -33,7 +33,7 @@ log = logging.getLogger("gateway.odisseu")
 CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
 PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
-MODELO_CLAUDE = os.environ.get("ODISSEU_MODELO", "agy/rapido")     # Felipe, 30/12/2026; vazio = só o modelo local
+MODELO_CLAUDE = claude_fila.N2     # sem modelo próprio: o local quem escolhe é o Prometeu (Felipe, 30/12/2026)
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 ESPERA_FILA_S = int(os.environ.get("ODISSEU_ESPERA_FILA_S", "5400"))   # espera a vez na fila antes de adiar o card
 MAX_RODADA_S = int(os.environ.get("ODISSEU_MAX_RODADA_S", "1800"))     # passou disso, a rodada fecha e relê o Jira
@@ -550,6 +550,12 @@ def _arma_odisseu(modelo: str | None = None) -> tuple[str, dict]:
 def _claude_agora() -> str:
     """`claude/haiku` se dá para usar agora; vazio = o modelo local faz."""
     return MODELO_CLAUDE if MODELO_CLAUDE and claude_fila.pode_usar()[0] else ""
+
+
+def _modelo_da_vez() -> str:
+    """O que vai rodar primeiro: o local que o Prometeu escolher; o N2 só se a ordem local estiver desligada."""
+    from . import prometeu
+    return (not prometeu.local_primeiro() and _claude_agora()) or _arma_odisseu()[0]
 
 
 def _pedir_claude(prompt: str, titulo: str, modelo: str) -> dict | None:
@@ -1295,7 +1301,7 @@ def _processar_card(
     # Caso 4: Pede à LLM local (pela fila de IA) para reescrever o card com contexto real do repositório (1 retry se falhar no portão)
     pasta = Path(aud["pasta"])
     lista_arquivos = _contexto_repo(pasta, aud["titulo"], aud["descricao"])
-    m_pref = _claude_agora() or _arma_odisseu()[0]
+    m_pref = _modelo_da_vez()
     prio_llm = PRIORIDADE_IRIS if eh_iris else None
     feedback_anterior = ""
     resp: dict = {}

@@ -15,6 +15,7 @@ from pathlib import Path
 from . import db, hercules, macmem
 
 PREFIXO = "agy/"
+N2 = os.environ.get("GATEWAY_N2", "agy/rapido")   # um N2 só para todos, nenhum agente tem modelo próprio; vazio = sem nuvem
 ANTIGO = "claude/"                 # pedido que já estava na fila quando a troca entrou
 QUEM = ("odisseu", "zeus", "angelia", "homero")   # quem a fila deixa pedir
 MAX_DIA = int(os.environ.get("CLAUDE_FILA_MAX_DIA", "600"))   # a assinatura é a mesma que o Felipe usa
