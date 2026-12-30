@@ -33,7 +33,8 @@ class NvidiaApiErro(RuntimeError):
 
 
 def eh_remoto(model: str | None) -> bool:
-    return str(model or "").startswith(PREFIXO)
+    """Modelo de fora do Mac: NVIDIA ou API paga (modelos_api). Nada a baixar, ejetar nem reservar."""
+    return str(model or "").startswith((PREFIXO, "api/"))
 
 
 def chave() -> str:

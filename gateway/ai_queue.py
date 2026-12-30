@@ -29,7 +29,7 @@ import httpx
 
 from . import audit, config, db, registry
 from . import macmem
-from . import claude_fila, nvidia_api
+from . import claude_fila, modelos_api, nvidia_api
 from . import zeus
 
 log = logging.getLogger("gateway.ai")
@@ -556,7 +556,12 @@ class AIQueue:
         from . import forja_nvidia
         if kind not in ("generate", "chat"):
             raise QueueDenied(f"modelo '{model}' é da NVIDIA: só texto (generate/chat)")
-        if claude_fila.eh_claude(model):
+        if modelos_api.eh_api(model):                      # pago: só a esteira, com o token admin, até o teto do dia
+            ok, porque = modelos_api.pode_usar()
+            if caller != "sdlc" or not app.get("admin") or not ok:
+                audit.record("ai", "denied_api", app=app["name"], target=model, status="denied", error=f"caller={caller}; {porque}")
+                raise QueueDenied(f"modelo '{model}' é pago: só a esteira usa; {porque}")
+        elif claude_fila.eh_claude(model):
             if caller not in claude_fila.QUEM:
                 audit.record("ai", "denied_claude", app=app["name"], target=model, status="denied", error=f"caller={caller}")
                 raise QueueDenied(f"modelo '{model}' é da assinatura do Claude: na fila, só {', '.join(claude_fila.QUEM)} usa")
@@ -1133,6 +1138,7 @@ class AIQueue:
         if nvidia_api.eh_remoto(model) or claude_fila.eh_claude(model):
             # roda em paralelo à fila local (pista expressa): não ocupa o "ao vivo" de quem está no Mac
             data = (claude_fila.executar(t.kind, model, t.payload) if claude_fila.eh_claude(model)
+                    else modelos_api.executar(t.kind, model, t.payload) if modelos_api.eh_api(model)
                     else nvidia_api.executar(t.kind, model, t.payload, http=self._http))
             t.meta["eval_count"] = data.get("eval_count")
             t.meta["prompt_eval_count"] = data.get("prompt_eval_count")

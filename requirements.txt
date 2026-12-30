@@ -7,3 +7,5 @@ mlx-whisper>=0.4
 psycopg2-binary==2.9.10
 watchdog>=4
 -e /Users/felipeflose/sdlc   # esteira SDLC (github.com/felipeflose/sdlc); gateway/sdlc*.py são apelidos
+langchain-openai==1.8.11
+langchain-anthropic==1.9.3
