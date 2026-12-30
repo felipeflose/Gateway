@@ -27,3 +27,6 @@ def test_cada_heroi_esta_onde_o_banco_diz(monkeypatch):
                      "esperando:7b": "portao", "morto:3b": "hades"}
     assert m["luta"] == {"modelo": "lutando:7b", "funcao": "juiz_kpi", "golpes": 1, "total": 6}
     assert [h["na_fila"] for h in m["herois"] if h["modelo"] == "esperando:7b"] == [1]
+    quem = {h["modelo"]: h["empunha"] for h in m["herois"]}
+    assert quem["servindo:7b"] == "investigador" and quem["esperando:7b"] == "gateway" and quem["parado:7b"] == ""
+    assert all(h["arma"]["nome"] for h in m["herois"])

@@ -4,11 +4,13 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Player, type PlayerRef } from "@remotion/player";
 import { MundoVivo } from "./Mundo";
+import { Arma, Portador } from "./Armas";
 import { AbsoluteFill, Img, interpolate, random, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
 type Golpe = { pede: string; ok: boolean };
-type Evento = { tipo: "luta" | "hades" | "nasce" | "tartaro" | "agora"; t: number; modelo: string; funcao?: string; golpes?: Golpe[]; motivo?: string };
-export type Heroi = { modelo: string; lugar: string; na_fila: number; instalado: boolean; notas: { funcao: string; acertos: number; total: number }[] };
+type Nomeada = { nome: string; icone: string };
+type Evento = { tipo: "luta" | "hades" | "nasce" | "tartaro" | "agora"; t: number; modelo: string; arma?: Nomeada; funcao?: string; golpes?: Golpe[]; motivo?: string };
+export type Heroi = { modelo: string; arma: Nomeada; empunha: string; lugar: string; na_fila: number; instalado: boolean; notas: { funcao: string; acertos: number; total: number }[] };
 export type Mundo = { herois: Heroi[]; luta: { modelo: string; funcao: string; golpes: number; total: number } | null };
 type Dados = { eventos: Evento[]; mundo?: Mundo; modo?: "mundo" | "cronica" };
 
@@ -28,34 +30,10 @@ export const MONSTROS: Record<string, { nome: string; prova: string; cor: string
 };
 export const curto = (m: string) => m.replace(/:latest$/, "");
 export const hora = (t: number) => new Date(t * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-export const matiz = (m: string) => Math.floor(random(m.split(":")[0]) * 360);
 const duracao = (e: Evento) => (e.tipo === "luta" ? 96 + Math.min(21, e.golpes?.length || 0) * 9 : e.tipo === "agora" ? 150 : 110);
 export const L = { stroke: TINTA, strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 
-// ---------- personagens ----------
-export const Hoplita: React.FC<{ m: string; lanca?: number; sombra?: boolean }> = ({ m, lanca = 0, sombra }) => {
-  const h = matiz(m), capa = sombra ? "#9fb4c7" : `hsl(${h},62%,45%)`, bronze = sombra ? "#b9c7d6" : "#c99a3f";
-  return (
-    <g opacity={sombra ? 0.6 : 1}>
-      <path d="M-14,-62 Q-52,-20 -40,38 L-8,26 Z" fill={capa} {...L} />
-      <path d="M-14,24 L-22,62 M10,24 L20,62" {...L} strokeWidth={11} stroke="#a9744f" />
-      <path d="M-22,62 h-10 M20,62 h12" {...L} strokeWidth={8} stroke={bronze} />
-      <path d="M-20,-50 L18,-50 L22,8 L-24,8 Z" fill={bronze} {...L} />
-      <path d="M-24,8 l-4,22 l13,-6 l5,9 l9,-9 l10,9 l5,-9 l12,6 l-4,-22 Z" fill={capa} {...L} />
-      <g transform={`translate(${lanca},0)`}>
-        <path d="M-30,-22 L118,-44" {...L} strokeWidth={7} stroke="#8a5a33" />
-        <path d="M118,-44 l26,-9 l-14,16 l-17,4 Z" fill="#e8ecf2" {...L} strokeWidth={2.5} />
-      </g>
-      <circle cx={0} cy={-76} r={24} fill="#d9a577" {...L} />
-      <path d="M-27,-72 Q-30,-108 2,-108 Q32,-106 28,-78 L12,-80 L10,-62 L2,-80 L-14,-80 L-14,-60 L-27,-64 Z" fill={bronze} {...L} />
-      <path d="M-28,-98 Q-8,-142 34,-106 Q14,-112 2,-108 Q-14,-110 -28,-98 Z" fill={capa} {...L} />
-      <circle cx={26} cy={-14} r={34} fill={bronze} {...L} />
-      <circle cx={26} cy={-14} r={25} fill={capa} {...L} strokeWidth={2} />
-      <text x={26} y={-3} textAnchor="middle" fontSize={30} fontWeight={800} fill={PERGAMINHO} fontFamily={SERIFA}>{curto(m)[0].toUpperCase()}</text>
-    </g>
-  );
-};
-
+// ---------- monstros ----------
 const Cobra: React.FC<{ x: number; y: number; cx: number; cy: number; cor: string; corta?: number; g?: number }> = ({ x, y, cx, cy, cor, corta = 0, g = 26 }) => (
   <g opacity={1 - corta} transform={`translate(0,${corta * 60})`}>
     <path d={`M0,40 Q${cx},${cy} ${x},${y}`} fill="none" stroke={TINTA} strokeWidth={g + 6} strokeLinecap="round" />
@@ -142,6 +120,8 @@ const Nome: React.FC<{ x: number; y: number; m: string }> = ({ x, y, m }) => (
   <text x={x} y={y} textAnchor="middle" fontSize={22} fontWeight={800} fontFamily={SERIFA} fill={PERGAMINHO} stroke={TINTA} strokeWidth={5} paintOrder="stroke">{curto(m)}</text>
 );
 
+const nomeDe = (e: Evento) => e.arma?.nome || curto(e.modelo);
+
 // ---------- cenas ----------
 const Luta: React.FC<{ e: Evento; agora?: boolean }> = ({ e, agora }) => {
   const q = useCurrentFrame(), { fps } = useVideoConfig();
@@ -159,24 +139,24 @@ const Luta: React.FC<{ e: Evento; agora?: boolean }> = ({ e, agora }) => {
   const fim = !agora && q > INI + golpes.length * PASSO + 4;
   const sv = spring({ frame: q - (INI + golpes.length * PASSO + 4), fps, config: { damping: 9 } });
   const m = MONSTROS[e.funcao || ""] || MONSTROS.codigo_patch;
-  const veredito = pct >= 0.75 ? ["COROADO DE LOUROS", LOURO] : pct >= 0.4 ? ["SOBREVIVEU À ARENA", OURO] : ["CAIU NA ARENA", SANGUE];
+  const veredito = pct >= 0.75 ? ["ARMA CONSAGRADA", LOURO] : pct >= 0.4 ? ["ARMA APROVADA COM RESSALVAS", OURO] : ["ARMA ROMBUDA", SANGUE];
   const caiu = fim && pct < 0.4;
   return (
     <AbsoluteFill>
       <Fundo img="fundo/templo.jpg" />
-      <Faixa topo={agora ? "AGORA NA ARENA" : `${hora(e.t)} · PROVA DE ${m.prova.toUpperCase()}`} titulo={`${curto(e.modelo)}  ×  ${m.nome}`} />
+      <Faixa topo={agora ? "AGORA NA FORJA" : `${hora(e.t)} · PROVA DE ${m.prova.toUpperCase()}`} titulo={`${nomeDe(e)}  ×  ${m.nome}`} />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         <ellipse cx={600} cy={500} rx={500} ry={70} fill="#b08d57" opacity={0.55} stroke={OURO} strokeWidth={3} />
         <ellipse cx={330 - (1 - entra) * 420} cy={495} rx={80} ry={14} fill="#000" opacity={0.35} />
         <g transform={`translate(${330 - (1 - entra) * 420 + lanca * 0.45 + recua},${420 + (caiu ? 40 : Math.sin(q / 8) * 3)}) rotate(${caiu ? -80 * Math.min(1, sv) : 0}) scale(1.35)`}>
-          <Hoplita m={e.modelo} lanca={lanca * 0.45} />
+          <Portador rosto={arte("rosto/prometeu.jpg")} id="p-luta" lanca={lanca * 0.3}><Arma nome={nomeDe(e)} modelo={e.modelo} /></Portador>
         </g>
         <ellipse cx={880} cy={498} rx={150} ry={18} fill="#000" opacity={0.35} />
         <g transform={`translate(${880 + treme + avanca + (1 - entra) * 420},${380}) scale(1.05)`}><Monstro f={e.funcao || "codigo_patch"} mortas={golpes.length ? dado.filter((g) => g.ok).length / golpes.length : 0} /></g>
         {golpeando && fase >= 2 && fase <= 6 && (bateu
           ? <g transform="translate(760,370)" stroke="#fff6d5" strokeWidth={6} strokeLinecap="round">{[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <line key={a} x1={18} x2={52} transform={`rotate(${a})`} />)}</g>
           : <path d="M300,330 q60,40 20,120 M340,320 q60,50 10,130" fill="none" stroke={SANGUE} strokeWidth={8} strokeLinecap="round" />)}
-        <Nome x={330} y={535} m={e.modelo} />
+        <Nome x={330} y={540} m={e.modelo} />
         {/* um selo por golpe */}
         {golpes.map((g, k) => { const x = 600 - (golpes.length * 24) / 2 + k * 24 + 12, visto = k < dado.length; return (
           <g key={k} transform={`translate(${x},590) scale(${visto ? 1 : 0.75})`}>
@@ -200,7 +180,7 @@ const Luta: React.FC<{ e: Evento; agora?: boolean }> = ({ e, agora }) => {
           </div>
         </div>
       )}
-      <Retrato quem="prometeu" x={82} y={86} legenda="Prometeu julga" r={52} />
+      <Retrato quem="prometeu" x={82} y={86} legenda="Prometeu testa" r={52} />
     </AbsoluteFill>
   );
 };
@@ -210,10 +190,10 @@ const Hades: React.FC<{ e: Evento }> = ({ e }) => {
   return (
     <AbsoluteFill>
       <Fundo img="fundo/marmore-creme.jpg" escuro={0.8} />
-      <Faixa topo={`${hora(e.t)} · SAIU DO DISCO`} titulo={`${curto(e.modelo)} desce ao Hades`} cor="#b9c7d6" />
+      <Faixa topo={`${hora(e.t)} · SAIU DO DISCO`} titulo={`${nomeDe(e)} desce ao Hades`} cor="#b9c7d6" />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         <g transform={`translate(${x},${430 + onda(0)})`}>
-          <g transform="translate(20,-52) scale(1.05)"><Hoplita m={e.modelo} sombra /></g>
+          <g transform="translate(20,-18) rotate(-12) scale(1.35)"><Arma nome={nomeDe(e)} modelo={e.modelo} cinza /></g>
           <path d="M-190,0 Q-150,75 0,78 Q160,75 205,-20 Q130,28 0,26 Q-130,28 -190,0 Z" fill="#4a3424" {...L} />
           <path d="M-110,-95 L-155,62" {...L} strokeWidth={7} stroke="#8a5a33" />
           <path d="M-138,-80 Q-118,-130 -92,-80 L-80,14 L-146,14 Z" fill="#1d1a22" {...L} />
@@ -236,15 +216,15 @@ const Nasce: React.FC<{ e: Evento }> = ({ e }) => {
   return (
     <AbsoluteFill>
       <Fundo img="fundo/templo.jpg" escuro={0.65} />
-      <Faixa topo={`${hora(e.t)} · CHEGOU AO DISCO`} titulo={`${curto(e.modelo)} nasce do raio de Zeus`} />
+      <Faixa topo={`${hora(e.t)} · CHEGOU AO DISCO`} titulo={`${nomeDe(e)} sai da forja`} />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
         {q > 16 && q < 44 && <path d="M930,0 L820,190 L880,196 L690,330 L745,338 L615,470" fill="none" stroke="#fff6b0" strokeWidth={13} strokeLinejoin="round" />}
         <circle cx={600} cy={430} r={interpolate(q, [24, 70], [20, 260], preso)} fill="none" stroke={OURO} strokeWidth={6} opacity={interpolate(q, [24, 70], [0.9, 0], preso)} />
-        <g transform={`translate(600,430) scale(${s * 1.7})`}><Hoplita m={e.modelo} /></g>
+        <g transform={`translate(560,400) rotate(-35) scale(${s * 2.2})`}><Arma nome={nomeDe(e)} modelo={e.modelo} /></g>
         <Nome x={600} y={580} m={e.modelo} />
       </svg>
       <AbsoluteFill style={{ background: "#fff", opacity: clarao }} />
-      <Retrato quem="zeus" x={1090} y={170} legenda="Zeus" />
+      <Retrato quem="hefesto" x={1090} y={170} legenda="Hefesto forja" />
     </AbsoluteFill>
   );
 };
@@ -254,9 +234,9 @@ const Tartaro: React.FC<{ e: Evento }> = ({ e }) => {
   return (
     <AbsoluteFill>
       <Fundo img="fundo/tartaro-lava.jpg" escuro={0.45} />
-      <Faixa topo={`${hora(e.t)} · BANIDO`} titulo={`${curto(e.modelo)} acorrentado no Tártaro`} cor={SANGUE} />
+      <Faixa topo={`${hora(e.t)} · BANIDO`} titulo={`${nomeDe(e)} acorrentada no Tártaro`} cor={SANGUE} />
       <svg viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute" }}>
-        <g transform={`translate(600,${y}) scale(1.6)`}><Hoplita m={e.modelo} /></g>
+        <g transform={`translate(520,${y}) rotate(-8) scale(2)`}><Arma nome={nomeDe(e)} modelo={e.modelo} /></g>
         {[[0, 0], [W, 0], [0, H], [W, H]].map(([x0, y0], k) => <line key={k} x1={x0} y1={y0} x2={600} y2={y - 30} stroke="#8d8d96" strokeWidth={13} strokeDasharray="20 9" strokeLinecap="round" opacity={interpolate(q, [40, 55], [0, 1], preso)} />)}
         <Nome x={600} y={575} m={e.modelo} />
       </svg>

@@ -26,6 +26,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import TimeoutError as FutureTimeout
+from pathlib import Path
 from typing import Any
 
 from . import ai_queue, arena_provas, arsenal, atlas, audit, db, garimpo, model_cards, playbooks
@@ -591,6 +592,25 @@ ENTREGA_BOA = 0.25          # com este acerto real, o modelo grande atende tamb�
 PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
 
 
+_ROSTOS = Path(__file__).with_name("static") / "olimpo" / "rosto"
+_QUEM_E = {"perseu": "investigador", "asclepio": "cura", "sdlc": "atlas", "videos": "falador", "general": "gateway"}
+
+
+def _arma(modelo: str) -> dict[str, str]:
+    """Cada modelo é uma arma (arsenal): o Prometeu a testa, os deuses e agentes a empunham."""
+    a = arsenal.descrever_arma(modelo)
+    return {"nome": a["nome"], "icone": a["icone"]}
+
+
+def _quem_empunha(*candidatos: str) -> str:
+    for c in candidatos:
+        c = str(c or "").strip().lower()
+        c = _QUEM_E.get(c, c)
+        if c and c != "admin" and (_ROSTOS / f"{c}.jpg").is_file():
+            return c
+    return "gateway"
+
+
 def cronica(limite: int = 16) -> list[dict[str, Any]]:
     """O que aconteceu na arena, do mais antigo ao mais novo, para a animação do painel: provas, modelos que
     chegaram, saíram ou foram banidos, e a prova que está rodando agora."""
@@ -629,6 +649,8 @@ def cronica(limite: int = 16) -> list[dict[str, Any]]:
         funcao = next((f for f in FUNCOES if f in str(t.get("title") or "")), "codigo_patch")
         saida.append({"tipo": "agora", "t": float(t.get("started_at") or time.time()), "modelo": t["model"],
                       "funcao": funcao})
+    for e in saida:
+        e["arma"] = _arma(e["modelo"])
     return saida
 
 
@@ -644,8 +666,16 @@ def mundo() -> dict[str, Any]:
         if not pula(modelo):
             herois.setdefault(modelo, {"modelo": modelo, "lugar": lugar, "na_fila": 0})
 
-    abertas = db.query("SELECT model, category, title, status, started_at FROM ai_tasks "
-                       "WHERE status IN ('running','queued')")
+    abertas = db.query("SELECT t.model, t.category, t.title, t.status, t.started_at, t.app, i.meta FROM ai_tasks t "
+                       "LEFT JOIN ai_task_io i ON i.task_id=t.task_id WHERE t.status IN ('running','queued')")
+    empunha: dict[str, str] = {}
+    for t in abertas:                               # quem chamou é quem segura a arma (ou espera por ela)
+        if t["category"] != "prometeu_arena":
+            try:
+                quem = (json.loads(t.get("meta") or "{}") or {}).get("caller")
+            except (ValueError, TypeError, AttributeError):
+                quem = ""
+            empunha.setdefault(t["model"], _quem_empunha(quem, t["category"], t["app"]))
     luta = None
     for t in abertas:
         if t["status"] == "running" and t["category"] == "prometeu_arena" and not luta:
@@ -680,6 +710,8 @@ def mundo() -> dict[str, Any]:
     notas = painel_habilidades()["placar"]
     for h in herois.values():
         h["instalado"] = h["modelo"] in instalados
+        h["arma"] = _arma(h["modelo"])
+        h["empunha"] = empunha.get(h["modelo"], "") if h["lugar"] in ("campanha", "portao") else ""
         por_funcao: dict[str, list[int]] = {}
         for grupo, v in (notas.get(h["modelo"]) or {}).items():
             f = "codigo_patch" if grupo in arena_provas.HABILIDADES else grupo

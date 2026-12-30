@@ -2,16 +2,17 @@
 // conforme o banco diz onde ele está. Clicar num herói abre a ficha.
 import React from "react";
 import { AbsoluteFill, interpolate, random, useCurrentFrame } from "remotion";
-import { curto, H, Hoplita, L, matiz, Monstro, MONSTROS, OURO, SERIFA, W, type Heroi, type Mundo } from "./main";
+import { arte, curto, H, L, Monstro, MONSTROS, OURO, SERIFA, W, type Heroi, type Mundo } from "./main";
+import { Arma, matiz, Portador } from "./Armas";
 
 const PERGAMINHO = "#f4e7c5", TINTA = "#1b1408";
 const LUGARES: Record<string, { nome: string; faz: string; x: number; y: number; rx: number; cor: string; col: number }> = {
-  acampamento: { nome: "Acampamento", faz: "no disco, esperando chamado", x: 205, y: 450, rx: 175, cor: "#8aa15c", col: 3 },
-  portao: { nome: "Portão das Provas", faz: "pedido esperando na fila", x: 215, y: 215, rx: 130, cor: "#c9a86a", col: 3 },
-  arena: { nome: "Coliseu", faz: "em prova", x: 600, y: 285, rx: 230, cor: "#d8b877", col: 1 },
-  campanha: { nome: "Campo de Batalha", faz: "atendendo a fila", x: 985, y: 185, rx: 155, cor: "#b5754a", col: 3 },
-  tartaro: { nome: "Tártaro", faz: "banido", x: 600, y: 505, rx: 130, cor: "#7a2e22", col: 3 },
-  hades: { nome: "Hades", faz: "saiu do disco", x: 990, y: 455, rx: 175, cor: "#4a4a63", col: 3 },
+  acampamento: { nome: "Arsenal", faz: "no disco · ? = sem teste", x: 205, y: 450, rx: 175, cor: "#8aa15c", col: 3 },
+  portao: { nome: "Portão das Provas", faz: "esperando pela arma", x: 215, y: 215, rx: 130, cor: "#c9a86a", col: 3 },
+  arena: { nome: "Coliseu", faz: "o Prometeu testa", x: 600, y: 285, rx: 230, cor: "#d8b877", col: 1 },
+  campanha: { nome: "Campo de Batalha", faz: "empunhada por quem chamou", x: 985, y: 185, rx: 155, cor: "#b5754a", col: 3 },
+  tartaro: { nome: "Tártaro", faz: "acorrentada", x: 600, y: 505, rx: 130, cor: "#7a2e22", col: 3 },
+  hades: { nome: "Hades", faz: "apagada do disco", x: 990, y: 455, rx: 175, cor: "#4a4a63", col: 3 },
 };
 const PASSOS = 75;       // 2,5 s para atravessar
 
@@ -45,7 +46,8 @@ const Mapa: React.FC<{ q: number }> = ({ q }) => (
     {/* o portão */}
     <g transform="translate(215,150)"><path d="M-55,60 V0 H55 V60 M-70,0 H70 L0,-34 Z" fill={PERGAMINHO} {...L} /></g>
     {/* a fogueira do acampamento */}
-    <g transform="translate(70,470)"><path d={`M-14,10 Q0,${-36 - Math.sin(q / 4) * 7} 14,10 Z`} fill="#ff9d2e" /><path d="M-20,16 L20,6 M-20,6 L20,16" stroke="#5b3b22" strokeWidth={6} /></g>
+    <path d="M60,425 H350 M60,500 H350" stroke="#7a4f2b" strokeWidth={9} strokeLinecap="round" />
+    <g transform="translate(55,500) scale(.7)"><path d={`M-14,10 Q0,${-36 - Math.sin(q / 4) * 7} 14,10 Z`} fill="#ff9d2e" /><path d="M-20,16 L20,6 M-20,6 L20,16" stroke="#5b3b22" strokeWidth={6} /></g>
     {/* a lava */}
     {Array.from({ length: 9 }, (_, i) => <circle key={i} cx={530 + i * 22} cy={575 - ((q + i * 17) % 40)} r={4 + (i % 3)} fill="#ff6a2a" opacity={0.8} />)}
     {/* a boca do Hades */}
@@ -101,14 +103,23 @@ export const MundoVivo: React.FC<{ mundo: Mundo }> = ({ mundo }) => {
               <ellipse cy={34 + pulo} rx={26} ry={6} fill="#000" opacity={0.3} />
               {aberto === h.modelo && <ellipse cy={34 + pulo} rx={38} ry={11} fill="none" stroke={OURO} strokeWidth={4} />}
               <rect x={-36} y={-62} width={72} height={104} fill="transparent" />
-              <g transform={`scale(${lutando ? 0.82 : 0.52})`}><Hoplita m={h.modelo} sombra={morto} lanca={lutando && ataca ? interpolate(f, [0, 5, 13], [0, 45, 0], { extrapolateRight: "clamp" }) : 0} /></g>
+              {lutando ? (
+                <g transform="scale(.9)"><Portador rosto={arte("rosto/prometeu.jpg")} id="p-mundo"><g transform="scale(.8)"><Arma nome={h.arma.nome} modelo={h.modelo} /></g></Portador></g>
+              ) : h.empunha && !andando ? (
+                <g transform="scale(.62)"><Portador rosto={arte(`rosto/${h.empunha}.jpg`)} id={"e-" + h.modelo.replace(/\W/g, "")}>{h.lugar === "campanha" ? <Arma nome={h.arma.nome} modelo={h.modelo} /> : null}</Portador>
+                  {h.lugar === "portao" && <g transform="translate(70,-20) rotate(-60) scale(.8)" opacity={0.45}><Arma nome={h.arma.nome} modelo={h.modelo} cinza /></g>}</g>
+              ) : (
+                <g transform={`translate(-6,4) rotate(${andando ? -30 : -68}) scale(.62)`}><Arma nome={h.arma.nome} modelo={h.modelo} cinza={morto} /></g>
+              )}
+              {!h.notas.length && !lutando && <g transform="translate(-30,-46)"><circle r={11} fill={PERGAMINHO} stroke={TINTA} strokeWidth={2} /><text y={5} textAnchor="middle" fontSize={15} fontWeight={800} fill="#9c2f27">?</text></g>}
               {h.na_fila > 0 && <g transform="translate(24,-48)"><circle r={13} fill="#d9534f" stroke={TINTA} strokeWidth={2} /><text y={5} textAnchor="middle" fontSize={14} fontWeight={800} fill="#fff">{h.na_fila}</text></g>}
               {h.lugar === "tartaro" && <path d="M-30,6 Q0,26 30,6" fill="none" stroke="#b9b9c4" strokeWidth={6} strokeDasharray="10 5" />}
             </g>
           );
         })}
         {posicoes.map(({ h, x, y }) => (   // os nomes numa camada por cima: ninguém tapa o nome do vizinho
-          <text key={"n" + h.modelo} x={x} y={y + 52} textAnchor="middle" fontSize={curto(h.modelo).length > 14 ? 11 : 13} fontWeight={800} fill={PERGAMINHO} stroke={TINTA} strokeWidth={4} paintOrder="stroke" pointerEvents="none">{curto(h.modelo)}</text>
+          <text key={"n" + h.modelo} x={x} y={y + 52} textAnchor="middle" fontSize={10.5} fontWeight={800} fill={PERGAMINHO} stroke={TINTA} strokeWidth={4} paintOrder="stroke" pointerEvents="none">
+            <tspan x={x} fill={OURO}>{h.arma.nome.split(" · ")[0]}</tspan><tspan x={x} dy={12}>{curto(h.modelo)}</tspan></text>
         ))}
         {Object.entries(LUGARES).map(([id, l]) => (
           <g key={id} transform={`translate(${l.x},${l.y + 30 + l.rx * 0.36 + 2})`}>
@@ -119,11 +130,12 @@ export const MundoVivo: React.FC<{ mundo: Mundo }> = ({ mundo }) => {
         ))}
       </svg>
       <div style={{ position: "absolute", top: 10, left: 0, right: 0, textAlign: "center", color: PERGAMINHO, fontSize: 22, fontWeight: 800, textShadow: "0 2px 8px #000", pointerEvents: "none" }}>
-        {luta ? `${curto(luta.modelo)} enfrenta ${MONSTROS[luta.funcao]?.nome} · golpe ${luta.golpes + 1} de ${luta.total}` : vazio ? "O mundo está vazio" : "O Coliseu aguarda o próximo desafiante"}
+        {luta ? `Prometeu testa ${mundo.herois.find((h) => h.modelo === luta.modelo)?.arma.nome || curto(luta.modelo)} contra ${MONSTROS[luta.funcao]?.nome} · golpe ${luta.golpes + 1} de ${luta.total}` : vazio ? "O mundo está vazio" : "A forja aguarda a próxima arma"}
       </div>
       {ficha && (
         <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: 50, right: 16, width: 300, background: PERGAMINHO, color: TINTA, border: `4px double ${OURO}`, borderRadius: 8, padding: "12px 16px", boxShadow: "0 10px 30px #000c" }}>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>{curto(ficha.modelo)}</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{ficha.arma.icone} {ficha.arma.nome}</div>
+          <div style={{ fontSize: 14, fontFamily: "monospace" }}>{curto(ficha.modelo)}</div>
           <div style={{ fontSize: 14 }}>{LUGARES[ficha.lugar].nome}: {LUGARES[ficha.lugar].faz}{ficha.na_fila ? ` · ${ficha.na_fila} pedido(s) na fila` : ""}</div>
           {!ficha.notas.length && <div style={{ marginTop: 8, fontSize: 15 }}>Ainda não passou por nenhuma prova.</div>}
           {ficha.notas.map((n) => (
