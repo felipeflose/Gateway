@@ -103,7 +103,7 @@ function start(){if(!TOKEN){logout();return}$("#login").style.display="none";$("
  $("#nav").innerHTML=menuOlimpo(TABS);
  $("#app-links").innerHTML='<span class="muted">Acessos rápidos:</span>'+APP_LINKS.map(([id,lbl,url,semi])=>`<a href="${url}" target="_blank" rel="noopener" title="${esc(semi)} — ${esc(url)}">${lbl} ↗</a>`).join("");
  go(tab);montarMito($("#mito-anim"))}
-function go(k){tab=k;location.hash=k;document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="zeus"||k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega"||k==="constelacao"||k==="jano")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
+function go(k){tab=k;location.hash=k;$("#mito-anim").hidden=k==="aovivo";/* no Ao Vivo o palco é o Olimpo com todos */document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.k===k));trocarTela(k);clearInterval(timer);if(k==="zeus"||k==="conversar"||k==="semideuses"||k==="olimpo"||k==="bancos"||k==="omega"||k==="constelacao"||k==="jano")return;const ms=k==="tartaro"?10000:(k==="aovivo"||k==="atlas"||k==="cerbero"||k==="odisseu"||k==="panteao"||["argos","egide","prometeu","hestia","hermes","mnemosine","nemesis","arquimedes","demeter","socrates","cura","hercules","iris"].includes(k))?3000:8000;timer=setInterval(()=>{const ae=document.activeElement;const editando=k==="tartaro"&&(window._tartaroPausado||document.querySelector("dialog[open]")||($("#view")&&ae&&$("#view").contains(ae)&&["INPUT","SELECT","TEXTAREA"].includes(ae.tagName)));if(!document.hidden&&!window._busy&&!(k==="aovivo"&&window._aoVivoPausado)&&!editando)render(true)},ms)}
 async function render(silent){const v=$("#view"),pedida=tab;if(!silent)v.innerHTML='<p class="muted">Carregando…</p>';
  try{await VIEWS[tab](v);if(tab===pedida)telaFalhou(null)}catch(e){if(tab===pedida)telaFalhou(e)}pintarSelo();
  if(tab!==pedida)return render(true)}   // aba lenta que terminou depois da troca: redesenha a aba aberta
@@ -127,7 +127,8 @@ async aovivo(v){const avJan=window._avJan||60;const d=await api("/v1/admin/tempo
  const mets=(d.metricas||[]).filter(m=>(fSt==="todas"||m.status===fSt)&&(!fTxt||(m.nome+" "+m.dono+" "+m.grupo+" "+m.o_que_e).toLowerCase().includes(fTxt)));
  const tl=(d.timeline||[]).filter(e=>fSrc==="todos"||e.fonte===fSrc);
  const hora=ts=>ts?new Date(ts*1000).toLocaleTimeString("pt-BR"):"-";
- v.innerHTML=`<div class="card" style="margin-bottom:12px;border-top:4px solid #22c55e">
+ v.innerHTML=`<div id="olimpoVivo" class="card" style="margin-bottom:12px;padding:0;overflow:hidden;background:#0c0910;aspect-ratio:1280/720"></div>
+ <div class="card" style="margin-bottom:12px;border-top:4px solid #22c55e">
   <div class="row" style="justify-content:space-between;margin-top:0">
    <div><h3 style="margin:0">📡 Central em Tempo Real <span class="chip" style="color:${window._aoVivoPausado?"var(--warn)":"var(--ok)"}">${window._aoVivoPausado?"⏸ PAUSADO":"● AO VIVO · 3s"}</span></h3>
    <div class="muted small">Tudo o que está acontecendo agora no Mac, na Fila de IA, nos 13 Guardiões, nos 5 Semideuses e no <code>/Volumes/Opa</code> — com explicação clara de cada métrica.</div></div>
@@ -227,6 +228,7 @@ async aovivo(v){const avJan=window._avJan||60;const d=await api("/v1/admin/tempo
    </div>`).join("")||'<div class="muted small">Nenhuma métrica encontrada com este filtro.</div>'}
   </div>
  </div>`;
+ montarOlimpoVivo($("#olimpoVivo"));
 },
 async tartaro(v){
  window._tar=window._tar||{sub:"erros",q:"",cat:"",sev:"",mod:"",ag:"",app:"",orig:"",st:"",metDom:"ALL",metSt:"bad",metQ:"",metDados:null,ctxAg:"atlas",ctxTxt:""};
@@ -2226,6 +2228,11 @@ let _filaJs=null;
 function montarFila(el){if(!el)return;
  _filaJs=_filaJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/fila.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
  _filaJs.then(()=>{if(el._desmontar)el._desmontar();el._desmontar=window.FilaAoVivo.mount(el,{api})}).catch(()=>{el.innerHTML='<div class="alert">Não carregou a animação (/static/fila.js). Rode painel-anim/build.sh.</div>'})}
+// O Olimpo ao vivo da aba Ao Vivo: todos os agentes, movidos linha a linha pelo log (painel-anim/src/aovivo).
+let _olimpoJs=null;
+function montarOlimpoVivo(el){if(!el)return;
+ _olimpoJs=_olimpoJs||new Promise((ok,erro)=>{const sc=document.createElement("script");sc.src="/static/aovivo_anim.js?v="+Date.now();sc.onload=ok;sc.onerror=erro;document.head.appendChild(sc)});
+ _olimpoJs.then(()=>{if(el.isConnected)window.OlimpoVivo.por(el,api)}).catch(()=>{_olimpoJs=null;el.innerHTML='<div class="alert">Não carregou o Olimpo ao vivo (/static/aovivo_anim.js). Rode painel-anim/build_aovivo.sh.</div>'})}
 // Página do Zeus (ela se atualiza sozinha: o render de tempos em tempos apagaria a cena e a pergunta digitada).
 let _zeusJs=null;
 function montarZeus(v){
