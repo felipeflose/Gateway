@@ -28,3 +28,18 @@ def test_argos_nao_da_por_parada_a_app_que_o_talos_desligou():
     ok = argos.coletar_saude(apps_override=[_app(False)])
     assert ok["apps_paradas"] == [] and ok["procs_ok"] == ok["procs_total"] == 1 and ok["apps_online"] == 1
     assert ok["pelo_talos"] == ["com.flose.falador"]
+
+
+def test_investigador_desligado_pelo_talos_nao_conta_como_offline(monkeypatch):
+    from gateway import maturidade_semideuses
+    from gateway.maturidade import investigador
+
+    monkeypatch.setattr(investigador, "porta_aberta", lambda *a, **k: False)
+    db.execute("INSERT OR REPLACE INTO apps(name, manifest, status, created_at, updated_at) VALUES(?, ?, ?, 1, 1)",
+               ("investigador", "{}", "active"))
+    maturidade_semideuses.limpar_cache()
+    _desligar("com.flose.investigador", "com.flose.investigador-painel")
+    r = maturidade_semideuses.calcular_maturidade_app("investigador", forcar=True, persistir=False,
+                                                      snap_procs={"apps": []}, snap_demeter={"bancos": []})
+    texto = str(r)
+    assert texto.count("desligado pelo Talos") >= 2

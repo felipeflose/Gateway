@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .. import talos_apps
 from .base import Coletor, PgAppReader, fechar_resultado, porta_aberta
 
 DIMENSOES_INVESTIGADOR: tuple[dict[str, str], ...] = (
@@ -300,9 +301,11 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
     # ---------------- I10: Worker `:8020`, Painel `:8052`, Testes & Perseu (10) ----------------
     w_ok = porta_aberta(8020) or bool((jobs_map.get("com.flose.investigador") or {}).get("pid"))
     p_ok = porta_aberta(8052) or bool((jobs_map.get("com.flose.investigador-painel") or {}).get("pid"))
-    c.add("I10", "inv_i10_worker_8020", "Worker do Investigador (`:8020`) ativo", "online" if w_ok else "offline", "online", w_ok,
+    tw = talos_apps.desligado("com.flose.investigador")
+    tp = talos_apps.desligado("com.flose.investigador-painel")
+    c.add("I10", "inv_i10_worker_8020", "Worker do Investigador (`:8020`) ativo", "desligado pelo Talos" if tw else "online" if w_ok else "offline", "online", w_ok or tw,
           "Serviço principal que processa a fila de links, vídeos e análises.", "Se cair, novos links enviados pelo WhatsApp ficam parados.", "Subir `launchctl kickstart gui/$(id -u)/com.flose.investigador`.", 1)
-    c.add("I10", "inv_i10_painel_8052", "Painel Web `:8052` respondendo online", "online" if p_ok else "offline", "online", p_ok,
+    c.add("I10", "inv_i10_painel_8052", "Painel Web `:8052` respondendo online", "desligado pelo Talos" if tp else "online" if p_ok else "offline", "online", p_ok or tp,
           "Interface web do Investigador com histórico, biblioteca e sandbox.", "Permite operar análises, colar links e acompanhar erros ao vivo.", "Subir `launchctl kickstart gui/$(id -u)/com.flose.investigador-painel`.", 1)
     c.add("I10", "inv_i10_painel_arquivos", "UI completa (`app/painel.py` + `app/painel.html`)", "sim" if (_tem(pasta, "app/painel.py") and _tem(pasta, "app/painel.html")) else "não", "sim", _tem(pasta, "app/painel.py") and _tem(pasta, "app/painel.html"),
           "Backend FastAPI do painel + página HTML interativa.", "Interface onde Perseu também aparece embutido.", "Manter rotas do painel compatíveis com os testes.", 2)
