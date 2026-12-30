@@ -28,3 +28,12 @@ def test_consulta_que_ja_diz_o_seu_periodo_nao_e_cortada_pela_janela():
     _falhar(2, 20)
     sql = "SELECT COUNT(*) FROM tartaro_erros WHERE atualizado_em >= ?"
     assert tartaro_metricas._q1(sql, (time.time() - 30 * 86400,)) == 1
+
+
+def test_campo_preenchido_nunca_passa_de_100_por_cento():
+    for gb, dias in ((2, 20), (3, 20), (4, 1)):
+        _falhar(gb, dias)
+    tartaro_metricas.limpar_cache()
+    r = tartaro_metricas.calcular_metricas_tartaro(forcar=True, persistir=False, incluir_metricas=True)
+    pcts = [float(str(m["valor"]).rstrip("%")) for m in r["metricas"] if "preenchid" in m["nome"] and str(m["valor"]).endswith("%")]
+    assert pcts and max(pcts) <= 100.0

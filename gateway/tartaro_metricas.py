@@ -320,7 +320,7 @@ def coletar_contexto_tartaro() -> dict[str, Any]:
     dossie = tartaro.dossie_llms(dias=30)
 
     # Completude de campos em tartaro_erros
-    comp = db.one(
+    comp = db.one(_janela(      # mesma janela do total: senão o percentual passa de 100
         "SELECT COUNT(*) tot, "
         "SUM(CASE WHEN COALESCE(motivo,'') != '' THEN 1 ELSE 0 END) c_mot, "
         "SUM(CASE WHEN COALESCE(agente,'') != '' THEN 1 ELSE 0 END) c_ag, "
@@ -333,7 +333,7 @@ def coletar_contexto_tartaro() -> dict[str, Any]:
         "SUM(CASE WHEN num_ctx IS NOT NULL THEN 1 ELSE 0 END) c_ctx, "
         "SUM(CASE WHEN duracao_s IS NOT NULL THEN 1 ELSE 0 END) c_dur "
         "FROM tartaro_erros"
-    ) or {}
+    )) or {}
 
     return {
         "now": now,
