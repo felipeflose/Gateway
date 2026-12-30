@@ -581,6 +581,11 @@ class AIQueue:
         db.execute("INSERT INTO ai_task_io(task_id,payload,meta,auto_lifecycle,gravado_em) VALUES(?,?,?,?,?)",
                    (t.task_id, json.dumps(payload, ensure_ascii=False, default=str),
                     json.dumps(meta, ensure_ascii=False, default=str), 0, time.time()))
+        # dois pedidos juntos passam os dois pelo teto acima: reconfere já com a linha gravada, e na dúvida não paga
+        if modelos_api.eh_api(model) and modelos_api.usadas_hoje() > modelos_api.MAX_DIA:
+            db.execute("DELETE FROM ai_task_io WHERE task_id=?", (t.task_id,))
+            db.execute("DELETE FROM ai_tasks WHERE task_id=?", (t.task_id,))
+            raise QueueDenied(f"modelo '{model}': teto de {modelos_api.MAX_DIA} chamadas pagas por dia")
         with self._lock:
             self._tasks[t.task_id] = t
         audit.record("ai", "queued", app=app["name"], target=model, ref=t.task_id, kind=f"{category}:nuvem_expressa")

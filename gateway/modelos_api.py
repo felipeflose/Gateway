@@ -19,7 +19,7 @@ from . import auth, config, db
 PREFIXO = "api/"
 KV = "sdlc_api"
 USOS = ("reserva", "primeiro", "desligado")
-MAX_DIA = int(config.env("API_MAX_DIA", "100") or 100)
+MAX_DIA = int(config.env("API_MAX_DIA", "4") or 4)     # Felipe, 30/12: só 4 por dia
 ENV = config.ROOT / ".env"
 
 EMPRESAS = {

@@ -109,3 +109,18 @@ def test_pela_fila_so_a_esteira(monkeypatch):
     t = _q().submit(adm, kind="generate", model="api/xai/grok-9", payload={"prompt": "p"}, category="sdlc",
                     caller="sdlc")
     assert _q().wait(t, 10)["response"] == "OK"
+
+
+def test_so_quatro_chamadas_pagas_por_dia(monkeypatch):
+    from gateway import ai_queue
+    from gateway.main import _q
+    assert modelos_api.MAX_DIA == 4
+    monkeypatch.setattr(modelos_api, "executar", lambda *a, **k: {"response": "OK", "done": True})
+    adm = {"name": "admin", "status": "active", "admin": True, "manifest": {}}
+    pedir = lambda: _q().submit(adm, kind="generate", model="api/xai/grok-9", payload={"prompt": "p"},
+                                category="sdlc", caller="sdlc")
+    for _ in range(4 - modelos_api.usadas_hoje()):
+        _q().wait(pedir(), 10)
+    with pytest.raises(ai_queue.QueueDenied):
+        pedir()
+    assert modelos_api.usadas_hoje() == 4
