@@ -24,3 +24,16 @@ def test_cronica_traz_lutas_quedas_e_nascimentos_em_ordem():
     luta = c[1]
     assert luta["funcao"] == "juiz_kpi" and len(luta["golpes"]) == len(ids)
     assert [g["ok"] for g in luta["golpes"]][:2] == [True, False] and luta["golpes"][0]["pede"] != ids[0]
+
+
+def test_a_faxina_do_disco_nao_toma_o_lugar_dos_combates():
+    agora = time.time()
+    ids = [t["id"] for t in arena_provas.TAREFAS_FUNCAO["juiz_kpi"]]
+    det = json.dumps([{"id": i, "ok": True} for i in ids])
+    for n in range(14):
+        db.garantir_modelo(f"g{n}:7b")
+        db.execute("INSERT INTO prometeu_provas(model, funcao, nota_pct, detalhes, medido_em) VALUES(?,?,100,?,?)",
+                   (f"g{n}:7b", "juiz_kpi", det, agora - 5000 - n))
+        _audit(agora - n, "model_deleted", f"apagado{n}:3b")        # mais novos que qualquer combate
+    tipos = [e["tipo"] for e in arena_prometeu.cronica()]
+    assert tipos.count("luta") == 12 and tipos.count("hades") == 4

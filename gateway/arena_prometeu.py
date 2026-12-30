@@ -618,7 +618,11 @@ def cronica(limite: int = 16) -> list[dict[str, Any]]:
         if chave not in vistos:
             vistos.add(chave)
             unicos.append(e)
-    saida = unicos[:limite][::-1]
+    # os combates são a história; chegadas e saídas ficam com no máximo um quarto, e o que sobrar de vaga volta a elas
+    lutas = [e for e in unicos if e["tipo"] == "luta"]
+    outros = [e for e in unicos if e["tipo"] != "luta"]
+    lutas = lutas[:limite - min(len(outros), limite // 4)]
+    saida = sorted(lutas + outros[:limite - len(lutas)], key=lambda e: e["t"])
     for t in db.query("SELECT model, title, started_at FROM ai_tasks WHERE category='prometeu_arena' "
                       "AND status='running' LIMIT 1"):
         funcao = next((f for f in FUNCOES if f in str(t.get("title") or "")), "codigo_patch")
