@@ -90,4 +90,12 @@ def test_placar_diz_em_que_o_modelo_e_bom():
     db.execute("INSERT INTO prometeu_provas(model, funcao, nota_pct, detalhes, medido_em) "
                "VALUES('troca:7b','codigo_patch',20,?,1)", (json.dumps(det),))
     p = arena_prometeu.placar_habilidades()["troca:7b"]
-    assert p["trocar_trecho"] == {"acertos": 3, "total": 3} and p["funcao_nova"] == {"acertos": 0, "total": 5}
+    assert (p["trocar_trecho"]["acertos"], p["trocar_trecho"]["total"]) == (3, 3)
+    assert (p["funcao_nova"]["acertos"], p["funcao_nova"]["total"]) == (0, 5)
+
+
+def test_painel_recebe_as_modalidades_com_todos_os_itens():
+    h = arena_prometeu.resumo_arena()["habilidades"]
+    ids = [i["id"] for m in h["modalidades"] for i in m["itens"]]
+    assert sorted(ids) == sorted(t["id"] for t in arena_provas.TAREFAS_FUNCAO["codigo_patch"])
+    assert all(i["pede"] != i["id"] for m in h["modalidades"] for i in m["itens"])   # descrição que se lê

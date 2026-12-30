@@ -524,3 +524,31 @@ HABILIDADES: dict[str, tuple[str, ...]] = {
     "acrescentar_em_arquivo": ("acrescentar_media", "acrescentar_falhas", "acrescentar_metodo_json"),
     "escrever_teste": ("real_importa_o_que_usa", "teste_de_par", "teste_de_limite", "teste_de_excecao"),
 }
+
+# nomes que o painel mostra
+MODALIDADES = {"funcao_nova": "Função nova", "corrigir_defeito": "Corrigir defeito",
+               "validar_e_levantar_erro": "Validar e levantar erro", "trocar_trecho": "Trocar um trecho",
+               "acrescentar_em_arquivo": "Acrescentar em arquivo", "escrever_teste": "Escrever teste"}
+PEDIDOS = {
+    "media_sem_none": "média ignorando valores vazios",
+    "ler_reais": "ler valor em reais de um texto",
+    "unir_intervalos": "juntar intervalos sobrepostos",
+    "ordem_dependencias": "ordenar tarefas pelas dependências",
+    "real_contar_por_hora": "contar ocorrências por hora",
+    "corrigir_divisao": "corrigir divisão por zero",
+    "corrigir_lista_padrao": "corrigir lista usada como valor padrão",
+    "corrigir_media_movel": "corrigir média móvel que perde um item",
+    "real_levanta_valueerror": "levantar ValueError na entrada errada",
+    "validar_prioridade": "aceitar só prioridade de 0 a 5",
+    "validar_card": "listar campos que faltam num card",
+    "real_trocar_trecho": "trocar um trecho exato do arquivo",
+    "trocar_so_uma_das_iguais": "mudar só uma de duas funções parecidas",
+    "trocar_formula": "mudar uma fórmula sem tocar no resto",
+    "acrescentar_media": "acrescentar função que usa outra",
+    "acrescentar_falhas": "acrescentar filtro com ordenação",
+    "acrescentar_metodo_json": "acrescentar conversão para JSON com import",
+    "real_importa_o_que_usa": "teste que importa o que usa",
+    "teste_de_par": "teste que pega função errada",
+    "teste_de_limite": "teste que cobre o limite",
+    "teste_de_excecao": "teste que cobre a exceção",
+}

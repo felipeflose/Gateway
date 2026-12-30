@@ -576,6 +576,7 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
         "total_medidos_geral": len(placar),
         "placar": _com_situacao(placar),
         "testes": _andamento(),
+        "habilidades": painel_habilidades(),
     }
 
 
@@ -588,6 +589,14 @@ ENTREGA_BOA = 0.25          # com este acerto real, o modelo grande atende tamb�
 PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
 
 
+def painel_habilidades() -> dict[str, Any]:
+    """O placar por modalidade com os itens de cada uma, para a tela do Prometeu."""
+    return {"modalidades": [{"id": h, "nome": arena_provas.MODALIDADES[h],
+                             "itens": [{"id": i, "pede": arena_provas.PEDIDOS[i]} for i in ids]}
+                            for h, ids in arena_provas.HABILIDADES.items()],
+            "placar": placar_habilidades(), "instalados": atlas._modelos_instalados_fila()}
+
+
 def placar_habilidades() -> dict[str, dict[str, dict[str, int]]]:
     """modelo -> habilidade -> {acertos, total}, das provas de código válidas. É o que o Odisseu consulta."""
     saida: dict[str, dict[str, dict[str, int]]] = {}
@@ -598,7 +607,8 @@ def placar_habilidades() -> dict[str, dict[str, dict[str, int]]]:
             ok = {str(d.get("id")): bool(d.get("ok")) for d in json.loads(r.get("detalhes") or "[]")}
         except (ValueError, TypeError, AttributeError):
             continue
-        saida[r["model"]] = {h: {"acertos": sum(ok.get(i, False) for i in ids), "total": len(ids)}
+        saida[r["model"]] = {h: {"acertos": sum(ok.get(i, False) for i in ids), "total": len(ids),
+                                 "itens": [{"id": i, "ok": ok[i]} for i in ids]}
                              for h, ids in arena_provas.HABILIDADES.items() if all(i in ok for i in ids)}
     return saida
 

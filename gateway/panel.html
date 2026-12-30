@@ -69,6 +69,7 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 <script src="/static/rio.js"></script>
 <script src="/static/relacoes_painel.js"></script>
 <script src="/static/modelos_api.js"></script>
+<script src="/static/habilidades_painel.js"></script>
 <script src="/static/omega_painel.js?v=20"></script>
 <script src="/static/constelacao_painel.js?v=3"></script>
 <script src="/static/olimpo/olimpo_vivo.js?v=20"></script><script src="/static/olimpo/vida.js?v=20"></script><script src="/static/olimpo/cenas.js?v=20"></script>
@@ -1666,6 +1667,7 @@ async function renderGuardiao(v,id){
     <div class="muted small" style="margin-top:4px">Nota com <b>~</b> é estimativa antiga e não conta em “Boa em”.</div>
     ${nunca.length?`<details style="margin-top:6px"><summary class="small" style="cursor:pointer">${nunca.length} LLMs ainda sem nenhum teste</summary><div class="small muted">${nunca.map(esc).join(" · ")}</div></details>`:""}
    </div>`})()}
+   ${htmlHabilidades(ar.habilidades)}
   </div>`})():""}
  ${id==="prometeu"&&dt.forja_nvidia?(()=>{const fj=dt.forja_nvidia;const nomeNec={codigo:"código (Hércules)",json:"JSON (Asclépio)"};const quando=t=>t?new Date(t*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";return `<div class="card" style="margin-bottom:12px;border-top:4px solid #ea580c">
   <div class="row" style="justify-content:space-between;margin-top:0"><div><h3 style="margin:0">🔥 Forja da NVIDIA</h3>
