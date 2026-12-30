@@ -33,7 +33,7 @@ log = logging.getLogger("gateway.odisseu")
 CATEGORIA = "odisseu"
 PRIORIDADE = int(os.environ.get("ODISSEU_PRIORIDADE", "2"))  # P2: alta, sem atropelar P0 (Atlas/Copa) nem P1 (Vídeos)
 PRIORIDADE_IRIS = 1  # cards da Íris (`iris/prioridade-total`) furam fila na P1
-MODELO_CLAUDE = os.environ.get("ODISSEU_MODELO", "claude/haiku")   # Felipe, 22/12/2026; vazio = só o modelo local
+MODELO_CLAUDE = os.environ.get("ODISSEU_MODELO", "agy/rapido")     # Felipe, 30/12/2026; vazio = só o modelo local
 INTERVALO_PADRAO = int(os.environ.get("ODISSEU_INTERVALO", "60"))
 ESPERA_FILA_S = int(os.environ.get("ODISSEU_ESPERA_FILA_S", "5400"))   # espera a vez na fila antes de adiar o card
 MAX_RODADA_S = int(os.environ.get("ODISSEU_MAX_RODADA_S", "1800"))     # passou disso, a rodada fecha e relê o Jira

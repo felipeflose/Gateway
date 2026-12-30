@@ -33,13 +33,13 @@ def _eventos_24h(acao, agora):
 def _trocas_1h(agora):
     linhas = db.query(
         "SELECT model FROM ai_tasks WHERE started_at>? "
-        "AND model NOT LIKE ? AND model NOT LIKE ? AND model NOT LIKE ? "
+        "AND model NOT LIKE ? AND model NOT LIKE ? AND model NOT LIKE ? AND model NOT LIKE ? "
         "AND NOT (status = 'failed' AND ("
         "LOWER(COALESCE(error, '')) LIKE '%não está no ssd%' "
         "OR LOWER(COALESCE(error, '')) LIKE '%download falhou%' "
         "OR LOWER(COALESCE(error, '')) LIKE '%faxina do ssd%')) "
         "ORDER BY started_at",
-        (agora - 3600, "nvidia/%", "claude/%", "whisper%"),
+        (agora - 3600, "nvidia/%", "claude/%", "agy/%", "whisper%"),
     )
     modelos = [x["model"] for x in linhas]
     return sum(1 for a, b in zip(modelos, modelos[1:]) if a != b)

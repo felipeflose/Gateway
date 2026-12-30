@@ -26,7 +26,7 @@ def test_aprova_pela_pista_expressa(haiku):
     assert zeus_haiku.julgar("prometeu", "faltam provas") == {
         "aprova": True, "porque": "a prova destrava a fila", "quem": "haiku"}
     k = haiku.pedidos[0]
-    assert (k["model"], k["caller"], k["kind"]) == ("claude/haiku", "zeus", "generate")
+    assert (k["model"], k["caller"], k["kind"]) == ("agy/rapido", "zeus", "generate")
     assert "prometeu" in k["payload"]["prompt"] and "faltam provas" in k["payload"]["prompt"]
 
 

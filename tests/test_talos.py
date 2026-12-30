@@ -179,17 +179,20 @@ def test_resposta_que_nao_e_analise_da_erro():
             qc.ler_json(ruim)
 
 
-def test_claude_roda_sem_ferramentas_e_so_pela_assinatura(monkeypatch):
-    visto = {}
-    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: visto.update(conferiu=True))
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "nao-pode")
+def _agy_de_mentira(monkeypatch, tmp_path, cmds):
+    falso = tmp_path / "agy"
+    falso.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(qc, "AGY_BIN", falso)
+    monkeypatch.setattr(qc.hercules, "_sh", lambda cmd, **k: cmds.append(cmd) or type("P", (), {
+        "stdout": json.dumps({"status": "SUCCESS", "response": '{"risco":"baixo","diagnostico":"ok"}'})})())
 
-    def sh(cmd, cwd=None, timeout=0, env=None):
-        visto.update(cmd=cmd, env=env)
-        return type("P", (), {"stdout": json.dumps({"result": '{"diagnostico":"ok"}'})})()
-    monkeypatch.setattr(qc.hercules, "_sh", sh)
-    assert qc.perguntar(_d())["diagnostico"] == "ok"
-    assert visto["conferiu"] and visto["cmd"][visto["cmd"].index("--tools") + 1] == "" and "ANTHROPIC_API_KEY" not in visto["env"]
+
+def test_conselheiro_e_o_agy_sem_ferramentas(monkeypatch, tmp_path):
+    cmds = []
+    _agy_de_mentira(monkeypatch, tmp_path, cmds)
+    r = qc.perguntar(_d())
+    assert r["diagnostico"] == "ok" and r["_modelo"].startswith("agy/gemini-")
+    assert cmds[0][0] == str(qc.AGY_BIN) and "--sandbox" in cmds[0] and "--dangerously-skip-permissions" not in cmds[0]
 
 
 # ---------------------------------------------------------------- ligado no Gateway
@@ -301,42 +304,6 @@ def test_memoria_no_fim_de_verdade_ainda_freia():
     q = Fila()
     assert qv.olhar(q, AGORA, mem(livre=0.4, swap=3.0, nivel=macmem.AVISO, wired=11.5)) is True
     assert decisoes()[0]["regra"] == "livre_no_fim"
-
-
-def test_o_conselheiro_usa_o_haiku(monkeypatch):
-    import types
-    visto = []
-    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: None)
-    monkeypatch.setattr(qc.hercules, "_env_assinatura", lambda: {})
-    monkeypatch.setattr(qc.hercules, "_sh", lambda cmd, **k: visto.append(cmd) or types.SimpleNamespace(
-        stdout=json.dumps({"result": '{"risco":"baixo","diagnostico":"ok"}'})))
-    assert qc.perguntar({"memoria": {}})["risco"] == "baixo"
-    assert visto[0][visto[0].index("--model") + 1] == "haiku"
-
-
-def test_conselheiro_cai_para_agy_quando_claude_estoura_cota(monkeypatch, tmp_path):
-    import types
-    fake_bin = tmp_path / "agy"
-    fake_bin.write_text("#!/bin/sh\n")
-    monkeypatch.setattr(qc, "AGY_BIN", fake_bin)
-    monkeypatch.setattr(qc.hercules, "conferir_assinatura", lambda: None)
-    monkeypatch.setattr(qc.hercules, "_env_assinatura", lambda: {})
-    chamadas = []
-
-    def sh(cmd, **k):
-        chamadas.append(cmd)
-        if len(chamadas) == 1:
-            return types.SimpleNamespace(stdout=json.dumps({"is_error": True, "result": "You've hit your weekly limit"}))
-        return types.SimpleNamespace(stdout=json.dumps({
-            "status": "SUCCESS",
-            "response": '{"risco":"baixo","diagnostico":"Mac estável","causa":"Ollama fechado em modo calor","acoes":[{"acao":"nada","valor":null,"porque":"tudo normal"}],"recomendacao":""}',
-        }))
-
-    monkeypatch.setattr(qc.hercules, "_sh", sh)
-    r = qc.perguntar({"memoria": {}})
-    assert r["risco"] == "baixo" and r["causa"] == "Ollama fechado em modo calor"
-    assert r["_modelo"] == "agy/claude-sonnet-5-5-low"
-    assert len(chamadas) == 2 and "--model=claude-sonnet-5-5-low" in chamadas[1]
 
 
 def _ativa(q, nome):

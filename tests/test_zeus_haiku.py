@@ -33,7 +33,7 @@ def test_aprovado_vai_para_a_frente_e_o_haiku_viu_as_medidas(haiku):
     assert (r["aprova"], r["quem"], r["medidas"]) == (True, "haiku", {"videos_esperando": 7})
     assert zeus_pedido.vigente("hestia", agora=2000.0)["motivo"] == MOTIVO
     k = haiku.pedidos[0]
-    assert (k["model"], k["caller"]) == ("claude/haiku", "zeus")
+    assert (k["model"], k["caller"]) == ("agy/rapido", "zeus")
     assert '"videos_esperando": 7' in k["payload"]["prompt"] and MOTIVO in k["payload"]["prompt"]
 
 

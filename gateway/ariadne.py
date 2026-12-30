@@ -2,7 +2,7 @@
 
 Quando uma entrega não entra, a Ariadne pede licença ao Zeus e pergunta ao agy qual o próximo passo. Ela só orienta:
 não executa nada. Se o agy não
-responde (sem cota ou erro), a Angelia assume, pelo claude-code na fila (KAN-3305)."""
+responde (sem cota ou erro), a Angelia assume, pelo agy na fila (KAN-3305)."""
 import json
 import logging
 import re
@@ -27,7 +27,7 @@ _SEGREDOS = [(r"/Users/[^/\s]+", "~"), (r"[\w.+-]+@[\w-]+\.[\w.]+", "[email]"), 
              (r"\b[A-Za-z0-9_\-]{28,}\b", "[oculto]")]
 
 N1 = {"nome": "Ariadne", "icone": "🧵", "nivel": "N1", "llm": "agy", "ativo": True}
-N2 = {"nome": "Angelia", "icone": "📯", "nivel": "N2", "llm": "claude-code", "ativo": True}
+N2 = {"nome": "Angelia", "icone": "📯", "nivel": "N2", "llm": "agy", "ativo": True}
 
 
 def _quem(ramo: str) -> str:
@@ -66,10 +66,10 @@ def _ariadne(texto: str) -> dict:
 
 
 def _angelia(texto: str) -> dict:
-    """N2: o claude-code da assinatura, pela fila do Gateway (pista expressa, sem ferramenta nenhuma)."""
+    """N2: o agy, pela fila do Gateway (pista expressa, sem ferramenta nenhuma)."""
     ok, porque = claude_fila.pode_usar()
     if not ok:
-        raise RuntimeError(f"claude: {porque}")
+        raise RuntimeError(f"agy: {porque}")
     t = ai_queue.get_queue().submit(zeus_haiku.ADMIN, kind="generate", model=zeus_haiku.MODELO,
                                     payload={"prompt": texto + '\nResponda só com JSON: {"dono": "...", "passo": "..."}'},
                                     title="Angelia: orienta entrega que não entrou", caller="angelia")
@@ -110,7 +110,7 @@ def orientar_pendente() -> str:
                 r["erro"] = ""
         feitas[_chave(p)] = r
         db.kv_set(KV, dict(sorted(feitas.items(), key=lambda kv: kv[1]["quando"])[-GUARDA:]))
-        audit.record(r["quem"] or "ariadne", "orientar", target=p["ramo"], kind="agy" if r["quem"] == "ariadne" else "claude", status="ok" if r["passo"] else "error",
+        audit.record(r["quem"] or "ariadne", "orientar", target=p["ramo"], kind="agy", status="ok" if r["passo"] else "error",
                      error=r["erro"])
         return _chave(p)
     return ""

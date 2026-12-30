@@ -650,7 +650,7 @@ def falta_prova(model: str, category: str) -> list[str]:
     """Funções que o modelo ainda precisa provar para atender este pedido; vazio = pode atender.
 
     Pedido de código exige a nota de código; os demais, ao menos uma nota."""
-    if model.startswith(("api/", "nvidia/", "claude/")):          # nuvem: não há prova local a esperar
+    if model.startswith(("api/", "nvidia/", "claude/", "agy/")):          # nuvem: não há prova local a esperar
         return []
     if category in CATEGORIAS_DE_PROVA or "embed" in model.lower() or "whisper" in model.lower():
         return []

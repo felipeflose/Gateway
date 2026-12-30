@@ -688,7 +688,7 @@ def calcular_maturidade_hercules(
           "Confirma presença do plist no repo e em `~/Library/LaunchAgents`.",
           "Mantém o socorro automático rodando a cada 30 min.",
           "Instalar `launchd/com.flose.gateway-iolau.plist` via `launchctl`.", nv=2)
-    cad_ok = all(x in src_iolau for x in ("chamar_agy", "chamar_claude", "chamar_local"))
+    cad_ok = all(x in src_iolau for x in ("chamar_agy", "chamar_local"))
     c.add("HC08", "hc08_iolau_cadeia_motores", "Cadeia de 3 camadas do Iolau (`agy -> claude -> local`)",
           "3 camadas" if cad_ok else "incompleta", "3 camadas", cad_ok,
           "Garante alternativa mesmo se NVIDIA, `agy` e `claude` falharem juntos.",

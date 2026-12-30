@@ -29,6 +29,7 @@ def nunca_chama_modelo_de_verdade(monkeypatch):
         raise AssertionError("teste chamou modelo de verdade")
     monkeypatch.setattr(hercules, "chamar_nvidia", nao)
     monkeypatch.setattr(hercules, "chamar_claude", nao)
+    monkeypatch.setattr(hercules, "chamar_n2", nao)
 
 
 @pytest.fixture(autouse=True)
@@ -237,14 +238,14 @@ def test_n1_pede_ajuda_ao_claude(repo, falha):
         return {"result": '{"causa": "talvez rede", "confianca": "baixa"}'}
     cl = _claude()
     t = hercules.trabalhar(hercules.escolher(), n1=n1, claude=cl, reinicia=lambda: 0, rodar_testes=ok_testes)
-    assert t["status"] == "aplicado" and t["motor"] == "claude", t.get("erro")
+    assert t["status"] == "aplicado" and t["motor"] == "agy", t.get("erro")
     assert "PEDIDO DE AJUDA" in cl.chamadas[0]
     if falha == "barrado":
         assert "return 3" in cl.chamadas[0] and "sem teste" in cl.chamadas[0], "o Claude vê o que o N1 tentou e por que foi barrado"
     assert (repo / "gateway" / "fila.py").read_text().endswith("return 2\n"), "só o conserto do Claude chegou, nada do N1"
-    assert "Co-Authored-By: Claude" in _git(repo, "log", "-1", "--format=%B")
+    assert "Motor: agy" in _git(repo, "log", "-1", "--format=%B")
     tent = json.loads(db.one("SELECT tentativas FROM hercules_trabalhos WHERE trabalho_id=?", (t["trabalho_id"],))["tentativas"])
-    assert [x["motor"] for x in tent] == [hercules.MOTOR_N1, "claude"]
+    assert [x["motor"] for x in tent] == [hercules.MOTOR_N1, "agy"]
 
 
 def test_n1_trabalha_pela_api_com_a_oficina_travada(repo, monkeypatch):
@@ -287,7 +288,7 @@ def test_claude_ajuda_no_maximo_uma_vez_por_dia(repo, monkeypatch):
         raise RuntimeError("NVIDIA não achou")
     cl = _claude()
     t1 = hercules.trabalhar(hercules.escolher(), n1=n1_quebra, claude=cl, reinicia=lambda: 0, rodar_testes=ok_testes)
-    assert t1["motor"] == "claude" and len(cl.chamadas) == 1
+    assert t1["motor"] == "agy" and len(cl.chamadas) == 1
     assert hercules.claude_hoje() == 1
     t2 = hercules.trabalhar(hercules.escolher(), n1=n1_quebra, claude=cl, reinicia=lambda: 0, rodar_testes=ok_testes)
     assert len(cl.chamadas) == 1, "a ajuda do dia já foi usada: o Claude não é chamado de novo"
@@ -401,7 +402,7 @@ def test_batalha_registra_rodadas_etapa_com_familia_e_estado_completo(repo, monk
     assert [(x["motor"], x["status"]) for x in tent_err] == [
         ("nvidia/a/modelo1", "erro"),
         ("nvidia/b/modelo2", "erro"),
-        ("claude", "erro"),
+        ("agy", "erro"),
     ]
 
 

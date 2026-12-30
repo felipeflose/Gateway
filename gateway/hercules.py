@@ -439,6 +439,12 @@ def chamar_claude(cwd: Path, prompt: str) -> dict:
     return out
 
 
+def chamar_n2(cwd: Path, prompt: str) -> dict:
+    """O N2 de todos é o agy (Felipe, 30/12/2026)."""
+    from . import iolau                                       # o iolau importa o hercules
+    return iolau.chamar_agy(cwd, prompt)
+
+
 def _resumo(texto: str) -> dict:
     m = re.search(r"\{.*\}", texto or "", flags=re.S)
     try:
@@ -697,10 +703,10 @@ def _achatar_tentativas(tent: list[dict]) -> list[dict]:
 
 
 def claude_hoje(agora: float | None = None) -> int:
-    """Quantas vezes o Claude ajudou nas últimas 24 h."""
+    """Quantas vezes o N2 ajudou nas últimas 24 h (o nome é de quando o N2 era o Claude)."""
     agora = agora or time.time()
-    r = db.one("SELECT COUNT(*) n FROM hercules_trabalhos WHERE criado_em>? AND tentativas LIKE ?",
-               (agora - DIA, '%"motor": "claude"%')) or {}
+    r = db.one("SELECT COUNT(*) n FROM hercules_trabalhos WHERE criado_em>? AND (tentativas LIKE ? OR tentativas LIKE ?)",
+               (agora - DIA, '%"motor": "agy"%', '%"motor": "claude"%')) or {}
     return int(r.get("n") or 0)
 
 
@@ -725,7 +731,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
         return {"trabalho_id": None, "categoria": f["categoria"], "origem": f["origem"], "agente": f["agente"],
                 "status": "negado_zeus", "erro": ordem.get("porque") or "Zeus não autorizou"}
     n1 = n1 or chamar_nvidia
-    claude = claude or chamar_claude
+    claude = claude or chamar_n2
     tid = time.strftime("%m%d%H%M") + "-" + uuid.uuid4().hex[:4]
     ramo, pasta = f"hercules/{tid}", OBRA / tid
     dos = dossie(f)
@@ -745,13 +751,13 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
         campos["testes_antes"] = json.dumps(sorted(antes), ensure_ascii=False)
         _atualizar(tid, {"testes_antes": campos["testes_antes"]})
         prompt = PROMPT.format(ramo=ramo, py=PY, dossie=json.dumps(dos, ensure_ascii=False, indent=1, default=str))
-        # N1: o modelo da NVIDIA (direto pela API). N2: o Claude da assinatura, só quando o N1 pede ajuda.
+        # N1: o modelo da NVIDIA (direto pela API). N2: o agy, só quando o N1 pede ajuda.
         tent = [_tentativa(MOTOR_N1, n1, pasta, prompt, antes, rodar_testes, tid, f)]
         if _pede_ajuda(tent[0]):
             a = tent[0]
             ajuda = AJUDA.format(status=a["status"], erro=a.get("erro") or "-", res=json.dumps(a.get("res") or {}, ensure_ascii=False),
                                  diff=a.get("diff") or "(nenhum)")
-            tent.append(_tentativa("claude", claude, pasta, prompt + ajuda, antes, rodar_testes, tid, f))
+            tent.append(_tentativa("agy", claude, pasta, prompt + ajuda, antes, rodar_testes, tid, f))
         ult = tent[-1]
         tent_log = _achatar_tentativas(tent)
         campos["tentativas"] = json.dumps(tent_log, ensure_ascii=False)
@@ -769,8 +775,7 @@ def trabalhar(f: dict, *, n1: Callable[[Path, str], dict] | None = None, claude:
             return {**t, **campos}
         _git("reset", "-q", cwd=pasta)
         _git("add", "--", *ult["arquivos"], cwd=pasta)
-        assina = ("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" if ult["motor"] == "claude"
-                  else f"Motor: {ult['motor']} (NVIDIA, direto pela API)")
+        assina = ("Motor: agy (N2)" if ult["motor"] == "agy" else f"Motor: {ult['motor']} (NVIDIA, direto pela API)")
         msg = (f"hercules: {f['categoria']} de {f['agente'] or f['origem']} ({tid})\n\n"
                f"Causa: {res.get('causa', '-')}\nMudança: {res.get('o_que_mudei', '-')}\nTeste: {res.get('teste', '-')}\n\n{assina}")
         c = _git("-c", "user.name=Hércules", "-c", "user.email=hercules@gateway.local", "commit", "-q", "-m", msg, cwd=pasta)
@@ -904,7 +909,7 @@ def estado() -> dict:
             }
             for t in trabs
         ],
-        "motores": {"n1": MOTOR_N1, "n2": "claude (assinatura)", "armas": _armas_seguras()},
+        "motores": {"n1": MOTOR_N1, "n2": "agy", "armas": _armas_seguras()},
         "agenda": AGENDA,
         "claude_hoje": {"usou": claude_hoje(), "max": CLAUDE_MAX_DIA},
         "claude": CLAUDE_BIN.is_file() or nvidia.disponivel(),
