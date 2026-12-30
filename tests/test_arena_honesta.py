@@ -143,6 +143,19 @@ CERTAS = {
                                         "    lista.append(item)\n    return lista"},
     "ler_reais": {"codigo": "import re\ndef ler_reais(t):\n    m = re.search(r'R\\$\\s*(\\d[\\d.]*(?:,\\d+)?)', t)\n"
                             "    return float(m.group(1).replace('.', '').replace(',', '.')) if m else None"},
+    "real_importa_o_que_usa": {"codigo": "import time\nfrom unittest.mock import patch\ndef testar_relogio():\n"
+                                          "    with patch('time.time', return_value=100.0):\n"
+                                          "        assert time.time() == 100.0\n    return True"},
+    "real_levanta_valueerror": {"codigo": "def avaliar_compactacao(a, b, c, d):\n"
+                                           "    if not (0 <= a <= 1 and 0 <= b <= 1) or c <= 0 or d <= 0:\n"
+                                           "        raise ValueError('fora')\n    return b >= a and d < c"},
+    "real_contar_por_hora": {"codigo": "def por_hora(linhas, agora):\n    fim = int(agora // 3600) * 3600\n"
+                                        "    b = {h: {'hora': h, 'llm': 0, 'erros': 0} for h in range(fim - 82800, fim + 1, 3600)}\n"
+                                        "    for r in linhas:\n        h = int(r['created_at'] // 3600) * 3600\n"
+                                        "        if h in b and r['status'] in ('completed', 'failed'):\n"
+                                        "            b[h]['llm'] += 1\n            b[h]['erros'] += r['status'] == 'failed'\n"
+                                        "    return list(b.values())"},
+    "real_trocar_trecho": {"antigo": "round(erro / total * 100, 0)", "novo": "round(erro / total * 100, 1)"},
     "unir_intervalos": {"codigo": "def unir(xs):\n    r = []\n    for a, b in sorted(xs):\n        if r and a <= r[-1][1]:\n"
                                   "            r[-1] = (r[-1][0], max(b, r[-1][1]))\n        else:\n            r.append((a, b))\n    return r"},
     "ordem_dependencias": {"codigo": "from graphlib import TopologicalSorter, CycleError\ndef ordenar(d):\n    try:\n"

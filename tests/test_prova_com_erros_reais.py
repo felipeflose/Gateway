@@ -1,0 +1,54 @@
+"""A prova de código cobra os erros que a esteira comete, e quem acerta na esteira é chamado primeiro (30/12/2026)."""
+import json
+import time
+
+from gateway import arena_prometeu, arena_provas, db, tartaro
+
+
+def _avaliar(nome, resposta):
+    t = next(t for t in arena_provas.TAREFAS_FUNCAO["codigo_patch"] if t["id"] == nome)
+    return t["avaliar"](json.dumps(resposta))[0]
+
+
+def test_resposta_certa_passa_e_o_erro_real_reprova():
+    certo = "import time\nfrom unittest.mock import patch\ndef testar_relogio():\n    with patch('time.time', return_value=100.0):\n        assert time.time() == 100.0\n    return True"
+    assert _avaliar("real_importa_o_que_usa", {"codigo": certo})
+    assert not _avaliar("real_importa_o_que_usa", {"codigo": certo.replace("from unittest.mock import patch\n", "")})
+    sem_raise = "def avaliar_compactacao(a, b, c, d):\n    return b >= a and d < c"
+    assert not _avaliar("real_levanta_valueerror", {"codigo": sem_raise})
+    assert _avaliar("real_trocar_trecho", {"antigo": "round(erro / total * 100, 0)", "novo": "round(erro / total * 100, 1)"})
+    assert not _avaliar("real_trocar_trecho", {"antigo": "if total == 0:", "novo": "if total == 0:"})      # aparece 2x
+    assert not _avaliar("real_trocar_trecho", {"antigo": "return erro", "novo": "x"})                      # não existe
+
+
+def test_contar_por_hora():
+    certo = ("def por_hora(linhas, agora):\n    fim = int(agora // 3600) * 3600\n"
+             "    b = {fim - i * 3600: {'hora': fim - i * 3600, 'llm': 0, 'erros': 0} for i in range(23, -1, -1)}\n"
+             "    for r in linhas:\n        h = int(r['created_at'] // 3600) * 3600\n"
+             "        if h in b and r['status'] in ('completed', 'failed'):\n"
+             "            b[h]['llm'] += 1\n            b[h]['erros'] += r['status'] == 'failed'\n    return list(b.values())")
+    assert _avaliar("real_contar_por_hora", {"codigo": certo})
+
+
+def test_acerto_na_esteira_exige_amostra():
+    agora = time.time()
+    db.execute("CREATE TABLE IF NOT EXISTS sdlc_historico (tipo TEXT, chave TEXT, quando DOUBLE PRECISION, dados TEXT)")
+    for i, (m, ok) in enumerate([("a:7b", True)] * 3 + [("a:7b", False)] * 3 + [("b:7b", True)] * 2):
+        db.execute("INSERT INTO sdlc_historico(tipo, chave, quando, dados) VALUES('tentativa', ?, ?, ?)",
+                   (f"K-{i}", agora, json.dumps({"modelo": m, "ok": ok})))
+    assert arena_prometeu.acerto_na_esteira() == {"a:7b": 0.5}
+
+
+def test_erro_de_card_nao_conta_contra_o_modelo():
+    for erro in ("Aceite já passa antes do código", "ERROR: not found: tests/t.py::test_x", "nenhum modelo da esteira"):
+        assert tartaro._NAO_E_DO_MODELO.search(erro), erro
+    assert not tartaro._NAO_E_DO_MODELO.search("NameError: name 'patch' is not defined")
+
+
+def test_quem_acerta_na_esteira_vem_antes_de_quem_so_tem_nota(monkeypatch):
+    monkeypatch.setattr(arena_prometeu, "_placar_unificado", lambda *a, **k: [
+        {"model": m, "size_gb": 8.4, "instalado": True, "aptidao": "liberado",
+         "funcoes": {"codigo_patch": {"nota_pct": nota, "latencia_s": 5}}} for m, nota in (("prova:14b", 100), ("obra:14b", 70))])
+    assert arena_prometeu.armas_por_nivel("senior")[0] == "prova:14b"
+    monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"prova:14b": 0.07, "obra:14b": 0.32})
+    assert arena_prometeu.armas_por_nivel("senior") == ["obra:14b", "prova:14b"]

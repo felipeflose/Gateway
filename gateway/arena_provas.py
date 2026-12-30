@@ -69,6 +69,21 @@ def _pede_codigo(texto: str) -> str:
     return texto + '\nResponda SOMENTE JSON: {"codigo": "<código Python completo da função>"}'
 
 
+def _troca(arquivo: str, testes: str) -> Avaliar:
+    """O trecho antigo tem de existir UMA vez no arquivo, igual; depois da troca o código passa nos testes."""
+    def f(resp: str) -> tuple[bool, bool, str]:
+        d = _json(resp)
+        if d is None:
+            return False, False, "JSON inválido"
+        antigo, novo = str(d.get("antigo") or ""), str(d.get("novo") or "")
+        vezes = arquivo.count(antigo) if antigo.strip() else 0
+        if vezes != 1:
+            return False, True, f"trecho antigo aparece {vezes} vez(es) no arquivo"
+        ok, _, det = _codigo(testes)("```python\n" + arquivo.replace(antigo, novo) + "```")
+        return ok, True, det
+    return f
+
+
 # ---------- SQL: roda num banco em memória, só leitura ----------
 
 _BANCO = """
@@ -209,6 +224,19 @@ def _t(id_: str, prompt: str, avaliar: Avaliar) -> dict[str, Any]:
     return {"id": id_, "prompt": prompt, "avaliar": avaliar}
 
 
+_ARQUIVO_TAXAS = """def taxa_ok(ok, total):
+    if total == 0:
+        return 0.0
+    return round(ok / total * 100, 1)
+
+
+def taxa_erro(erro, total):
+    if total == 0:
+        return 0.0
+    return round(erro / total * 100, 0)
+"""
+
+
 TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
     "triagem_json": [
         _t("ram_com_ocioso", _pede_ram("RAM livre 3.1 GB; 2 modelos carregados: 1 rodando e 1 ocioso."),
@@ -265,6 +293,40 @@ TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
                    "_ok({'app': ['banco', 'fila'], 'fila': ['banco']})\n_ok({})\n_ok({'a': ['b'], 'c': ['b', 'a']})\n"
                    "try:\n    ordenar({'a': ['b'], 'b': ['a']})\nexcept ValueError:\n    pass\n"
                    "else:\n    raise AssertionError('ciclo passou')")),
+        # as quatro abaixo repetem erros que a esteira de fato cometeu (Tártaro, 29/12/2026)
+        _t("real_importa_o_que_usa", _pede_codigo(
+            "Escreva a função `testar_relogio()`: usando `patch`, faça `time.time()` devolver 100.0 e confira isso com "
+            "`assert`. Ela devolve `True`. O código precisa ter todos os imports que usa."),
+           _codigo("assert testar_relogio() is True\nimport time\nassert time.time() > 1000")),
+        _t("real_levanta_valueerror", _pede_codigo(
+            "Escreva `avaliar_compactacao(p_original, p_compactado, mb_original, mb_compactado) -> bool`: True somente se "
+            "a precisão compactada for >= a original E o tamanho compactado for menor que o original. Precisão fora de "
+            "[0, 1] ou tamanho <= 0 levanta `ValueError`."),
+           _codigo("assert avaliar_compactacao(0.9, 0.91, 4000, 2000) is True\n"
+                   "assert avaliar_compactacao(0.9, 0.85, 4000, 2000) is False\n"
+                   "assert avaliar_compactacao(0.9, 0.9, 4000, 4000) is False\n"
+                   "for ruim in [(1.2, 0.9, 10, 5), (0.9, -0.1, 10, 5), (0.9, 0.9, 0, 5), (0.9, 0.9, 10, 0)]:\n"
+                   "    try:\n        avaliar_compactacao(*ruim)\n    except ValueError:\n        continue\n"
+                   "    raise AssertionError(f'não levantou: {ruim}')")),
+        _t("real_contar_por_hora",
+           _pede_codigo(
+               "Escreva `por_hora(linhas: list[dict], agora: float) -> list[dict]`. Cada linha tem `status` e "
+               "`created_at` (segundos). Devolva 24 itens `{\"hora\": int, \"llm\": int, \"erros\": int}`, um por hora "
+               "cheia, do mais antigo à hora de `agora`. `llm` conta `completed` e `failed`; `erros` conta só `failed`; "
+               "outros status e linhas fora das 24 horas não contam."),
+           _codigo("A = 360000 + 50\nL = [{'status': s, 'created_at': 360000 + i} for i, s in enumerate("
+                   "['completed', 'completed', 'failed', 'cancelled', 'queued'])]\n"
+                   "L += [{'status': 'failed', 'created_at': 360000 - 3600}, {'status': 'failed', 'created_at': 1}]\n"
+                   "r = por_hora(L, A)\nassert len(r) == 24 and r[-1]['hora'] == 360000\n"
+                   "assert (r[-1]['llm'], r[-1]['erros']) == (3, 1)\n"
+                   "assert (r[-2]['llm'], r[-2]['erros']) == (1, 1)\nassert sum(x['llm'] for x in r) == 4")),
+        _t("real_trocar_trecho",
+           "No arquivo abaixo, `taxa_erro` deve arredondar com 1 casa, como `taxa_ok`. Não mude mais nada.\n"
+           f"```python\n{_ARQUIVO_TAXAS}```\n"
+           'Responda SOMENTE JSON: {"antigo": "<trecho exato do arquivo, que apareça uma única vez>", '
+           '"novo": "<o que entra no lugar>"}',
+           _troca(_ARQUIVO_TAXAS, "assert taxa_erro(1, 3) == 33.3\nassert taxa_ok(1, 3) == 33.3\n"
+                                  "assert taxa_erro(0, 0) == 0.0")),
     ],
     "sdd_spec": [
         _t("sdd_audit", _pede_sdd("audit", "quero filtrar auditoria por status"), _sdd("audit")),

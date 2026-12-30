@@ -432,7 +432,8 @@ def registrar_erro(
 # Regra dos 2 erros (Felipe, 29/12/2026): modelo local que não conseguiu criar 2 cards vai para o Tártaro e não volta só.
 REGRA_2 = "Regra dos 2 erros"
 KV_2 = "tartaro_2erros_desde"
-_NAO_E_DO_MODELO = re.compile(r"ACEITE INV|file or directory not found|no tests ran|sem cota|fila local|queued", re.I)
+_NAO_E_DO_MODELO = re.compile(r"ACEITE INV|file or directory not found|no tests ran|sem cota|fila local|queued"
+                              r"|Aceite já passa|Ambiente quebrado|ERROR: not found|nenhum modelo", re.I)
 _CATEGORIAS_DA_CASA = ("gateway_reinicio", "git_worktree", "ssd_disco")
 
 

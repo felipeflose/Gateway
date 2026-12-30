@@ -583,6 +583,28 @@ def resumo_arena(*, instalados: list[str] | None = None) -> dict[str, Any]:
 FAIXA_NIVEL = {"junior": (0.0, 3.0), "pleno": (3.0, 7.0), "senior": (7.0, 10.0)}
 
 
+MIN_TENTATIVAS = 5
+
+
+def acerto_na_esteira(dias: int = 7) -> dict[str, float]:
+    """Fração das tentativas da esteira em que o código do modelo passou no teste. Só com amostra mínima."""
+    n: dict[str, list[int]] = {}
+    try:        # a tabela é da esteira: em banco novo ela ainda não existe
+        linhas = db.query("SELECT dados FROM sdlc_historico WHERE tipo='tentativa' AND quando>=?",
+                          (time.time() - dias * 86400,))
+    except Exception:  # noqa: BLE001
+        return {}
+    for r in linhas:
+        try:
+            d = json.loads(r["dados"])
+        except (ValueError, TypeError):
+            continue
+        x = n.setdefault(str(d.get("modelo") or ""), [0, 0])
+        x[0] += 1
+        x[1] += bool(d.get("ok"))
+    return {m: ok / total for m, (total, ok) in n.items() if total >= MIN_TENTATIVAS}
+
+
 def armas_por_nivel(nivel: str, padrao: tuple[str, ...] | list[str] = (), *, funcao: str = "codigo_patch",
                     agente: str = "atlas") -> list[str]:
     """O agente diz o que precisa (função e nível) e recebe até 2 armas, a melhor primeiro: instalada, aprovada na
@@ -594,13 +616,15 @@ def armas_por_nivel(nivel: str, padrao: tuple[str, ...] | list[str] = (), *, fun
     real = {r["model"]: float(r["taxa"] or 0) for r in db.query(
         "SELECT model, AVG(CASE WHEN status='completed' THEN 1.0 ELSE 0.0 END) AS taxa FROM ai_tasks "
         "WHERE status IN ('completed','failed') AND finished_at >= ? GROUP BY model", (time.time() - 7 * 86400,))}
+    esteira = acerto_na_esteira()      # o que de fato passou no teste pesa mais que a nota da prova
     cands = []
     for p in _placar_unificado():
         f = (p.get("funcoes") or {}).get(funcao) or {}
         nota = float(f.get("nota_pct") or 0)
         if (p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado" and nota >= 60
                 and menor < float(p.get("size_gb") or 0) <= maior):
-            cands.append((-nota, -round(real.get(p["model"], 1.0), 1), float(f.get("latencia_s") or 999), p["model"]))
+            cands.append((-round(esteira.get(p["model"], nota / 100), 1), -nota, -round(real.get(p["model"], 1.0), 1),
+                          float(f.get("latencia_s") or 999), p["model"]))
     armas = [m for *_, m in sorted(cands)][:2]
     motivo = "instalada e aprovada na Arena" if armas else "padrão do nível: nenhuma instalada e aprovada"
     armas = armas or [m for m in padrao if m not in banidas]
