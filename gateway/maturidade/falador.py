@@ -21,6 +21,8 @@ DIMENSOES_FALADOR: tuple[dict[str, str], ...] = (
 )
 
 
+_7D = ">= now() - interval '7 days'"   # taxa olha 7 dias (Felipe, 29/12/2026)
+
 def _tem_arq(pasta: Path | None, *caminhos: str) -> bool:
     if not pasta:
         return False
@@ -83,6 +85,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         dual_tech_med = round(float(pg.scalar("SELECT AVG(tech_score) FROM video_dual_evaluations WHERE tech_score IS NOT NULL", default=0) or 0), 1) if pg.table_exists("video_dual_evaluations") else 0.0
         ref_tot = pg.count("video_refinement_cycles")
         ref_ok = pg.count("video_refinement_cycles", "approved IS TRUE")
+        ref7_tot = pg.count("video_refinement_cycles", f"created_at {_7D}")
+        ref7_ok = pg.count("video_refinement_cycles", f"approved IS TRUE AND created_at {_7D}")
         ref_fila = pg.count("video_refinement_queue")
         presc_fila = pg.count("video_prescriptions_queue")
         n_lineage_vid = pg.count("video_evolution_lineage")
@@ -93,6 +97,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         je_ok = pg.count("jury_exams", "approved::int = 1")
         jv_tot = pg.count("judge_verdicts_ledger")
         jv_ok = pg.count("judge_verdicts_ledger", "is_correct IS TRUE")
+        jv7_tot = pg.count("judge_verdicts_ledger", f"recorded_at {_7D}")
+        jv7_ok = pg.count("judge_verdicts_ledger", f"is_correct IS TRUE AND recorded_at {_7D}")
         n_copa = pg.count("ds_tournament_matches")
         n_jtourn = pg.count("judge_tournament_results")
         mc_tot = pg.count("masterclass_exam_runs")
@@ -119,6 +125,8 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
         n_pip_st = pg.count("pipeline_stage_state")
         n_pip_ev = pg.count("pipeline_events")
         lr_tot = pg.count("llm_requests")
+        lr7_tot = pg.count("llm_requests", f"ts {_7D}")
+        lr7_ok = pg.count("llm_requests", f"LOWER(COALESCE(status,'')) IN ('completed','ok','success','done','approved') AND ts {_7D}")
         lr_ok = pg.count("llm_requests", "LOWER(COALESCE(status,'')) IN ('completed','ok','success','done','approved')")
         lr_lat_med = round(float(pg.scalar("SELECT AVG(actual_seconds) FROM llm_requests WHERE actual_seconds IS NOT NULL", default=0) or 0), 1) if pg.table_exists("llm_requests") else 0.0
         n_agents_db = pg.count("llm_agents")
@@ -240,7 +248,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # ---------------- F05: Júri de Vídeos, Conselho & Refinamento (10) ----------------
     ca_pct = round(ca_ok / ca_tot * 100, 1) if ca_tot else 0.0
-    ref_pct = round(ref_ok / ref_tot * 100, 1) if ref_tot else 0.0
+    ref_pct = round(ref7_ok / ref7_tot * 100, 1) if ref7_tot else 0.0
     c.add("F05", "fal_f05_council_tot", "Auditorias do Conselho de Vídeo", ca_tot, ">= 50", ca_tot >= 50,
           "Total de avaliações em `video_council_audits`.", "Submete todo vídeo a revisão crítica antes de chegar ao operador.", "Rodar conselho auditor em todos os vídeos produzidos.", 2, warn=(ca_tot >= 1))
     c.add("F05", "fal_f05_council_ok", "Taxa de aprovação no Conselho de Vídeo", f"{ca_pct}% ({ca_ok}/{ca_tot})", ">= 70%", ca_pct >= 70.0,
@@ -251,7 +259,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Média de `tech_score` nas avaliações duais (técnica + consenso).", "Captura defeitos objetivos (áudio, cortes, frames) além da estética.", "Corrigir alertas técnicos sinalizados em `eval_json`.", 4)
     c.add("F05", "fal_f05_ref_cycles", "Ciclos de refinamento executados", ref_tot, ">= 50", ref_tot >= 50,
           "Registros em `video_refinement_cycles` corrigindo vídeos reprovados.", "Mostra capacidade real de autocorreção audiovisual.", "Ativar loop de prescrição → re-render quando deficit > 0.", 3, warn=(ref_tot >= 1))
-    c.add("F05", "fal_f05_ref_conv", "Conversão dos ciclos de refinamento", f"{ref_pct}% ({ref_ok}/{ref_tot})", ">= 60%", ref_pct >= 60.0,
+    c.add("F05", "fal_f05_ref_conv", "Conversão dos ciclos de refinamento", f"{ref_pct}% ({ref7_ok}/{ref7_tot} em 7 dias)", ">= 60%", ref_pct >= 60.0,
           "Porcentagem de ciclos em `video_refinement_cycles` que atingiram aprovação.", "Se não convergir, o ciclo gasta GPU sem melhorar o vídeo.", "Melhorar tradução de `prescriptions_json` no roteirista/Remotion.", 4, warn=(ref_pct >= 30.0))
     c.add("F05", "fal_f05_ref_queue", "Fila de refinamento controlada", ref_fila, "<= 150", ref_fila <= 150,
           "Itens acumulados na tabela `video_refinement_queue`.", "Fila gigante indica acúmulo de vídeos sem fechamento.", "Processar ou arquivar itens obsoletos de `video_refinement_queue`.", 3, warn=(ref_fila <= 300))
@@ -264,13 +272,13 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # ---------------- F06: Copa, Exames de Modelos & Masterclass (10) ----------------
     je_pct = round(je_ok / je_tot * 100, 1) if je_tot else 0.0
-    jv_pct = round(jv_ok / jv_tot * 100, 1) if jv_tot else 0.0
+    jv_pct = round(jv7_ok / jv7_tot * 100, 1) if jv7_tot else 0.0
     mc_pct = round(mc_ok / mc_tot * 100, 1) if mc_tot else 0.0
     c.add("F06", "fal_f06_copa_mod", "Módulo oficial da Copa (`core/copa.py`)", "sim" if _tem_arq(pasta, "core/copa.py") else "não", "sim", _tem_arq(pasta, "core/copa.py"),
           "Implementa a regra de juiz único e uma prova por cargo (`AGENTS.md`).", "Garante competição limpa entre modelos sem viés nem múltiplas provas.", "Manter regras da Copa centralizadas em `core/copa.py`.", 2)
     c.add("F06", "fal_f06_jury_exams", "Provas de juízes realizadas (`jury_exams`)", f"{je_tot} ({je_pct}% ok)", ">= 10", je_tot >= 10,
           "Exames que medem se um modelo distingue vídeos bons de ruins (`gap`).", "Juiz fraco aprova vídeo ruim ou reprova vídeo bom.", "Executar `jury_exams` para todo candidato a juiz.", 3, warn=(je_tot >= 1))
-    c.add("F06", "fal_f06_verdicts_acc", "Acurácia histórica dos juízes (`judge_verdicts_ledger`)", f"{jv_pct}% ({jv_ok}/{jv_tot})", ">= 75%", jv_pct >= 75.0,
+    c.add("F06", "fal_f06_verdicts_acc", "Acurácia histórica dos juízes (`judge_verdicts_ledger`)", f"{jv_pct}% ({jv7_ok}/{jv7_tot} em 7 dias)", ">= 75%", jv_pct >= 75.0,
           "Taxa de acertos `is_correct` nos casos de gabarito.", "Mede objetivamente a confiabilidade do júri automático.", "Despromover modelos com acurácia baixa na Copa.", 4, warn=(jv_pct >= 55.0))
     c.add("F06", "fal_f06_ds_matches", "Partidas da Copa de modelos (`ds_tournament_matches`)", n_copa, ">= 10", n_copa >= 10,
           "Confrontos diretos disputados na tabela `ds_tournament_matches`.", "Mantém o ranking de modelos sempre atualizado com dados reais.", "Rodar rodadas da Copa para cargos pendentes.", 3, warn=(n_copa >= 1))
@@ -312,7 +320,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
 
     # ---------------- F08: Pipeline, Fila Única de IA & Agentes Internos (10) ----------------
     pip_pct = round(pip_ok / pip_tot * 100, 1) if pip_tot else 0.0
-    lr_pct = round(lr_ok / lr_tot * 100, 1) if lr_tot else 0.0
+    lr_pct = round(lr7_ok / lr7_tot * 100, 1) if lr7_tot else 0.0
     c.add("F08", "fal_f08_pipe_runs", "Execuções de pipeline (`pipeline_runs`)", pip_tot, ">= 50", pip_tot >= 50,
           "Total de corridas orquestradas pelo pipeline do Falador.", "Garante controle por etapa com heartbeat e retry.", "Orquestrar toda produção via `pipeline_runs`.", 2)
     c.add("F08", "fal_f08_pipe_ok", "Taxa de conclusão do pipeline", f"{pip_pct}% ({pip_ok}/{pip_tot})", ">= 75%", pip_pct >= 75.0,
@@ -321,7 +329,7 @@ def avaliar(ctx: dict[str, Any], *, persistir: bool = True) -> dict[str, Any]:
           "Registros em `pipeline_stage_state` retomáveis após queda.", "Permite continuar do ponto onde parou sem recomeçar do zero.", "Persistir saída de cada etapa em `pipeline_stage_state`.", 3)
     c.add("F08", "fal_f08_pipe_events", "Trilha de eventos do pipeline", n_pip_ev, ">= 100", n_pip_ev >= 100,
           "Eventos cronológicos em `pipeline_events`.", "Facilita diagnóstico cirúrgico de gargalos e erros.", "Registrar início/fim e erros em `pipeline_events`.", 2)
-    c.add("F08", "fal_f08_llm_req_ok", "Taxa de sucesso em `llm_requests`", f"{lr_pct}% ({lr_ok}/{lr_tot})", ">= 80%", lr_pct >= 80.0,
+    c.add("F08", "fal_f08_llm_req_ok", "Taxa de sucesso em `llm_requests`", f"{lr_pct}% ({lr7_ok}/{lr7_tot} em 7 dias)", ">= 80%", lr_pct >= 80.0,
           "Chamadas LLM concluídas com sucesso dentro do histórico do Falador.", "Altas falhas indicam timeout, modelo inadequado ou troca de RAM.", "Ajustar timeouts e respeitar Fila Única do Gateway.", 4, warn=(lr_pct >= 60.0))
     c.add("F08", "fal_f08_llm_lat", "Latência média por chamada LLM no Falador", f"{lr_lat_med}s", "<= 90s", lr_tot > 0 and lr_lat_med <= 90.0,
           "Duração média `actual_seconds` registrada em `llm_requests`.", "Chamadas rápidas evitam gargalo na fila compartilhada de 16 GB.", "Preferir modelos 3B–9B para tarefas de triagem/reparo.", 4, warn=(lr_lat_med <= 180.0))
