@@ -137,3 +137,11 @@ def test_so_quatro_chamadas_pagas_por_dia(monkeypatch):
     with pytest.raises(ai_queue.QueueDenied):
         pedir()
     assert modelos_api.usadas_hoje() == 4
+
+
+def test_aviso_vai_ao_grupo_de_novidades_com_fila(monkeypatch):
+    from gateway import whatsapp
+    visto = []
+    monkeypatch.setattr(whatsapp, "enviar", lambda a, kind, body: visto.append(body) or (200, {"ok": True}))
+    modelos_api.avisar_grupo("oi", "r1").join(5)
+    assert visto == [{"to": modelos_api.GRUPO_AVISO, "text": "oi", "fila": True, "client_ref": "r1"}]

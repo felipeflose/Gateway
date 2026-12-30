@@ -7,8 +7,10 @@ da assinatura passar a cobrar pela API. Ela nunca volta para a tela.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
+import threading
 import time
 
 import httpx
@@ -21,6 +23,7 @@ KV = "sdlc_api"
 USOS = ("reserva", "primeiro", "desligado")
 MAX_DIA = int(config.env("API_MAX_DIA", "4") or 4)     # Felipe, 30/12: só 4 por dia
 ENV = config.ROOT / ".env"
+GRUPO_AVISO = config.env("API_AVISO_GRUPO", "120363416864373834@g.us")   # WhatsApp "Novidades de IA"
 
 EMPRESAS = {
     "xai": ("Grok (xAI)", "https://api.x.ai/v1"),
@@ -121,6 +124,36 @@ def pode_usar() -> tuple[bool, str]:
     if n >= MAX_DIA:
         return False, f"teto do dia das APIs pagas ({n}/{MAX_DIA}; mude em API_MAX_DIA no .env)"
     return True, f"{n}/{MAX_DIA} chamadas hoje"
+
+
+def texto_do_uso(chave_card: str, app: str, titulo: str, tentativas: list) -> str:
+    """O mesmo texto vai ao grupo e ao card. `tentativas` = [(id do modelo, passou, erro)]."""
+    linhas = []
+    for modelo, passou, erro in tentativas:
+        _, empresa, nome = modelo.split("/", 2)
+        fim = "passou no teste" if passou else "não resolveu" + (f" ({erro.strip().splitlines()[0][:150]})" if erro.strip() else "")
+        linhas.append(f"• {EMPRESAS.get(empresa, (empresa,))[0]} · {nome}: {fim}")
+    cabeca = f"💳 Modelo pago usado na esteira\n{chave_card} ({app})" + (f" — {titulo}" if titulo else "")
+    return "\n".join([cabeca, *linhas, f"Chamadas pagas nas últimas 24 h: {usadas_hoje()}/{MAX_DIA}"])
+
+
+def avisar_grupo(texto: str, ref: str) -> threading.Thread:
+    """Manda ao grupo de novidades, sem segurar a esteira; WhatsApp fora do ar = fica na fila de saída."""
+    from . import whatsapp
+
+    def mandar():
+        try:
+            codigo, r = whatsapp.enviar({"name": "admin", "admin": True, "status": "active", "manifest": {}}, "text",
+                                        {"to": GRUPO_AVISO, "text": texto, "fila": True, "client_ref": ref})
+            erro = "" if codigo < 300 else str(r.get("error"))
+        except Exception as e:  # noqa: BLE001
+            erro = str(e)
+        if erro:
+            logging.getLogger("gateway").warning("aviso do modelo pago não saiu: %s", erro[:200])
+
+    t = threading.Thread(target=mandar, daemon=True)
+    t.start()
+    return t
 
 
 def _cliente(empresa: str, modelo: str, timeout: float):
