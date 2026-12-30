@@ -30,7 +30,7 @@ window.montarModelosApi = async function (el) {
     const d = est.desempenho || [];
     if (!d.length) return '<span class="muted small">Desempenho: nenhum modelo de fora foi usado nos últimos 30 dias.</span>';
     return `<details><summary class="small" style="cursor:pointer">📊 O que vale a pena (30 dias)</summary><table class="small"><tr><th>Modelo</th><th>Acertos</th><th>Erros</th><th>Chamadas</th><th>Tokens</th><th>Custo estimado</th></tr>${d.map(x =>
-      `<tr><td>${esc_(x.modelo)}</td><td>${x.acertos}</td><td>${x.erros}</td><td>${x.chamadas}</td><td>${x.entrada + x.saida}</td><td>${x.custo_usd == null ? "—" : "US$ " + x.custo_usd}</td></tr>`).join("")}</table></details>`;
+      `<tr><td>${esc_(x.modelo)}</td><td>${x.acertos}</td><td>${x.erros}</td><td>${x.chamadas || "—"}</td><td>${x.entrada + x.saida || "—"}</td><td>${x.custo_usd == null ? "—" : "US$ " + x.custo_usd}</td></tr>`).join("")}</table></details>`;
   };
   const nome = id => (est.empresas.find(x => x.id === id) || {}).nome || id;
   const salvar = async (nova, uso) => {
