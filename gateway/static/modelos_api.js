@@ -3,34 +3,53 @@ window.montarModelosApi = async function (el) {
   const USOS = [["reserva", "quando os modelos locais falharem"], ["primeiro", "primeiro, antes dos locais"], ["desligado", "não usar na esteira"]];
   let est;
   try { est = await api("/v1/admin/modelos-api"); } catch (e) { el.textContent = "Modelos por API: " + e.message; return; }
-  const esc_ = esc, e0 = est.escolha || {};
+  const esc_ = esc;
+  let fila = (est.escolha.fila || []).slice(), usoAtual = est.escolha.uso || "reserva";
   el.innerHTML = `<div class="card" style="margin-bottom:10px"><h3>🔌 Modelo por API <span class="muted small">pago · o código do card sai do Mac para a empresa escolhida</span></h3>
    <div class="small" data-atual></div>
    <form class="row" autocomplete="off">
-    <select name="empresa">${est.empresas.map(x => `<option value="${x.id}" ${x.id === e0.empresa ? "selected" : ""}>${esc_(x.nome)}${x.tem_chave ? " ✓" : ""}</option>`).join("")}</select>
+    <select name="empresa">${est.empresas.map(x => `<option value="${x.id}" ${fila[0] && x.id === fila[0].empresa ? "selected" : ""}>${esc_(x.nome)}${x.tem_chave ? " ✓" : ""}</option>`).join("")}</select>
     <input name="chave" type="password" autocomplete="off" style="min-width:260px">
     <button class="primary small" type="submit">Validar e listar modelos</button>
    </form>
    <div class="row" data-passo2 style="display:none">
     <select name="modelo" style="max-width:340px"></select>
-    <select name="uso">${USOS.map(([v, t]) => `<option value="${v}" ${v === e0.uso ? "selected" : ""}>usar ${t}</option>`).join("")}</select>
-    <button class="primary small" data-salvar type="button">Salvar escolha</button>
+    <button class="primary small" data-incluir type="button">Adicionar à ordem</button>
    </div>
+   <div data-ordem style="margin-top:8px"></div>
+   <div class="row"><select name="uso">${USOS.map(([v, t]) => `<option value="${v}" ${v === usoAtual ? "selected" : ""}>usar ${t}</option>`).join("")}</select></div>
    <div class="small" data-aviso></div></div>`;
   const q = s => el.querySelector(s), emp = q('[name=empresa]'), chave = q('[name=chave]'), aviso = q('[data-aviso]');
   const tem = () => est.empresas.find(x => x.id === emp.value).tem_chave;
   const dica = () => { chave.placeholder = tem() ? "chave já guardada (em branco = usar ela)" : "cole a chave da API"; };
+  const nome = id => (est.empresas.find(x => x.id === id) || {}).nome || id;
+  const salvar = async (nova, uso) => {
+    try {
+      const r = await post("/v1/admin/modelos-api/escolher", { fila: nova, uso });
+      fila = r.fila; usoAtual = uso; atual(); aviso.textContent = "Salvo.";
+    } catch (x) { aviso.textContent = "Não salvou: " + x.message; }
+  };
   const atual = () => {
-    const e = est.escolha || {}, n = (est.empresas.find(x => x.id === e.empresa) || {}).nome;
-    q('[data-atual]').innerHTML = e.modelo
-      ? `Escolhido: <b>${esc_(n)} · ${esc_(e.modelo)}</b> — ${esc_((USOS.find(u => u[0] === e.uso) || [])[1])}. Hoje: ${est.usadas_hoje}/${est.max_dia} chamadas. <button class="small" type="button" data-testar>Testar</button>`
-      : '<span class="muted">Nenhum modelo escolhido: a esteira usa só os de sempre.</span>';
-    const b = q('[data-testar]');
-    if (b) b.onclick = async () => {
-      aviso.textContent = "Perguntando ao modelo…";
-      try { const r = await post("/v1/admin/modelos-api/testar"); aviso.textContent = r.ok ? "Respondeu: " + r.resposta : "Falhou: " + r.error; }
-      catch (x) { aviso.textContent = "Falhou: " + x.message; }
-    };
+    q('[data-atual]').innerHTML = `<span class="muted">Hoje: ${est.usadas_hoje}/${est.max_dia} chamadas.</span>`;
+    q('[data-ordem]').innerHTML = fila.length
+      ? fila.map((i, n) => `<div class="row small" data-n="${n}" style="margin-top:4px"><b>${n + 1}º</b> <span>${esc_(nome(i.empresa))} · ${esc_(i.modelo)}</span>
+          <button class="small" type="button" data-sobe title="subir" ${n ? "" : "disabled"}>↑</button>
+          <button class="small" type="button" data-desce title="descer" ${n < fila.length - 1 ? "" : "disabled"}>↓</button>
+          <button class="small" type="button" data-testar>Testar</button>
+          <button class="small" type="button" data-tira>Remover</button></div>`).join("")
+      : '<span class="muted small">Nenhum modelo na ordem: a esteira usa só os de sempre.</span>';
+    el.querySelectorAll('[data-n]').forEach(linha => {
+      const n = Number(linha.dataset.n);
+      const troca = m => { const nova = fila.slice(); [nova[n], nova[m]] = [nova[m], nova[n]]; salvar(nova, usoAtual); };
+      linha.querySelector('[data-sobe]').onclick = () => troca(n - 1);
+      linha.querySelector('[data-desce]').onclick = () => troca(n + 1);
+      linha.querySelector('[data-tira]').onclick = () => salvar(fila.filter((_, k) => k !== n), usoAtual);
+      linha.querySelector('[data-testar]').onclick = async () => {
+        aviso.textContent = "Perguntando ao modelo…";
+        try { const r = await post("/v1/admin/modelos-api/testar", fila[n]); aviso.textContent = r.ok ? "Respondeu: " + r.resposta : "Falhou: " + r.error; }
+        catch (x) { aviso.textContent = "Falhou: " + x.message; }
+      };
+    });
   };
   emp.onchange = () => { q('[data-passo2]').style.display = "none"; aviso.textContent = ""; chave.value = ""; dica(); };
   q('form').onsubmit = async ev => {
@@ -42,15 +61,16 @@ window.montarModelosApi = async function (el) {
       if (empresa !== emp.value) return;
       if (!r.ok) { aviso.textContent = "Não validou: " + r.error; return; }
       chave.value = ""; est.empresas.find(x => x.id === empresa).tem_chave = true; dica();
-      q('[name=modelo]').innerHTML = r.modelos.map(m => `<option ${m === e0.modelo ? "selected" : ""}>${esc_(m)}</option>`).join("");
+      q('[name=modelo]').innerHTML = r.modelos.map(m => `<option >${esc_(m)}</option>`).join("");
       q('[data-passo2]').style.display = "";
-      aviso.textContent = `Chave válida. ${r.modelos.length} modelos: escolha um e salve.`;
+      aviso.textContent = `Chave válida. ${r.modelos.length} modelos: escolha um e adicione à ordem.`;
     } catch (x) { aviso.textContent = "Falhou: " + x.message; }
   };
-  q('[data-salvar]').onclick = async () => {
-    const corpo = { empresa: emp.value, modelo: q('[name=modelo]').value, uso: q('[name=uso]').value };
-    try { await post("/v1/admin/modelos-api/escolher", corpo); est.escolha = corpo; atual(); aviso.textContent = "Salvo."; }
-    catch (x) { aviso.textContent = "Não salvou: " + x.message; }
+  q('[data-incluir]').onclick = () => {
+    const novo = { empresa: emp.value, modelo: q('[name=modelo]').value };
+    if (fila.some(i => i.empresa === novo.empresa && i.modelo === novo.modelo)) { aviso.textContent = "Esse já está na ordem."; return; }
+    salvar([...fila, novo], usoAtual);
   };
+  q('[name=uso]').onchange = ev => salvar(fila, ev.target.value);
   dica(); atual();
 };

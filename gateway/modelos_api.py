@@ -89,15 +89,25 @@ def listar_modelos(empresa: str, k: str, http=None) -> list[str]:
 
 
 def escolha() -> dict:
-    return db.kv_get(KV, {}) or {}
+    """{"fila": [{empresa, modelo}] na ordem do Felipe, "uso"}. A escolha única de antes vira fila de um."""
+    e = db.kv_get(KV, {}) or {}
+    if "fila" not in e:
+        e = {"fila": [{"empresa": e["empresa"], "modelo": e["modelo"]}] if e.get("modelo") else [],
+             "uso": e.get("uso", "reserva")}
+    return e
 
 
-def modelo_da_esteira() -> tuple[str, str]:
-    """(id na fila, uso) do modelo escolhido; ("", "desligado") quando não há o que usar."""
+def _id(item: dict) -> str:
+    return f"{PREFIXO}{item['empresa']}/{item['modelo']}"
+
+
+def modelos_da_esteira() -> tuple[list[str], str]:
+    """(ids na fila, na ordem, uso); ([], "desligado") quando não há o que usar."""
     e = escolha()
-    if e.get("uso") in ("reserva", "primeiro") and chave(e.get("empresa", "")) and pode_usar()[0]:
-        return f"{PREFIXO}{e['empresa']}/{e['modelo']}", e["uso"]
-    return "", "desligado"
+    ids = [_id(i) for i in e["fila"] if chave(i["empresa"])]
+    if e["uso"] in ("reserva", "primeiro") and ids and pode_usar()[0]:
+        return ids, e["uso"]
+    return [], "desligado"
 
 
 def usadas_hoje(agora: float | None = None) -> int:
@@ -186,26 +196,35 @@ def validar(body: dict = Body(default={}), _: str = Depends(auth.require_admin))
 
 @router.post("/v1/admin/modelos-api/escolher")
 def escolher(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
-    empresa = _empresa(body)
-    modelo, uso = str(body.get("modelo") or "").strip(), str(body.get("uso") or "reserva")
-    if not re.fullmatch(r"[A-Za-z0-9_\-.:/]{1,150}", modelo) or uso not in USOS:
-        raise HTTPException(400, "modelo ou uso inválido")
-    if not chave(empresa):
-        raise HTTPException(409, "valide a chave antes")
-    db.kv_set(KV, {"empresa": empresa, "modelo": modelo, "uso": uso})
-    return {"ok": True}
+    """Grava a fila inteira, na ordem recebida."""
+    uso, pedida = str(body.get("uso") or "reserva"), body.get("fila")
+    if uso not in USOS or not isinstance(pedida, list) or len(pedida) > 10:
+        raise HTTPException(400, "uso ou fila inválidos (no máximo 10 modelos)")
+    fila = []
+    for item in pedida:
+        if not isinstance(item, dict):
+            raise HTTPException(400, "fila inválida")
+        novo = {"empresa": _empresa(item), "modelo": str(item.get("modelo") or "").strip()}
+        if not re.fullmatch(r"[A-Za-z0-9_\-.:/]{1,150}", novo["modelo"]):
+            raise HTTPException(400, "modelo inválido")
+        if not chave(novo["empresa"]):
+            raise HTTPException(409, "valide a chave antes")
+        if novo not in fila:
+            fila.append(novo)
+    db.kv_set(KV, {"fila": fila, "uso": uso})
+    return {"ok": True, "fila": fila}
 
 
 @router.post("/v1/admin/modelos-api/testar")
-def testar(_: str = Depends(auth.require_admin)):
-    """Um pedido curto, pela fila, ao modelo escolhido."""
+def testar(body: dict = Body(default={}), _: str = Depends(auth.require_admin)):
+    """Um pedido curto, pela fila, a um modelo da lista (gasta uma chamada do dia)."""
     from .main import _q
-    e = escolha()
-    if not e:
-        return {"ok": False, "error": "escolha um modelo antes"}
+    item = {"empresa": body.get("empresa"), "modelo": body.get("modelo")}
+    if item not in escolha()["fila"]:
+        return {"ok": False, "error": "salve o modelo na ordem antes de testar"}
     try:
         t = _q().submit({"name": "admin", "status": "active", "admin": True, "manifest": {}}, kind="generate",
-                        model=f"{PREFIXO}{e['empresa']}/{e['modelo']}", category="sdlc", caller="sdlc",
+                        model=_id(item), category="sdlc", caller="sdlc",
                         payload={"prompt": "Responda apenas: OK"}, title="teste do modelo por API")
         r = _q().wait(t, 90)
     except Exception as ex:  # noqa: BLE001

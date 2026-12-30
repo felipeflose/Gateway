@@ -67,14 +67,27 @@ def test_sem_token_admin_nao_entra():
     assert TestClient(app).get("/v1/admin/modelos-api").status_code == 401
 
 
-def test_modelo_da_esteira_so_com_chave_escolha_e_dentro_do_teto(monkeypatch):
-    assert modelos_api.modelo_da_esteira() == ("", "desligado")
-    db.kv_set(modelos_api.KV, {"empresa": "xai", "modelo": "grok-9", "uso": "reserva"})
-    assert modelos_api.modelo_da_esteira() == ("", "desligado")
+def test_fila_da_esteira_na_ordem_so_com_chave_e_dentro_do_teto(monkeypatch):
+    assert modelos_api.modelos_da_esteira() == ([], "desligado")
+    db.kv_set(modelos_api.KV, {"empresa": "xai", "modelo": "grok-9", "uso": "reserva"})     # formato antigo
+    assert modelos_api.modelos_da_esteira() == ([], "desligado")
     monkeypatch.setenv("ESTEIRA_API_XAI", CHAVE)
-    assert modelos_api.modelo_da_esteira() == ("api/xai/grok-9", "reserva")
+    assert modelos_api.modelos_da_esteira() == (["api/xai/grok-9"], "reserva")
     monkeypatch.setattr(modelos_api, "MAX_DIA", 0)
-    assert modelos_api.modelo_da_esteira() == ("", "desligado")
+    assert modelos_api.modelos_da_esteira() == ([], "desligado")
+
+
+def test_salva_a_ordem_recebida_sem_repetir_e_so_com_chave(monkeypatch):
+    monkeypatch.setenv("ESTEIRA_API_XAI", CHAVE)
+    monkeypatch.delenv("ESTEIRA_API_OPENAI", raising=False)
+    c = TestClient(app)
+    b, a = {"empresa": "xai", "modelo": "b"}, {"empresa": "xai", "modelo": "a"}
+    r = c.post("/v1/admin/modelos-api/escolher", json={"fila": [b, a, b], "uso": "primeiro"}, headers=ADM)
+    assert r.json()["fila"] == [b, a]
+    assert modelos_api.modelos_da_esteira() == (["api/xai/b", "api/xai/a"], "primeiro")
+    sem = {"empresa": "openai", "modelo": "x"}
+    assert c.post("/v1/admin/modelos-api/escolher", json={"fila": [sem]}, headers=ADM).status_code == 409
+    assert c.post("/v1/admin/modelos-api/testar", json=sem, headers=ADM).json()["ok"] is False
 
 
 def test_chama_pelo_langchain_e_devolve_no_formato_do_ollama(monkeypatch):
