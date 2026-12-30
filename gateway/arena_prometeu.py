@@ -622,6 +622,35 @@ def sem_nota_de_codigo() -> list[str]:
     return sorted(faltam, key=lambda m: -acerto.get(m, 0))   # quem a esteira já usa é provado primeiro
 
 
+CATEGORIAS_DE_PROVA = ("prometeu", "prometeu_arena", "prova_codigo", "ficha_tecnica")   # é o próprio teste
+CATEGORIAS_DE_CODIGO = ("sdlc", "hercules")
+PROVA_DE_NOVO_S = 300.0
+_prova_pedida: dict[str, float] = {}
+
+
+def falta_prova(model: str, category: str) -> list[str]:
+    """Funções que o modelo ainda precisa provar para atender este pedido; vazio = pode atender.
+
+    Pedido de código exige a nota de código; os demais, ao menos uma nota."""
+    if model.startswith(("api/", "nvidia/", "claude/")):          # nuvem: não há prova local a esperar
+        return []
+    if category in CATEGORIAS_DE_PROVA or "embed" in model.lower() or "whisper" in model.lower():
+        return []
+    base = model.split(":latest")[0]
+    feitas = {r["funcao"] for r in provas_validas() if r["model"].split(":latest")[0] == base}
+    if category in CATEGORIAS_DE_CODIGO:
+        return [] if "codigo_patch" in feitas else ["codigo_patch"]
+    return [] if feitas else list(FUNCOES)
+
+
+def provar_ja(model: str, funcoes: list[str]) -> None:
+    """Alguém está esperando este modelo: pede a prova dele (de tempos em tempos, se outra estiver rodando)."""
+    agora = time.time()
+    if agora - _prova_pedida.get(model, 0.0) >= PROVA_DE_NOVO_S:
+        _prova_pedida[model] = agora
+        avaliar_instalados_bg([model], funcoes=funcoes)
+
+
 def acerto_na_esteira(dias: int = 7) -> dict[str, float]:
     """Fração das tentativas da esteira em que o código do modelo passou no teste. Só com amostra mínima."""
     n: dict[str, list[int]] = {}

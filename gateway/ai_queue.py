@@ -680,6 +680,7 @@ class AIQueue:
         db.execute("INSERT INTO ai_task_io(task_id,payload,meta,auto_lifecycle,gravado_em) VALUES(?,?,?,?,?)",
                    (t.task_id, json.dumps(payload, ensure_ascii=False, default=str),
                     json.dumps(meta, ensure_ascii=False, default=str), int(bool(auto_lifecycle)), time.time()))
+        self._sem_prova(t)          # já entra marcado: não faz ninguém ceder a vez e a prova é pedida na hora
         with self._lock:
             self._seq += 1
             t.seq = self._seq
@@ -697,7 +698,7 @@ class AIQueue:
             try:
                 return task.future.result(timeout=1.0)
             except FutTimeout:
-                if self._held() and task.status == "queued":
+                if (self._held() or task.blocked_reason == "sem_prova") and task.status == "queued":
                     continue
                 remaining -= 1.0
                 if remaining <= 0:
@@ -769,7 +770,8 @@ class AIQueue:
 
     def esperando(self) -> list[Task]:
         with self._lock:
-            return [] if self._held() else [t for t in self._heap if t.status == "queued"]
+            return [] if self._held() else [
+                t for t in self._heap if t.status == "queued" and t.blocked_reason != "sem_prova"]
 
     def set_category_priorities(self, prios: dict) -> dict:
         with self._lock:
@@ -1204,6 +1206,7 @@ class AIQueue:
             return False
         with self._lock:
             return any(q.status == "queued" and q.priority <= self.CEDER_URGENTE and q.category not in self.NAO_TOMA_A_VEZ
+                       and q.blocked_reason != "sem_prova"
                        for q in self._heap)
 
     # Quíron, 21/12/2026: o Mac travou com o phi4 (10 GB presos) rodando e a fila sem poder ejetar nada.
@@ -1213,8 +1216,24 @@ class AIQueue:
     GRANDE_GB, GRANDE_ESPERA_S = 5.0, 600.0
     TEMP_RESPIRO_C, RESPIRO_CALOR_S = 86.0, 15.0
 
+    def _sem_prova(self, t: Task) -> bool:
+        """Modelo local sem nota espera a prova (Felipe, 30/12/2026); os outros pedidos passam na frente."""
+        falta: list[str] = []
+        if (os.environ.get("GATEWAY_TRAVA_SEM_PROVA", "1") != "0" and t.kind in ("generate", "chat")
+                and not nvidia_api.eh_remoto(t.model)):
+            from . import arena_prometeu
+            falta = arena_prometeu.falta_prova(t.model, t.category)
+            if falta:
+                t.blocked_reason = "sem_prova"
+                arena_prometeu.provar_ja(t.model, falta)
+        if not falta and t.blocked_reason == "sem_prova":
+            t.blocked_reason = None
+        return bool(falta)
+
     def _segurado(self, t: Task) -> bool:
-        """Não pode começar agora: falta memória, ou é modelo grande esperando o swap baixar depois do freio de teto."""
+        """Não pode começar agora: sem prova, falta memória, ou modelo grande esperando o swap baixar depois do freio."""
+        if self._sem_prova(t):
+            return True
         if getattr(t, "blocked_reason", None) == "waiting_memory":
             return True
         if time.time() >= self._grandes_esperam_ate or t.kind == "transcribe":
