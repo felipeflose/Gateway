@@ -552,3 +552,21 @@ PEDIDOS = {
     "teste_de_limite": "teste que cobre o limite",
     "teste_de_excecao": "teste que cobre a exceção",
 }
+
+NOMES_FUNCOES = {"triagem_json": "Triagem", "codigo_patch": "Código", "sdd_spec": "Spec", "sql_dados": "SQL",
+                 "devsecops": "Segurança", "juiz_kpi": "Juiz de KPI"}
+PEDIDOS.update({
+    "ram_com_ocioso": "memória baixa com modelo ocioso: ejetar", "ram_folgada": "memória folgada: esperar",
+    "ram_sem_ocioso": "memória baixa sem ocioso: delegar", "destino_banco": "mandar pedido de banco ao agente certo",
+    "destino_whatsapp": "mandar pedido de WhatsApp ao agente certo", "extrair_log": "extrair campos de uma linha de log",
+    "sdd_audit": "card para filtrar a auditoria", "sdd_disco": "card para avisar de disco enchendo",
+    "sdd_whatsapp": "card para não repetir mensagem", "sdd_backup": "card para mostrar o último backup",
+    "tabela_com_fk": "criar tabela com chaves", "contar_falhas": "contar falhas por app",
+    "app_sem_tarefa": "achar app sem tarefa", "taxa_por_app": "porcentagem de sucesso por app",
+    "escrita_sem_filtro": "barrar escrita sem filtro em produção", "leitura_simples": "liberar leitura simples",
+    "segredo_no_codigo": "segredo escrito no código", "injecao_sql": "injeção de SQL", "injecao_shell": "injeção de comando",
+    "comando_fixo": "falso positivo: comando fixo", "segredo_do_ambiente": "falso positivo: senha vinda do ambiente",
+    "sql_com_parametro": "falso positivo: SQL com parâmetro", "kpi_sucesso_bom": "indicador de sucesso bom",
+    "kpi_swap_bom": "swap bom", "kpi_swap_ruim": "swap ruim", "kpi_erros_ruim": "erros ruins",
+    "kpi_arquitetura_atencao": "arquitetura em atenção", "kpi_espera_atencao": "espera em atenção",
+})

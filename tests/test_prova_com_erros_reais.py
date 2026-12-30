@@ -97,5 +97,7 @@ def test_placar_diz_em_que_o_modelo_e_bom():
 def test_painel_recebe_as_modalidades_com_todos_os_itens():
     h = arena_prometeu.resumo_arena()["habilidades"]
     ids = [i["id"] for m in h["modalidades"] for i in m["itens"]]
-    assert sorted(ids) == sorted(t["id"] for t in arena_provas.TAREFAS_FUNCAO["codigo_patch"])
+    assert sorted(ids) == sorted(t["id"] for ts in arena_provas.TAREFAS_FUNCAO.values() for t in ts)
+    nomes = " ".join(m["nome"] for m in h["modalidades"])
+    assert all(n in nomes for n in ("Triagem", "Código", "Spec", "SQL", "Segurança", "Juiz de KPI"))
     assert all(i["pede"] != i["id"] for m in h["modalidades"] for i in m["itens"])   # descrição que se lê

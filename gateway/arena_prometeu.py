@@ -590,11 +590,29 @@ PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de ac
 
 
 def painel_habilidades() -> dict[str, Any]:
-    """O placar por modalidade com os itens de cada uma, para a tela do Prometeu."""
-    return {"modalidades": [{"id": h, "nome": arena_provas.MODALIDADES[h],
-                             "itens": [{"id": i, "pede": arena_provas.PEDIDOS[i]} for i in ids]}
-                            for h, ids in arena_provas.HABILIDADES.items()],
-            "placar": placar_habilidades(), "instalados": atlas._modelos_instalados_fila()}
+    """Prova item a item, das 6 funções, para a tela do Prometeu; o código vem aberto por habilidade."""
+    nomes = arena_provas.NOMES_FUNCOES
+    grupos: list[tuple[str, str, str, list[str]]] = []          # (id, nome, função, itens)
+    for f in FUNCOES:
+        if f == "codigo_patch":
+            grupos += [(h, f"{nomes[f]} · {arena_provas.MODALIDADES[h]}", f, list(ids))
+                       for h, ids in arena_provas.HABILIDADES.items()]
+        else:
+            grupos.append((f, nomes[f], f, [t["id"] for t in arena_provas.TAREFAS_FUNCAO[f]]))
+    placar: dict[str, dict[str, Any]] = {}
+    for r in provas_validas():
+        try:
+            ok = {str(d.get("id")): bool(d.get("ok")) for d in json.loads(r.get("detalhes") or "[]")}
+        except (ValueError, TypeError, AttributeError):
+            continue
+        for gid, _, f, ids in grupos:
+            if f == r["funcao"] and all(i in ok for i in ids):
+                placar.setdefault(r["model"], {})[gid] = {
+                    "acertos": sum(ok[i] for i in ids), "total": len(ids), "itens": [{"id": i, "ok": ok[i]} for i in ids]}
+    return {"modalidades": [{"id": gid, "nome": nome,
+                             "itens": [{"id": i, "pede": arena_provas.PEDIDOS.get(i, i)} for i in ids]}
+                            for gid, nome, _, ids in grupos],
+            "placar": placar, "instalados": atlas._modelos_instalados_fila()}
 
 
 def placar_habilidades() -> dict[str, dict[str, dict[str, int]]]:
