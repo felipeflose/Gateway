@@ -584,6 +584,7 @@ FAIXA_NIVEL = {"junior": (0.0, 3.0), "pleno": (3.0, 7.0), "senior": (7.0, 10.0)}
 
 
 MIN_TENTATIVAS = 5
+PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
 
 
 def acerto_na_esteira(dias: int = 7) -> dict[str, float]:
@@ -623,7 +624,7 @@ def armas_por_nivel(nivel: str, padrao: tuple[str, ...] | list[str] = (), *, fun
         nota = float(f.get("nota_pct") or 0)
         if (p.get("instalado") and p["model"] not in banidas and p.get("aptidao") != "barrado" and nota >= 60
                 and menor < float(p.get("size_gb") or 0) <= maior):
-            cands.append((-round(esteira.get(p["model"], nota / 100), 1), -nota, -round(real.get(p["model"], 1.0), 1),
+            cands.append((-round(esteira.get(p["model"], nota / 100 * PESO_SEM_HISTORICO), 2), -nota, -round(real.get(p["model"], 1.0), 1),
                           float(f.get("latencia_s") or 999), p["model"]))
     armas = [m for *_, m in sorted(cands)][:2]
     motivo = "instalada e aprovada na Arena" if armas else "padrão do nível: nenhuma instalada e aprovada"

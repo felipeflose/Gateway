@@ -52,3 +52,13 @@ def test_quem_acerta_na_esteira_vem_antes_de_quem_so_tem_nota(monkeypatch):
     assert arena_prometeu.armas_por_nivel("senior")[0] == "prova:14b"
     monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"prova:14b": 0.07, "obra:14b": 0.32})
     assert arena_prometeu.armas_por_nivel("senior") == ["obra:14b", "prova:14b"]
+
+
+def test_nota_de_prova_nao_passa_na_frente_de_quem_ja_entrega(monkeypatch):
+    """Sem tentativa real, nota 100 não vale 100% de acerto: o cogito passava na frente do 14b que entrega (30/12/2026)."""
+    monkeypatch.setattr(arena_prometeu, "_placar_unificado", lambda *a, **k: [
+        {"model": m, "size_gb": 8.4, "instalado": True, "aptidao": "liberado",
+         "funcoes": {"codigo_patch": {"nota_pct": nota, "latencia_s": 5}}}
+        for m, nota in (("nunca-tentado:14b", 100), ("entrega:14b", 70), ("erra:14b", 100))])
+    monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"entrega:14b": 0.33, "erra:14b": 0.07})
+    assert arena_prometeu.armas_por_nivel("senior") == ["entrega:14b", "nunca-tentado:14b"]
