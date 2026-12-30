@@ -2057,17 +2057,16 @@ function graficoPerformanceCards(perf,execucoes){
   const rOrig=resumoBase[orig]||{};
   return {cards,aprovados:aprov,ok_pct:cards?Math.round(100*aprov/cards):null,minutos_medio:n?Math.round(seg/n*10)/10:null,temp_media_c:rOrig.temp_media_c??null};
  };
- // uma linha por empresa · modelo; além de 8, o resto vira "Outros"
+ // uma linha por empresa · modelo, todas elas; cada ponto conta tentativas do modelo
  const junta=bs=>{let cards=0,aprov=0,seg=0,n=0;bs.forEach(b=>{if(!b)return;cards+=b.cards||0;aprov+=b.aprovados||0;if(b.minutos_medio!=null&&b.cards){seg+=b.minutos_medio*b.cards;n+=b.cards;}});
   return {cards,aprovados:aprov,ok_pct:cards?Math.round(100*aprov/cards):null,minutos_medio:n?Math.round(seg/n*10)/10:null};};
  const porModelo={};
  L.forEach(d=>Object.entries(d.series||{}).forEach(([k,b])=>(porModelo[k]||(porModelo[k]=[])).push(b)));
  const ordem=Object.keys(porModelo).sort((a,b)=>junta(porModelo[b]).cards-junta(porModelo[a]).cards||a.localeCompare(b));
  const CORES=["#2563eb","#ea580c","#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
- const linhas=ordem.slice(0,8).map((nome,i)=>({nome,cor:CORES[i],nomes:[nome]}));
- if(ordem.length>8)linhas.push({nome:`Outros (${ordem.length-8})`,cor:"#6b7280",nomes:ordem.slice(8)});
+ const linhas=ordem.map((nome,i)=>({nome,cor:CORES[i]||`hsl(${Math.round(i*137.5)%360} 65% 45%)`,nomes:[nome]}));
  linhas.forEach(s=>{s.pontos=L.map(d=>junta(s.nomes.map(k=>(d.series||{})[k])));s.total=junta(s.nomes.flatMap(k=>porModelo[k]));});
- const modos=[["aprovados",emMin?"Aprovados/min":"Aprovados/dia"],["ok_pct","Taxa de aprovação (%)"],["minutos_medio","Tempo médio (min)"]];
+ const modos=[["aprovados",emMin?"Acertos/min":"Acertos/dia"],["ok_pct","Taxa de acerto (%)"],["minutos_medio","Tempo médio (min)"]];
  const val=(b,m)=>m==="aprovados"?(b.aprovados||0):m==="ok_pct"?b.ok_pct:b.minutos_medio;
  const fmtV=(v,m)=>v==null?"":m==="ok_pct"?v+"%":m==="minutos_medio"?(v>=60?(v/60).toFixed(1)+"h":Math.round(v)+"m"):String(v);
  const COR_ERRO="#dc2626";
@@ -2113,7 +2112,7 @@ function graficoPerformanceCards(perf,execucoes){
   const poly=pts.length>=2?`<polyline fill="none" stroke="${s.cor}" stroke-width="${emMin?2.2:2.6}" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p=>`${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}"/>`:"";
   return poly+pts.filter(p=>p.b.cards>0).map(p=>{
    const px=x(p.i).toFixed(1),py=y(p.v).toFixed(1),b=p.b;
-   const tip=`${p.rot} · ${s.nome}: ${b.aprovados}/${b.cards} aprovados${b.ok_pct!=null?" ("+b.ok_pct+"%)":""}${b.minutos_medio!=null?" · "+b.minutos_medio+" min/card":""}`;
+   const tip=`${p.rot} · ${s.nome}: ${b.aprovados}/${b.cards} tentativas passaram no teste${b.ok_pct!=null?" ("+b.ok_pct+"%)":""}${b.minutos_medio!=null?" · "+b.minutos_medio+" min/tentativa":""}`;
    const lbl=(linhas.length<=2&&p.v>0)?`<text x="${px}" y="${Math.max(13,y(p.v)-10).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${s.cor}">${esc(fmtV(p.v,modo))}</text>`:"";
    return `<circle cx="${px}" cy="${py}" r="${emMin?3.5:4.5}" fill="${s.cor}" stroke="var(--card)" stroke-width="2"><title>${esc(tip)}</title></circle>${lbl}`;
   }).join("");
@@ -2129,8 +2128,8 @@ function graficoPerformanceCards(perf,execucoes){
  };
  const cardResumo=s=>{
   const r=s.total;
-  const princ=modo==="ok_pct"?(r.ok_pct==null?"—":r.ok_pct+"%"):modo==="minutos_medio"?(r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")):`${r.aprovados} aprov.`;
-  const det=`${r.aprovados}/${r.cards} cards (${r.ok_pct==null?"—":r.ok_pct+"%"}) · média ${r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")}/card`;
+  const princ=modo==="ok_pct"?(r.ok_pct==null?"—":r.ok_pct+"%"):modo==="minutos_medio"?(r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")):`${r.aprovados} acertos`;
+  const det=`${r.aprovados}/${r.cards} tentativas (${r.ok_pct==null?"—":r.ok_pct+"%"}) · média ${r.minutos_medio==null?"—":fmtV(r.minutos_medio,"minutos_medio")}/tentativa`;
   return `<div style="flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid ${s.cor};border-radius:10px;background:var(--bg)">
    <div class="row" style="justify-content:space-between;margin:0"><span class="small" style="font-weight:600;color:${s.cor};overflow-wrap:anywhere">${esc(s.nome)}</span><b style="font-size:18px;color:${s.cor}">${princ}</b></div>
    <div class="muted small" style="margin-top:3px">${esc(det)}</div></div>`;
@@ -2140,7 +2139,7 @@ function graficoPerformanceCards(perf,execucoes){
   <h3><span>📈 Performance de cards — por empresa e modelo</span>
    <span class="row" style="margin:0">${janelas.map(([valJ,lblJ])=>`<button class="small ${jan===valJ?"primary":""}" onclick="window._est.perfJan=${typeof valJ==="string"?"'"+valJ+"'":valJ};render(true)">${lblJ}</button>`).join("")}
     ${modos.map(([k,lbl])=>`<button class="small ${modo===k?"primary":""}" onclick="window._est.perf='${k}';render(true)">${lbl}</button>`).join("")}</span></h3>
-  <div class="row" style="margin:8px 0 10px">${linhas.map(cardResumo).join("")||'<span class="muted small">Nenhum card neste período.</span>'}<div style="flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid ${COR_ERRO};border-radius:10px;background:var(--bg)"><div class="row" style="justify-content:space-between;margin:0"><span class="small" style="font-weight:600;color:${COR_ERRO}">❌ Erros</span><b style="font-size:18px;color:${COR_ERRO}">${errosResumo.total||0}</b></div><div class="muted small" style="margin-top:3px">${esc(errosDet)}</div></div></div>
+  <div class="row" style="margin:8px 0 10px">${linhas.map(cardResumo).join("")||'<span class="muted small">Nenhuma tentativa neste período.</span>'}<div style="flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid ${COR_ERRO};border-radius:10px;background:var(--bg)"><div class="row" style="justify-content:space-between;margin:0"><span class="small" style="font-weight:600;color:${COR_ERRO}">❌ Erros</span><b style="font-size:18px;color:${COR_ERRO}">${errosResumo.total||0}</b></div><div class="muted small" style="margin-top:3px">${esc(errosDet)}</div></div></div>
   <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:235px;display:block" role="img" aria-label="Performance de cards por empresa e modelo, com barras de temperatura">
    ${grade}${barrasTemp}${eixoX}${linhas.map(serie).join("")}${linhaErros()}
   </svg>
