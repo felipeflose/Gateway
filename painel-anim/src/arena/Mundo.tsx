@@ -97,17 +97,19 @@ export const MundoVivo: React.FC<{ mundo: Mundo }> = ({ mundo }) => {
           const pulo = andando ? Math.abs(Math.sin(q / 4)) * 9 : Math.sin(q / 14 + matiz(h.modelo)) * 2;
           const avanca = lutando && ataca ? interpolate(f, [0, 5, 13], [0, 62, 0], { extrapolateRight: "clamp" }) : 0;
           return (
-            <g key={h.modelo} transform={`translate(${x + avanca},${y - pulo})`} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setAberto(h.modelo); }}>
+            <g key={h.modelo} data-heroi={h.modelo} transform={`translate(${x + avanca},${y - pulo})`} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); setAberto(h.modelo); }}>
               <ellipse cy={34 + pulo} rx={26} ry={6} fill="#000" opacity={0.3} />
               {aberto === h.modelo && <ellipse cy={34 + pulo} rx={38} ry={11} fill="none" stroke={OURO} strokeWidth={4} />}
               <rect x={-36} y={-62} width={72} height={104} fill="transparent" />
               <g transform={`scale(${lutando ? 0.82 : 0.52})`}><Hoplita m={h.modelo} sombra={morto} lanca={lutando && ataca ? interpolate(f, [0, 5, 13], [0, 45, 0], { extrapolateRight: "clamp" }) : 0} /></g>
-              <text y={52} textAnchor="middle" fontSize={curto(h.modelo).length > 14 ? 10.5 : 12.5} fontWeight={800} fill={PERGAMINHO} stroke={TINTA} strokeWidth={4} paintOrder="stroke">{curto(h.modelo)}</text>
               {h.na_fila > 0 && <g transform="translate(24,-48)"><circle r={13} fill="#d9534f" stroke={TINTA} strokeWidth={2} /><text y={5} textAnchor="middle" fontSize={14} fontWeight={800} fill="#fff">{h.na_fila}</text></g>}
               {h.lugar === "tartaro" && <path d="M-30,6 Q0,26 30,6" fill="none" stroke="#b9b9c4" strokeWidth={6} strokeDasharray="10 5" />}
             </g>
           );
         })}
+        {posicoes.map(({ h, x, y }) => (   // os nomes numa camada por cima: ninguém tapa o nome do vizinho
+          <text key={"n" + h.modelo} x={x} y={y + 52} textAnchor="middle" fontSize={curto(h.modelo).length > 14 ? 11 : 13} fontWeight={800} fill={PERGAMINHO} stroke={TINTA} strokeWidth={4} paintOrder="stroke" pointerEvents="none">{curto(h.modelo)}</text>
+        ))}
         {Object.entries(LUGARES).map(([id, l]) => (
           <g key={id} transform={`translate(${l.x},${l.y + 30 + l.rx * 0.36 + 2})`}>
             <rect x={-112} y={-14} width={224} height={34} rx={7} fill="#140c04" opacity={0.86} stroke={OURO} strokeWidth={1.5} />
