@@ -1099,7 +1099,18 @@ def _levar_para_o_sdlc(issue: dict, aud: dict, jira) -> dict:
     return {**issue, "fields": {**(issue.get("fields") or {}), "description": desc, "labels": sorted({*labels, "sdlc"})}}
 
 
-def processar_card(
+def processar_card(issue: dict, *, jira=None, **k) -> dict:
+    """Revisa o card e, se saiu no molde, marca o formato novo: é o que o Atlas pega (Felipe, 30/12/2026)."""
+    r = _processar_card(issue, jira=jira, **k)
+    if r.get("status") in ("aprovado", "ajustado") and r.get("key"):
+        try:
+            (jira or sdlc_agente._jira()).adicionar_label(r["key"], "formato-novo")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Odisseu não marcou o formato novo em %s: %s", r["key"], e)
+    return r
+
+
+def _processar_card(
     issue: dict,
     *,
     jira=None,
