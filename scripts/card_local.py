@@ -73,6 +73,14 @@ def modelo_do_prometeu(arena: dict) -> str:
     return campeao.get("model") or RESERVA
 
 
+def marcar_novos(texto: str, pasta: Path) -> str:
+    """"(novo)" é fato do disco, não opinião do modelo."""
+    def linha(m):
+        nomes = [n.replace("(novo)", "").strip(" `") for n in m.group(1).split(",")]
+        return "**Arquivos:** " + ", ".join(n if (pasta / n).is_file() else f"{n} (novo)" for n in nomes if n)
+    return re.sub(r"\*\*Arquivos:\*\*[ \t]*(.+)", linha, texto)
+
+
 def pedir(prompt: str) -> str:
     """Pela fila, pelo HTTP: abrir a fila fora do processo do Gateway cancelaria tarefas."""
     base = f"http://127.0.0.1:{config.PORT}/v1/ai"
@@ -117,6 +125,7 @@ def main(argv=None) -> int:
         partes.append(f"--- {nome} ---\n{f.read_text()[:4000]}" if f.is_file() else f"--- {nome} (não existe ainda) ---")
     texto = pedir(MOLDE.format(pedido=a.pedido[:2000], arquivos="\n".join(partes) or "(nenhum indicado)")).strip()
     texto = re.sub(r"^```\w*\n|\n```$", "", texto).strip() + "\n"
+    texto = marcar_novos(texto, pasta)
     print(texto)
     erros = conferir(texto)
     if erros:

@@ -36,6 +36,7 @@ def test_grava_na_caixa_da_app_e_nao_sobrescreve(tmp_path, monkeypatch):
     destino = tmp_path / "docs" / "specs" / "esteira" / "somar-numeros.md"
     assert card_local.main(["demo", "Somar números", "--ver"]) == 0 and not destino.exists()
     assert card_local.main(["demo", "Somar números"]) == 0 and destino.read_text() == BOA
+    assert card_local.marcar_novos("**Arquivos:** calc.py, tests/t.py (novo)", tmp_path) == "**Arquivos:** calc.py (novo), tests/t.py (novo)"
     assert card_local.main(["demo", "Somar números"]) == 1
 
 
