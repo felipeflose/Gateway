@@ -296,7 +296,7 @@ def _avaliar(model: str, funcoes: list[str] | None,
     return {"ok": True, "model": model, "boletim": boletim}
 
 
-def avaliar_instalados_bg(modelos: list[str] | None = None) -> dict[str, Any]:
+def avaliar_instalados_bg(modelos: list[str] | None = None, funcoes: list[str] | None = None) -> dict[str, Any]:
     """Dispara avaliação das 5 funções nos modelos instalados em background (1 por vez, P5 na fila)."""
     with _lock:
         if _estado["rodando"]:
@@ -310,7 +310,7 @@ def avaliar_instalados_bg(modelos: list[str] | None = None) -> dict[str, Any]:
         try:
             for m in lista:
                 try:
-                    avaliar_modelo(m)
+                    avaliar_modelo(m, funcoes=funcoes, so_faltam=bool(funcoes))
                 except Exception as e:
                     with _lock:
                         _estado["ultimo_erro"] = f"{m}: {str(e)[:160]}"
@@ -601,6 +601,15 @@ def placar_habilidades() -> dict[str, dict[str, dict[str, int]]]:
         saida[r["model"]] = {h: {"acertos": sum(ok.get(i, False) for i in ids), "total": len(ids)}
                              for h, ids in arena_provas.HABILIDADES.items() if all(i in ok for i in ids)}
     return saida
+
+
+def sem_nota_de_codigo() -> list[str]:
+    """Modelos instalados que escrevem código e ainda não têm nota na prova de hoje."""
+    feitos = {r["model"].split(":latest")[0] for r in provas_validas() if r["funcao"] == "codigo_patch"}
+    acerto = acerto_na_esteira()
+    faltam = [m for m in atlas._modelos_instalados_fila()
+              if not any(k in m.lower() for k in ("embed", "whisper", "vl")) and m.split(":latest")[0] not in feitos]
+    return sorted(faltam, key=lambda m: -acerto.get(m, 0))   # quem a esteira já usa é provado primeiro
 
 
 def acerto_na_esteira(dias: int = 7) -> dict[str, float]:

@@ -136,10 +136,30 @@ def codados(desde: float) -> int:
                if e.get("status") in ("aprovado", "aplicado") and (e.get("fim") or 0) >= desde)
 
 
+KV_PROVAS = "esteira_espera_provas"      # até quando a esteira espera as provas de código
+
+
+def _esperando_provas(agora: float) -> bool:
+    """Pedido de pausa de pé: solta sozinho quando todo modelo de código tem nota, ou no prazo."""
+    ate = db.kv_get(KV_PROVAS)
+    if not ate:
+        return False
+    from . import arena_prometeu
+    faltam = arena_prometeu.sem_nota_de_codigo() if agora < float(ate) else []
+    if faltam:
+        arena_prometeu.avaliar_instalados_bg(faltam, funcoes=["codigo_patch"])   # já rodando: não faz nada
+        return True
+    db.kv_set(KV_PROVAS, None)
+    log.info("esteira liberada: provas de código feitas ou prazo vencido")
+    return False
+
+
 def embarcar(cards: list[dict], agora: float | None = None) -> list[dict]:
+    agora = agora or time.time()
+    if _esperando_provas(agora):
+        return []
     if _modo_calor_ativo():
         return cards
-    agora = agora or time.time()
     saiu = partida()
     if not saiu or agora - saiu > AGENDA_MORTA_S:
         return cards
