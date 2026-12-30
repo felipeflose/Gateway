@@ -1,8 +1,7 @@
-"""Segundo par de olhos do Talos: o Claude (só pela assinatura) lê os números do Talos e explica.
+"""Segundo par de olhos do Talos: o `agy` lê os números do Talos e explica (Felipe, 30/12/2026: o agy é o N2 de todos).
 
-O launchd chama a cada 30 min. O Claude só é acordado quando algo mudou ou a cada 6 h, no máximo 8 vezes por dia, e
-nunca com a memória crítica (ele também ocupa memória). Sem ferramentas: recebe números, devolve JSON, e o Gateway
-só aplica o que está na lista de ações permitidas.
+O launchd chama a cada 30 min. Só é acordado quando algo mudou ou a cada 6 h, no máximo 8 vezes por dia, e nunca
+com a memória crítica. Sem ferramentas: recebe números, devolve JSON, e o Gateway só aplica o que está na lista.
 """
 from __future__ import annotations
 
@@ -18,9 +17,8 @@ import httpx
 from . import config, hercules, macmem
 
 URL = f"http://127.0.0.1:{config.PORT}/v1/talos"
-MODELO = "haiku"            # decisão do Felipe (22/12/2026): nada de Opus aqui, o trabalho é ler números e explicar
 AGY_BIN = Path.home() / ".local" / "bin" / "agy"
-FALLBACK_AGY = ("claude-sonnet-5-5-low", "gemini-4-carbon-medium")
+FALLBACK_AGY = ("gemini-4-carbon-medium", "gemini-4-neon-medium")
 MAX_POR_DIA, INTERVALO_S, TEMPO_S = 8, 6 * 3600, 240
 ESPERA_S = 24 * 3600 // MAX_POR_DIA   # 24/12: uma manhã de aperto gastava o teto do dia e a ronda ficava 12 h muda
 PROMPT = """Você é o conselheiro do Talos, o semideus que vigia um Mac mini de 16 GB que roda modelos de IA locais (Ollama), vídeos e bancos.
@@ -61,25 +59,13 @@ def ler_json(texto: str) -> dict:
     return r
 
 
-def _perguntar_claude(prompt: str) -> dict:
-    hercules.conferir_assinatura()
-    cmd = [str(hercules.CLAUDE_BIN), "-p", prompt, "--model", MODELO,
-           "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
-    with tempfile.TemporaryDirectory() as vazio:
-        p = hercules._sh(cmd, cwd=vazio, timeout=TEMPO_S, env=hercules._env_assinatura())
-    out = json.loads((p.stdout or "").strip().splitlines()[-1])
-    if out.get("is_error"):
-        raise RuntimeError(f"claude: {str(out.get('result'))[:300]}")
-    return ler_json(out.get("result"))
-
-
 def _perguntar_agy(prompt: str) -> dict:
     if not AGY_BIN.is_file():
         raise RuntimeError(f"agy não encontrado em {AGY_BIN}")
     erros = []
     for m in FALLBACK_AGY:
         cmd = [str(AGY_BIN), f"--model={m}", f"--print={prompt}", "--print-timeout=3m",
-               "--disable-slash-commands", "--output-format=json"]
+               "--sandbox", "--disable-slash-commands", "--output-format=json"]
         try:
             with tempfile.TemporaryDirectory() as vazio:
                 p = hercules._sh(cmd, cwd=vazio, timeout=TEMPO_S)
@@ -93,19 +79,12 @@ def _perguntar_agy(prompt: str) -> dict:
             return res
         except Exception as e:  # noqa: BLE001
             erros.append(f"{m}: {str(e)[:120]}")
-    raise RuntimeError("agy fallback falhou: " + "; ".join(erros))
+    raise RuntimeError("agy falhou: " + "; ".join(erros))
 
 
 def perguntar(d: dict) -> dict:
     dados = {k: v for k, v in d.items() if k != "historico"}
-    prompt = PROMPT + json.dumps(dados, ensure_ascii=False)
-    try:
-        return _perguntar_claude(prompt)
-    except Exception as e_claude:  # noqa: BLE001
-        try:
-            return _perguntar_agy(prompt)
-        except Exception as e_agy:  # noqa: BLE001
-            raise RuntimeError(f"{e_claude} | fallback agy: {e_agy}") from e_claude
+    return _perguntar_agy(PROMPT + json.dumps(dados, ensure_ascii=False))
 
 
 def rodar(agora: float | None = None) -> str:

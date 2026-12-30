@@ -22,7 +22,7 @@ PERGUNTA = "avisar no grupo do Gateway a abertura e o fechamento de janela, só 
 CATEGORIAS = ["sdlc", "investigador", "videos", "socrates", "hercules", "asclepio", "atlas", "odisseu", "general",
               "governanca_openmetadata"]
 MODELOS = ["qwen3:1.7b", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b", "qwen2.5-coder:14b", "granite4.1:8b", "phi4:14b",
-           "qwen2.5vl:3b", "nomic-embed-text:latest", "claude/haiku"]
+           "qwen2.5vl:3b", "nomic-embed-text:latest", "agy/rapido"]
 PERGUNTA_ALERTA = "avisar no grupo do Gateway hora com muita resposta e nenhuma entrega, só com contagens"
 MUITAS, ENTRE_ALERTAS_S, KV_HORA = 50, 3 * 3600, "horai_alerta_hora"
 # Trabalho que o Gateway faz para si mesmo (avaliar, testar, se vigiar), qualquer que seja o app anotado.

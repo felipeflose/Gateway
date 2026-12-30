@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runner oficial do Oráculo N3 (claude-code) — EXCLUSIVO para escalonamentos abertos pelo Conselho N2 (agy).
+# Runner do N3, agora pelo agy (Felipe, 30/12/2026) — EXCLUSIVO para escalonamentos abertos pelo Conselho N2 (agy).
 set -euo pipefail
 
 export PATH="/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
@@ -8,7 +8,7 @@ LOG_DIR="${GATEWAY_DIR}/logs"
 LOG_FILE="${LOG_DIR}/panteao_n3.log"
 LOCK_DIR="${LOG_DIR}/panteao_n3.lock"
 STATE_FILE="${LOG_DIR}/panteao_n3_estado.json"
-CLAUDE_BIN="/Users/felipeflose/.local/bin/claude"
+AGY_BIN="/Users/felipeflose/.local/bin/agy"
 GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:3050}"
 
 mkdir -p "${LOG_DIR}"
@@ -38,9 +38,9 @@ if ! mkdir "${LOCK_DIR}" 2>/dev/null; then
 fi
 trap 'rm -rf "${LOCK_DIR}"' EXIT
 
-if [ ! -x "${CLAUDE_BIN}" ]; then
-  log "ERRO: binário claude não encontrado em ${CLAUDE_BIN}"
-  gravar_estado "erro" "claude não encontrado em ${CLAUDE_BIN}"
+if [ ! -x "${AGY_BIN}" ]; then
+  log "ERRO: binário agy não encontrado em ${AGY_BIN}"
+  gravar_estado "erro" "agy não encontrado em ${AGY_BIN}"
   exit 1
 fi
 
@@ -80,7 +80,8 @@ REGRA INEGOCIÁVEL: você atende EXCLUSIVAMENTE escalonamentos abertos pelo Cons
 4. Responda em Português do Brasil com resumo curto."
 
 cd "${GATEWAY_DIR}"
-if "${CLAUDE_BIN}" -p --permission-mode bypassPermissions "${PROMPT}" >> "${LOG_FILE}" 2>&1; then
+if "${AGY_BIN}" --model=gemini-pro-orchestrator-neon --mode=accept-edits --dangerously-skip-permissions \
+     --print-timeout=60m --add-dir "${GATEWAY_DIR}" --print="${PROMPT}" >> "${LOG_FILE}" 2>&1; then
   log "Rodada N3 (claude-code) concluída."
   gravar_estado "ok" "Última rodada N3 (claude-code) concluída com sucesso"
 else

@@ -14,14 +14,14 @@ def fila(monkeypatch):
 
 @pytest.mark.parametrize("quem", ["odisseu", "zeus"])
 def test_quem_pode(fila, quem):
-    t = fila.submit(ADMIN, kind="generate", model="claude/haiku", payload={"prompt": "x"}, caller=quem)
+    t = fila.submit(ADMIN, kind="generate", model="agy/rapido", payload={"prompt": "x"}, caller=quem)
     assert t.future.result(timeout=10)["response"] == "ok" and t.category == quem
 
 
 @pytest.mark.parametrize("quem", ["atlas", "prometeu", None])
 def test_os_outros_seguem_barrados(fila, quem):
     with pytest.raises(ai_queue.QueueDenied):
-        fila.submit(ADMIN, kind="generate", model="claude/haiku", payload={"prompt": "x"}, caller=quem)
+        fila.submit(ADMIN, kind="generate", model="agy/rapido", payload={"prompt": "x"}, caller=quem)
 
 
 def test_lista_exata():

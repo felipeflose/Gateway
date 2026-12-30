@@ -17,8 +17,8 @@ import time
 from . import ai_queue, atlas, audit, claude_fila, db, zeus, zeus_metricas, zeus_pedido
 
 log = logging.getLogger("gateway.zeus_haiku")
-MODELO = "claude/haiku"
-LIGADOS = tuple(x for x in os.environ.get("ZEUS_JUIZES", "haiku,agy,nvidia,prometeu").split(",") if x)   # vazio nos testes
+MODELO = "agy/rapido"
+LIGADOS = tuple(x for x in os.environ.get("ZEUS_JUIZES", "haiku,nvidia,prometeu").split(",") if x)   # vazio nos testes
 ESPERA_S, ESPERA_NVIDIA_S, ESPERA_LOCAL_S = 20, 45, 120
 SCHEMA = {"type": "object", "properties": {"aprova": {"type": "boolean"}, "porque": {"type": "string"}},
           "required": ["aprova", "porque"]}
@@ -70,7 +70,7 @@ _vez: dict[str, threading.Lock] = {}
 def _haiku(texto: str, agente: str) -> dict:
     ok, porque = claude_fila.pode_usar()
     if not ok:
-        raise RuntimeError(f"claude: {porque}")
+        raise RuntimeError(f"agy: {porque}")
     t = ai_queue.get_queue().submit(ADMIN, kind="generate", model=MODELO, payload={"prompt": texto},
                                     title=f"Zeus: {agente} pede prioridade", caller="zeus")
     return atlas._extrair_json(t.future.result(timeout=ESPERA_S)["response"])

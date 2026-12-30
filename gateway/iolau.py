@@ -490,7 +490,6 @@ def chamar_local(cwd: Path, prompt: str) -> dict:
 def _chamar_cadeia(cwd: Path, prompt: str, *, motores: list[tuple[str, Callable[[Path, str], dict]]] | None = None) -> tuple[str, dict]:
     cadeia = motores or [
         ("agy", chamar_agy),
-        ("claude", hercules.chamar_claude),
         ("local", chamar_local),
     ]
     erros, rodadas = [], []
@@ -583,7 +582,6 @@ def _chamar_json_cadeia(prompt: str, schema: dict, *,
                         motores_json: list[tuple[str, Callable[[str, dict], Any]]] | None = None) -> tuple[str, str | None, dict]:
     cadeia = motores_json or [
         ("agy", chamar_agy_json),
-        ("claude", chamar_claude_json),
         ("local", chamar_local_json),
     ]
     erros = []

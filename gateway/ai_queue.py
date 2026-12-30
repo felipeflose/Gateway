@@ -564,7 +564,7 @@ class AIQueue:
         elif claude_fila.eh_claude(model):
             if caller not in claude_fila.QUEM:
                 audit.record("ai", "denied_claude", app=app["name"], target=model, status="denied", error=f"caller={caller}")
-                raise QueueDenied(f"modelo '{model}' é da assinatura do Claude: na fila, só {', '.join(claude_fila.QUEM)} usa")
+                raise QueueDenied(f"modelo '{model}' é da pista do agy: na fila, só {', '.join(claude_fila.QUEM)} usa")
         elif caller not in forja_nvidia.PELA_FILA:
             audit.record("ai", "denied_nvidia", app=app["name"], target=model, status="denied", error=f"caller={caller}")
             raise QueueDenied(f"modelo '{model}' é da NVIDIA: por enquanto só o Hércules e o Asclépio usam, e o Zeus de reserva "
