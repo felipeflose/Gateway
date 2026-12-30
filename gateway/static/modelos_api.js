@@ -5,7 +5,7 @@ window.montarModelosApi = async function (el) {
   try { est = await api("/v1/admin/modelos-api"); } catch (e) { el.textContent = "Modelos por API: " + e.message; return; }
   const esc_ = esc;
   let fila = (est.escolha.fila || []).slice(), usoAtual = est.escolha.uso || "reserva";
-  el.innerHTML = `<div class="card" style="margin-bottom:10px"><h3>🔌 Modelo por API <span class="muted small">pago · o código do card sai do Mac para a empresa escolhida</span></h3>
+  el.innerHTML = `<div class="card" style="margin-bottom:10px"><h3>🔌 Modelo por API <span class="muted small">pago · o código do card sai do Mac para a empresa escolhida · nunca para Falador e Investigador</span></h3>
    <div class="small" data-atual></div>
    <form class="row" autocomplete="off">
     <select name="empresa">${est.empresas.map(x => `<option value="${x.id}" ${fila[0] && x.id === fila[0].empresa ? "selected" : ""}>${esc_(x.nome)}${x.tem_chave ? " ✓" : ""}</option>`).join("")}</select>
