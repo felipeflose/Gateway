@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sdlc import sdlc_teto
 
-from . import ai_queue, atlas, audit, claude_fila, config, db, iris, odisseu_busca, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, zeus
+from . import ai_queue, arena_prometeu, atlas, audit, claude_fila, config, db, iris, odisseu_busca, odisseu_fatias, odisseu_portao, registry, sdlc, sdlc_agente, tartaro, zeus
 
 log = logging.getLogger("gateway.odisseu")
 
@@ -1427,6 +1427,7 @@ def _processar_card(
             epico = str((f_issue.get("parent") or {}).get("key") or aud["manifest"].get("jira_epic") or "")
             if fatias and epico:
                 add_labels.append(odisseu_fatias.LABEL_FATIADO)   # antes de criar: refazer o card não duplica fatia
+            desc_nova = _com_a_arma_da_habilidade(desc_nova)      # quebra pelo placar do Prometeu
             jira.atualizar_card(key, desc_nova, add_labels=add_labels)
             if fatias and epico:
                 odisseu_fatias.criar(jira, key=key, app=app, epico=epico, titulo=aud["titulo"],
@@ -1554,6 +1555,43 @@ def _iris_precisa_processar(issue: dict, *, ja_processados: dict[str, float], ir
 def _parado(issue: dict) -> bool:
     """Card tirado da fila de propósito: refinar devolveria a label de execução."""
     return any(str(lb).lower().startswith(LABEL_PARADO) for lb in (issue.get("fields") or {}).get("labels") or [])
+
+
+def _habilidade(desc: str) -> str:
+    """Que tipo de código o card pede, nos mesmos nomes da prova do Prometeu (arena_provas.HABILIDADES)."""
+    achado = re.search(r"^Arquivos:(.*)$", desc, re.M)
+    arquivos = [a.strip() for a in (achado.group(1) if achado else "").split(",") if a.strip()]
+    principais = [a for a in arquivos if not Path(a.split()[0]).name.startswith("test_")]
+    if arquivos and not principais:
+        return "escrever_teste"
+    if any("(novo)" in a for a in principais):
+        return "funcao_nova"
+    pedido = " ".join(re.findall(r"^(?:Pedido|O QUE):(.*)$", desc, re.M)).lower()
+    for habilidade, pistas in (("validar_e_levantar_erro", r"valid|rejeit|recus|valueerror|levant"),
+                               ("corrigir_defeito", r"corrig|consert|bug|defeito|quebr|falh"),
+                               ("acrescentar_em_arquivo", r"acrescent|adicion|inclu")):
+        if re.search(pistas, pedido):
+            return habilidade
+    return "trocar_trecho"
+
+
+def _com_a_arma_da_habilidade(desc: str) -> str:
+    """Troca a linha `Modelo:` por quem mais acerta aquele tipo de trabalho, entre os instalados e não banidos.
+
+    Sem prova daquilo, o card fica como o modelo de linguagem escreveu (a esteira usa a escada de sempre).
+    """
+    habilidade = _habilidade(desc)
+    placar = arena_prometeu.placar_habilidades()
+    banidos = {m["model"] for m in tartaro.modelos_no_tartaro()}
+    notas = []
+    for modelo in atlas._modelos_instalados_fila() if placar else []:
+        nota = (placar.get(modelo) or {}).get(habilidade)
+        if modelo not in banidos and nota and nota["acertos"]:
+            geral = sum(n["acertos"] for n in placar[modelo].values())
+            notas.append((nota["acertos"] / nota["total"], geral, modelo))
+    if not notas:
+        return desc
+    return re.sub(r"^Modelo:.*$", lambda _: f"Modelo: {max(notas)[2]}", desc, count=1, flags=re.M)
 
 
 def _falta_a_marca(issue: dict, row: dict) -> bool:
