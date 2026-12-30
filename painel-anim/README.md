@@ -10,3 +10,7 @@ Build (gera `../gateway/static/fila.js`, carregado pelo painel):
 ## Página do Zeus
 
 `src/zeus/` é a aba ⚡ Zeus do painel (cena do Olimpo + página). Build: `bash build_zeus.sh` → `../gateway/static/zeus.js`.
+
+## Arena das provas
+
+`src/arena/` é a animação do pódio na aba 🔥 Prometeu. Build: `bash build_arena.sh` → `../gateway/static/arena_anim.js`.

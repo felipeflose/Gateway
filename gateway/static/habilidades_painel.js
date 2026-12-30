@@ -1,5 +1,6 @@
 // A Arena das provas (Felipe, 30/12/2026): pódio por função e o "DNA" de cada modelo, um quadrado por item.
-function arenaFoco(f){window._arenaFoco=window._arenaFoco===f?"":f;render()}
+let _arenaFuncoes=[];
+function arenaFoco(f){window._arenaFoco=window._arenaFoco===f?"":f;render();if(window._arenaFoco&&window.ArenaCena)ArenaCena.ir(f,_arenaFuncoes)}
 function arenaItem(m,id){window._arenaSel={m,id};render()}
 function htmlHabilidades(h){
   if(!h||!h.modalidades||!Object.keys(h.placar||{}).length)return "";
@@ -12,6 +13,13 @@ function htmlHabilidades(h){
   const foco=funcoes.find(f=>f.id===window._arenaFoco);
   const modelos=Object.keys(h.placar).sort((a,b)=>foco?((nota(b,foco)||{p:-1}).p-(nota(a,foco)||{p:-1}).p||geral(b)-geral(a)):geral(b)-geral(a));
   const curto=m=>x(m.replace(/:latest$/,""));
+
+  // a animação (Remotion) entra depois que o painel escreve o HTML
+  _arenaFuncoes=funcoes.map(f=>{const todos=Object.keys(h.placar).map(m=>({m,n:nota(m,f)})).filter(y=>y.n)
+      .sort((a,b)=>b.n.p-a.n.p||aqui(b.m)-aqui(a.m)||geral(b.m)-geral(a.m));
+    return {id:f.id,nome:f.nome,cheios:todos.filter(y=>y.n.p===1).length,top:todos.slice(0,3).map(y=>({m:y.m,a:y.n.a,t:y.n.t,
+      itens:f.grupos.flatMap(g=>((h.placar[y.m][g.id]||{}).itens||[]).map(i=>i.ok))}))}});
+  setTimeout(()=>{const el=document.getElementById("arenaCena");if(el&&window.ArenaCena)ArenaCena.por(el,{funcoes:_arenaFuncoes})});
 
   const podio=f=>{
     const todos=Object.keys(h.placar).map(m=>({m,n:nota(m,f)})).filter(y=>y.n);
@@ -43,7 +51,7 @@ function htmlHabilidades(h){
   if(s&&h.placar[s.m])h.modalidades.forEach(g=>{const it=g.itens.find(y=>y.id===s.id),r=((h.placar[s.m][g.id]||{}).itens||[]).find(y=>y.id===s.id);
     if(it)dito=`<code>${curto(s.m)}</code> · ${x(g.nome)} · <b>${x(it.pede)}</b>: ${!r?"sem prova":r.ok?'<b style="color:var(--ok)">passou</b>':'<b style="color:var(--bad)">falhou</b>'}`});
 
-  return `<div style="margin-top:14px"><h4 style="margin:0 0 6px">🏆 Pódio de cada função</h4>
+  return `<div style="margin-top:14px"><div id="arenaCena" class="card" style="margin:0 0 12px;padding:0;overflow:hidden;min-height:200px"></div><h4 style="margin:0 0 6px">🏆 Pódio de cada função</h4>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px">${funcoes.map(podio).join("")}</div>
     <h4 style="margin:14px 0 4px">🧬 DNA das provas ${foco?`<span class="small muted">ordenado por ${x(foco.nome)} · clique no pódio de novo para voltar</span>`:'<span class="small muted">clique num pódio para ordenar por aquela função</span>'}</h4>
     <div class="small" style="margin-bottom:4px"><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--ok)"></span> passou &nbsp;<span style="display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid var(--bad);box-sizing:border-box"></span> falhou · ${dito}</div>
