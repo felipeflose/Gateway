@@ -17,17 +17,21 @@ Com o arquivo `data/jano/ativo`, a esteira e o Hércules entregam por ele. Não 
 3. **Mudança cirúrgica.** Toque só no que o pedido precisa. Não reformate nem renomeie o que está em volta.
 4. **Critério verificável.** Diga como saber que deu certo, escreva o teste que falha sem a mudança e rode.
 
-## Código nasce na esteira SDLC (Felipe, 10/12/2026: "manda todo mundo usar a esteira")
+## Código nasce na esteira SDLC (Felipe, 10/12/2026; fluxo atualizado em 30/12/2026)
 
 Em qualquer projeto ligado ao Gateway (Gateway, Falador, Investigador, obsidian-graph e os que nascerem), o Claude não
-escreve código de produção. Código novo nasce dos modelos locais, pela esteira:
+escreve código de produção, **nem spec, nem card**. Código novo nasce dos modelos locais, pela esteira:
 
-1. O Claude escreve a spec e os testes com a skill `spec-sdlc` (molde único do card). O que dá para testar do
-   NÃO FAÇA vai no Aceite: o teste é o portão, o tech lead (modelo) não pega tudo.
-2. Card no Jira, filho do épico da app, com as labels `sdlc`, `<app>` e `pronto-para-ia`. O worker do Gateway pega,
-   os modelos locais escrevem pela fila, rodam os testes, o tech lead revisa e o Felipe aplica na aba Esteira SDLC.
-3. Falhou: o defeito é da spec. Conserte a spec ou o teste e mande de novo; não escreva o código à mão.
-4. A app precisa do campo `sdlc` no manifesto (`"sdlc": {"pasta": "~/App", "testes": "<comando da suíte>"}`).
+1. **Quem pede o card é quem o escreve**, com o modelo local que o Prometeu indicar. Quando o pedido passa pelo Claude:
+   `~/Gateway/.venv/bin/python ~/Gateway/scripts/card_local.py <app> "<pedido>" --arquivos <arquivo> <teste>`
+   (com `--ver` só mostra). O pedido vai nas palavras de quem pediu.
+2. O **Odisseu** recebe o card, confere o molde, separa por modelo (linha `Modelo:`) e marca `formato-novo`.
+3. O **Atlas** (worker da esteira) só pega card com `formato-novo`; os modelos locais escrevem pela fila, rodam os
+   testes e o tech lead revisa.
+4. Falhou: melhore o pedido e mande de novo; não escreva o código à mão.
+5. A app precisa do campo `sdlc` no manifesto (`"sdlc": {"pasta": "~/App", "testes": "<comando da suíte>"}`).
+
+Modelo de nuvem é o `agy` (o N2 de todos); nada chama o Claude.
 
 ## Leis do Gateway (não negociar)
 
@@ -36,7 +40,7 @@ O hook `gateway/hook_leis.py` (em `.claude/settings.json`) recusa parte destas l
 - **A fila nunca para** (Felipe, 02/12/2026): ela tem que estar sempre disponível para pegar o modelo e entregar a
   quem chamou, e a ideia é ter muita gente chamando. Saúde da fila vem antes de qualquer outra coisa; nada de regra que
   segure pedido esperando "quietude". Trabalho de fundo entra com prioridade baixa e roda nas brechas.
-- **Prioridade na fila se pede ao Zeus** (Felipe, 22/12/2026): o Haiku escolhe, com as medidas na mão. Como pedir: `docs/ZEUS_PEDIDO.md`.
+- **Prioridade na fila se pede ao Zeus** (Felipe, 22/12/2026): o agy escolhe, com as medidas na mão. Como pedir: `docs/ZEUS_PEDIDO.md`.
 - **O Zeus autoriza tudo** (Felipe, 24/12/2026): todo agente e toda app pergunta ao Zeus antes de agir; sem autorização,
   não age. Se o Zeus não souber decidir, o Hermes avisa o Felipe no grupo do Gateway. Código novo já nasce perguntando
   (`gateway/zeus_ordem.py`, specs `zeus-ordem-*`; enquanto o arquivo não existir, a lei ainda não é cobrada).
