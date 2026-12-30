@@ -109,7 +109,7 @@ def test_o_painel_mostra_as_metricas_novas():
     for txt in ("Cards aprovados", "Na primeira volta", "Tempo médio por card", "Partes ok",
                 "ROI da esteira", "Nota da esteira", "Modelos trabalhando",
                 "Modelo × estilo da spec", "Partes entregues por modelo", "doraBloco",
-                "graficoPerformanceCards", "Performance de cards — Modelos locais × agy",
+                "graficoPerformanceCards", "Performance de cards — por empresa e modelo",
                 "blocoRoiESolicitantes", "Ranking de Solicitantes", "ROI Esperado", "ROI Conquistado",
                 "Por min (1h)", "por_minuto", "<th>Pedidos</th>", "<th>Executados</th>",
                 "Como é calculado o ROI Esperado", "Como é calculado o ROI Conquistado",
