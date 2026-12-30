@@ -75,3 +75,19 @@ def test_pleno_usa_o_14b_que_ja_entrega(monkeypatch):
     assert arena_prometeu.armas_por_nivel("junior") == []                       # o júnior segue leve
     monkeypatch.setattr(arena_prometeu, "acerto_na_esteira", lambda *a: {"entrega:14b": 0.07})
     assert arena_prometeu.armas_por_nivel("pleno") == ["novo:7b"]              # quem não entrega não sobe de faixa
+
+
+def test_toda_prova_de_codigo_mede_uma_habilidade_e_cada_habilidade_tem_ao_menos_3():
+    ids = [t["id"] for t in arena_provas.TAREFAS_FUNCAO["codigo_patch"]]
+    marcadas = [i for lista in arena_provas.HABILIDADES.values() for i in lista]
+    assert sorted(ids) == sorted(marcadas) and all(len(x) >= 3 for x in arena_provas.HABILIDADES.values())
+
+
+def test_placar_diz_em_que_o_modelo_e_bom():
+    det = [{"id": t["id"], "ok": t["id"] in arena_provas.HABILIDADES["trocar_trecho"]}
+           for t in arena_provas.TAREFAS_FUNCAO["codigo_patch"]]
+    db.garantir_modelo("troca:7b")
+    db.execute("INSERT INTO prometeu_provas(model, funcao, nota_pct, detalhes, medido_em) "
+               "VALUES('troca:7b','codigo_patch',20,?,1)", (json.dumps(det),))
+    p = arena_prometeu.placar_habilidades()["troca:7b"]
+    assert p["trocar_trecho"] == {"acertos": 3, "total": 3} and p["funcao_nova"] == {"acertos": 0, "total": 5}

@@ -588,6 +588,21 @@ ENTREGA_BOA = 0.25          # com este acerto real, o modelo grande atende tamb�
 PESO_SEM_HISTORICO = 0.3     # nota 100 de quem nunca tentou vale como 30% de acerto real: não passa quem entrega
 
 
+def placar_habilidades() -> dict[str, dict[str, dict[str, int]]]:
+    """modelo -> habilidade -> {acertos, total}, das provas de código válidas. É o que o Odisseu consulta."""
+    saida: dict[str, dict[str, dict[str, int]]] = {}
+    for r in provas_validas():
+        if r["funcao"] != "codigo_patch":
+            continue
+        try:
+            ok = {str(d.get("id")): bool(d.get("ok")) for d in json.loads(r.get("detalhes") or "[]")}
+        except (ValueError, TypeError, AttributeError):
+            continue
+        saida[r["model"]] = {h: {"acertos": sum(ok.get(i, False) for i in ids), "total": len(ids)}
+                             for h, ids in arena_provas.HABILIDADES.items() if all(i in ok for i in ids)}
+    return saida
+
+
 def acerto_na_esteira(dias: int = 7) -> dict[str, float]:
     """Fração das tentativas da esteira em que o código do modelo passou no teste. Só com amostra mínima."""
     n: dict[str, list[int]] = {}

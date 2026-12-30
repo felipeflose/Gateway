@@ -84,6 +84,86 @@ def _troca(arquivo: str, testes: str) -> Avaliar:
     return f
 
 
+def _teste(certa: str, erradas: list[str]) -> Avaliar:
+    """Escrever teste: a função `testar()` do modelo passa na implementação certa e reprova cada uma das erradas."""
+    def f(resp: str) -> tuple[bool, bool, str]:
+        d = _json(resp)
+        cod = str((d or {}).get("codigo") or "")
+        json_ok = bool(cod)
+        cod = cod or provas_codigo._codigo(resp)
+        if "def testar" not in cod:
+            return False, json_ok, "sem a função testar()"
+        for i, impl in enumerate([certa, *erradas]):
+            ok, _, det = _codigo("testar()")(f"```python\n{impl}\n\n{cod}```")
+            if ok is not (i == 0):
+                return False, json_ok, f"reprovou a função certa: {det}" if i == 0 else f"não pegou o defeito {i}"
+        return True, json_ok, "passa na certa e pega os defeitos"
+    return f
+
+
+def _pede_troca(arquivo: str, pedido: str) -> str:
+    return (f"{pedido}\nNão mude mais nada.\n```python\n{arquivo}```\n"
+            'Responda SOMENTE JSON: {"antigo": "<trecho exato do arquivo, que apareça uma única vez>", '
+            '"novo": "<o que entra no lugar>"}')
+
+
+_ARQUIVO_FILA = """def entrar(fila, item):
+    if len(fila) >= 10:
+        return False
+    fila.append(item)
+    return True
+
+
+def entrar_urgente(fila, item):
+    if len(fila) >= 10:
+        return False
+    fila.insert(0, item)
+    return True
+"""
+_ARQUIVO_PRECO = """TAXA = 0.1
+
+
+def com_taxa(valor):
+    return round(valor * (1 + TAXA), 2)
+
+
+def com_desconto(valor, pct):
+    return round(valor * (1 - pct), 2)
+"""
+_ARQUIVO_TAREFAS = """from dataclasses import dataclass
+
+
+@dataclass
+class Tarefa:
+    nome: str
+    segundos: float
+    ok: bool
+
+
+def total_segundos(tarefas):
+    return sum(t.segundos for t in tarefas)
+"""
+
+
+def _pede_acrescimo(arquivo: str, pedido: str) -> str:
+    return (f"{pedido}\nO arquivo já existe; escreva SOMENTE o que será acrescentado no fim dele, sem repetir nada:\n"
+            f"```python\n{arquivo}```\n" 'Responda SOMENTE JSON: {"codigo": "<só o trecho novo>"}')
+
+
+def _acrescimo(arquivo: str, testes: str) -> Avaliar:
+    def f(resp: str) -> tuple[bool, bool, str]:
+        d = _json(resp)
+        novo = str((d or {}).get("codigo") or "") or provas_codigo._codigo(resp)
+        if not novo.strip():
+            return False, d is not None, "sem código"
+        primeira = arquivo.strip().splitlines()[0]
+        if primeira in novo:
+            return False, d is not None, "repetiu o arquivo em vez de acrescentar"
+        ok, _, det = _codigo(testes)(f"```python\n{arquivo}\n\n{novo}```")
+        return ok, d is not None, det
+    return f
+
+
 # ---------- SQL: roda num banco em memória, só leitura ----------
 
 _BANCO = """
@@ -327,6 +407,62 @@ TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
            '"novo": "<o que entra no lugar>"}',
            _troca(_ARQUIVO_TAXAS, "assert taxa_erro(1, 3) == 33.3\nassert taxa_ok(1, 3) == 33.3\n"
                                   "assert taxa_erro(0, 0) == 0.0")),
+        _t("corrigir_media_movel", _pede_codigo(
+            "A função devolve um item a menos. Corrija:\n```python\ndef media_movel(v, n):\n"
+            "    return [sum(v[i:i+n]) / n for i in range(len(v) - n)]\n```"),
+           _codigo("assert media_movel([1, 2, 3, 4], 2) == [1.5, 2.5, 3.5]\nassert media_movel([5], 1) == [5.0]")),
+        _t("validar_prioridade", _pede_codigo(
+            "Escreva `prioridade(texto) -> int`: aceita texto de '0' a '5' (com espaços nas pontas) e devolve o número. "
+            "Qualquer outra coisa, inclusive None, levanta `ValueError`."),
+           _codigo("assert prioridade(' 3 ') == 3 and prioridade('0') == 0 and prioridade('5') == 5\n"
+                   "for ruim in ['6', '-1', '', 'a', '2.5', None]:\n    try:\n        prioridade(ruim)\n"
+                   "    except ValueError:\n        continue\n    raise AssertionError(f'não levantou: {ruim!r}')")),
+        _t("validar_card", _pede_codigo(
+            "Escreva `faltando(card: dict) -> list[str]`: devolve, na ordem 'titulo', 'arquivos', 'aceite', os campos "
+            "ausentes ou vazios (texto só com espaços também é vazio). Se `card` não for dict, levanta `TypeError`."),
+           _codigo("assert faltando({}) == ['titulo', 'arquivos', 'aceite']\n"
+                   "assert faltando({'titulo': '  ', 'arquivos': [], 'aceite': 'x'}) == ['titulo', 'arquivos']\n"
+                   "assert faltando({'titulo': 'a', 'arquivos': ['b'], 'aceite': 'c'}) == []\n"
+                   "try:\n    faltando(None)\nexcept TypeError:\n    pass\nelse:\n    raise AssertionError('sem TypeError')")),
+        _t("trocar_so_uma_das_iguais",
+           _pede_troca(_ARQUIVO_FILA, "Em `entrar_urgente` (e só nela) o limite deve ser 12."),
+           _troca(_ARQUIVO_FILA, "a = list(range(10))\nassert entrar(a, 1) is False\nb = list(range(11))\n"
+                                 "assert entrar_urgente(b, 'x') is True and b[0] == 'x'\n"
+                                 "assert entrar_urgente(list(range(12)), 1) is False")),
+        _t("trocar_formula",
+           _pede_troca(_ARQUIVO_PRECO, "`com_desconto` deve receber o percentual de 0 a 100 (10 = 10%)."),
+           _troca(_ARQUIVO_PRECO, "assert com_desconto(200, 10) == 180.0\nassert com_taxa(10) == 11.0")),
+        _t("acrescentar_media",
+           _pede_acrescimo(_ARQUIVO_TAREFAS, "Acrescente `media_segundos(tarefas) -> float`, usando `total_segundos`; "
+                                             "lista vazia devolve 0.0."),
+           _acrescimo(_ARQUIVO_TAREFAS, "assert media_segundos([]) == 0.0\n"
+                                        "assert media_segundos([Tarefa('a', 2, True), Tarefa('b', 4, False)]) == 3.0")),
+        _t("acrescentar_falhas",
+           _pede_acrescimo(_ARQUIVO_TAREFAS, "Acrescente `nomes_com_falha(tarefas) -> list[str]`: nomes das que têm "
+                                             "`ok` falso, da mais demorada para a mais rápida."),
+           _acrescimo(_ARQUIVO_TAREFAS, "assert nomes_com_falha([]) == []\nassert nomes_com_falha([Tarefa('a', 1, False), "
+                                        "Tarefa('b', 9, False), Tarefa('c', 5, True)]) == ['b', 'a']")),
+        _t("acrescentar_metodo_json",
+           _pede_acrescimo(_ARQUIVO_TAREFAS, "Acrescente `para_json(tarefas) -> str`: JSON com a lista de objetos "
+                                             "`nome`, `segundos`, `ok`. Coloque o import que precisar."),
+           _acrescimo(_ARQUIVO_TAREFAS, "import json as _j\nassert _j.loads(para_json([Tarefa('a', 1.5, True)])) == "
+                                        "[{'nome': 'a', 'segundos': 1.5, 'ok': True}]\nassert _j.loads(para_json([])) == []")),
+        _t("teste_de_par", _pede_codigo(
+            "Já existe `eh_par(n)`, que devolve True para número par. Escreva SOMENTE a função `testar()`, com `assert`, "
+            "que falhe se `eh_par` estiver errada."),
+           _teste("def eh_par(n):\n    return n % 2 == 0",
+                  ["def eh_par(n):\n    return True", "def eh_par(n):\n    return n % 2 == 1"])),
+        _t("teste_de_limite", _pede_codigo(
+            "Já existe `cabe(fila)`, que devolve True quando a lista tem MENOS de 10 itens. Escreva SOMENTE a função "
+            "`testar()`, com `assert`, cobrindo o limite."),
+           _teste("def cabe(f):\n    return len(f) < 10",
+                  ["def cabe(f):\n    return len(f) <= 10", "def cabe(f):\n    return len(f) < 9"])),
+        _t("teste_de_excecao", _pede_codigo(
+            "Já existe `raiz(x)`, que devolve a raiz quadrada e levanta `ValueError` para negativo. Escreva SOMENTE a "
+            "função `testar()`, com `assert`, cobrindo os dois casos. Coloque os imports que precisar."),
+           _teste("def raiz(x):\n    if x < 0:\n        raise ValueError('negativo')\n    return x ** 0.5",
+                  ["def raiz(x):\n    return abs(x) ** 0.5",
+                   "def raiz(x):\n    if x < 0:\n        raise ValueError\n    return x"])),
     ],
     "sdd_spec": [
         _t("sdd_audit", _pede_sdd("audit", "quero filtrar auditoria por status"), _sdd("audit")),
@@ -376,4 +512,15 @@ TAREFAS_FUNCAO: dict[str, list[dict[str, Any]]] = {
         _t("kpi_arquitetura_atencao", _pede_kpi("Nota da arquitetura", "73.5%", ">= 80%", "< 55%"), _kpi("ATENCAO")),
         _t("kpi_espera_atencao", _pede_kpi("Espera na fila", "95 s", "<= 60 s", "> 180 s"), _kpi("ATENCAO")),
     ],
+}
+
+
+# Em que parte da geração de código o modelo é bom (Felipe, 30/12/2026): cada prova de `codigo_patch` mede uma.
+HABILIDADES: dict[str, tuple[str, ...]] = {
+    "funcao_nova": ("media_sem_none", "ler_reais", "unir_intervalos", "ordem_dependencias", "real_contar_por_hora"),
+    "corrigir_defeito": ("corrigir_divisao", "corrigir_lista_padrao", "corrigir_media_movel"),
+    "validar_e_levantar_erro": ("real_levanta_valueerror", "validar_prioridade", "validar_card"),
+    "trocar_trecho": ("real_trocar_trecho", "trocar_so_uma_das_iguais", "trocar_formula"),
+    "acrescentar_em_arquivo": ("acrescentar_media", "acrescentar_falhas", "acrescentar_metodo_json"),
+    "escrever_teste": ("real_importa_o_que_usa", "teste_de_par", "teste_de_limite", "teste_de_excecao"),
 }

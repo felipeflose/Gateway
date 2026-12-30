@@ -156,6 +156,17 @@ CERTAS = {
                                         "            b[h]['llm'] += 1\n            b[h]['erros'] += r['status'] == 'failed'\n"
                                         "    return list(b.values())"},
     "real_trocar_trecho": {"antigo": "round(erro / total * 100, 0)", "novo": "round(erro / total * 100, 1)"},
+    'corrigir_media_movel': {'codigo': 'def media_movel(v, n):\n    return [sum(v[i:i+n]) / n for i in range(len(v) - n + 1)]'},
+    'validar_prioridade': {'codigo': "def prioridade(t):\n    if t is None or t.strip() not in ('0','1','2','3','4','5'):\n        raise ValueError(t)\n    return int(t)"},
+    'validar_card': {'codigo': "def faltando(c):\n    if not isinstance(c, dict):\n        raise TypeError\n    return [k for k in ('titulo','arquivos','aceite') if not (c.get(k).strip() if isinstance(c.get(k), str) else c.get(k))]"},
+    'trocar_so_uma_das_iguais': {'antigo': '    if len(fila) >= 10:\n        return False\n    fila.insert(0, item)', 'novo': '    if len(fila) >= 12:\n        return False\n    fila.insert(0, item)'},
+    'trocar_formula': {'antigo': '(1 - pct)', 'novo': '(1 - pct / 100)'},
+    'acrescentar_media': {'codigo': 'def media_segundos(t):\n    return total_segundos(t) / len(t) if t else 0.0'},
+    'acrescentar_falhas': {'codigo': 'def nomes_com_falha(t):\n    return [x.nome for x in sorted(t, key=lambda x: -x.segundos) if not x.ok]'},
+    'acrescentar_metodo_json': {'codigo': 'import json\nfrom dataclasses import asdict\ndef para_json(t):\n    return json.dumps([asdict(x) for x in t])'},
+    'teste_de_par': {'codigo': 'def testar():\n    assert eh_par(2) and not eh_par(3)'},
+    'teste_de_limite': {'codigo': 'def testar():\n    assert cabe([0]*9) and not cabe([0]*10)'},
+    'teste_de_excecao': {'codigo': "def testar():\n    assert raiz(9) == 3\n    try:\n        raiz(-1)\n    except ValueError:\n        return\n    raise AssertionError('sem erro')"},
     "unir_intervalos": {"codigo": "def unir(xs):\n    r = []\n    for a, b in sorted(xs):\n        if r and a <= r[-1][1]:\n"
                                   "            r[-1] = (r[-1][0], max(b, r[-1][1]))\n        else:\n            r.append((a, b))\n    return r"},
     "ordem_dependencias": {"codigo": "from graphlib import TopologicalSorter, CycleError\ndef ordenar(d):\n    try:\n"
