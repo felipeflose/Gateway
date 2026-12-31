@@ -41,7 +41,7 @@ h2{font-size:15px}a{color:var(--accent)}
 <div class="coluna"><h2>Falhou</h2><div id="failed"></div></div>
 </div>
 <h2>Demandas</h2>
-<div class="tbl"><table><thead><tr><th>Card</th><th>App</th><th>Situação</th></tr></thead><tbody id="demandas"></tbody></table></div>
+<div class="tbl"><table><thead><tr><th>Card</th><th>Tipo</th><th>App</th><th>Situação</th></tr></thead><tbody id="demandas"></tbody></table></div>
 <h2>Execuções</h2>
 <div class="tbl"><table id="esteira">
 <thead><tr><th>Key</th><th>Status</th><th>Voltas</th><th>Motivo</th><th>Ação</th></tr></thead>
@@ -64,7 +64,7 @@ async function fetchStatus() {
     const u = data.ultima_rodada;
     document.getElementById("rodada").textContent = u ? `Última rodada: ${new Date(u.quando * 1000).toLocaleString("pt-BR")} · cards: ${u.cards.join(", ") || "nenhum"} · escolhido: ${u.escolhido || "nenhum"}` : "";
     document.getElementById("demandas").innerHTML = ((u && u.demandas) || [])
-        .map(d => `<tr><td><a href="https://feelipflose.atlassian.net/browse/${esc(d.key)}" target="_blank">${esc(d.key)}</a></td><td>${esc(d.app)}</td><td>${esc(d.situacao)}</td></tr>`).join("");
+        .map(d => `<tr><td><a href="https://feelipflose.atlassian.net/browse/${esc(d.key)}" target="_blank">${esc(d.key)}</a></td><td>${esc(d.tipo === "bug" ? "Bug" : d.tipo === "feature" ? "Feature" : "-")}</td><td>${esc(d.app)}</td><td>${esc(d.situacao)}</td></tr>`).join("");
     const tbody = document.getElementById("tbody");
     tbody.innerHTML = "";
     for (const execucao of data.execucoes.slice().reverse()) {
