@@ -25,4 +25,4 @@ def test_os_outros_seguem_barrados(fila, quem):
 
 
 def test_lista_exata():
-    assert claude_fila.QUEM == ("odisseu", "zeus", "angelia", "homero")   # Homero: fichas dos personagens
+    assert claude_fila.QUEM == ("odisseu", "zeus", "angelia", "homero", "tiresias")   # Tirésias: N2 do Linceu
