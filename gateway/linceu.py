@@ -315,7 +315,9 @@ def cacar(so: list[str] | None = None, ver: bool = False) -> dict:
                 status = "pronto" if card else "fora_do_molde"
             if status == "pronto" and not ver:
                 try:
-                    r = _http("/v1/jira/issues", {"cards": [card], "client_ref": f"linceu-{k}"}, timeout=120)
+                    # sem o bloco de código, a marcação wiki do Jira estraga o trecho que o Atlas vai trocar
+                    wiki = {**card, "description": f"{{code:none}}\n{card['description']}\n{{code}}"}
+                    r = _http("/v1/jira/issues", {"cards": [wiki], "client_ref": f"linceu-{k}"}, timeout=120)
                     status, base["card"] = "card", r["chaves"][0]
                     cards.append(r["chaves"][0])
                 except Exception as e:  # noqa: BLE001

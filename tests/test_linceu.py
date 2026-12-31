@@ -43,6 +43,7 @@ def test_bug_confirmado_vira_card_sem_label_de_execucao(tmp_path, monkeypatch):
     card = next(c for u, c in chamadas if u == "/v1/jira/issues")["cards"][0]
     assert card["tipo"] == "Bug" and "pronto-para-ia" not in card["labels"]
     assert "Arquivos: calc.py, tests/test_bug_soma.py (novo)" in card["description"]
+    assert card["description"].startswith("{code:none}\n") and card["description"].endswith("\n{code}")
     # rodar de novo não duplica
     assert linceu.cacar()["cards"] == []
 
