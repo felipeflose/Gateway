@@ -1096,6 +1096,12 @@ def procs_stop_all(_: str = Depends(auth.require_admin)):
     return r
 
 
+@app.post("/v1/procs/desligar-tudo")
+def procs_desligar_tudo(_: str = Depends(auth.require_admin)):
+    threading.Timer(2, procs.desligar_tudo).start()      # responde antes: a função mata o próprio gateway
+    return {"ok": True}
+
+
 # ======================= auditoria =======================
 
 @app.get("/v1/audit")

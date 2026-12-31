@@ -1,6 +1,7 @@
 """Controle do que roda no Mac: jobs do launchd, processos, portas. Ligar/desligar apps."""
 from __future__ import annotations
 
+import json
 import os
 import signal
 import re
@@ -9,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import audit, config, registry
+from . import ambiente, audit, config, db, registry
 
 UID = os.getuid()
 AGENTS_DIR = Path.home() / "Library" / "LaunchAgents"
@@ -306,6 +307,56 @@ def stop_all() -> dict:
         out[a["name"]] = app_stop(a["name"])
     audit.record("procs", "stop_all", direction="admin")
     return out
+
+
+# Fora do launchd do usuário ou de app, mas sobe sozinho e roda IA para o Gateway.
+_OLLAMA = "com.ollama.ollama"
+# Sobras que não morrem com o job: cópias de QA/dev, Ollama aberto pelo app e OpenMetadata subido por nohup.
+_SOBRAS = ("-m gateway.main", "ollama serve", "llama-server", "org.openmetadata.service.OpenMetadataApplication")
+
+
+def desligar_tudo() -> dict:
+    """Desliga o Gateway, as apps e a infra, e impede de voltar (launchctl disable), inclusive depois do boot.
+    Não apaga nada. Quem estava ligado fica anotado para o scripts/religar.sh."""
+    if ambiente.ambiente(os.environ) != "prod":
+        return {"ok": False, "error": "só a prod desliga o Mac"}
+    declarados, matches = set(), set()
+    for linha in db.query("SELECT manifest FROM apps WHERE status <> 'removida'"):
+        for p in json.loads(linha["manifest"]).get("processes", []):
+            if p.get("label"):
+                declarados.add(p["label"])
+            if p.get("match"):
+                matches.add(p["match"])
+    alvos = [j for j in launchd_jobs()
+             if j["label"].startswith("com.flose.") or j["label"] in declarados or j["label"] == _OLLAMA]
+
+    def ordem(j):          # apps primeiro (o vigia do Falador antes de todos), infra depois, o gateway por último
+        label = j["label"]
+        if label == "com.flose.gateway":
+            return 3
+        if label.startswith("sh.brew.") or label in (_OLLAMA, "com.flose.openmetadata"):
+            return 2
+        return 0 if ("autoheal" in label or "watchdog" in label) else 1
+
+    alvos.sort(key=lambda j: (ordem(j), j["label"]))
+    Path(config.DATA_DIR, "desligado.txt").write_text(
+        "".join(f"{j['label']}|{j['plist'] or ''}|{int(j['loaded'])}\n" for j in alvos))
+    audit.record("procs", "desligar_tudo", direction="admin")
+    for j in alvos:                       # desabilita todos antes: ninguém religa ninguém no meio
+        _run(["launchctl", "disable", f"gui/{UID}/{j['label']}"])
+
+    filhos = [int(x) for x in _run(["pgrep", "-P", str(SELF_PID)])[1].split() if x.isdigit()]
+    for pid in filhos:
+        kill_tree(pid, force=True, grace=2)
+    for j in alvos:
+        if j["loaded"] and j["label"] != "com.flose.gateway":
+            _run(["launchctl", "bootout", f"gui/{UID}/{j['label']}"], timeout=60)
+    for p in processes():
+        if p["pid"] != SELF_PID and any(m in p["command"] for m in (*_SOBRAS, *matches)):
+            kill_tree(p["pid"], force=True, grace=2)
+    if any(j["label"] == "com.flose.gateway" for j in alvos):
+        _run(["launchctl", "bootout", f"gui/{UID}/com.flose.gateway"])      # mata este processo
+    return {"ok": True, "desligados": [j["label"] for j in alvos]}
 
 
 def app_health(app: dict) -> dict:

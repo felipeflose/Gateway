@@ -522,6 +522,7 @@ async overview(v){const o=await api("/v1/overview");
   <div class="card kpi"><div class="muted small">Memória do Mac</div><div class="v">${dot(o.memoria.nivel<2)}${esc(o.memoria.nome)} · ${o.memoria.livre_gb} GB livres · swap ${o.memoria.swap_gb} GB</div></div></div>
  ${o.alerts.map(a=>`<div class="alert">⚠️ ${esc(a)}</div>`).join("")}
  <div class="row" style="margin:12px 0"><button class="danger" onclick="act('Parar tudo',()=>post('/v1/procs/stop-all'),'Desligar TODAS as apps registradas? (Gateway, Postgres e OpenMetadata ficam)')">⏻ Parar tudo</button>
+ <button class="danger" onclick="act('Desligar tudo',()=>post('/v1/procs/desligar-tudo'),'DESLIGAR TUDO? Gateway, apps, WhatsApp, Postgres, OpenSearch, OpenMetadata e Ollama. Nada volta sozinho, nem ao reiniciar o Mac. Para religar, só pelo Terminal: ~/Gateway/scripts/religar.sh')">⏻ Desligar TUDO</button>
  <button onclick="act('Pausar IA',()=>post('/v1/ai/admin/pause'))">⏸ Pausar IA</button><button onclick="act('Retomar IA',()=>post('/v1/ai/admin/resume'))">▶ Retomar IA</button></div>
  <div class="grid">${o.apps.map(appCard).join("")||'<p class="muted">Nenhuma app registrada. Use <code>scripts/gw register gateway.app.json</code>.</p>'}</div>`},
 async apps(v){const o=await api("/v1/overview");v.innerHTML=`<div class="grid">${o.apps.map(a=>appCard(a,true)).join("")}</div>`},
