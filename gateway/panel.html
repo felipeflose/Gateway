@@ -447,7 +447,11 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const duv=await api("/v1/ad
  const ult={};d.execucoes.forEach(e=>ult[e.key]=e);const ex=Object.values(ult).sort((a,b)=>(b.fim||0)-(a.fim||0));
  const n={};ex.forEach(e=>n[grupo(e)]=(n[grupo(e)]||0)+1);const parou=Object.keys(FAZER).reduce((s,k)=>s+(n[k]||0),0);
  const ponto=k=>`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${G[k][1]};margin-right:6px"></span>`;
- const jira=k=>`<a style="color:var(--accent)" href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>`;
+ const TIPO={};d.execucoes.concat(u.demandas||[]).forEach(x=>{if(x.tipo)TIPO[x.key]=x.tipo});
+ const selo=k=>TIPO[k]==="bug"?` <span class="chip" style="color:var(--bad)">🐞 Bug</span>`:TIPO[k]==="feature"?` <span class="chip" style="color:var(--accent)">✨ Feature</span>`:"";
+ const jira=k=>`<a style="color:var(--accent)" href="https://feelipflose.atlassian.net/browse/${esc(k)}" target="_blank" rel="noopener">${esc(k)}</a>${selo(k)}`;
+ const naFila=t=>(u.demandas||[]).filter(x=>x.situacao==="na fila"&&x.tipo===t);
+ const listaFila=(t,nome)=>{const l=naFila(t);return dobra("fila-"+t,`${nome} na fila (${l.length})`,l.slice(0,50).map(x=>`<div class="small" style="padding:3px 0;border-top:1px solid var(--line)">${jira(x.key)} <span class="muted">${esc(x.app)}</span> ${esc(x.titulo||"")}</div>`).join("")+(l.length>50?`<div class="muted small">e mais ${l.length-50}</div>`:""))};
  const E=window._est||(window._est={abertos:new Set(),filtro:"",sol:""});
  const dobra=(id,titulo,corpo)=>`<details ${E.abertos.has(id)?"open":""} ontoggle="window._est.abertos[this.open?'add':'delete']('${esc(id)}')"><summary style="cursor:pointer;padding:6px 0">${titulo}</summary>${corpo}</details>`;
  const estrelasHtml=v=>{if(v==null)return '<span class="muted">—</span>';const n=Math.max(0,Math.min(5,Math.round(Number(v))));const cor=n>=4?"var(--ok)":n>=2?"var(--warn)":"var(--bad)";return `<span style="color:${cor};letter-spacing:1px" title="${Number(v).toFixed(1)} / 5">${"★".repeat(n)}${"☆".repeat(5-n)}</span>`;};
@@ -464,6 +468,7 @@ async esteira(v){const d=await api("/v1/admin/sdlc");const duv=await api("/v1/ad
  <div class="card"><b>${frase}</b><div class="muted small">${a.etapa?`Etapa registrada: ${esc(a.etapa)}, há ${ago(a.quando)}${a.modelo?" · "+esc(a.modelo):""}`:""}</div>
   <div style="display:flex;gap:4px;margin-top:10px">${etapas.map((x,i)=>`<div class="small" style="flex:1;text-align:center;padding-top:6px;border-top:4px solid ${i===at?"#2f81f7":at>=0&&i<at?"#2da44e":"var(--line)"};font-weight:${i===at?700:400}">${x[1]}</div>`).join("")}</div></div>
  <div class="row" style="margin:10px 0">${num(fila,"cards na fila","inherit")}${num(vai.length,"o Zeus vai aceitar","#2f81f7")}${num(duvidas.length,"o Zeus quer te perguntar","#f59e0b")}${num(n.ok||0,"entregues","#2da44e")}${num(parou,"pararam no caminho","#d1242f")}</div>
+ <div class="card" style="margin-bottom:10px"><h3>Bug ou feature</h3>${listaFila("bug","🐞 Bugs")}${listaFila("feature","✨ Features")}</div>
  ${graficoPerformanceCards(m.performance_por_origem,d.execucoes)}
  ${blocoRoiESolicitantes(m.roi_cards,E)}
  <div class="card"><h3>⚡ Zeus tem dúvida</h3>${duvidas.map(e=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><div>${jira(e.key)} <span class="muted small">${esc(e.app)}</span>${e.titulo?` · <b>${esc(e.titulo)}</b>`:""}<div class="small">${esc((duv[e.key].motivos||[]).join("; "))}</div></div><div>${botao(e)} <button class="small" onclick="act('Recusar ${esc(e.key)}',()=>post('/v1/admin/zeus/aceite/${esc(e.key)}/recusar'),'Recusar ${esc(e.key)}? Ele não entra na app.')">recusar</button></div></div>`).join("")||'<span class="muted">Nada. O que passa sem sinal de risco ele aplica sozinho.</span>'}</div>
