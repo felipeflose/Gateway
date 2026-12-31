@@ -47,6 +47,7 @@ from .hercules_painel import router as _hercules_router; app.include_router(_her
 from .iris_painel import router as _iris_router; app.include_router(_iris_router)   # 🌈 Íris (Mensageira Externa)
 from .zeus_painel import router as _zeus_router; app.include_router(_zeus_router)   # ⚡ Zeus (pedido de prioridade)
 from .tartaro_painel import router as _tartaro_router; app.include_router(_tartaro_router)
+from .linceu_painel import router as _linceu_router; app.include_router(_linceu_router)   # 🔦 Linceu (caça aos bugs): /linceu
 STARTED = time.time()
 
 

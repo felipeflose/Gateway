@@ -17,7 +17,7 @@ from . import db, hercules, macmem
 PREFIXO = "agy/"
 N2 = os.environ.get("GATEWAY_N2", "agy/rapido")   # um N2 só para todos, nenhum agente tem modelo próprio; vazio = sem nuvem
 ANTIGO = "claude/"                 # pedido que já estava na fila quando a troca entrou
-QUEM = ("odisseu", "zeus", "angelia", "homero")   # quem a fila deixa pedir
+QUEM = ("odisseu", "zeus", "angelia", "homero", "tiresias")   # quem a fila deixa pedir
 MAX_DIA = int(os.environ.get("CLAUDE_FILA_MAX_DIA", "600"))   # a assinatura é a mesma que o Felipe usa
 DESCANSO_S = 600                   # falhou (limite da assinatura, rede): o modelo local assume por 10 min
 TEMPO_S = 240

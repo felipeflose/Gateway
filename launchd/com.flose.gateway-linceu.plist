@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 🔦 Linceu (gateway/linceu.py): 05:20 caça bugs; 21:20 libera os cards para o Atlas. Horários tirados da Hórai.
+     O prefixo "gateway" evita que o Talos o derrube. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.flose.gateway-linceu</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/felipeflose/Gateway/.venv/bin/python</string>
+        <string>-m</string>
+        <string>gateway.linceu</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/felipeflose/Gateway</string>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>20</integer></dict>
+        <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>20</integer></dict>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/felipeflose/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key>
+        <string>/Users/felipeflose</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/Users/felipeflose/Gateway/logs/linceu.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/felipeflose/Gateway/logs/linceu.log</string>
+</dict>
+</plist>

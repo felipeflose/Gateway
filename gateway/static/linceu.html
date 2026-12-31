@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linceu · caça aos bugs</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#14171c;--muted:#667085;--line:#e4e7ec;--accent:#b45309;--chip:#eef2f6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--fg:#e8eaee;--muted:#98a2b3;--line:#2a2f3a;--accent:#fbbf24;--chip:#222733}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:16px}h1{margin:0;font-size:22px}
+.muted{color:var(--muted)}.par{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;flex:1;min-width:260px}
+.chip{background:var(--chip);border-radius:8px;padding:2px 8px;display:inline-block;margin:0 4px 4px 0}
+.tabela{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<h1>🔦 Linceu</h1>
+<div class="muted">O argonauta que enxergava através das paredes. Procura bugs e abre os cards.</div>
+<div class="par">
+  <div class="card"><b>N1 · 🔦 Linceu</b><div id="n1" class="muted"></div>Lê o código (só leitura) e acusa o bug.</div>
+  <div class="card"><b>N2 · 🪶 Tirésias</b><div id="n2" class="muted"></div>O vidente cego: tenta derrubar a acusação. Só o que sobra vira card.</div>
+  <div class="card"><b>⏳ Horários (Hórai)</b><div id="horas" class="muted"></div><div id="agora"></div></div>
+</div>
+<p id="contagem"></p>
+<div class="tabela"><table>
+<thead><tr><th>Card</th><th>Situação</th><th>App</th><th>Problema</th><th>Arquivo</th></tr></thead>
+<tbody id="bugs"></tbody></table></div>
+</main>
+<script>
+const SITUACAO = {card:"aguarda o Odisseu / a noite", liberado:"liberado para o Atlas", fechado:"resolvido",
+  derrubado:"Tirésias derrubou", descartado:"o código desmentiu", fora_do_molde:"não coube no molde",
+  sem_revisao:"tenta de novo", sem_jira:"Jira não aceitou"};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+async function carregar(){
+  const d = await (await fetch("/v1/linceu")).json();
+  n1.textContent = d.motor_n1; n2.textContent = d.motor_n2;
+  horas.textContent = `caça ${d.caca} · libera ${d.libera}`;
+  agora.textContent = d.estado.detalhe || "ainda não rodou";
+  contagem.innerHTML = Object.entries(d.contagem).map(([k,v]) => `<span class="chip">${esc(SITUACAO[k]||k)}: ${v}</span>`).join("");
+  bugs.innerHTML = d.bugs.map(b => `<tr><td>${/^[A-Z]+-\d+$/.test(b.card||"") ?
+      `<a href="https://feelipflose.atlassian.net/browse/${esc(b.card)}">${esc(b.card)}</a>` : "—"}</td>
+    <td>${esc(SITUACAO[b.status]||b.status)}</td><td>${esc(b.app)}</td>
+    <td><b>${esc(b.titulo)}</b><div class="muted">${esc(b.o_que)}</div>${b.motivo ? `<div class="muted">${esc(b.motivo)}</div>` : ""}</td>
+    <td>${esc(b.arquivo)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhum bug registrado ainda.</td></tr>';
+}
+carregar(); setInterval(carregar, 15000);
+</script>
+</body>
+</html>
